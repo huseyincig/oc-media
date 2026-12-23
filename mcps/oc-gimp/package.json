@@ -1,0 +1,29 @@
+{
+  "name": "oc-gimp",
+  "version": "0.1.0",
+  "description": "Zero-dependency Windows-first GIMP 3.x MCP server and modular agency photo/raster skills for OC-Media",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "oc-gimp": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
