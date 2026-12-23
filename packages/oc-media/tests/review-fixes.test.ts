@@ -9,6 +9,7 @@ import { EffortStateManager } from "../src/effort-state.js";
 import { createBeforeExecuteHook } from "../src/delegation.js";
 import type { BeforeExecuteEventLike, DelegationContextLike } from "../src/delegation.js";
 import type { ModelInfoLike } from "../src/variants.js";
+import { resolveWorkspacePath } from "../src/workspace-assets.js";
 import plugin from "../src/index.js";
 
 const FULL_VARIANTS = ["low", "medium", "high", "xhigh"];
@@ -354,7 +355,7 @@ describe("plugin setup workspace and preview handling", () => {
         mode: "studio",
       });
       expect(studio.ok).toBe(true);
-      expect(studio.normalizedPath).toBe(`${sessionDir}/assets/s-0.png`);
+      expect(studio.normalizedPath).toBe(resolveWorkspacePath(sessionDir, "assets/s-0.png"));
 
       const url = await handlers.requestPreview({
         sessionID: "s1",

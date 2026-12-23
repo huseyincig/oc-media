@@ -142,17 +142,30 @@ describe("built-in defaults", () => {
   });
 
   it("computes platform global config paths", () => {
-    expect(getGlobalConfigPath("/tmp/usercfg")).toBe("/tmp/usercfg/oc-media.json");
-    expect(getGlobalConfigPath(undefined, { APPDATA: "C:\\Roaming" }, "win32")).toBe(
-      "C:\\Roaming/opencode/oc-media.json",
+    expect(getGlobalConfigPath("/tmp/usercfg", {}, "linux")).toBe("/tmp/usercfg/oc-media.json");
+    expect(getGlobalConfigPath("C:\\usercfg", {}, "win32")).toBe("C:\\usercfg\\oc-media.json");
+    expect(getGlobalConfigPath(undefined, {}, "linux", "/home/alice")).toBe(
+      "/home/alice/.config/opencode/oc-media.json",
     );
+    expect(getGlobalConfigPath(undefined, {}, "win32", "C:\\Users\\Alice")).toBe(
+      "C:\\Users\\Alice\\.config\\opencode\\oc-media.json",
+    );
+    expect(
+      getGlobalConfigPath(
+        undefined,
+        { XDG_CONFIG_HOME: "/xdg/cfg" },
+        "linux",
+        "/home/alice",
+      ),
+    ).toBe("/xdg/cfg/opencode/oc-media.json");
     expect(
       getGlobalConfigPath(
         undefined,
         { XDG_CONFIG_HOME: "C:\\Xdg", APPDATA: "C:\\Roaming" },
         "win32",
+        "C:\\Users\\Alice",
       ),
-    ).toBe("C:\\Xdg/opencode/oc-media.json");
+    ).toBe("C:\\Xdg\\opencode\\oc-media.json");
   });
 });
 

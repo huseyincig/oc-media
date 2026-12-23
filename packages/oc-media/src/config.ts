@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 /** Reasoning effort tiers understood by agency roles. */
 export type EffortTier = "low" | "balanced" | "deep";
@@ -196,27 +196,47 @@ export function createDefaultConfig(): OcMediaConfig {
 export const DEFAULT_CONFIG: OcMediaConfig = createDefaultConfig();
 
 /**
- * Returns the expected global config path: `%APPDATA%/opencode/oc-media.json`
- * on Windows (honoring an explicit `XDG_CONFIG_HOME` first), otherwise
- * `~/.config/opencode/oc-media.json`. When a user config directory is
- * supplied, the file is looked up directly inside it.
+ * Returns the expected OpenCode V2 global config path:
+ * `$XDG_CONFIG_HOME/opencode/oc-media.json` when `XDG_CONFIG_HOME` is set,
+ * otherwise `~/.config/opencode/oc-media.json` across Windows, macOS, and
+ * Linux. When `userConfigDir` is supplied, the file is looked up directly
+ * inside it.
  */
 export function getGlobalConfigPath(
   userConfigDir?: string,
   env: NodeJS.ProcessEnv = process.env,
   platform: string = process.platform,
+  homeDir: string = homedir(),
 ): string {
+  const pathApi = platform === "win32" ? win32 : posix;
   if (userConfigDir && userConfigDir.trim().length > 0) {
-    return join(userConfigDir, "oc-media.json");
+    return pathApi.join(userConfigDir.trim(), "oc-media.json");
   }
-  if (platform === "win32") {
-    const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
-    if (xdgConfigHome) return join(xdgConfigHome, "opencode", "oc-media.json");
+  const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
+  if (xdgConfigHome) {
+    return pathApi.join(xdgConfigHome, "opencode", "oc-media.json");
+  }
+  return pathApi.join(homeDir, ".config", "opencode", "oc-media.json");
+}
+
+function resolveGlobalConfigFile(
+  userConfigDir?: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: string = process.platform,
+  homeDir: string = homedir(),
+): string {
+  const primary = getGlobalConfigPath(userConfigDir, env, platform, homeDir);
+  if (existsSync(primary) || (userConfigDir && userConfigDir.trim().length > 0)) {
+    return primary;
+  }
+  if (platform === "win32" && !env.XDG_CONFIG_HOME?.trim()) {
     const appData = env.APPDATA?.trim();
-    const base = appData ? appData : join(homedir(), "AppData", "Roaming");
-    return join(base, "opencode", "oc-media.json");
+    if (appData) {
+      const legacy = win32.join(appData, "opencode", "oc-media.json");
+      if (existsSync(legacy)) return legacy;
+    }
   }
-  return join(homedir(), ".config", "opencode", "oc-media.json");
+  return primary;
 }
 
 /** Returns the preferred project config path for a workspace. */
@@ -392,7 +412,7 @@ export function loadConfig(options: LoadConfigOptions): LoadedConfig {
   const loaded: string[] = [];
   const config = createDefaultConfig();
 
-  const globalPath = getGlobalConfigPath(userConfigDir);
+  const globalPath = resolveGlobalConfigFile(userConfigDir);
   if (existsSync(globalPath)) {
     const layer = readJsonLayer(globalPath, warnings);
     if (layer !== undefined) {

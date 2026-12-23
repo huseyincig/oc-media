@@ -84,12 +84,13 @@ export declare function createDefaultConfig(): OcMediaConfig;
 /** Built-in defaults, for convenient read-only access. Use {@link createDefaultConfig} to mutate. */
 export declare const DEFAULT_CONFIG: OcMediaConfig;
 /**
- * Returns the expected global config path: `%APPDATA%/opencode/oc-media.json`
- * on Windows (honoring an explicit `XDG_CONFIG_HOME` first), otherwise
- * `~/.config/opencode/oc-media.json`. When a user config directory is
- * supplied, the file is looked up directly inside it.
+ * Returns the expected OpenCode V2 global config path:
+ * `$XDG_CONFIG_HOME/opencode/oc-media.json` when `XDG_CONFIG_HOME` is set,
+ * otherwise `~/.config/opencode/oc-media.json` across Windows, macOS, and
+ * Linux. When `userConfigDir` is supplied, the file is looked up directly
+ * inside it.
  */
-export declare function getGlobalConfigPath(userConfigDir?: string, env?: NodeJS.ProcessEnv, platform?: string): string;
+export declare function getGlobalConfigPath(userConfigDir?: string, env?: NodeJS.ProcessEnv, platform?: string, homeDir?: string): string;
 /** Returns the preferred project config path for a workspace. */
 export declare function getProjectConfigPath(workspaceDir: string): string;
 /**

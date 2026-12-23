@@ -79,9 +79,11 @@ See `../../mcps/README.md`.
 ## Configuration schema
 
 `oc-media.json` is resolved in layers, with later layers overriding earlier ones: bundled defaults
-(`src/config.ts`), user-level settings (`%APPDATA%\opencode\oc-media.json` on Windows,
-`~/.config/opencode/oc-media.json` otherwise), workspace/project configuration
-(`.opencode/oc-media.json`, falling back to `<workspace>/oc-media.json`), and plugin options.
+(`src/config.ts`), user-level settings (`$XDG_CONFIG_HOME/opencode/oc-media.json` or
+`~/.config/opencode/oc-media.json` across Windows, macOS, and Linux, with a Windows fallback to
+`%APPDATA%\opencode\oc-media.json` only if the primary file is absent), workspace/project
+configuration (`.opencode/oc-media.json`, falling back to `<workspace>/oc-media.json`), and plugin
+options.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
 `assetDirs`) and `roles`, an object keyed by role ID (not an array). Each role entry accepts
@@ -161,20 +163,24 @@ npm run test --workspace=packages/oc-media
 Or run `npm run verify` to check every workspace at once. All text files in this package follow the
 workspace convention of 500 lines maximum per file.
 
-### Live reload and local loading
+### Local loading and live updates
 
-`opencode --plugin-hot .` (from the repository root) live-reloads the Rune Desktop GUI half
-(`gui-experimental/`). Edits to server-side `prompts/*.md`, `skills/oc-*/SKILL.md`, or
-`oc-media.json` require a server reload/restart to take effect.
-
-For persistent local loading on Windows, Linux, or macOS, register the package directory in
-`opencode.json` with a `file:///` URL (use forward slashes on Windows):
+Register the package directory in a project's `.opencode/opencode.json` or global
+`~/.config/opencode/opencode.json` with a `file:///` URL (use forward slashes on Windows):
 
 ```json
 {
-  "plugins": ["file:///absolute/path/to/oc-media/packages/oc-media"]
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["file:///C:/path/to/oc-media/packages/oc-media"]
 }
 ```
+
+OpenCode V2 watches configured local plugin directories (`dist/` and `gui-experimental/`) live.
+Run `opencode plugin list` to confirm `oc-media` is registered, and approve/enable the GUI part in
+OpenCode Desktop **Settings › Extensions › Plugins** if prompted so the **OC-Media Studio** panel
+and `oc_media_preview` tool become available in sessions. After editing server-side TypeScript
+sources, run `npm run build`; after editing `prompts/*.md`, `skills/oc-*/SKILL.md`, or
+`oc-media.json`, reload or restart the server.
 
 Once published, `"plugins": ["oc-media"]` loads the package by name. See the
 [root README](../../README.md) for installation steps.

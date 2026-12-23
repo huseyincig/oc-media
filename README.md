@@ -85,37 +85,18 @@ contract and Windows registration examples.
 
 ## OpenCode Desktop installation (Windows, Linux, macOS)
 
-Prerequisites: Node.js with npm, and OpenCode Desktop v2.6.x (the workspace targets host 2.6.7).
+Prerequisites: OpenCode Desktop v2.6.x (the workspace targets host 2.6.7). Node.js with npm is only
+needed if you edit TypeScript sources or run the test suite; prebuilt `packages/oc-media/dist/`
+artifacts are tracked in git so a fresh checkout can be loaded directly.
 
-1. Install workspace dependencies from the repository root:
-
-   ```powershell
-   npm install
-   npm run verify
-   ```
-
-2. For local development, launch OpenCode Desktop with `--plugin-hot` pointed at this workspace so
-   the Rune Desktop GUI half (`gui-experimental/`) live-reloads as files change, without packaging
-   an archive:
-
-   ```powershell
-   opencode --plugin-hot .
-   ```
-
-   Replace `.` with the absolute workspace path if you launch from another directory, and check
-   `opencode --help` for the exact flag syntax of your installed Desktop build. `--plugin-hot`
-   reloads the GUI half only: edits to server-side `prompts/*.md`, `skills/oc-*/SKILL.md`, or
-   `oc-media.json` require a server reload/restart to take effect.
-
-3. To load the plugin persistently, register it in `opencode.json` (typically
-   `%APPDATA%\opencode\opencode.json` on Windows, `~/.config/opencode/opencode.json` on
-   Linux/macOS, or `.opencode/opencode.json` for a project) and restart the Desktop app. During
-   local development on Windows, Linux, or macOS, point `plugins` at the local package directory
-   with a `file:///` URL; once the package is published, use `"oc-media"`:
+1. Register the local package in a project's `.opencode/opencode.json` (project-local) or in your
+   global V2 config (`~/.config/opencode/opencode.json`, honoring `XDG_CONFIG_HOME` when set). Use a
+   `file:///` URL with forward slashes for local checkouts, or `"oc-media"` once published:
 
    ```json
    {
-     "plugins": ["file:///absolute/path/to/oc-media/packages/oc-media"]
+     "$schema": "https://opencode.ai/config.json",
+     "plugins": ["file:///C:/path/to/oc-media/packages/oc-media"]
    }
    ```
 
@@ -125,20 +106,39 @@ Prerequisites: Node.js with npm, and OpenCode Desktop v2.6.x (the workspace targ
    }
    ```
 
-   On Windows, use forward slashes in the `file:///` URL (for example,
-   `file:///C:/path/to/oc-media/packages/oc-media`). See `mcps/README.md` for Windows
-   `opencode.json` registration examples, including optional local tool modules.
+   OpenCode V2 watches configured local plugin directories live (`dist/` and `gui-experimental/`).
+   You can verify registration with `opencode plugin list`, which lists `oc-media` as a `local`
+   plugin pointing at `packages/oc-media`.
 
-4. Open the Desktop Studio to review deliverables. After editing a server-side prompt, skill, or
-   `oc-media.json`, reload/restart the server so the updated text or configuration is picked up.
+2. **Desktop GUI approval (`OC-Media Studio` & `oc_media_preview`):** OpenCode Desktop may ask you
+   to approve or enable the `gui-experimental` part in **Settings › Extensions › Plugins** before
+   rendering the **OC-Media Studio** panel and exposing the GUI-registered `oc_media_preview` tool
+   in a session.
+
+3. **If you modify sources locally:** install workspace dependencies and run the full check suite:
+
+   ```powershell
+   npm install
+   npm run verify
+   ```
+
+   Set `OPENCODE_BIN` if your OpenCode V2 CLI is not on `PATH` or in the default Windows Rune
+   Desktop location (`%APPDATA%\rune-opencode.stable\cli\*\opencode-cli.exe`). After editing
+   server-side `prompts/*.md`, `skills/oc-*/SKILL.md`, or `oc-media.json`, reload or restart the
+   OpenCode server so updated instructions or settings take effect.
+
+   See `mcps/README.md` for Windows `opencode.json` registration examples, including optional local
+   tool modules.
 
 ## Layered `oc-media.json` configuration
 
 `oc-media.json` configures agency behavior in layers, with later layers overriding earlier ones:
 
 1. Bundled defaults defined in `packages/oc-media/src/config.ts`.
-2. User-level configuration: `%APPDATA%\opencode\oc-media.json` on Windows, otherwise
-   `~/.config/opencode/oc-media.json`.
+2. User-level configuration: `$XDG_CONFIG_HOME/opencode/oc-media.json` when `XDG_CONFIG_HOME` is
+   set, otherwise `~/.config/opencode/oc-media.json` across Windows, macOS, and Linux (on Windows,
+   `%APPDATA%\opencode\oc-media.json` is also checked as a fallback only if the primary file does
+   not exist).
 3. Workspace/project configuration: `.opencode/oc-media.json`, or `<workspace>/oc-media.json` when
    the former is absent.
 4. Plugin options passed to the plugin.

@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -15,7 +15,9 @@ const distRpcPath = join(packageRoot, "dist", "rpc.js");
 const tempDirs: string[] = [];
 
 afterEach(() => {
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
 });
 
 interface CommandResult {
@@ -23,13 +25,74 @@ interface CommandResult {
   output: string;
 }
 
-/** Runs the locally installed `opencode` binary and captures its output. */
-async function runOpencode(args: string[], timeout: number, cwd: string = packageRoot): Promise<CommandResult> {
+interface BinaryCandidate {
+  command: string;
+  shell: boolean;
+}
+
+interface ResolvedOpencodeV2 {
+  candidate: BinaryCandidate;
+  version: string;
+  major: number;
+}
+
+function parseSemver(output: string): { version: string; major: number } | undefined {
+  const match = output.match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return undefined;
+  return { version: match[0], major: Number(match[1]) };
+}
+
+function collectWindowsRuneCliCandidates(): BinaryCandidate[] {
+  const appData = process.env.APPDATA?.trim();
+  if (!appData) return [];
+  const results: Array<{ version: string; path: string }> = [];
+  for (const channelDir of ["rune-opencode.stable", "rune-opencode.dev", "rune-opencode"]) {
+    const cliRoot = join(appData, channelDir, "cli");
+    if (!existsSync(cliRoot)) continue;
+    let entries: string[];
+    try {
+      entries = readdirSync(cliRoot);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const exe = join(cliRoot, entry, "opencode-cli.exe");
+      if (existsSync(exe)) results.push({ version: entry, path: exe });
+    }
+  }
+  results.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+  return results.map((item) => ({ command: item.path, shell: false }));
+}
+
+function opencodeCandidates(): BinaryCandidate[] {
+  const candidates: BinaryCandidate[] = [];
+  const override = process.env.OPENCODE_BIN?.trim();
+  if (override) {
+    candidates.push({ command: override, shell: /\.(cmd|bat)$/i.test(override) });
+  }
+  if (process.platform === "win32") {
+    candidates.push(...collectWindowsRuneCliCandidates());
+    candidates.push({ command: "opencode.exe", shell: false });
+    candidates.push({ command: "opencode.cmd", shell: true });
+  } else {
+    candidates.push({ command: "opencode", shell: false });
+  }
+  return candidates;
+}
+
+/** Runs an `opencode` binary candidate and captures its combined output. */
+async function runOpencode(
+  candidate: BinaryCandidate,
+  args: string[],
+  timeout: number,
+  cwd: string = packageRoot,
+): Promise<CommandResult> {
   try {
-    const { stdout, stderr } = await execFileAsync("opencode", args, {
+    const { stdout, stderr } = await execFileAsync(candidate.command, args, {
       cwd,
       timeout,
       maxBuffer: 2_000_000,
+      shell: candidate.shell,
     });
     return { code: 0, output: `${stdout}\n${stderr}` };
   } catch (error) {
@@ -39,6 +102,57 @@ async function runOpencode(args: string[], timeout: number, cwd: string = packag
       output: `${failure.stdout ?? ""}\n${failure.stderr ?? ""}\n${failure.message ?? ""}`,
     };
   }
+}
+
+let cachedV2Promise: Promise<ResolvedOpencodeV2 | undefined> | undefined;
+
+async function resolveOpencodeV2(): Promise<ResolvedOpencodeV2 | undefined> {
+  if (!cachedV2Promise) {
+    cachedV2Promise = (async () => {
+      for (const candidate of opencodeCandidates()) {
+        const result = await runOpencode(candidate, ["--version"], 10_000);
+        if (result.code !== 0) continue;
+        const parsed = parseSemver(result.output);
+        if (parsed && parsed.major >= 2) {
+          return { candidate, version: parsed.version, major: parsed.major };
+        }
+      }
+      return undefined;
+    })();
+  }
+  return cachedV2Promise;
+}
+
+async function waitForListeningUrl(child: ReturnType<typeof spawn>, timeoutMs: number): Promise<string> {
+  return new Promise<string>((resolveUrl, rejectUrl) => {
+    let buffer = "";
+    const timer = setTimeout(() => {
+      rejectUrl(new Error(`Timed out waiting for opencode serve URL. Output:\n${buffer}`));
+    }, timeoutMs);
+    const onData = (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      const match = buffer.match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (match) {
+        clearTimeout(timer);
+        resolveUrl(match[0]);
+      }
+    };
+    child.stdout?.on("data", onData);
+    child.stderr?.on("data", onData);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      rejectUrl(new Error(`opencode serve exited early with code ${String(code)}. Output:\n${buffer}`));
+    });
+  });
+}
+
+async function stopChildProcess(child: ReturnType<typeof spawn>): Promise<void> {
+  if (child.exitCode !== null || child.killed) return;
+  const exited = new Promise<void>((done) => {
+    child.once("exit", () => done());
+  });
+  child.kill();
+  await Promise.race([exited, new Promise<void>((done) => setTimeout(done, 3_000))]);
 }
 
 function modelWith(variants: string[]): ModelInfoLike {
@@ -249,31 +363,104 @@ describe("compiled dist artifacts", () => {
   });
 });
 
-describe("locally installed opencode binary", () => {
-  it("reports a semantic version via opencode --version", async () => {
-    const result = await runOpencode(["--version"], 15_000);
-    expect(result.code, result.output).toBe(0);
-    expect(result.output).toMatch(/\d+\.\d+\.\d+/);
+describe("locally installed opencode V2 binary", () => {
+  it("reports a semantic version >= 2.0.0 via --version", async (ctx) => {
+    const resolved = await resolveOpencodeV2();
+    if (!resolved) {
+      ctx.skip("OpenCode V2 CLI (>= 2.0.0) not found; set OPENCODE_BIN to run host smoke tests.");
+      return;
+    }
+    expect(resolved.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(resolved.major).toBeGreaterThanOrEqual(2);
   }, 30_000);
 
-  it("passes opencode plugin check when the CLI supports it", async () => {
-    const help = await runOpencode(["plugin", "--help"], 15_000);
-    if (!/check/.test(help.output)) return;
-    // `plugin check` inspects plugins configured for a project, so point a
-    // throwaway project config at the compiled entrypoint first.
-    const projectDir = mkdtempSync(join(tmpdir(), "oc-media-check-"));
-    tempDirs.push(projectDir);
+  it("loads oc-media from a project-local V2 opencode.json on opencode serve", async (ctx) => {
+    const resolved = await resolveOpencodeV2();
+    if (!resolved) {
+      ctx.skip("OpenCode V2 CLI (>= 2.0.0) not found; set OPENCODE_BIN to run host smoke tests.");
+      return;
+    }
+    const rootDir = mkdtempSync(join(tmpdir(), "oc-media-v2-host-"));
+    tempDirs.push(rootDir);
+    const projectDir = join(rootDir, "proj");
+    const xdgConfig = join(rootDir, "xdg-config");
+    const xdgData = join(rootDir, "xdg-data");
+    const xdgState = join(rootDir, "xdg-state");
+    mkdirSync(join(projectDir, ".opencode"), { recursive: true });
+    mkdirSync(join(xdgConfig, "opencode"), { recursive: true });
+    mkdirSync(xdgData, { recursive: true });
+    mkdirSync(xdgState, { recursive: true });
     writeFileSync(
-      join(projectDir, "opencode.json"),
-      `${JSON.stringify({ plugin: [distIndexPath] }, null, 2)}\n`,
+      join(projectDir, ".opencode", "opencode.json"),
+      `${JSON.stringify(
+        {
+          $schema: "https://opencode.ai/config.json",
+          plugins: [pathToFileURL(packageRoot).href],
+        },
+        null,
+        2,
+      )}\n`,
       "utf8",
     );
-    const configured = await runOpencode(["plugin", "check"], 30_000, projectDir);
-    if (configured.code === 0) return;
-    if (/unknown command|unrecognized command|no such command|not a recognized/i.test(configured.output)) return;
-    const targeted = await runOpencode(["plugin", "check", distIndexPath], 30_000, projectDir);
-    if (/unknown command|unrecognized command|no such command|not a recognized/i.test(targeted.output)) return;
-    if (/not configured/i.test(configured.output) && /not configured/i.test(targeted.output)) return;
-    expect(targeted.code, targeted.output).toBe(0);
-  }, 90_000);
+
+    const password = "oc-media-smoke-pass";
+    const authHeader = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
+    const child = spawn(
+      resolved.candidate.command,
+      ["serve", "--hostname", "127.0.0.1", "--port", "0"],
+      {
+        cwd: projectDir,
+        shell: resolved.candidate.shell,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          OPENCODE_SERVER_PASSWORD: password,
+          XDG_CONFIG_HOME: xdgConfig,
+          XDG_DATA_HOME: xdgData,
+          XDG_STATE_HOME: xdgState,
+        },
+      },
+    );
+
+    try {
+      const baseUrl = await waitForListeningUrl(child, 15_000);
+      const headers = { Authorization: authHeader, "x-opencode-directory": projectDir };
+      let loaded = false;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const res = await fetch(`${baseUrl}/api/plugin`, { headers });
+        if (res.ok) {
+          const text = await res.text();
+          if (text.includes('"id":"oc-media"')) {
+            loaded = true;
+            break;
+          }
+        }
+        await new Promise<void>((done) => setTimeout(done, 250));
+      }
+      expect(loaded, "oc-media did not become active via project-local .opencode/opencode.json").toBe(
+        true,
+      );
+
+      const guiRes = await fetch(`${baseUrl}/api/plugin/gui?id=oc-media`, { headers });
+      expect(guiRes.ok).toBe(true);
+      const guiText = await guiRes.text();
+      expect(guiText).toContain("plugin.toml");
+
+      const agentRes = await fetch(`${baseUrl}/api/agent`, { headers });
+      expect(agentRes.ok).toBe(true);
+      const agentText = await agentRes.text();
+      expect(agentText).toContain('"creative-director"');
+
+      const rpcRes = await fetch(`${baseUrl}/api/rpc/oc-media/getState`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({ input: { sessionID: "ses_host_smoke" } }),
+      });
+      expect(rpcRes.ok).toBe(true);
+      const rpcBody = (await rpcRes.json()) as { output?: { directorId?: string } };
+      expect(rpcBody.output?.directorId).toBe("creative-director");
+    } finally {
+      await stopChildProcess(child);
+    }
+  }, 60_000);
 });

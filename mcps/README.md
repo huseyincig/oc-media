@@ -44,9 +44,10 @@ See `mcps/_template/README.md` for the template's checklist.
 
 ## Windows `opencode.json` registration examples
 
-On Windows, user configuration typically lives at `%APPDATA%\opencode\opencode.json`, with
-project-level overrides in `.opencode/opencode.json` inside the workspace. Register MCP servers
-under the `mcp` object; OpenCode prefixes tool names with `<server>_<tool>`.
+On Windows (OpenCode V2), user configuration lives at `~/.config/opencode/opencode.json` (or
+`opencode.jsonc`, honoring `XDG_CONFIG_HOME` when set), with project-level overrides in
+`.opencode/opencode.json` inside the workspace. Register MCP servers under the `mcp` object;
+OpenCode prefixes tool names with `<server>_<tool>`.
 
 The snippets below are illustrative templates. Replace each command, script path, and argument with
 the actual installed executable or package for your machine, and confirm the exact MCP server
