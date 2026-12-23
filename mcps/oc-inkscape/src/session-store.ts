@@ -346,10 +346,11 @@ export class SessionStore {
     const { absolutePath, relativePath } = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, chosenTarget, { overwrite: true });
     const content = readFileSync(session.workingPath, "utf8");
     atomicWriteFileSync(absolutePath, content);
-    session.savedPath = relativePath.split(path.sep).join("/");
+    const normalizedRelativePath = relativePath.split(path.sep).join("/");
+    session.savedPath = normalizedRelativePath;
     session.updatedAt = this.now().toISOString();
     this.persistSession(session);
-    return { path: absolutePath, relativePath, sizeBytes: Buffer.byteLength(content, "utf8"), session };
+    return { path: absolutePath, relativePath: normalizedRelativePath, sizeBytes: Buffer.byteLength(content, "utf8"), session };
   }
 }
 /** Alias for consumers that prefer the explicit document-session name. */

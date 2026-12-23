@@ -173,7 +173,7 @@ export function createEditTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
       const docId = reqString(args, "docId"), op = reqString(args, "op") as PathOpKind;
       if (!PATH_OPS.includes(op)) throw new Error(`Unsupported path operation: ${op}`);
       const binary = await runtime.resolveBinary();
-      if (!binary) throw new Error("Inkscape binary not found. Run inkscape_status to probe the host.");
+      if (!binary) throw new Error("Inkscape binary not found. Run inkscape_status for platform install guidance and ask the user for approval before installing Inkscape.");
       const targets = stringArray(args, "targetIds") ?? (argString(args, "targetId") ? [argString(args, "targetId") as string] : []);
       const session = runtime.store.writeWorkingCopy(docId, runtime.store.readWorkingCopy(docId), { label: argString(args, "label") ?? `doc_path_ops:${op}` });
       const snapshotId = session.snapshots[session.snapshots.length - 1]?.id ?? null;

@@ -45,6 +45,13 @@ Treat each stage as a gate. Do not skip visual review or rely on a command's exi
 2. Call `inkscape_status { includeFonts: true }` (optionally with `fontQuery`, `glyphSet`, `checkText`)
    to confirm the Inkscape binary and version, available font families, and any host limitations.
    Record the real version (Windows 1.4.x and 1.5+ differ in CLI behavior).
+   - **If `installed` is `false`:** Proactively inform the user that Inkscape is not installed on
+     this machine, explain which pure-SVG tools still work (`doc_create`, `doc_edit_batch`,
+     `doc_write_svg`, `doc_inspect` DOM/font checks, `doc_save`) versus which require Inkscape
+     (`doc_render_preview`, `doc_export`, `doc_path_ops`, live geometry, `doc_open_in_inkscape`),
+     and **offer to install Inkscape using `installGuidance.recommendedCommand` only after explicit
+     user approval** (never install silently) or provide `installGuidance.downloadUrl`. Once
+     installed, call `inkscape_status { refresh: true }` before continuing.
 3. Call `doc_create` with the exact preset or explicit `width`/`height` and `viewBox`, or `doc_open`
    on a **copy** of an existing master. Never mutate an original client file in place.
 4. Preflight fonts before setting type: verify the exact family is installed and that its `cmap`

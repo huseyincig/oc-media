@@ -198,7 +198,7 @@ export function createExportTools(runtime) {
                 throw new Error("Specify either `region` or `objectId`, not both.");
             const binary = await runtime.resolveBinary();
             if (!binary)
-                throw new Error("Inkscape binary not found. Run inkscape_status to probe the host.");
+                throw new Error("Inkscape binary not found. Run inkscape_status for platform install guidance and ask the user for approval before installing Inkscape.");
             assertNotAborted(context?.signal);
             const grid = argBool(args, "grid") === true, safeRaw = args.safeZone, safeZone = typeof safeRaw === "string" || typeof safeRaw === "boolean" ? safeRaw : false;
             const preset = argString(args, "preset") ?? inferPreset(metrics.width, metrics.height), tempFiles = [];
@@ -267,7 +267,7 @@ export function createExportTools(runtime) {
         async handler(args, context) {
             const docId = reqString(args, "docId"), session = runtime.store.getSession(docId), binary = await runtime.resolveBinary();
             if (!binary)
-                throw new Error("Inkscape binary not found. Run inkscape_status to probe the host.");
+                throw new Error("Inkscape binary not found. Run inkscape_status for platform install guidance and ask the user for approval before installing Inkscape.");
             const profileArg = argString(args, "profile"), formatArg = argString(args, "format"), rawTarget = argString(args, "outputPath") ?? argString(args, "path");
             const outputDir = argString(args, "outputDir"), filenameArg = argString(args, "filename"), overwrite = argBool(args, "overwrite") === true;
             if (formatArg && !EXPORT_FORMATS.includes(formatArg))

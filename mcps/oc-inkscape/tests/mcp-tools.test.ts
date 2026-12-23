@@ -11,6 +11,7 @@ import {
   createOcInkscapeServer, detectInkscape, LATIN_EXT_REQUIRED_CHARS, PNG_SIGNATURE,
   type InkscapeCommandInvocation, type InkscapeInfo, type McpServer, type TextContent, type ToolResult,
 } from "../src/index";
+import { buildInkscapeInstallGuidance } from "../src/tools-doc";
 
 const tempDirs: string[] = [];
 function makeTempDir(): string {
@@ -392,5 +393,36 @@ describe("oc-inkscape MCP tools", () => {
     const { server } = createOcInkscapeServer({ workspaceRoot, binary });
     const status = data(await callTool(server, "inkscape_status"));
     expect(status).toMatchObject({ installed: true, version: binary.version, cliPath: binary.cliPath });
+    expect(status.installGuidance).toBeUndefined();
+  });
+
+  it("returns actionable installGuidance when Inkscape is missing while keeping SVG tools usable", async () => {
+    const workspaceRoot = makeTempDir();
+    const { server } = createOcInkscapeServer({ workspaceRoot, detect: async () => null });
+    const status = data(await callTool(server, "inkscape_status"));
+    expect(status).toMatchObject({
+      installed: false,
+      available: false,
+      binary: null,
+      installGuidance: {
+        required: true,
+        requiresUserApproval: true,
+        downloadUrl: "https://inkscape.org/release/",
+      },
+    });
+    expect(typeof status.installGuidance.recommendedCommand).toBe("string");
+    expect(status.installGuidance.availableWithoutInkscape).toContain("doc_create");
+    expect(status.installGuidance.requiresInkscape).toContain("doc_render_preview");
+    expect(buildInkscapeInstallGuidance("win32")).toMatchObject({
+      platform: "win32",
+      recommendedCommand: "winget install --id Inkscape.Inkscape -e",
+      requiresUserApproval: true,
+    });
+    const created = data(await callTool(server, "doc_create", { preset: "ig_square_1x1" }));
+    const saved = data(await callTool(server, "doc_save", { docId: created.docId, path: "exports/no-inkscape.svg" }));
+    expect(saved).toMatchObject({ ok: true, relativePath: "exports/no-inkscape.svg" });
+    const renderErr = await callTool(server, "doc_render_preview", { docId: created.docId });
+    expect(renderErr.isError).toBe(true);
+    expect(textOf(renderErr)).toMatch(/inkscape_status.*approval/i);
   });
 });

@@ -216,7 +216,7 @@ export function createEditTools(runtime) {
                 throw new Error(`Unsupported path operation: ${op}`);
             const binary = await runtime.resolveBinary();
             if (!binary)
-                throw new Error("Inkscape binary not found. Run inkscape_status to probe the host.");
+                throw new Error("Inkscape binary not found. Run inkscape_status for platform install guidance and ask the user for approval before installing Inkscape.");
             const targets = stringArray(args, "targetIds") ?? (argString(args, "targetId") ? [argString(args, "targetId")] : []);
             const session = runtime.store.writeWorkingCopy(docId, runtime.store.readWorkingCopy(docId), { label: argString(args, "label") ?? `doc_path_ops:${op}` });
             const snapshotId = session.snapshots[session.snapshots.length - 1]?.id ?? null;

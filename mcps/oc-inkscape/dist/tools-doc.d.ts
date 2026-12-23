@@ -1,4 +1,4 @@
-import type { InkscapeInfo, ToolDefinition } from "./types.js";
+import type { InkscapeInfo, JsonObject, ToolDefinition } from "./types.js";
 import type { InkscapeRunOptions, LaunchGuiResult } from "./inkscape-runner.js";
 import { type SessionStore } from "./session-store.js";
 export type LaunchGuiOutcome = LaunchGuiResult | {
@@ -18,6 +18,7 @@ export interface OcInkscapeRuntime {
     fontDirs?: string[];
     logger?: (message: string) => void;
 }
+export declare function buildInkscapeInstallGuidance(platform?: NodeJS.Platform): JsonObject;
 /** Build the seven document tools bound to one runtime. */
 export declare function createDocTools(runtime: OcInkscapeRuntime): ToolDefinition[];
 //# sourceMappingURL=tools-doc.d.ts.map

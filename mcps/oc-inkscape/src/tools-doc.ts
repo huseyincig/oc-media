@@ -29,6 +29,36 @@ export interface OcInkscapeRuntime {
 const GLYPH_SET_NAMES: NamedGlyphSet[] = ["german", "turkish", "latin_ext"];
 const PRESETS = ["ig_post_4x5", "ig_square_1x1", "ig_story_9x16", "facebook_feed_ad", "fb_ad", "youtube_thumb", "logo_1024", "a4_portrait", "a4_landscape", "a4_print", "hd_16x9", "custom"];
 const MAX_OPEN_SVG_BYTES = 10 * 1024 * 1024;
+const INKSCAPE_DOWNLOAD_URL = "https://inkscape.org/release/";
+const CAPABILITIES_WITHOUT_INKSCAPE = [
+  "doc_create", "doc_open", "doc_edit_batch", "doc_write_svg", "doc_align_distribute",
+  "doc_lpe", "doc_save", "doc_history", "doc_inspect (DOM + cmap font audit)",
+];
+const CAPABILITIES_REQUIRING_INKSCAPE = [
+  "doc_render_preview", "doc_export", "doc_path_ops",
+  "doc_inspect (includeGeometry: true)", "doc_open_in_inkscape",
+];
+export function buildInkscapeInstallGuidance(platform: NodeJS.Platform = process.platform): JsonObject {
+  const recommendedCommand =
+    platform === "win32" ? "winget install --id Inkscape.Inkscape -e"
+      : platform === "darwin" ? "brew install --cask inkscape"
+        : "sudo apt install -y inkscape";
+  const alternativeCommands =
+    platform === "win32" ? ["choco install inkscape -y", "scoop install extras/inkscape"]
+      : platform === "darwin" ? []
+        : ["flatpak install flathub org.inkscape.Inkscape", "sudo dnf install -y inkscape"];
+  return {
+    required: true,
+    requiresUserApproval: true,
+    platform,
+    recommendedCommand,
+    alternativeCommands,
+    downloadUrl: INKSCAPE_DOWNLOAD_URL,
+    availableWithoutInkscape: [...CAPABILITIES_WITHOUT_INKSCAPE],
+    requiresInkscape: [...CAPABILITIES_REQUIRING_INKSCAPE],
+    nextStep: `Inform the user that Inkscape is not installed on this machine and offer to install it with "${recommendedCommand}" after explicit user approval (never install silently), or share ${INKSCAPE_DOWNLOAD_URL}. After installation, call inkscape_status with { refresh: true }.`,
+  };
+}
 function argString(args: JsonObject, key: string): string | undefined { return typeof args[key] === "string" ? args[key] as string : undefined; }
 function reqString(args: JsonObject, key: string): string {
   const value = argString(args, key);
@@ -88,8 +118,10 @@ export function createDocTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
       const info = await runtime.resolveBinary(argBool(args, "refresh") === true), glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
       const query = (argString(args, "fontQuery") ?? "").trim().toLowerCase();
       const wantFonts = argBool(args, "includeFonts") === true || query.length > 0 || glyphSet !== undefined || checkText !== undefined;
-      const payload: JsonObject = { installed: info !== null, available: info !== null, binary: info, platform: info?.platform ?? process.platform };
+      const platform = info?.platform ?? process.platform;
+      const payload: JsonObject = { installed: info !== null, available: info !== null, binary: info, platform };
       if (info) Object.assign(payload, { cliPath: info.cliPath, guiPath: info.guiPath, version: info.version, versionParts: info.versionParts, source: info.source, actions: info.actions, actionListSupported: info.actionListSupported, rawVersion: info.rawVersion });
+      else payload.installGuidance = buildInkscapeInstallGuidance(platform);
       if (wantFonts) {
         const all = discoverSystemFonts(runtime.fontDirs ?? []), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : ""), wantsCheck = checkText !== undefined || glyphSet !== undefined;
         const matched = query ? all.filter((font) => [font.family, font.subfamily, font.fullName, font.postScriptName, font.fileName, font.path].some((value) => typeof value === "string" && value.toLowerCase().includes(query))) : all;
@@ -286,7 +318,7 @@ export function createDocTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
       } else if (explicitPath) filePath = resolveWorkspacePath(runtime.workspaceRoot, explicitPath).absolutePath;
       if (!existsSync(filePath)) throw new Error(`SVG file not found: ${filePath}`);
       const binary = await runtime.resolveBinary();
-      if (!binary) throw new Error("Inkscape binary not found. Run inkscape_status to probe the host.");
+      if (!binary) throw new Error("Inkscape binary not found. Run inkscape_status for platform install guidance and ask the user for approval before installing Inkscape.");
       let launched: LaunchGuiOutcome;
       try { launched = await runtime.launchGui(binary, filePath); }
       catch (error) { throw new Error(`Failed to launch Inkscape GUI: ${errorMessage(error)}`); }

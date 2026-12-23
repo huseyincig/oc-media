@@ -55,8 +55,9 @@ See `mcps/_template/README.md` for the template's checklist.
 
 On Windows (OpenCode V2), user configuration lives at `~/.config/opencode/opencode.json` (or
 `opencode.jsonc`, honoring `XDG_CONFIG_HOME` when set), with project-level overrides in
-`.opencode/opencode.json` inside the workspace. Register MCP servers under the `mcp` object;
-OpenCode prefixes tool names with `<server>_<tool>`.
+`.opencode/opencode.json` inside the workspace. Register MCP servers under `mcp.servers` (OpenCode
+V2 does not place server names directly under `mcp`, and servers are enabled by default unless
+`"disabled": true` is set); OpenCode prefixes tool names with `<server>_<tool>`.
 
 The snippets below are illustrative templates. Replace each command, script path, and argument with
 the actual installed executable or package for your machine, and confirm the exact MCP server
@@ -65,45 +66,48 @@ package name from its documentation before use.
 ```json
 {
   "mcp": {
-    "krita": {
-      "type": "local",
-      "command": ["npx", "-y", "<krita-mcp-server>"],
-      "enabled": true
-    },
-    "gimp": {
-      "type": "local",
-      "command": ["npx", "-y", "<gimp-mcp-server>"],
-      "enabled": true
-    },
-    "inkscape": {
-      "type": "local",
-      "command": ["npx", "-y", "<inkscape-mcp-server>"],
-      "enabled": true
-    },
-    "hyperframes": {
-      "type": "local",
-      "command": ["npx", "-y", "<hyperframes-mcp-server>"],
-      "enabled": true
-    },
-    "ffmpeg": {
-      "type": "local",
-      "command": ["npx", "-y", "<ffmpeg-mcp-server>"],
-      "enabled": true
+    "servers": {
+      "oc-inkscape": {
+        "type": "local",
+        "command": ["node", "C:/path/to/oc-media/mcps/oc-inkscape/dist/index.js"]
+      },
+      "krita": {
+        "type": "local",
+        "command": ["npx", "-y", "<krita-mcp-server>"]
+      },
+      "gimp": {
+        "type": "local",
+        "command": ["npx", "-y", "<gimp-mcp-server>"]
+      },
+      "hyperframes": {
+        "type": "local",
+        "command": ["npx", "-y", "<hyperframes-mcp-server>"]
+      },
+      "ffmpeg": {
+        "type": "local",
+        "command": ["npx", "-y", "<ffmpeg-mcp-server>"]
+      }
     }
-  }
+  },
+  "skills": ["C:/path/to/oc-media/mcps/oc-inkscape/skills"]
 }
 ```
 
-If a module ships its own local server in `mcps/<module>/src/`, point the command at that entry
-instead, for example:
+OpenCode V2 defaults `"protocol"` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
+`initialize`). You can optionally add `"protocol": "legacy"` for classic MCP servers to skip the
+initial discovery probe, or register servers with `opencode mcp add <name> -- <command...>`.
+
+If a module ships its own prebuilt local server in `mcps/<module>/dist/`, point the command at that
+entry instead, for example:
 
 ```json
 {
   "mcp": {
-    "ffmpeg": {
-      "type": "local",
-      "command": ["node", "C:\\path\\to\\oc-media\\mcps\\ffmpeg\\src\\index.js"],
-      "enabled": true
+    "servers": {
+      "ffmpeg": {
+        "type": "local",
+        "command": ["node", "C:/path/to/oc-media/mcps/ffmpeg/dist/index.js"]
+      }
     }
   }
 }

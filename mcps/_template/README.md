@@ -24,7 +24,7 @@ A real module typically adds `package.json` and a `src/` MCP server entry.
 4. Replace `skills/example-tool/` with a directory named for your tool and write a focused
    `SKILL.md` with `name` and `description` frontmatter, prerequisites, workflow, and error guidance.
 5. Describe the tool's capabilities, limits, and security considerations in the module `README.md`.
-6. Register the server in Windows `opencode.json` under `mcp` (see `../README.md` for examples).
+6. Register the server in Windows `opencode.json` under `mcp.servers` (see `../README.md` for V2 examples).
 7. Reload OpenCode Desktop, confirm the `<server>_<tool>` entries are available, and run a small
    end-to-end check against a non-destructive operation.
 

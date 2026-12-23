@@ -28,25 +28,35 @@ The module does not install Inkscape or bundle fonts. It operates only on files 
    npm run build --workspace=oc-inkscape
    ```
 
-3. Register **both** the MCP server and the skill directory in
-   `~/.config/opencode/opencode.json` (user level) or `.opencode/opencode.json` (project level).
-   Replace `C:/.../oc-media` with your actual checkout path, using forward slashes:
+3. Register **both** the MCP server (under OpenCode V2's `mcp.servers` map — **not** directly
+   under `mcp`, and using optional `"disabled": true` rather than V1 `"enabled"`) and the skill
+   directory in `~/.config/opencode/opencode.json` (user level) or `.opencode/opencode.json`
+   (project level). Replace `C:/.../oc-media` with your actual checkout path, using forward slashes:
 
    ```json
    {
      "mcp": {
-       "oc-inkscape": {
-         "type": "local",
-         "command": ["node", "C:/.../oc-media/mcps/oc-inkscape/dist/index.js"],
-         "enabled": true
+       "servers": {
+         "oc-inkscape": {
+           "type": "local",
+           "command": ["node", "C:/.../oc-media/mcps/oc-inkscape/dist/index.js"]
+         }
        }
      },
      "skills": ["C:/.../oc-media/mcps/oc-inkscape/skills"]
    }
    ```
 
-   If the package is installed from npm instead of a local checkout, point `command` at the
-   installed `oc-inkscape` binary (for example `["npx", "-y", "oc-inkscape"]`) and keep the
+   You can also register the server via the V2 CLI:
+
+   ```powershell
+   opencode mcp add oc-inkscape -- node C:/.../oc-media/mcps/oc-inkscape/dist/index.js
+   ```
+
+   OpenCode V2 defaults `protocol` to `"auto"` (probes `2026-07-28` and automatically falls back to
+   standard MCP `initialize`), which connects cleanly with `oc-inkscape`. You may optionally add
+   `"protocol": "legacy"` to skip the initial discovery probe. If the package is installed from npm
+   instead of a local checkout, point `command` at `["npx", "-y", "oc-inkscape"]` and keep the
    `skills` path pointing at your local skill directory.
 
 4. Reload OpenCode Desktop and confirm the 14 tools appear as `oc-inkscape_<tool>` in a session.
@@ -61,10 +71,11 @@ registration:
 ```json
 {
   "mcp": {
-    "oc-inkscape": {
-      "type": "local",
-      "command": ["node", "/absolute/path/to/oc-media/mcps/oc-inkscape/dist/index.js"],
-      "enabled": true
+    "servers": {
+      "oc-inkscape": {
+        "type": "local",
+        "command": ["node", "/absolute/path/to/oc-media/mcps/oc-inkscape/dist/index.js"]
+      }
     }
   },
   "skills": ["/absolute/path/to/oc-media/mcps/oc-inkscape/skills"]
