@@ -81,7 +81,7 @@ function createMediaActions(deps) {
    */
   async function requestOpen(request) {
     var requestedSid = String(request.sessionId || state.sessionId || "");
-    ensureSession(requestedSid);
+    ensureSession(requestedSid, request.directory, request.serverId);
     var sid = state.sessionId || requestedSid;
     var path = String(request.path || "");
     var mode = String(request.mode || "studio");

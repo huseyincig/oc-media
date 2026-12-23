@@ -227,21 +227,69 @@ function unwrapResponse(response) {
 }
 
 /**
+ * Resolve `{ directory, server }` options for `Server.RpcAsync` from the
+ * active session so project-local plugins route to the session's workspace
+ * instead of the server's default location.
+ * @param {(name: string) => any} svc
+ * @param {any} state
+ * @param {string} [sessionID]
+ * @returns {{ directory?: string; server?: string } | undefined}
+ */
+function resolveRpcOptions(svc, state, sessionID) {
+  var sid = String(sessionID || (state && state.sessionId) || "").trim();
+  var session = null;
+  try {
+    var sessions = svc("Sessions");
+    if (sessions) {
+      if (sid && typeof sessions.Get === "function") session = sessions.Get(sid);
+      if (!session && typeof sessions.Routed === "function") session = sessions.Routed();
+    }
+  } catch (ignored) { /* fall back to cached session metadata */ }
+
+  var directory = String(
+    (session && session.directory) || (state && state.sessionDirectory) || ""
+  ).trim();
+  var server = String(
+    (session && session.serverId) || (state && state.sessionServer) || ""
+  ).trim();
+  if (!server) {
+    try {
+      var servers = svc("Servers");
+      if (servers && typeof servers.Current === "function") {
+        server = String(servers.Current() || "").trim();
+      }
+    } catch (ignored) { /* default server */ }
+  }
+
+  /** @type {{ directory?: string; server?: string }} */
+  var options = {};
+  if (directory) options.directory = directory;
+  if (server) options.server = server;
+  return options.directory || options.server ? options : undefined;
+}
+
+/**
  * Typed wrappers over the shared server RPC contract:
  *   getState({ sessionID })      setEffort({ sessionID, mode })
  *   listAssets({ sessionID?, kind?, limit? })
  *   requestPreview({ sessionID, path, mode, compareWith? })
  * @param {any} server ServerService from ctx.GetService("Server")
+ * @param {(sessionID?: string) => { directory?: string; server?: string } | undefined} [getOptions]
  * @returns {any}
  */
-function createRpc(server) {
+function createRpc(server, getOptions) {
   /**
    * @param {string} method
    * @param {any} input
+   * @param {string} [sessionID]
    * @returns {Promise<any>}
    */
-  function call(method, input) {
-    return server.RpcAsync(RPC_ID, method, input).then(unwrapResponse);
+  function call(method, input, sessionID) {
+    var options = typeof getOptions === "function" ? getOptions(sessionID) : undefined;
+    var req = options && (options.directory || options.server)
+      ? server.RpcAsync(RPC_ID, method, input, options)
+      : server.RpcAsync(RPC_ID, method, input);
+    return req.then(unwrapResponse);
   }
   return {
     /**
@@ -249,7 +297,7 @@ function createRpc(server) {
      * @returns {Promise<any>}
      */
     getState: function (sessionID) {
-      return call("getState", { sessionID: sessionID });
+      return call("getState", { sessionID: sessionID }, sessionID);
     },
     /**
      * @param {string} sessionID
@@ -257,21 +305,23 @@ function createRpc(server) {
      * @returns {Promise<any>}
      */
     setEffort: function (sessionID, mode) {
-      return call("setEffort", { sessionID: sessionID, mode: mode });
+      return call("setEffort", { sessionID: sessionID, mode: mode }, sessionID);
     },
     /**
      * @param {any} input
      * @returns {Promise<any>}
      */
     listAssets: function (input) {
-      return call("listAssets", input || {});
+      var payload = input || {};
+      return call("listAssets", payload, payload.sessionID);
     },
     /**
      * @param {any} input
      * @returns {Promise<any>}
      */
     requestPreview: function (input) {
-      return call("requestPreview", input);
+      var payload = input || {};
+      return call("requestPreview", payload, payload.sessionID);
     }
   };
 }
@@ -284,6 +334,8 @@ function createRpc(server) {
 function createInitialState() {
   return {
     sessionId: "",
+    sessionDirectory: "",
+    sessionServer: "",
     effortMode: "auto",
     appliedModel: "",
     directorId: "",
@@ -378,6 +430,7 @@ module.exports = {
   assetLabelOf: assetLabelOf,
   errorText: errorText,
   unwrapResponse: unwrapResponse,
+  resolveRpcOptions: resolveRpcOptions,
   createRpc: createRpc,
   createInitialState: createInitialState,
   normalizeWorkers: normalizeWorkers,

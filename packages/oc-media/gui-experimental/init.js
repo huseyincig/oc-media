@@ -14,32 +14,47 @@ module.exports = plugin.defineWindow(function (ctx) {
   var host = studioHost.createHost(ctx);
   var state = host.state;
 
+  /** @returns {any} routed session summary, or null on a draft/home route */
+  function routedSession() {
+    try {
+      return host.svc("Sessions").Routed() || null;
+    } catch (ignored) {
+      return null;
+    }
+  }
+
   /** @returns {string} routed session id, or "" on a draft/home route */
   function routedSessionId() {
-    try {
-      var routed = host.svc("Sessions").Routed();
-      return routed && routed.id ? String(routed.id) : "";
-    } catch (ignored) {
-      return "";
-    }
+    var routed = routedSession();
+    return routed && routed.id ? String(routed.id) : "";
   }
 
   /** Refresh server state for the routed session, off the UI thread. */
   function refreshRouted() {
-    var sessionId = routedSessionId();
+    var routed = routedSession();
+    var sessionId = routed && routed.id ? String(routed.id) : "";
     if (!sessionId) return;
+    var directory = routed && routed.directory ? String(routed.directory) : "";
+    var serverId = routed && routed.serverId ? String(routed.serverId) : "";
     task.spawn(function () {
-      return host.refresh(sessionId);
+      return host.refresh(sessionId, directory, serverId);
     });
   }
 
-  /** Open the Studio panel in the routed session. @param {string} [sessionId] */
-  function openStudio(sessionId) {
-    var id = sessionId || routedSessionId();
+  /**
+   * Open the Studio panel in the routed session.
+   * @param {string} [sessionId]
+   * @param {string} [directory]
+   */
+  function openStudio(sessionId, directory) {
+    var routed = routedSession();
+    var id = sessionId || (routed && routed.id ? String(routed.id) : "");
+    var dir = directory || (routed && routed.directory ? String(routed.directory) : "");
+    var srv = routed && routed.serverId ? String(routed.serverId) : "";
     if (id) {
-      host.ensureSession(id);
+      host.ensureSession(id, dir, srv);
       task.spawn(function () {
-        return host.refresh(id);
+        return host.refresh(id, dir, srv);
       });
     }
     try {
@@ -89,11 +104,17 @@ module.exports = plugin.defineWindow(function (ctx) {
       return studioPanel.renderStudioPanel(view, host, props);
     },
     onFocus: function (props) {
-      var sessionId = props && props.sessionId ? String(props.sessionId) : routedSessionId();
+      var routed = routedSession();
+      var sessionId =
+        props && props.sessionId ? String(props.sessionId) : routedSessionId();
+      var directory =
+        (props && props.directory ? String(props.directory) : "") ||
+        (routed && routed.directory ? String(routed.directory) : "");
+      var serverId = routed && routed.serverId ? String(routed.serverId) : "";
       if (sessionId) {
-        host.ensureSession(sessionId);
+        host.ensureSession(sessionId, directory, serverId);
         task.spawn(function () {
-          return host.refresh(sessionId);
+          return host.refresh(sessionId, directory, serverId);
         });
       }
     }
@@ -320,8 +341,10 @@ module.exports = plugin.defineWindow(function (ctx) {
       var mode = input.mode === "compare" || input.mode === "browser" ? String(input.mode) : "studio";
       var sessionId =
         (context && (context.targetSessionId || context.sessionId)) || routedSessionId();
+      var directory = context && context.directory ? String(context.directory) : undefined;
       var result = await host.requestOpen({
         sessionId: sessionId,
+        directory: directory,
         path: path,
         mode: mode,
         compareWith: input.compareWith ? String(input.compareWith) : undefined
@@ -344,10 +367,12 @@ module.exports = plugin.defineWindow(function (ctx) {
   // Session switch: drop per-session media handles, then reload state.
   host.svc("Sessions").RoutedChanged.Connect(function (/** @type {any} */ session) {
     var sessionId = session && session.id ? String(session.id) : "";
+    var directory = session && session.directory ? String(session.directory) : "";
+    var serverId = session && session.serverId ? String(session.serverId) : "";
     if (sessionId) {
-      host.ensureSession(sessionId);
+      host.ensureSession(sessionId, directory, serverId);
       task.spawn(function () {
-        return host.refresh(sessionId);
+        return host.refresh(sessionId, directory, serverId);
       });
     } else {
       host.cleanupMedia();

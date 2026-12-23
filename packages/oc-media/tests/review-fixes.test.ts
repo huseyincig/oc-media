@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Plugin } from "@opencode/plugin";
 import { createDefaultConfig } from "../src/config.js";
@@ -392,6 +394,63 @@ describe("plugin setup workspace and preview handling", () => {
       expect(fresh.effortMode).toBe("auto");
     } finally {
       if (typeof cleanup === "function") await cleanup();
+    }
+  });
+
+  it("scopes Desktop GUI Server.RpcAsync calls to the active session directory and server", async () => {
+    const helperPath = join(dirname(fileURLToPath(import.meta.url)), "..", "gui-experimental", "rpc-helpers.js");
+    const sandbox = { module: { exports: {} as Record<string, unknown> }, exports: {} as Record<string, unknown> };
+    runInNewContext(readFileSync(helperPath, "utf8"), sandbox, { filename: helperPath });
+    const rpcHelpers = sandbox.module.exports as {
+      createInitialState: () => Record<string, unknown>;
+      resolveRpcOptions: (
+        svc: (name: string) => unknown,
+        state: Record<string, unknown>,
+        sessionID?: string,
+      ) => { directory?: string; server?: string } | undefined;
+      createRpc: (
+        server: { RpcAsync: (...args: unknown[]) => Promise<unknown> },
+        getOptions?: (sid?: string) => { directory?: string; server?: string } | undefined,
+      ) => {
+        getState: (sid: string) => Promise<unknown>;
+        setEffort: (sid: string, mode: string) => Promise<unknown>;
+        listAssets: (input: Record<string, unknown>) => Promise<unknown>;
+        requestPreview: (input: Record<string, unknown>) => Promise<unknown>;
+      };
+    };
+
+    const calls: unknown[][] = [];
+    const server = {
+      RpcAsync: async (...args: unknown[]) => {
+        calls.push(args);
+        return { ok: true, json: { output: { ok: true } } };
+      },
+    };
+    const state = rpcHelpers.createInitialState();
+    const svc = (name: string) => {
+      if (name === "Sessions") {
+        return {
+          Get: (id: string) =>
+            id === "ses-win"
+              ? { id, directory: "C:\\Projects\\oc-media-test", serverId: "local" }
+              : null,
+          Routed: () => null,
+        };
+      }
+      return null;
+    };
+    const rpc = rpcHelpers.createRpc(server, (sid) =>
+      rpcHelpers.resolveRpcOptions(svc, state, sid),
+    );
+    await rpc.getState("ses-win");
+    await rpc.setEffort("ses-win", "deep");
+    await rpc.listAssets({ sessionID: "ses-win", limit: 10 });
+    await rpc.requestPreview({ sessionID: "ses-win", path: "assets/a.png", mode: "studio" });
+
+    expect(calls).toHaveLength(4);
+    for (const call of calls) {
+      expect(call[0]).toBe("oc-media");
+      expect(call[3]).toEqual({ directory: "C:\\Projects\\oc-media-test", server: "local" });
     }
   });
 });

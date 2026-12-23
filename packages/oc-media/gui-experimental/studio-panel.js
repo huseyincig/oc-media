@@ -34,6 +34,7 @@ function renderStudioPanel(view, host, props) {
   host.changed.Version();
 
   var sessionId = props && props.sessionId ? String(props.sessionId) : "";
+  var directory = props && props.directory ? String(props.directory) : "";
 
   if (!sessionId) {
     return ui.col({ key: "studio-no-session", gap: 8, pad: 12 }, [
@@ -72,7 +73,7 @@ function renderStudioPanel(view, host, props) {
         size: "small",
         variant: "ghost",
         onPress: async function () {
-          await host.refresh(sessionId);
+          await host.refresh(sessionId, directory);
         }
       })
     ]));
@@ -107,7 +108,7 @@ function renderStudioPanel(view, host, props) {
         variant: "ghost",
         loading: Boolean(state.loading),
         onPress: async function () {
-          await host.refresh(sessionId);
+          await host.refresh(sessionId, directory);
         }
       })
     ]),

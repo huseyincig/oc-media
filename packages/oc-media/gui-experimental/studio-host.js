@@ -21,7 +21,9 @@ var errorText = helpers.errorText;
 function createHost(ctx) {
   var changed = ctx.CreateSignal();
   var state = helpers.createInitialState();
-  var rpc = helpers.createRpc(ctx.GetService("Server"));
+  var rpc = helpers.createRpc(ctx.GetService("Server"), function (sid) {
+    return helpers.resolveRpcOptions(svc, state, sid);
+  });
   var editors = {
     search: ctx.CreateEditor(""),
     path: ctx.CreateEditor(""),
@@ -103,12 +105,16 @@ function createHost(ctx) {
    * Switching sessions drops per-session media handles so a video from the
    * previous session never plays into the new one.
    * @param {string} sessionId
+   * @param {string} [directory]
+   * @param {string} [serverId]
    */
-  function ensureSession(sessionId) {
+  function ensureSession(sessionId, directory, serverId) {
     var next = String(sessionId || "");
     if (next && next !== state.sessionId) {
       cleanupMedia();
       state.sessionId = next;
+      state.sessionDirectory = "";
+      state.sessionServer = "";
       state.loading = false;
       state.assetsLoading = false;
       state.previewPath = "";
@@ -119,6 +125,8 @@ function createHost(ctx) {
       editors.compareB.SetText("");
       state.error = "";
     }
+    if (directory) state.sessionDirectory = String(directory);
+    if (serverId) state.sessionServer = String(serverId);
   }
 
   /**
@@ -213,10 +221,12 @@ function createHost(ctx) {
    * Load getState + assets for a session. Safe to call repeatedly; calls
    * made while a refresh is in flight coalesce into a follow-up pass.
    * @param {string} sessionId
+   * @param {string} [directory]
+   * @param {string} [serverId]
    * @returns {Promise<void>}
    */
-  function refresh(sessionId) {
-    ensureSession(sessionId);
+  function refresh(sessionId, directory, serverId) {
+    ensureSession(sessionId, directory, serverId);
     if (!state.sessionId) return Promise.resolve();
     refreshQueued = true;
     if (!refreshRunning) {
