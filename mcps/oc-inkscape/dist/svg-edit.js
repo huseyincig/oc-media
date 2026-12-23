@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { assertSafeAttribute, cloneSvgNode, collectAllIds, createElement, createTextNode, ensureDefs, findById, formatStyle, generateUniqueId, getCanvasMetrics, getEffectiveStyle, insertChild, parseStyle, parseSvg, pruneUnusedDefs, removeNode, serializeSvg, setNodeAttrs, setStyleProp, walkNodes, } from "./svg-xml.js";
 import { applyFilterToNode, applyMarkerToNode, createCircle, createClipPath, createEllipse, createFilter, createGradient, createLine, createMarker, createMask, createPath, createPattern, createPolygon, createPolyline, createRect, createSpiral, createStar, createText, createTextOnPath, createUseNode, formatNumber as fmt, formatTransform, resolveCanvasPreset, } from "./svg-builders.js";
+import { estimateContentBounds } from "./svg-align.js";
 export { applyAlignDistribute, } from "./svg-align.js";
 const MAX_BATCH_OPS = 64;
 const NO_REF_KEYS = new Set(["text", "label", "svg", "svgFragment", "content", "pathData", "d", "from", "to", "id"]);
@@ -86,30 +87,6 @@ function parseColor(value) {
 function colorMatches(value, target, tolerance) {
     const color = parseColor(value);
     return color !== null && (tolerance > 0 ? Math.hypot(color.r - target.r, color.g - target.g, color.b - target.b) <= tolerance : color.r === target.r && color.g === target.g && color.b === target.b);
-}
-function numericAttr(node, key) { const parsed = Number.parseFloat(node.attrs[key] ?? ""); return Number.isFinite(parsed) ? parsed : 0; }
-function estimateContentBounds(root) {
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    const add = (x, y, w, h) => { [x, y, w, h].every(Number.isFinite) && (minX = Math.min(minX, x), minY = Math.min(minY, y), maxX = Math.max(maxX, x + w), maxY = Math.max(maxY, y + h)); };
-    const boxOf = {
-        rect: (n) => [numericAttr(n, "x"), numericAttr(n, "y"), numericAttr(n, "width"), numericAttr(n, "height")],
-        circle: (n) => { const cx = numericAttr(n, "cx"), cy = numericAttr(n, "cy"), r = numericAttr(n, "r"); return [cx - r, cy - r, r * 2, r * 2]; },
-        ellipse: (n) => { const cx = numericAttr(n, "cx"), cy = numericAttr(n, "cy"), rx = numericAttr(n, "rx"), ry = numericAttr(n, "ry"); return [cx - rx, cy - ry, rx * 2, ry * 2]; },
-        line: (n) => { const x1 = numericAttr(n, "x1"), y1 = numericAttr(n, "y1"), x2 = numericAttr(n, "x2"), y2 = numericAttr(n, "y2"); return [Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)]; },
-        text: (n) => { const x = numericAttr(n, "x"), y = numericAttr(n, "y"), size = Number.parseFloat(getEffectiveStyle(n, "font-size") ?? "") || 16; return [x, y - size * 0.8, Math.max(1, textContentOf(n).length) * size * 0.55, size * 1.2]; },
-    };
-    const visit = (node) => {
-        if (node.type !== "element")
-            return;
-        const tag = localName(node.name);
-        if (!["defs", "title", "desc", "metadata", "namedview"].includes(tag) && node.attrs.id !== "background-rect" && node.attrs["inkscape:label"] !== "01-background") {
-            const box = boxOf[tag]?.(node);
-            box && add(...box);
-            node.children.forEach(visit);
-        }
-    };
-    visit(root);
-    return Number.isFinite(minX) && maxX >= minX && maxY >= minY ? { x: minX, y: minY, width: maxX - minX, height: maxY - minY } : null;
 }
 function prependTransform(node, value) { value && (node.attrs.transform = node.attrs.transform?.trim() ? `${value} ${node.attrs.transform.trim()}` : value); }
 function placeNode(root, parent, node, position, referenceId) {

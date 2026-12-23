@@ -1,5 +1,6 @@
 /** Geometry-aware alignment and distribution over SVG bounding boxes. */
-import type { BoundingBox, CanvasPresetName } from "./types.js";
+import type { BoundingBox, BoxRect, CanvasPresetName } from "./types.js";
+import { type SvgNode } from "./svg-xml.js";
 export type AlignMode = "left" | "center_x" | "right" | "top" | "center_y" | "bottom";
 export type DistributeMode = "horizontal" | "vertical";
 export type AlignDistributeMode = AlignMode | DistributeMode;
@@ -37,4 +38,5 @@ export interface AlignDistributeResult {
 }
 /** Align or distribute target elements with clean `translate(dx, dy)` deltas. */
 export declare function applyAlignDistribute(svgXml: string, boxes: BoxesInput | undefined, options: AlignDistributeOptions): AlignDistributeResult;
+export declare function estimateContentBounds(root: SvgNode): BoxRect | null;
 //# sourceMappingURL=svg-align.d.ts.map
