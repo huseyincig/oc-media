@@ -382,7 +382,7 @@ describe("inkscape-runner", () => {
     const root = makeTempDir();
     const cases: Array<{ file: string; plainSvg?: boolean; expected: ExportFormat }> = [
       { file: "a.pdf", expected: "pdf" }, { file: "a.eps", expected: "eps" }, { file: "a.dxf", expected: "dxf" },
-      { file: "a.svg", expected: "svg" }, { file: "a.svg", plainSvg: true, expected: "plain-svg" }, { file: "a.bin", expected: "png" },
+      { file: "a.svg", expected: "svg" }, { file: "a-plain.svg", plainSvg: true, expected: "plain-svg" }, { file: "a.bin", expected: "png" },
     ];
     for (const testCase of cases) {
       const calls: InkscapeCommandInvocation[] = []; const outPath = path.join(root, testCase.file);
