@@ -1,0 +1,324 @@
+import { isEffortTier } from "./config.js";
+import { formatModelRef, parseModelRef, resolveVariantForModel, } from "./variants.js";
+/** Tool name registered by this module and hidden from non-director agents. */
+export const DELEGATE_TOOL_NAME = "oc_delegate";
+/** Built-in host tool that `oc_delegate` is rewritten to before execution. */
+export const SUBAGENT_TOOL_NAME = "subagent";
+/** Pure JSON Schema for the `oc_delegate` tool input. */
+export const OC_DELEGATE_INPUT_SCHEMA = {
+    type: "object",
+    properties: {
+        agent: { type: "string", minLength: 1 },
+        description: { type: "string", minLength: 1 },
+        prompt: { type: "string", minLength: 1 },
+        effort: { type: "string", enum: ["low", "balanced", "deep"] },
+        sessionID: { type: "string" },
+    },
+    required: ["agent", "description", "prompt"],
+    additionalProperties: false,
+};
+function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function stringValue(value) {
+    return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+function unwrapConfig(config) {
+    if (!config)
+        return undefined;
+    const maybe = config;
+    if (isRecord(maybe.config) && !("roles" in config)) {
+        return maybe.config;
+    }
+    return config;
+}
+function directorIdOf(config) {
+    return config?.global?.directorId?.trim() ? config.global.directorId.trim() : "creative-director";
+}
+/**
+ * Extracts provider and model ids from a model reference given either as a
+ * `provider/model#variant` string or as a host-style model object. The
+ * variant is intentionally dropped here: callers re-derive a catalog-verified
+ * variant for the effective effort tier.
+ */
+export function resolveModelRefParts(value) {
+    if (typeof value === "string") {
+        const parsed = parseModelRef(value);
+        return parsed ? { providerID: parsed.providerID, modelID: parsed.modelID } : undefined;
+    }
+    if (!isRecord(value))
+        return undefined;
+    const modelID = stringValue(value.id) ?? stringValue(value.modelID);
+    if (!modelID)
+        return undefined;
+    return { providerID: stringValue(value.providerID) ?? "", modelID };
+}
+/**
+ * Finds the catalog entry for a base model reference, matching on provider
+ * first and falling back to a unique model-id match.
+ */
+export function findModelInfo(catalog, base) {
+    const matchesId = (entry) => (entry.id ?? entry.modelID) === base.modelID;
+    const wantedProvider = base.providerID.trim().toLowerCase();
+    if (wantedProvider.length > 0) {
+        const exact = catalog.find((entry) => matchesId(entry) &&
+            (entry.providerID ?? "").trim().toLowerCase() === wantedProvider);
+        if (exact)
+            return exact;
+    }
+    return catalog.find(matchesId);
+}
+async function loadCatalogSafe(getModelCatalog) {
+    if (typeof getModelCatalog !== "function")
+        return [];
+    try {
+        const catalog = await getModelCatalog();
+        if (!Array.isArray(catalog))
+            return [];
+        return catalog.filter((entry) => isRecord(entry));
+    }
+    catch {
+        return [];
+    }
+}
+async function readSessionState(effortState, sessionID) {
+    try {
+        let mode;
+        if (typeof effortState.getEffort === "function") {
+            mode = await effortState.getEffort(sessionID);
+        }
+        else if (typeof effortState.getMode === "function") {
+            mode = effortState.getMode(sessionID);
+        }
+        else if (typeof effortState.getEffortSync === "function") {
+            mode = effortState.getEffortSync(sessionID);
+        }
+        let explicit;
+        if (typeof effortState.getExplicitEffort === "function") {
+            explicit = await effortState.getExplicitEffort(sessionID);
+        }
+        else if (typeof effortState.getExplicitEffortSync === "function") {
+            explicit = effortState.getExplicitEffortSync(sessionID);
+        }
+        else {
+            // Legacy doubles without explicit-lock accessors keep the old behavior.
+            explicit = mode;
+        }
+        return { mode, explicit };
+    }
+    catch {
+        return {};
+    }
+}
+function recordWorker(effortState, sessionID, workerID) {
+    try {
+        if (typeof effortState.addWorker === "function") {
+            effortState.addWorker(sessionID, workerID);
+        }
+        else if (typeof effortState.trackWorker === "function") {
+            effortState.trackWorker(sessionID, workerID);
+        }
+    }
+    catch {
+        // Worker tracking is observability only; it must never block delegation.
+    }
+}
+function unwrapInfoModel(result) {
+    if (!isRecord(result))
+        return undefined;
+    const data = isRecord(result.data) ? result.data : result;
+    return data.model;
+}
+async function agentModelParts(ctx, agent) {
+    const getter = ctx.agent?.get;
+    if (typeof getter !== "function" || agent.length === 0)
+        return undefined;
+    try {
+        let result = await getter.call(ctx.agent, { agentID: agent });
+        if (result === undefined || result === null) {
+            // Tolerate host doubles that accept a bare agent id instead of the
+            // documented `{ agentID }` input object.
+            result = await getter.call(ctx.agent, agent);
+        }
+        return resolveModelRefParts(unwrapInfoModel(result));
+    }
+    catch {
+        return undefined;
+    }
+}
+async function sessionModelParts(ctx, sessionID) {
+    const getter = ctx.session?.get;
+    if (typeof getter !== "function" || sessionID.length === 0)
+        return undefined;
+    try {
+        const result = await getter.call(ctx.session, { sessionID });
+        return resolveModelRefParts(unwrapInfoModel(result));
+    }
+    catch {
+        return undefined;
+    }
+}
+async function resolveTargetBase(ctx, config, agent, sessionID) {
+    const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
+    const configured = resolveModelRefParts(role?.model ?? undefined);
+    if (configured)
+        return configured;
+    const fromAgent = await agentModelParts(ctx, agent);
+    if (fromAgent)
+        return fromAgent;
+    return sessionModelParts(ctx, sessionID);
+}
+function effectiveTierForDelegate(sessionLock, inputEffort, role, fallbackMode) {
+    if (isEffortTier(sessionLock))
+        return sessionLock;
+    if (isEffortTier(inputEffort))
+        return inputEffort;
+    if (role && isEffortTier(role.defaultEffort))
+        return role.defaultEffort;
+    if (isEffortTier(fallbackMode))
+        return fallbackMode;
+    return "balanced";
+}
+function resolveDelegatedModelRef(base, catalog, tier, variantsByEffort) {
+    const info = findModelInfo(catalog, base);
+    const catalogProvider = typeof info?.providerID === "string" ? info.providerID.trim() : "";
+    const providerID = catalogProvider.length > 0 ? catalogProvider : base.providerID.trim();
+    if (providerID.length === 0)
+        return undefined;
+    const variant = resolveVariantForModel(info, tier, variantsByEffort);
+    return formatModelRef(providerID, base.modelID, variant);
+}
+/**
+ * Registers the fallback `oc_delegate` tool. The tool is excluded from Code
+ * Mode (`codemode: false`) because delegation is rewritten by the
+ * `execute.before` hook into a direct `subagent` call; if that hook is not
+ * active the fallback `execute` fails with a clear diagnostic instead of
+ * silently doing nothing. Returns true when the tool was added.
+ */
+export function registerDelegationTool(editor, config) {
+    if (typeof editor.get === "function") {
+        try {
+            const existing = editor.get(DELEGATE_TOOL_NAME);
+            if (existing !== undefined && existing !== null)
+                return false;
+        }
+        catch {
+            // A failing lookup must not prevent registration.
+        }
+    }
+    const directorId = directorIdOf(unwrapConfig(config));
+    const description = `Delegate a focused task to an agency specialist subagent. ` +
+        `Available to the Creative Director (${directorId}); the call is rewritten ` +
+        `to the built-in subagent tool with a catalog-verified model variant ` +
+        `before execution.`;
+    editor.add({
+        name: DELEGATE_TOOL_NAME,
+        description,
+        input: OC_DELEGATE_INPUT_SCHEMA,
+        options: { codemode: false },
+        execute: async (input) => {
+            const agent = isRecord(input) && typeof input.agent === "string" ? input.agent : "unknown";
+            throw new Error(`oc_delegate for agent "${agent}" was not rewritten to the subagent tool: ` +
+                `the execute.before delegation hook is not active. ` +
+                `Register createBeforeExecuteHook on ctx.tool.hook("execute.before") so ` +
+                `oc_delegate calls are rewritten before execution.`);
+        },
+    });
+    return true;
+}
+/**
+ * Creates a session `context` hook that hides `oc_delegate` from every agent
+ * except the configured director. The installed host types expose a mutable
+ * `tools` record on the context event, so hiding is a plain delete; when the
+ * record is absent the hook is a clean no-op.
+ */
+export function createContextHook(config) {
+    const directorId = directorIdOf(unwrapConfig(config));
+    return (event) => {
+        try {
+            if (!event || typeof event !== "object")
+                return;
+            const tools = event.tools;
+            if (!tools || typeof tools !== "object" || Array.isArray(tools))
+                return;
+            if (String(event.agent ?? "") !== directorId) {
+                delete tools[DELEGATE_TOOL_NAME];
+            }
+        }
+        catch {
+            // Hiding is best-effort visibility shaping only.
+        }
+    };
+}
+/**
+ * Creates the tool `execute.before` hook implementing effort-aware
+ * delegation:
+ *
+ * - `oc_delegate` calls are rewritten to `subagent` with a model reference
+ *   whose `#variant` is verified against the live model catalog. The
+ *   effective tier is an explicit session lock first, then the caller's
+ *   `effort`, then the target role's `defaultEffort`, then the configured
+ *   fallback default (fallback `balanced`).
+ * - Direct `subagent` calls that omit `model` in a session with a non-`auto`
+ *   effective mode get the tier's catalog-verified model injected. Model
+ *   references are only emitted when a provider ID is available.
+ */
+export function createBeforeExecuteHook(options) {
+    const config = unwrapConfig(options.config);
+    const { ctx, effortState, getModelCatalog } = options;
+    return async (event) => {
+        if (!event || typeof event !== "object")
+            return;
+        if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME)
+            return;
+        if (!isRecord(event.input))
+            return;
+        const input = event.input;
+        const sessionID = typeof event.sessionID === "string" ? event.sessionID : "";
+        if (event.tool === DELEGATE_TOOL_NAME) {
+            const agent = stringValue(input.agent);
+            if (!agent)
+                return;
+            const role = config?.roles?.[agent];
+            const sessionState = await readSessionState(effortState, sessionID);
+            const tier = effectiveTierForDelegate(sessionState.explicit, input.effort, role, sessionState.mode);
+            const base = await resolveTargetBase(ctx, config, agent, sessionID);
+            let resolvedModelRef;
+            if (base) {
+                const catalog = await loadCatalogSafe(getModelCatalog);
+                resolvedModelRef = resolveDelegatedModelRef(base, catalog, tier, role?.variantsByEffort);
+            }
+            const childSessionID = stringValue(input.sessionID);
+            event.tool = SUBAGENT_TOOL_NAME;
+            event.input = {
+                agent,
+                description: stringValue(input.description) ?? "",
+                prompt: stringValue(input.prompt) ?? "",
+                ...(resolvedModelRef ? { model: resolvedModelRef } : {}),
+                ...(childSessionID ? { sessionID: childSessionID } : {}),
+            };
+            recordWorker(effortState, sessionID, childSessionID ?? agent);
+            return;
+        }
+        // Direct `subagent` call: only inject when the caller omitted `model`.
+        const existingModel = input.model;
+        if (typeof existingModel === "string" && existingModel.trim().length > 0)
+            return;
+        if (isRecord(existingModel))
+            return;
+        const sessionState = await readSessionState(effortState, sessionID);
+        if (!isEffortTier(sessionState.mode))
+            return;
+        const agent = stringValue(input.agent) ?? "";
+        const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
+        const base = await resolveTargetBase(ctx, config, agent, sessionID);
+        if (!base)
+            return;
+        const catalog = await loadCatalogSafe(getModelCatalog);
+        const resolvedModelRef = resolveDelegatedModelRef(base, catalog, sessionState.mode, role?.variantsByEffort);
+        if (resolvedModelRef)
+            input.model = resolvedModelRef;
+        recordWorker(effortState, sessionID, stringValue(input.sessionID) ?? (agent || "subagent"));
+    };
+}
+//# sourceMappingURL=delegation.js.map

@@ -1,0 +1,327 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+/** Built-in asset directories searched for workspace media. */
+export const DEFAULT_ASSET_DIRS = [
+    "assets",
+    "outputs",
+    "exports",
+    "deliverables",
+    ".",
+];
+const EFFORT_TIERS = ["low", "balanced", "deep"];
+const ROLE_MODES = ["subagent", "primary", "all"];
+/** Returns true when the value is a valid effort tier. */
+export function isEffortTier(value) {
+    return typeof value === "string" && EFFORT_TIERS.includes(value);
+}
+/** Returns true when the value is a valid effort mode. */
+export function isEffortMode(value) {
+    return value === "auto" || isEffortTier(value);
+}
+function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function nonEmptyString(value) {
+    return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+}
+function builtinRole(role) {
+    return { ...role };
+}
+/** Built-in agency roles, matching `prompts/<id>.md` and `skills/<skill>/SKILL.md`. */
+export const DEFAULT_ROLES = {
+    "creative-director": builtinRole({
+        name: "Creative Director",
+        mode: "primary",
+        description: "Primary coordinator of the AI creative agency: frames the brief, sets direction, delegates to specialists, and synthesizes the final package.",
+        defaultEffort: "balanced",
+        promptFile: "prompts/creative-director.md",
+        defaultSkills: ["oc-creative-direction"],
+    }),
+    "brand-strategist": builtinRole({
+        name: "Brand Strategist",
+        mode: "subagent",
+        description: "Researches audiences, competitors, and positioning, then turns findings into a clear brand strategy brief.",
+        defaultEffort: "balanced",
+        promptFile: "prompts/brand-strategist.md",
+        defaultSkills: ["oc-brand-strategy-research"],
+    }),
+    copywriter: builtinRole({
+        name: "Copywriter",
+        mode: "subagent",
+        description: "Writes advertising copy and message copy matched to the approved creative direction, audience, and channel.",
+        defaultEffort: "balanced",
+        promptFile: "prompts/copywriter.md",
+        defaultSkills: ["oc-advertising-copywriting"],
+    }),
+    "art-director": builtinRole({
+        name: "Art Director",
+        mode: "subagent",
+        description: "Defines the visual system across formats: layout, typography, color, imagery, and platform sizing.",
+        defaultEffort: "balanced",
+        promptFile: "prompts/art-director.md",
+        defaultSkills: ["oc-art-direction-design"],
+    }),
+    "motion-designer": builtinRole({
+        name: "Motion Designer",
+        mode: "subagent",
+        description: "Plans and produces motion and video deliverables, including storyboards, timing, captions, and export settings.",
+        defaultEffort: "deep",
+        promptFile: "prompts/motion-designer.md",
+        defaultSkills: ["oc-motion-video-production"],
+    }),
+    "brand-guardian": builtinRole({
+        name: "Brand Guardian",
+        mode: "subagent",
+        description: "Quality-assurance reviewer who checks consistency, claims, accessibility, and platform compliance before delivery.",
+        defaultEffort: "low",
+        promptFile: "prompts/brand-guardian.md",
+        defaultSkills: ["oc-brand-guardian-qa"],
+    }),
+};
+/** Alias for {@link DEFAULT_ROLES}. */
+export const BUILT_IN_ROLES = DEFAULT_ROLES;
+/** Creates a fresh deep copy of the built-in default configuration. */
+export function createDefaultConfig() {
+    return {
+        global: {
+            defaultEffort: "auto",
+            directorId: "creative-director",
+            assetDirs: [...DEFAULT_ASSET_DIRS],
+        },
+        roles: JSON.parse(JSON.stringify(DEFAULT_ROLES)),
+    };
+}
+/** Built-in defaults, for convenient read-only access. Use {@link createDefaultConfig} to mutate. */
+export const DEFAULT_CONFIG = createDefaultConfig();
+/**
+ * Returns the expected global config path: `%APPDATA%/opencode/oc-media.json`
+ * on Windows (honoring an explicit `XDG_CONFIG_HOME` first), otherwise
+ * `~/.config/opencode/oc-media.json`. When a user config directory is
+ * supplied, the file is looked up directly inside it.
+ */
+export function getGlobalConfigPath(userConfigDir, env = process.env, platform = process.platform) {
+    if (userConfigDir && userConfigDir.trim().length > 0) {
+        return join(userConfigDir, "oc-media.json");
+    }
+    if (platform === "win32") {
+        const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
+        if (xdgConfigHome)
+            return join(xdgConfigHome, "opencode", "oc-media.json");
+        const appData = env.APPDATA?.trim();
+        const base = appData ? appData : join(homedir(), "AppData", "Roaming");
+        return join(base, "opencode", "oc-media.json");
+    }
+    return join(homedir(), ".config", "opencode", "oc-media.json");
+}
+/** Returns the preferred project config path for a workspace. */
+export function getProjectConfigPath(workspaceDir) {
+    return join(workspaceDir, ".opencode", "oc-media.json");
+}
+function sanitizeWarning(message) {
+    const firstLine = message.split(/\r?\n/)[0] ?? message;
+    return firstLine.slice(0, 200);
+}
+function sanitizePermissions(value, warnings, label) {
+    if (Array.isArray(value)) {
+        const rules = [];
+        for (const entry of value) {
+            if (!isRecord(entry))
+                continue;
+            const action = nonEmptyString(entry.action);
+            const resource = nonEmptyString(entry.resource) ?? "*";
+            const effect = entry.effect;
+            if (action && (effect === "allow" || effect === "deny" || effect === "ask")) {
+                rules.push({ action, resource, effect });
+            }
+        }
+        return rules;
+    }
+    if (isRecord(value)) {
+        const copy = {};
+        for (const [key, entry] of Object.entries(value)) {
+            if (key.trim().length > 0)
+                copy[key] = entry;
+        }
+        return copy;
+    }
+    if (value !== undefined) {
+        warnings.push(`Ignoring invalid permissions for ${label}.`);
+    }
+    return undefined;
+}
+/** Sanitizes one role layer onto the current merged role. */
+function sanitizeRole(raw, current, warnings, roleId) {
+    const next = { ...current };
+    if (!isRecord(raw)) {
+        warnings.push(`Ignoring role "${roleId}" because it is not an object.`);
+        return next;
+    }
+    const name = nonEmptyString(raw.name);
+    if (name !== undefined)
+        next.name = name;
+    if (typeof raw.mode === "string" && ROLE_MODES.includes(raw.mode)) {
+        next.mode = raw.mode;
+    }
+    else if (raw.mode !== undefined) {
+        warnings.push(`Ignoring invalid mode for role "${roleId}".`);
+    }
+    const description = nonEmptyString(raw.description);
+    if (description !== undefined)
+        next.description = description;
+    if (raw.model === null) {
+        next.model = null;
+    }
+    else {
+        const model = nonEmptyString(raw.model);
+        if (model !== undefined)
+            next.model = model;
+    }
+    if (isEffortMode(raw.defaultEffort)) {
+        next.defaultEffort = raw.defaultEffort;
+    }
+    else if (raw.defaultEffort !== undefined) {
+        warnings.push(`Ignoring invalid defaultEffort for role "${roleId}".`);
+    }
+    if (isRecord(raw.variantsByEffort)) {
+        const variants = {};
+        for (const tier of EFFORT_TIERS) {
+            const variant = nonEmptyString(raw.variantsByEffort[tier]);
+            if (variant !== undefined)
+                variants[tier] = variant;
+        }
+        next.variantsByEffort = variants;
+    }
+    const promptFile = nonEmptyString(raw.promptFile);
+    if (promptFile !== undefined)
+        next.promptFile = promptFile;
+    if (Array.isArray(raw.defaultSkills)) {
+        next.defaultSkills = raw.defaultSkills.filter((skill) => typeof skill === "string" && skill.trim().length > 0);
+    }
+    if (typeof raw.disabled === "boolean")
+        next.disabled = raw.disabled;
+    if (typeof raw.instructions === "string")
+        next.instructions = raw.instructions;
+    if (raw.permissions !== undefined) {
+        const permissions = sanitizePermissions(raw.permissions, warnings, `role "${roleId}"`);
+        if (permissions !== undefined)
+            next.permissions = permissions;
+    }
+    return next;
+}
+/** Applies one parsed JSON layer (global then roles) onto the draft config. */
+function applyLayer(raw, config, warnings, source) {
+    if (!isRecord(raw)) {
+        if (raw !== undefined)
+            warnings.push(`Ignoring config in ${source} because it is not an object.`);
+        return;
+    }
+    const globalRaw = isRecord(raw.global) ? raw.global : raw;
+    if (isRecord(globalRaw)) {
+        if (isEffortMode(globalRaw.defaultEffort)) {
+            config.global.defaultEffort = globalRaw.defaultEffort;
+        }
+        const directorId = nonEmptyString(globalRaw.directorId);
+        if (directorId !== undefined)
+            config.global.directorId = directorId;
+        if (Array.isArray(globalRaw.assetDirs)) {
+            config.global.assetDirs = globalRaw.assetDirs.filter((dir) => typeof dir === "string" && dir.trim().length > 0);
+        }
+    }
+    if (isRecord(raw.roles)) {
+        for (const [roleId, rawRole] of Object.entries(raw.roles)) {
+            if (roleId.trim().length === 0)
+                continue;
+            const current = config.roles[roleId] ?? {
+                mode: "subagent",
+                defaultEffort: "balanced",
+                promptFile: `prompts/${roleId}.md`,
+                defaultSkills: [],
+                disabled: false,
+            };
+            config.roles[roleId] = sanitizeRole(rawRole, current, warnings, roleId);
+        }
+    }
+}
+function readJsonLayer(path, warnings) {
+    let text;
+    try {
+        text = readFileSync(path, "utf8");
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        warnings.push(`Failed to read config at ${path}: ${sanitizeWarning(message)}`);
+        return undefined;
+    }
+    try {
+        return JSON.parse(text);
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        warnings.push(`Failed to parse config at ${path}: ${sanitizeWarning(message)}`);
+        return undefined;
+    }
+}
+function unwrapPluginOptions(value) {
+    if (isRecord(value) && isRecord(value.config) && !isRecord(value.global) && !isRecord(value.roles)) {
+        return value.config;
+    }
+    return value;
+}
+/**
+ * Loads the layered configuration: built-in defaults, then the global file,
+ * then the project file, then plugin options. Malformed user JSON never
+ * throws; a sanitized warning is recorded instead.
+ */
+export function loadConfig(options) {
+    const workspaceDir = options.workspaceDir || process.cwd();
+    const userConfigDir = options.userConfigDir;
+    const warnings = [];
+    const loaded = [];
+    const config = createDefaultConfig();
+    const globalPath = getGlobalConfigPath(userConfigDir);
+    if (existsSync(globalPath)) {
+        const layer = readJsonLayer(globalPath, warnings);
+        if (layer !== undefined) {
+            loaded.push(globalPath);
+            applyLayer(layer, config, warnings, globalPath);
+        }
+    }
+    const preferredProject = join(workspaceDir, ".opencode", "oc-media.json");
+    const rootProject = join(workspaceDir, "oc-media.json");
+    const projectPath = existsSync(preferredProject)
+        ? preferredProject
+        : existsSync(rootProject)
+            ? rootProject
+            : undefined;
+    if (projectPath !== undefined) {
+        const layer = readJsonLayer(projectPath, warnings);
+        if (layer !== undefined) {
+            loaded.push(projectPath);
+            applyLayer(layer, config, warnings, projectPath);
+        }
+    }
+    const pluginLayer = unwrapPluginOptions(options.pluginOptions);
+    if (pluginLayer !== undefined) {
+        applyLayer(pluginLayer, config, warnings, "plugin options");
+    }
+    const director = config.roles[config.global.directorId];
+    if (director === undefined) {
+        warnings.push(`Director role "${config.global.directorId}" is not defined; check directorId in oc-media.json.`);
+    }
+    else if (director.disabled === true) {
+        warnings.push(`Director role "${config.global.directorId}" is disabled.`);
+    }
+    const configPaths = { global: globalPath, loaded };
+    if (projectPath !== undefined)
+        configPaths.project = projectPath;
+    return {
+        config,
+        warnings,
+        configPaths,
+        globalPath,
+        ...(projectPath !== undefined ? { projectPath } : {}),
+        loadedPaths: loaded,
+    };
+}
+//# sourceMappingURL=config.js.map

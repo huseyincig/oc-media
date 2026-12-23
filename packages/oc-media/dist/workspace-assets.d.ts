@@ -1,0 +1,41 @@
+/** Media and document kinds recognized in workspace asset listings. */
+export type AssetKind = "image" | "video" | "audio" | "web" | "document";
+/** A file discovered inside the workspace. */
+export interface WorkspaceAsset {
+    /** Workspace-relative path with forward slashes. */
+    path: string;
+    /** Absolute filesystem path with forward slashes. */
+    absolutePath: string;
+    kind: AssetKind;
+    sizeBytes: number;
+    modifiedAt?: string;
+}
+/** Extension (without dot, lowercase) to asset kind mapping. */
+export declare const ASSET_EXTENSIONS: Readonly<Record<string, AssetKind>>;
+/** Directory names skipped at every recursion depth during asset scans. */
+export declare const SKIP_DIRS: ReadonlySet<string>;
+/** Default and maximum number of assets returned by a workspace listing. */
+export declare const MAX_ASSET_LIST_LIMIT = 100;
+/** Returns true when the normalized target lies inside the workspace. */
+export declare function isPathInsideWorkspace(workspaceDir: string, targetPath: string): boolean;
+/**
+ * Resolves a target path against a workspace directory in a Windows-safe way.
+ * Drive letters, backslashes, and spaces are handled, `.`/`..` segments are
+ * normalized lexically, and any target escaping the workspace (including a
+ * different drive) is rejected by returning `undefined`.
+ */
+export declare function resolveWorkspacePath(workspaceDir: string, targetPath: string): string | undefined;
+/** Classifies a file path by extension, or returns `undefined` when unknown. */
+export declare function classifyAssetPath(filePath: string): AssetKind | undefined;
+/** Alias for {@link classifyAssetPath}. */
+export declare const classifyAsset: typeof classifyAssetPath;
+/**
+ * Recursively lists recognized assets under the given workspace-relative
+ * directories. Missing directories and paths escaping the workspace are
+ * skipped silently, skipped directories and overlapping directories are
+ * de-duplicated, symlinks are not followed, and results are sorted by
+ * modification time (newest first, then path ascending) before limiting to at
+ * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default).
+ */
+export declare function listWorkspaceAssets(workspaceDir: string, assetDirs: readonly string[], kind?: AssetKind | "all" | null, limit?: number): WorkspaceAsset[];
+//# sourceMappingURL=workspace-assets.d.ts.map

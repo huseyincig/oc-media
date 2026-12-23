@@ -1,0 +1,323 @@
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+/** Extension (without dot, lowercase) to asset kind mapping. */
+export const ASSET_EXTENSIONS = {
+    png: "image",
+    jpg: "image",
+    jpeg: "image",
+    gif: "image",
+    webp: "image",
+    svg: "image",
+    avif: "image",
+    bmp: "image",
+    ico: "image",
+    tif: "image",
+    tiff: "image",
+    heic: "image",
+    heif: "image",
+    mp4: "video",
+    webm: "video",
+    mov: "video",
+    mkv: "video",
+    avi: "video",
+    m4v: "video",
+    mpg: "video",
+    mpeg: "video",
+    mp3: "audio",
+    wav: "audio",
+    ogg: "audio",
+    m4a: "audio",
+    flac: "audio",
+    aac: "audio",
+    opus: "audio",
+    html: "web",
+    htm: "web",
+    pdf: "document",
+    txt: "document",
+    md: "document",
+    doc: "document",
+    docx: "document",
+    xls: "document",
+    xlsx: "document",
+    ppt: "document",
+    pptx: "document",
+    csv: "document",
+    rtf: "document",
+    odt: "document",
+    epub: "document",
+};
+/** Directory names skipped at every recursion depth during asset scans. */
+export const SKIP_DIRS = new Set([
+    "node_modules",
+    ".git",
+    ".hg",
+    ".svn",
+    "dist",
+    "build",
+    ".cache",
+    ".opencode",
+    "coverage",
+    "__pycache__",
+    ".venv",
+    "target",
+]);
+/** Default and maximum number of assets returned by a workspace listing. */
+export const MAX_ASSET_LIST_LIMIT = 100;
+/**
+ * Splits a Windows- or POSIX-style path into a prefix and normalized segments.
+ * Backslashes become forward slashes, duplicate separators and `.` segments
+ * collapse, and `..` segments are applied lexically.
+ */
+function parsePath(raw) {
+    const unified = raw.trim().replace(/\\/g, "/");
+    let prefix = "";
+    let rest = unified;
+    let hasDrive = false;
+    let isUnc = false;
+    let absolute = false;
+    if (/^[A-Za-z]:(\/|$)/.test(unified)) {
+        hasDrive = true;
+        absolute = true;
+        prefix = unified.slice(0, 2);
+        rest = unified.slice(2);
+    }
+    else if (unified.startsWith("//")) {
+        absolute = true;
+        const parts = unified.split("/").filter((part) => part.length > 0);
+        if (parts.length >= 2) {
+            isUnc = true;
+            prefix = `//${parts[0]}/${parts[1]}`;
+            rest = parts.slice(2).join("/");
+        }
+        else {
+            prefix = "/";
+            rest = unified;
+        }
+    }
+    else if (unified.startsWith("/")) {
+        absolute = true;
+        prefix = "/";
+        rest = unified.slice(1);
+    }
+    const segments = [];
+    for (const part of rest.split("/")) {
+        if (part.length === 0 || part === ".")
+            continue;
+        if (part === "..") {
+            const last = segments[segments.length - 1];
+            if (last !== undefined && last !== "..") {
+                segments.pop();
+            }
+            else if (!absolute) {
+                segments.push("..");
+            }
+            continue;
+        }
+        segments.push(part);
+    }
+    return { prefix, segments, absolute, hasDrive, isUnc };
+}
+function formatPath(parsed) {
+    const joined = parsed.segments.join("/");
+    if (parsed.hasDrive)
+        return joined ? `${parsed.prefix}/${joined}` : `${parsed.prefix}/`;
+    if (parsed.isUnc)
+        return joined ? `${parsed.prefix}/${joined}` : parsed.prefix;
+    if (parsed.absolute)
+        return joined ? `/${joined}` : "/";
+    return joined;
+}
+function sameSegment(left, right, insensitive) {
+    return insensitive ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+function isInside(candidate, workspace) {
+    const insensitive = candidate.hasDrive || workspace.hasDrive || candidate.isUnc || workspace.isUnc;
+    if (!sameSegment(candidate.prefix, workspace.prefix, insensitive)) {
+        // A bare leading-slash candidate inherits the workspace drive prefix in
+        // the caller, so exact prefix equality is the correct strict check here.
+        return false;
+    }
+    if (candidate.segments.length < workspace.segments.length)
+        return false;
+    for (let index = 0; index < workspace.segments.length; index += 1) {
+        if (!sameSegment(candidate.segments[index] ?? "", workspace.segments[index] ?? "", insensitive)) {
+            return false;
+        }
+    }
+    return true;
+}
+/** Returns true when the normalized target lies inside the workspace. */
+export function isPathInsideWorkspace(workspaceDir, targetPath) {
+    return resolveWorkspacePath(workspaceDir, targetPath) !== undefined;
+}
+/**
+ * Resolves a target path against a workspace directory in a Windows-safe way.
+ * Drive letters, backslashes, and spaces are handled, `.`/`..` segments are
+ * normalized lexically, and any target escaping the workspace (including a
+ * different drive) is rejected by returning `undefined`.
+ */
+export function resolveWorkspacePath(workspaceDir, targetPath) {
+    if (typeof workspaceDir !== "string" || workspaceDir.trim().length === 0)
+        return undefined;
+    if (typeof targetPath !== "string")
+        return undefined;
+    const workspace = parsePath(workspaceDir);
+    const trimmedTarget = targetPath.trim();
+    if (trimmedTarget.length === 0 || trimmedTarget === ".") {
+        return formatPath(workspace);
+    }
+    if (/^[A-Za-z]:[^/\\]/.test(trimmedTarget))
+        return undefined;
+    const unifiedTarget = trimmedTarget.replace(/\\/g, "/");
+    const targetAbsolute = /^[A-Za-z]:(\/|$)/.test(unifiedTarget) ||
+        unifiedTarget.startsWith("/") ||
+        unifiedTarget.startsWith("\\");
+    if (targetAbsolute) {
+        const candidate = parsePath(trimmedTarget);
+        if (workspace.hasDrive && !candidate.hasDrive && !candidate.isUnc) {
+            candidate.prefix = workspace.prefix;
+            candidate.hasDrive = true;
+        }
+        if (!candidate.absolute)
+            candidate.absolute = true;
+        return isInside(candidate, workspace) ? formatPath(candidate) : undefined;
+    }
+    const floor = workspace.segments.length;
+    const stack = [...workspace.segments];
+    for (const part of unifiedTarget.split("/")) {
+        if (part.length === 0 || part === ".")
+            continue;
+        if (part === "..") {
+            if (stack.length <= floor)
+                return undefined;
+            stack.pop();
+            continue;
+        }
+        stack.push(part);
+    }
+    return formatPath({ ...workspace, segments: stack });
+}
+/** Classifies a file path by extension, or returns `undefined` when unknown. */
+export function classifyAssetPath(filePath) {
+    const base = filePath.replace(/\\/g, "/").split("/").pop() ?? "";
+    const dot = base.lastIndexOf(".");
+    if (dot <= 0 || dot === base.length - 1)
+        return undefined;
+    const extension = base.slice(dot + 1).toLowerCase();
+    // Avoid classifying multi-part archive tails such as `file.tar.gz` by luck:
+    // only the final extension is considered, which is the documented behavior.
+    return ASSET_EXTENSIONS[extension];
+}
+/** Alias for {@link classifyAssetPath}. */
+export const classifyAsset = classifyAssetPath;
+function canonicalDirKey(dirPath) {
+    const resolved = resolve(dirPath);
+    return process.platform === "win32" || /^[A-Za-z]:[\\/]|^\\\\/.test(resolved)
+        ? resolved.toLowerCase()
+        : resolved;
+}
+/**
+ * Recursively lists recognized assets under the given workspace-relative
+ * directories. Missing directories and paths escaping the workspace are
+ * skipped silently, skipped directories and overlapping directories are
+ * de-duplicated, symlinks are not followed, and results are sorted by
+ * modification time (newest first, then path ascending) before limiting to at
+ * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default).
+ */
+export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
+    const root = resolveWorkspacePath(workspaceDir, ".");
+    if (root === undefined)
+        return [];
+    const requested = limit === undefined || !Number.isFinite(limit) ? MAX_ASSET_LIST_LIMIT : Math.floor(limit);
+    const effectiveLimit = Math.max(0, Math.min(MAX_ASSET_LIST_LIMIT, requested));
+    if (effectiveLimit === 0)
+        return [];
+    const found = new Map();
+    const visited = new Set();
+    const visit = (dirAbsolute, depth) => {
+        if (depth > 12 || found.size >= 5000)
+            return;
+        const key = canonicalDirKey(dirAbsolute);
+        if (visited.has(key))
+            return;
+        visited.add(key);
+        let entries;
+        try {
+            entries = readdirSync(dirAbsolute, { withFileTypes: true });
+        }
+        catch {
+            return;
+        }
+        const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+        for (const entry of sorted) {
+            if (entry.isSymbolicLink())
+                continue;
+            const absolute = join(dirAbsolute, entry.name);
+            if (entry.isDirectory()) {
+                if (SKIP_DIRS.has(entry.name.toLowerCase()))
+                    continue;
+                visit(absolute, depth + 1);
+                continue;
+            }
+            if (!entry.isFile())
+                continue;
+            const assetKind = classifyAssetPath(entry.name);
+            if (assetKind === undefined)
+                continue;
+            if (kind && kind !== "all" && assetKind !== kind)
+                continue;
+            let sizeBytes = 0;
+            let modifiedAt;
+            try {
+                const stat = statSync(absolute);
+                sizeBytes = stat.size;
+                modifiedAt = stat.mtime.toISOString();
+            }
+            catch {
+                continue;
+            }
+            const relativePath = relative(root, absolute).split(sep).join("/");
+            if (relativePath.startsWith(".."))
+                continue;
+            found.set(absolute, {
+                path: relativePath,
+                absolutePath: absolute.replace(/\\/g, "/"),
+                kind: assetKind,
+                sizeBytes,
+                ...(modifiedAt ? { modifiedAt } : {}),
+            });
+        }
+    };
+    for (const dir of assetDirs ?? []) {
+        if (typeof dir !== "string" || dir.trim().length === 0)
+            continue;
+        const resolved = resolveWorkspacePath(workspaceDir, dir);
+        if (resolved === undefined)
+            continue;
+        const relativeDir = relative(root, resolved).split(sep).join("/");
+        if (relativeDir.length > 0 &&
+            !relativeDir.startsWith("..") &&
+            relativeDir
+                .split("/")
+                .some((segment) => segment.length > 0 && SKIP_DIRS.has(segment.toLowerCase()))) {
+            continue;
+        }
+        if (!existsSync(resolved))
+            continue;
+        try {
+            if (!statSync(resolved).isDirectory())
+                continue;
+        }
+        catch {
+            continue;
+        }
+        visit(resolved, 0);
+    }
+    return [...found.values()]
+        .sort((a, b) => {
+        const timeCompare = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
+        return timeCompare !== 0 ? timeCompare : a.path.localeCompare(b.path);
+    })
+        .slice(0, effectiveLimit);
+}
+//# sourceMappingURL=workspace-assets.js.map
