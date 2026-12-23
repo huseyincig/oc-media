@@ -1,0 +1,143 @@
+"use strict";
+
+// Media actions split out of studio-host.js: opening deliverables in the
+// Desktop Browser pane and applying server-normalized preview requests
+// (studio -> Preview tab, compare -> Compare tab, browser -> Browser).
+
+var helpers = require("./rpc-helpers.js");
+
+/**
+ * @param {any} deps { svc, t, state, editors, fire, toastInfo, toastError,
+ *   ensureSession, setPreviewPath, rpc }
+ * @returns {any} { openInBrowser, requestOpen }
+ */
+function createMediaActions(deps) {
+  var svc = deps.svc;
+  var t = deps.t;
+  var state = deps.state;
+  var editors = deps.editors;
+  var fire = deps.fire;
+  var toastInfo = deps.toastInfo;
+  var toastError = deps.toastError;
+  var ensureSession = deps.ensureSession;
+  var setPreviewPath = deps.setPreviewPath;
+  var rpc = deps.rpc;
+
+  /**
+   * Open a deliverable in the Desktop Browser pane. Prefers the browser
+   * contract (Contracts.Use("browser"), embeds capability), then the
+   * built-in Browser service, then an isolated Embeds surface for URLs.
+   * @param {string} path
+   * @param {string} sessionId
+   * @returns {Promise<boolean>}
+   */
+  async function openInBrowser(path, sessionId) {
+    var target = String(path || "");
+    if (!target) return false;
+    var sid = String(sessionId || state.sessionId || "");
+    try {
+      var live = svc("Contracts").Use("browser");
+      var browser = live && live.Get();
+      if (browser && browser.canOpen(sid, target)) {
+        if (helpers.isUrlLike(target)) browser.open(sid, target);
+        else browser.openFile(sid, target);
+        return true;
+      }
+    } catch (ignored) { /* fall through to Browser service */ }
+    try {
+      var browserSvc = svc("Browser");
+      if (browserSvc && browserSvc.Available()) {
+        var url = helpers.isUrlLike(target) ? target : browserSvc.NormalizeUrl(target, sid);
+        var tab = await browserSvc.OpenAsync({ url: url, sessionId: sid });
+        if (tab) return true;
+      }
+    } catch (ignored) { /* fall through to embeds */ }
+    try {
+      var embeds = svc("Embeds");
+      if (embeds && embeds.Available() && helpers.isUrlLike(target)) {
+        var id = await embeds.CreateAsync({ url: target, title: helpers.baseName(target) });
+        if (id) {
+          if (sid && state.sessionId !== sid) {
+            try { embeds.Close(id); } catch (ignored) { /* already closed */ }
+            return true;
+          }
+          state.embedId = id;
+          state.embedUrl = target;
+          state.tab = "preview";
+          fire();
+          return true;
+        }
+      }
+    } catch (ignored) { /* reported by caller */ }
+    return false;
+  }
+
+  /**
+   * Ask the server to normalize a preview request, then apply it locally.
+   * Falls back to the raw path when the server RPC is unreachable so the
+   * panel stays useful against a plain session.
+   * @param {any} request { sessionId, path, mode, compareWith? }
+   * @returns {Promise<any>} normalized result
+   */
+  async function requestOpen(request) {
+    var requestedSid = String(request.sessionId || state.sessionId || "");
+    ensureSession(requestedSid);
+    var sid = state.sessionId || requestedSid;
+    var path = String(request.path || "");
+    var mode = String(request.mode || "studio");
+    var compareWith = request.compareWith ? String(request.compareWith) : "";
+    var isUrl = helpers.isUrlLike(path);
+    var browserUrl = mode === "browser" && isUrl;
+    var normalized = path;
+    var normalizedCompare = compareWith;
+    try {
+      var data = await rpc.requestPreview({
+        sessionID: sid,
+        path: path,
+        mode: mode,
+        compareWith: compareWith || undefined
+      });
+      if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
+      if (data && data.ok === false) {
+        // A URL opened in the Browser pane needs no workspace normalization;
+        // older servers may still reject it, so keep the direct URL path.
+        if (!browserUrl) throw new Error(data.error || t("toast.previewFailed"));
+      } else if (data) {
+        if (data.normalizedPath && (!browserUrl || helpers.isUrlLike(data.normalizedPath))) {
+          normalized = String(data.normalizedPath);
+        }
+        if (data.compareWithPath) normalizedCompare = String(data.compareWithPath);
+      }
+    } catch (err) {
+      if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
+      if (!browserUrl) toastInfo(t("toast.serverUnavailableLocal"), helpers.errorText(err));
+    }
+
+    if (mode === "browser") {
+      var target = browserUrl ? path : normalized;
+      var opened = await openInBrowser(target, sid);
+      if (state.sessionId !== sid) return { ok: opened, normalizedPath: target };
+      if (!opened) toastError(t("toast.browserFailed"), target);
+      return { ok: opened, normalizedPath: target };
+    }
+
+    if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
+    if (mode === "compare") {
+      state.compareA = normalized;
+      state.compareB = normalizedCompare || state.compareB || "";
+      editors.compareA.SetText(state.compareA);
+      editors.compareB.SetText(state.compareB);
+      state.tab = "compare";
+    } else {
+      state.tab = "preview";
+      setPreviewPath(normalized);
+    }
+    try { svc("Layout").OpenPanel("studio"); } catch (ignored) { /* panel may already show */ }
+    fire();
+    return { ok: true, normalizedPath: normalized, compareWithPath: normalizedCompare };
+  }
+
+  return { openInBrowser: openInBrowser, requestOpen: requestOpen };
+}
+
+module.exports = { createMediaActions: createMediaActions };

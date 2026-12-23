@@ -1,0 +1,22 @@
+{
+  "name": "@oc-media/mcp-template",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency stdio MCP server starter template for local creative tools",
+  "type": "module",
+  "bin": {
+    "oc-media-mcp-template": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

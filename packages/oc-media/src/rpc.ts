@@ -1,0 +1,287 @@
+import { Rpc } from "@opencode/plugin/rpc";
+
+/** Effort modes accepted over RPC. */
+export const EFFORT_MODE_VALUES = ["auto", "low", "balanced", "deep"] as const;
+
+/** Effort tiers accepted over RPC. */
+export const EFFORT_TIER_VALUES = ["low", "balanced", "deep"] as const;
+
+/** Preview modes accepted by `requestPreview`. */
+export const PREVIEW_MODE_VALUES = ["preview", "compare", "browser", "studio"] as const;
+
+/** Asset kinds accepted by `listAssets`. */
+export const ASSET_KIND_VALUES = ["image", "video", "audio", "web", "document"] as const;
+
+const effortModeSchema = {
+  type: "string",
+  enum: [...EFFORT_MODE_VALUES],
+} as const;
+
+const stringSchema = { type: "string" } as const;
+
+const roleSchema = {
+  type: "object",
+  properties: {
+    id: stringSchema,
+    name: stringSchema,
+    mode: stringSchema,
+    description: stringSchema,
+    model: stringSchema,
+    defaultEffort: effortModeSchema,
+    disabled: { type: "boolean" },
+    promptFile: stringSchema,
+    defaultSkills: { type: "array", items: stringSchema },
+    variantsByEffort: {
+      type: "object",
+      additionalProperties: { type: "string" },
+    },
+  },
+  required: ["id"],
+  additionalProperties: true,
+} as const;
+
+const recentPreviewSchema = {
+  type: "object",
+  properties: {
+    path: stringSchema,
+    mode: stringSchema,
+    compareWith: stringSchema,
+    requestedAt: stringSchema,
+  },
+  required: ["path"],
+  additionalProperties: true,
+} as const;
+
+const assetSchema = {
+  type: "object",
+  properties: {
+    path: stringSchema,
+    absolutePath: stringSchema,
+    kind: { type: "string", enum: [...ASSET_KIND_VALUES] },
+    sizeBytes: { type: "number" },
+    modifiedAt: stringSchema,
+  },
+  required: ["path", "kind"],
+  additionalProperties: true,
+} as const;
+
+/** Input for the `getState` method. */
+export interface GetStateInput {
+  sessionID: string;
+}
+
+/** Output for the `getState` method. */
+export interface GetStateOutput {
+  effortMode: string;
+  resolvedDirectorVariant?: string;
+  directorId: string;
+  configPaths: { global: string; project?: string; loaded: string[] };
+  roles: Record<string, unknown>[];
+  activeWorkers: string[];
+  recentPreviews: Record<string, unknown>[];
+}
+
+/** Input for the `setEffort` method. */
+export interface SetEffortInput {
+  sessionID: string;
+  mode: string;
+}
+
+/** Output for the `setEffort` method. */
+export interface SetEffortOutput {
+  effortMode: string;
+  appliedModel?: string;
+  warning?: string;
+}
+
+/** Input for the `listAssets` method. */
+export interface ListAssetsInput {
+  sessionID?: string;
+  kind?: string;
+  limit?: number;
+}
+
+/** Output for the `listAssets` method. */
+export interface ListAssetsOutput {
+  workspaceRoot: string;
+  assets: Record<string, unknown>[];
+}
+
+/** Input for the `requestPreview` method. */
+export interface RequestPreviewInput {
+  sessionID: string;
+  path: string;
+  mode: string;
+  compareWith?: string;
+}
+
+/** Output for the `requestPreview` method. */
+export interface RequestPreviewOutput {
+  ok: boolean;
+  normalizedPath: string;
+  compareWithPath?: string;
+  error?: string;
+}
+
+/** Payload emitted when a session state changes. */
+export interface StateUpdatedEvent {
+  sessionID: string;
+  effortMode: string;
+  resolvedDirectorVariant?: string;
+  directorId?: string;
+}
+
+/** Payload emitted when a preview is requested. */
+export interface PreviewRequestedEvent {
+  sessionID: string;
+  path: string;
+  mode: string;
+  compareWith?: string;
+}
+
+/**
+ * Pure JSON-Schema RPC contract for the oc-media plugin. It carries no
+ * runtime behavior; server handlers are registered against this definition
+ * with `ctx.rpc.register(OcMediaRpc, handlers)`.
+ */
+export const OcMediaRpc = Rpc.define({
+  id: "oc-media",
+  methods: {
+    getState: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string", minLength: 1 },
+        },
+        required: ["sessionID"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          effortMode: effortModeSchema,
+          resolvedDirectorVariant: stringSchema,
+          directorId: stringSchema,
+          configPaths: {
+            type: "object",
+            properties: {
+              global: stringSchema,
+              project: stringSchema,
+              loaded: { type: "array", items: stringSchema },
+            },
+            required: ["global", "loaded"],
+            additionalProperties: false,
+          },
+          roles: { type: "array", items: roleSchema },
+          activeWorkers: { type: "array", items: stringSchema },
+          recentPreviews: { type: "array", items: recentPreviewSchema },
+        },
+        required: [
+          "effortMode",
+          "directorId",
+          "configPaths",
+          "roles",
+          "activeWorkers",
+          "recentPreviews",
+        ],
+        additionalProperties: false,
+      },
+    },
+    setEffort: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string", minLength: 1 },
+          mode: effortModeSchema,
+        },
+        required: ["sessionID", "mode"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          effortMode: effortModeSchema,
+          appliedModel: stringSchema,
+          warning: stringSchema,
+        },
+        required: ["effortMode"],
+        additionalProperties: false,
+      },
+    },
+    listAssets: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: stringSchema,
+          kind: { type: "string", enum: [...ASSET_KIND_VALUES] },
+          limit: { type: "integer", minimum: 0, maximum: 100 },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          workspaceRoot: stringSchema,
+          assets: { type: "array", items: assetSchema },
+        },
+        required: ["workspaceRoot", "assets"],
+        additionalProperties: false,
+      },
+    },
+    requestPreview: {
+      input: {
+        type: "object",
+        properties: {
+          sessionID: { type: "string", minLength: 1 },
+          path: { type: "string", minLength: 1 },
+          mode: { type: "string", enum: [...PREVIEW_MODE_VALUES] },
+          compareWith: stringSchema,
+        },
+        required: ["sessionID", "path", "mode"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          ok: { type: "boolean" },
+          normalizedPath: stringSchema,
+          compareWithPath: stringSchema,
+          error: stringSchema,
+        },
+        required: ["ok", "normalizedPath"],
+        additionalProperties: false,
+      },
+    },
+  },
+  events: {
+    "state.updated": {
+      schema: {
+        type: "object",
+        properties: {
+          sessionID: stringSchema,
+          effortMode: effortModeSchema,
+          resolvedDirectorVariant: stringSchema,
+          directorId: stringSchema,
+        },
+        required: ["sessionID", "effortMode"],
+        additionalProperties: true,
+      },
+    },
+    "preview.requested": {
+      schema: {
+        type: "object",
+        properties: {
+          sessionID: stringSchema,
+          path: stringSchema,
+          mode: { type: "string", enum: [...PREVIEW_MODE_VALUES] },
+          compareWith: stringSchema,
+        },
+        required: ["sessionID", "path", "mode"],
+        additionalProperties: true,
+      },
+    },
+  },
+});
+
+/** RPC definition identifier. */
+export const OcMediaRpcId = OcMediaRpc.id;

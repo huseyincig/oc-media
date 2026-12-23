@@ -1,0 +1,80 @@
+---
+name: oc-art-direction-design
+description: Translate a creative concept into a cohesive visual territory, layouts, photo treatments, and platform-ready assets with clear hierarchy, original reference adaptation, and practical export checks.
+---
+
+# Art Direction and Design Method
+
+Use this method to define visual direction and produce designed assets that work together as a set.
+It is tool-independent: choose whatever design or image tooling is available in the session.
+
+## 1. Establish the visual territory
+
+Before making individual assets, define a small visual system:
+
+- **Mood and character:** the feeling the work should carry, expressed in concrete visual qualities.
+- **Composition:** grid, focal point, negative space, and how the eye moves through the frame.
+- **Type system:** one or two complementary families, size hierarchy, and consistent alignment.
+- **Color roles:** dominant, supporting, accent, and text colors with sufficient contrast.
+- **Imagery treatment:** cropping style, lighting, texture, and color grading rules.
+
+Write these down as brief rules so every asset in the set can be checked against them.
+
+## 2. Adapt references originally
+
+Study supplied references and brand assets for principles, not pixels:
+
+- Identify what makes a reference work (rhythm, contrast, framing, hierarchy, restraint).
+- Recombine those principles with the client's own identity, product, and message.
+- Use authorized client assets or clearly original created imagery.
+- Avoid reproducing proprietary artwork, distinctive lockups, or recognizable compositions from
+  another brand.
+
+The test is whether the result could belong only to this client.
+
+## 3. Design for the placement
+
+Start with the exact delivery ratio and viewing context:
+
+- Vertical short-form and story formats, portrait feed formats, square posts, and landscape visuals
+  each demand different margins and focal placement.
+- Reserve space around edges and lower or upper bands where platform controls may appear.
+- Check the headline and offer at thumbnail or phone size, not only at full resolution.
+- Keep a clear separation between background imagery and text, using contrast, scrims, or quiet
+  zones so words stay legible.
+
+## 4. Build in coherent sets
+
+Campaign assets are judged together:
+
+- Repeat consistent spacing, alignment, type scale, and color roles across the set.
+- Vary composition enough to avoid a monotonous feed while keeping a recognizable system.
+- Match any supplied copy exactly; flag spelling, length, or placement problems instead of silently
+  rewriting approved text.
+- Treat photos consistently in crop, color temperature, and retouching level.
+
+## 5. Prepare practical deliverables
+
+- Export at the requested aspect ratios and resolution, with clear file names that identify format
+  and variant.
+- Keep editable structure where possible so revisions are quick and consistent.
+- Verify exports after writing: dimensions, cropping, clipped text, color shifts, and readable type.
+- Show candidates for review in a preview that reflects the intended viewing size and ratio.
+
+## 6. Review against the brief
+
+Before declaring work finished, check:
+
+- Does the dominant visual support the central message rather than decorate around it?
+- Is the offer, headline, and call to action readable in the first glance?
+- Are logo usage, palette, typography, and image treatment faithful to the identity?
+- Do all variants use the correct ratio and keep essential elements inside safe zones?
+- Is every asset original and cleared for the client's use?
+
+## Quality checklist
+
+- Written visual rules precede individual layouts.
+- Composition and type hierarchy guide attention to the message.
+- References are translated into original client-specific work.
+- Safe zones, ratios, and thumbnail legibility verified on every export.
+- Deliverables are consistently named and ready for review.

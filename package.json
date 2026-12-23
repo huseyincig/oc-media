@@ -1,0 +1,23 @@
+{
+  "name": "oc-media-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "mcps/*",
+    "!mcps/_template"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck:gui": "npm run typecheck:gui --workspace=packages/oc-media",
+    "verify": "npm run typecheck && npm run typecheck:gui && npm run build && npm run test"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "latest",
+    "@types/node": "latest",
+    "typescript": "latest",
+    "vitest": "latest"
+  }
+}

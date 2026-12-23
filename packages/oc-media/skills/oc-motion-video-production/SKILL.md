@@ -1,0 +1,72 @@
+---
+name: oc-motion-video-production
+description: Plan and produce short-form video, Reels-style edits, kinetic typography, and motion graphics with strong opening hooks, sound-off legibility, intentional pacing, safe zones, and verified exports.
+---
+
+# Motion and Video Production Method
+
+Use this method to turn a concept and script into moving deliverables. It is independent of any
+particular editor, renderer, or generation service; choose the tools available in the session.
+
+## 1. Plan the beat sheet
+
+Translate the script or objective into a timed sequence before producing frames:
+
+- **Hook (opening seconds):** present the promise, tension, or visual surprise immediately.
+- **Development:** show the value proposition or demonstration in one clear idea per beat.
+- **Proof:** add a concrete detail, comparison, or result that supports the claim.
+- **Close:** land the call to action and hold long enough to be read.
+
+Assign an approximate duration to each beat and note which words must appear on screen.
+
+## 2. Design for the viewing environment
+
+Most short-form video is watched on a phone, often without sound:
+
+- Put essential text in high-contrast captions sized for small screens.
+- Keep one focal point per beat so motion reinforces the message instead of competing with it.
+- Avoid placing captions, logos, or calls to action where platform interface elements overlap.
+- Respect the requested aspect ratio throughout, and check both full-frame and cropped views.
+- Make the opening frame strong enough to work as a thumbnail.
+
+## 3. Use motion with intent
+
+- Match tempo and easing to the brand character: measured for calm identities, brisk for energetic
+  launches.
+- Give cuts a reason: change angle, scale, or subject to advance the story, not to fill time.
+- Keep kinetic typography readable; animate in, settle, and hold long enough to be absorbed.
+- Use transitions sparingly and consistently across the piece.
+- Design the final frame intentionally, especially when the clip loops.
+
+## 4. Produce from approved components
+
+- Work from the approved script, supplied assets, and established visual system.
+- Maintain consistent color treatment, type style, and logo handling with the rest of the campaign.
+- If on-screen wording needs tightening for clarity or timing, keep the meaning and flag the change
+  for the copy owner.
+- Use only authorized media and clearly original generated elements.
+
+## 5. Verify the export
+
+Check every rendered or live preview before delivery:
+
+- Exact aspect ratio, resolution, and duration match the brief.
+- Opening hook, captions, proof, and closing CTA all appear and are legible.
+- Safe zones are clear of platform UI and edge cropping.
+- Audio, if present, is balanced and does not conflict with the visual beats; captions carry the
+  message when muted.
+- No frame ends mid-word, mid-motion, or on an unintended blank.
+
+## 6. Present for review
+
+Open the finished clip or live HTML/SVG motion preview, state the format, duration, and ratio, and
+note any variations supplied. If a comparison helps, place the candidate beside the reference or a
+previous cut so reviewers can judge pacing and legibility directly.
+
+## Quality checklist
+
+- Hook lands in the opening seconds.
+- One visual idea per beat and a clear closing action.
+- Captions readable without sound at phone size.
+- Safe zones and ratios checked on the final export.
+- Motion character matches the brand and the campaign concept.

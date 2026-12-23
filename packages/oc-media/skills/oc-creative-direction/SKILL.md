@@ -1,0 +1,89 @@
+---
+name: oc-creative-direction
+description: Structure a creative brief, choose a single central message, calibrate effort, sequence independent and dependent work, and synthesize contributions into one coherent campaign package.
+---
+
+# Creative Direction Method
+
+Use this method whenever a request needs a creative direction before production starts, or when
+separate contributions must be brought into one coherent whole. It describes a repeatable working
+method, not a fixed title or tool chain.
+
+## 1. Frame the objective
+
+Write a one-paragraph working statement before proposing ideas:
+
+- **Audience:** who the work is for, and what they already believe or need.
+- **Objective:** the observable outcome the campaign wants (awareness, consideration, conversion,
+  retention), plus the action the viewer should take.
+- **Constraint set:** mandatory copy or disclosures, deadlines, channels, formats, approved assets,
+  and anything that must be avoided.
+- **Success signal:** how the team will recognize a strong result before publishing.
+
+Ask only clarifying questions whose answers would change the concept or the deliverable. Record
+assumptions explicitly when the client cannot answer immediately.
+
+## 2. Establish one central message
+
+Good creative work is reducible to one sentence. Define:
+
+1. The single promise or insight the audience should remember.
+2. The proof that makes the promise credible.
+3. The emotional register (for example, confident, warm, urgent, playful).
+4. The hierarchy: primary message, supporting points, and the call to action.
+
+If two ideas compete, choose one as the lead and keep the other as a documented alternate rather
+than blending them into an unfocused message.
+
+## 3. Calibrate effort to the stakes
+
+Match depth of work to the decision at hand:
+
+- **Low:** fast exploration, a single format, or a quick check of an existing draft. One pass, one
+  clear recommendation, minimal variants.
+- **Balanced:** standard campaign deliverables with a defined concept, a first production pass, and
+  one revision cycle against the brief.
+- **Deep:** brand-defining work, multi-format campaigns, unfamiliar markets, or contested direction.
+  Include research, two or three distinct angles, and an explicit review loop.
+
+State the chosen level and why; revisit it only if new information changes the risk.
+
+## 4. Sequence the work
+
+Map dependencies before starting:
+
+- **Sequential** when a later step depends on earlier findings (for example, research before concept,
+  concept before production, production before final review).
+- **Parallel** when independent formats, channels, or alternate directions can advance together
+  from the same brief.
+
+For every handoff, pass a self-contained package: objective, audience, key message, tone, exact
+format and dimensions, supplied assets, references, and the deliverable expected back. Avoid
+handing off vague instructions that require the recipient to reconstruct the brief.
+
+## 5. Synthesize rather than concatenate
+
+When contributions return, evaluate them against the same brief:
+
+- Does each piece carry the same central message and proof?
+- Do tone, palette, type treatment, and calls to action agree across formats?
+- Are there contradictions between written claims and what the visuals or motion show?
+- Is anything essential lost when cropped or viewed at feed size?
+
+Give revision notes that name the asset, the specific issue, and the desired outcome. Keep a short
+decision log of the chosen direction and discarded alternatives so later rounds do not relitigate
+settled choices.
+
+## 6. Present the result
+
+Show the finished set in the form that makes evaluation easy: visual or live previews where
+available, clear labels for each format and ratio, and a brief summary of the decisions taken and
+any points still needing client confirmation. Distinguish verified facts from creative assumptions.
+
+## Quality checklist
+
+- One central message, stated in a single sentence.
+- Effort level matched to the stakes and stated openly.
+- Dependencies mapped; handoffs self-contained.
+- Consistent voice, visual system, and CTA across all deliverables.
+- Open assumptions and verification needs listed before delivery.

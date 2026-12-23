@@ -1,0 +1,93 @@
+{
+  "global": {
+    "defaultEffort": "auto",
+    "directorId": "creative-director",
+    "assetDirs": ["assets", "outputs", "exports", "deliverables", "."]
+  },
+  "roles": {
+    "creative-director": {
+      "mode": "primary",
+      "model": null,
+      "defaultEffort": "balanced",
+      "variantsByEffort": {
+        "low": "low",
+        "balanced": "medium",
+        "deep": "high"
+      },
+      "promptFile": "prompts/creative-director.md",
+      "defaultSkills": ["oc-creative-direction"],
+      "disabled": false,
+      "permissions": {}
+    },
+    "brand-strategist": {
+      "mode": "subagent",
+      "model": null,
+      "defaultEffort": "balanced",
+      "variantsByEffort": {
+        "low": "low",
+        "balanced": "medium",
+        "deep": "high"
+      },
+      "promptFile": "prompts/brand-strategist.md",
+      "defaultSkills": ["oc-brand-strategy-research"],
+      "disabled": false,
+      "permissions": {}
+    },
+    "copywriter": {
+      "mode": "subagent",
+      "model": null,
+      "defaultEffort": "balanced",
+      "variantsByEffort": {
+        "low": "low",
+        "balanced": "medium",
+        "deep": "high"
+      },
+      "promptFile": "prompts/copywriter.md",
+      "defaultSkills": ["oc-advertising-copywriting"],
+      "disabled": false,
+      "permissions": {}
+    },
+    "art-director": {
+      "mode": "subagent",
+      "model": null,
+      "defaultEffort": "balanced",
+      "variantsByEffort": {
+        "low": "low",
+        "balanced": "medium",
+        "deep": "high"
+      },
+      "promptFile": "prompts/art-director.md",
+      "defaultSkills": ["oc-art-direction-design"],
+      "disabled": false,
+      "permissions": {}
+    },
+    "motion-designer": {
+      "mode": "subagent",
+      "model": null,
+      "defaultEffort": "deep",
+      "variantsByEffort": {
+        "low": "low",
+        "balanced": "medium",
+        "deep": "high"
+      },
+      "promptFile": "prompts/motion-designer.md",
+      "defaultSkills": ["oc-motion-video-production"],
+      "disabled": false,
+      "permissions": {}
+    },
+    "brand-guardian": {
+      "mode": "subagent",
+      "model": null,
+      "defaultEffort": "low",
+      "variantsByEffort": {
+        "low": "low",
+        "balanced": "medium",
+        "deep": "high"
+      },
+      "promptFile": "prompts/brand-guardian.md",
+      "defaultSkills": ["oc-brand-guardian-qa"],
+      "disabled": false,
+      "permissions": {}
+    }
+  }
+}

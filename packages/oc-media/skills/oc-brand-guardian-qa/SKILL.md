@@ -1,0 +1,73 @@
+---
+name: oc-brand-guardian-qa
+description: Run a pre-delivery quality review across brand consistency, typography, readability, platform aspect ratios, UI safe zones, and copy-visual alignment, returning severity-ranked, actionable findings.
+---
+
+# Pre-Delivery Quality Review Method
+
+Use this method before campaign work is shown to a client or published. The goal is to catch
+objective failures and brand drift while keeping feedback specific enough to act on.
+
+## 1. Establish the reference baseline
+
+Before inspecting individual assets, collect the standards to judge against:
+
+- The approved brief: objective, audience, message hierarchy, offer, and call to action.
+- Brand identity rules: palette, typography, logo usage, imagery treatment, and voice.
+- Technical targets: platform aspect ratios (9:16, 4:5, 1:1, 16:9), dimensions, duration, and
+  mandatory disclosures.
+- Any approved reference or earlier version being revised.
+
+Without a baseline, a review becomes a matter of taste.
+
+## 2. Inspect each asset at its real viewing size
+
+Open the deliverable in a preview that matches its intended placement, and compare it side by side
+with the brief or reference when possible. Check in this order:
+
+1. **Message accuracy:** headline, offer, claims, disclaimers, and CTA match the approved copy.
+2. **Copy-visual alignment:** imagery, color, and motion reinforce the same promise and tone; no
+   visual contradicts a written claim.
+3. **Brand consistency:** palette, type, logo treatment, and voice align with the identity.
+4. **Typography and readability:** hierarchy is clear, contrast is sufficient, lines do not break
+   awkwardly, and essential text is legible at thumbnail or phone size.
+5. **Ratios and safe zones:** exact aspect ratio is correct, and text, faces, logos, and CTAs stay
+   clear of platform UI bands and crop boundaries.
+6. **Technical polish:** no clipped elements, compression artifacts, unintended blanks, or truncated
+   motion endings.
+
+## 3. Classify findings by severity
+
+- **Blocker:** incorrect claim, clipped or unreadable essential text, wrong aspect ratio, missing
+  mandatory disclosure, or clear brand violation. Do not deliver until resolved.
+- **Improvement:** weak hierarchy, inconsistent spacing, off-brand accent, or uneven treatment
+  across a set. Fix before final presentation when time allows.
+- **Note:** optional polish that does not affect understanding or delivery.
+
+State the standard applied for each judgment so the team can distinguish objective defects from
+preferences.
+
+## 4. Write actionable feedback
+
+For every finding, give four things:
+
+- **Asset and location:** which file, frame, or timestamp.
+- **Observation:** what is actually visible or written.
+- **Impact:** why it matters against the brief, brand, or platform.
+- **Suggested fix:** a concrete change that resolves it.
+
+Also confirm what passed. A short list of verified checks helps the team avoid unnecessary edits.
+
+## 5. Close the loop
+
+When revisions return, re-check the reported findings first, then scan for regressions introduced by
+the fix (shifted safe zones, new type overflow, changed contrast). Record the final status clearly:
+approved, approved with notes, or blocked pending specific corrections.
+
+## Quality checklist
+
+- Baseline brief and brand references gathered before review.
+- All six check areas covered for every deliverable.
+- Findings ranked by severity with exact locations and concrete fixes.
+- Objective failures separated from creative preferences.
+- Revisions verified against both the original findings and regressions.
