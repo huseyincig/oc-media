@@ -1,0 +1,261 @@
+/** Animation timeline, frame-sequence and verified preview/export MCP tools for oc-krita. */
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type {
+  JsonObject, KritaAnimationOpKind, KritaBinary, KritaExportFormat, KritaExportProfile, ToolDefinition, ToolResult,
+} from "./types.js";
+import { extractKraMergedPreview } from "./kra-inspect.js";
+import { errorMessage, imageResult, isObject, textResult } from "./mcp-stdio.js";
+import { inspectPngFile, PNG_SIGNATURE } from "./png-inspect.js";
+import { transformPngPreview } from "./png-transform.js";
+import { exportWithKritaCli, type KritaCliExportOptions, type KritaCliExportResult } from "./krita-runner.js";
+import { resolveSafeOutputPath, resolveWorkspacePath } from "./session-store.js";
+import {
+  argBool, argNumber, argString, bridgeStatus, callBridgeChecked, describeSnapshot, getRuntimeBridge,
+  jsonResult, persistBridgeWorkingCopy, reqString, requireKritaBinary, requireRunningBridge, toPosix,
+  type OcKritaRuntime,
+} from "./tools-doc.js";
+
+const ANIMATION_OP_KINDS: KritaAnimationOpKind[] = [
+  "configure_timeline", "set_current_frame", "add_blank_frame", "duplicate_frame", "remove_frame",
+  "toggle_onion_skin", "export_frame_sequence",
+];
+const MUTATING_ANIMATION_OPS = new Set<KritaAnimationOpKind>(["configure_timeline", "add_blank_frame", "duplicate_frame", "remove_frame"]);
+const EXPORT_FORMATS: KritaExportFormat[] = ["png", "jpg", "jpeg", "webp", "tiff", "psd", "pdf", "kra"];
+const EXPORT_PROFILES: Record<KritaExportProfile, { format: KritaExportFormat; dpi?: number }> = {
+  social_png_2x: { format: "png" }, web_jpg: { format: "jpg" }, print_tiff_300dpi: { format: "tiff", dpi: 300 },
+  layers_png: { format: "png" }, animation_frames_png: { format: "png" },
+};
+const CLI_EXPORT_FORMATS = new Set(["png", "jpg", "jpeg", "webp", "pdf", "tiff", "psd"]);
+const MAX_DIMENSION = 16384, MAX_FRAME = 10000;
+const IMAGE_EXT_RE = /^\.(?:png|jpe?g|webp|tiff?)$/i;
+let previewSequence = 0;
+
+function ensureDir(dirPath: string): string { mkdirSync(dirPath, { recursive: true }); return dirPath; }
+function normalizeFormat(value: string): string { const lower = value.toLowerCase(); return lower === "jpeg" ? "jpg" : lower === "tif" ? "tiff" : lower; }
+function validateFrameValue(value: number | undefined, key: string): void {
+  if (value === undefined) return;
+  if (!Number.isInteger(value) || value < 0 || value > MAX_FRAME) throw new Error(`\`${key}\` must be an integer between 0 and ${MAX_FRAME}.`);
+}
+function parseRegion(value: unknown): { x: number; y: number; width: number; height: number } | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isObject(value)) throw new Error("`region` must be an object with x, y, width, height.");
+  const x = Number(value.x), y = Number(value.y), width = Number(value.width), height = Number(value.height);
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error("`region` requires finite x, y and positive width, height.");
+  return { x, y, width, height };
+}
+function resolveSingleOutput(runtime: OcKritaRuntime, rawTarget: string | undefined, outputDir: string | undefined, filename: string | undefined, defaultName: string, overwrite: boolean): { absolutePath: string; relativePath: string } {
+  let candidate = rawTarget?.trim();
+  if (!candidate) candidate = path.join(outputDir?.trim() || "exports", filename?.trim() || defaultName);
+  else if (/[\\/]$/.test(candidate)) candidate = path.join(candidate, filename?.trim() || defaultName);
+  else {
+    try { const resolved = resolveWorkspacePath(runtime.workspaceRoot, candidate); if (statSync(resolved.absolutePath).isDirectory()) candidate = path.join(candidate, filename?.trim() || defaultName); }
+    catch { /* resolveSafeOutputPath enforces confinement and reports the error */ }
+  }
+  if (!path.extname(candidate)) candidate += path.extname(defaultName) || ".png";
+  const safe = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, candidate, { overwrite });
+  ensureDir(path.dirname(safe.absolutePath));
+  return safe;
+}
+function planSequenceOutput(runtime: OcKritaRuntime, args: JsonObject): { directory: string; pattern: string } {
+  const explicitDir = argString(args, "outputDir") ?? argString(args, "directory");
+  const rawTarget = explicitDir ?? argString(args, "outputPath") ?? argString(args, "path") ?? "animation_frames";
+  const ext = path.extname(rawTarget).toLowerCase();
+  let dirCandidate: string, pattern: string;
+  if (IMAGE_EXT_RE.test(ext)) { dirCandidate = path.dirname(rawTarget) || "."; pattern = path.basename(rawTarget); }
+  else { dirCandidate = rawTarget; pattern = argString(args, "pattern") ?? argString(args, "fileName") ?? "frame-%04d.png"; }
+  if (pattern.includes("/") || pattern.includes("\\") || pattern.includes("\0")) throw new Error(`Invalid frame sequence filename pattern: ${pattern}`);
+  const probeName = pattern.replace(/\{[^}]*\}/g, "").replace(/%[0-9]*d/gi, "").replace(/[^A-Za-z0-9._-]/g, "_") || "frame.png";
+  const probe = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, path.join(dirCandidate, probeName), { overwrite: true });
+  const directory = path.dirname(probe.absolutePath);
+  ensureDir(directory);
+  return { directory, pattern };
+}
+function planLayersOutput(runtime: OcKritaRuntime, args: JsonObject): { directory: string; pattern: string } {
+  const explicitDir = argString(args, "outputDir") ?? argString(args, "directory");
+  const rawTarget = explicitDir ?? argString(args, "outputPath") ?? argString(args, "path") ?? "exports/layers";
+  const ext = path.extname(rawTarget).toLowerCase();
+  const explicitPattern = argString(args, "pattern") ?? argString(args, "fileName") ?? argString(args, "filename");
+  let dirCandidate = rawTarget, pattern = explicitPattern ?? "{layer}.png";
+  if (IMAGE_EXT_RE.test(ext)) {
+    dirCandidate = path.dirname(rawTarget) || ".";
+    if (!explicitPattern) pattern = path.basename(rawTarget);
+  }
+  if (pattern.includes("/") || pattern.includes("\\") || pattern.includes("\0")) throw new Error(`Invalid layers_png filename pattern: ${pattern}`);
+  const probeName = pattern.replace(/\{[^}]*\}/g, "").replace(/[^A-Za-z0-9._-]/g, "_") || "layer.png";
+  const probe = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, path.join(dirCandidate, probeName), { overwrite: true });
+  const directory = path.dirname(probe.absolutePath);
+  ensureDir(directory);
+  return { directory, pattern };
+}
+function materializePattern(directory: string, pattern: string): string {
+  const name = pattern.replace(/\{frame(?::0?4d)?\}/gi, "0000").replace(/%0?4d/gi, "0000").replace(/%d/gi, "0000").replace(/[^A-Za-z0-9._-]/g, "_") || "frame-0000.png";
+  return path.join(directory, name);
+}
+function verifyOutput(filePath: string, format: string): { sizeBytes: number; width?: number; height?: number } {
+  let stats; try { stats = statSync(filePath); } catch { throw new Error(`Export output was not created: ${filePath}`); }
+  if (!stats.isFile()) throw new Error(`Export output is not a regular file: ${filePath}`);
+  if (stats.size <= 0) throw new Error(`Export output is empty: ${filePath}`);
+  const header = Buffer.alloc(24); let fd: number | undefined, bytes = 0;
+  try { fd = openSync(filePath, "r"); bytes = readSync(fd, header, 0, 24, 0); } finally { if (fd !== undefined) closeSync(fd); }
+  const normalized = normalizeFormat(format);
+  const startsWith = (values: number[]): boolean => bytes >= values.length && values.every((value, index) => header[index] === value);
+  let ok = false, width: number | undefined, height: number | undefined;
+  if (normalized === "png") {
+    ok = bytes >= 24 && startsWith([...PNG_SIGNATURE]) && header.toString("ascii", 12, 16) === "IHDR";
+    if (ok) { width = header.readUInt32BE(16); height = header.readUInt32BE(20); if (!(width > 0 && height > 0)) throw new Error(`Export PNG has invalid IHDR dimensions (${width}x${height}): ${filePath}`); }
+  } else if (normalized === "jpg") ok = bytes >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+  else if (normalized === "webp") ok = bytes >= 12 && header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP";
+  else if (normalized === "tiff") ok = bytes >= 4 && ((header[0] === 0x49 && header[1] === 0x49 && header[2] === 0x2a && header[3] === 0x00) || (header[0] === 0x4d && header[1] === 0x4d && header[2] === 0x00 && header[3] === 0x2a));
+  else if (normalized === "pdf") ok = bytes >= 5 && header.toString("ascii", 0, 5) === "%PDF-";
+  else if (normalized === "psd") ok = bytes >= 4 && header.toString("ascii", 0, 4) === "8BPS";
+  else if (normalized === "kra") ok = bytes >= 4 && header[0] === 0x50 && header[1] === 0x4b && header[2] === 0x03 && header[3] === 0x04;
+  else throw new Error(`Unsupported export format verification: ${format}`);
+  if (!ok) throw new Error(`Export output failed ${normalized} magic byte verification: ${filePath}`);
+  return { sizeBytes: stats.size, ...(width !== undefined && height !== undefined ? { width, height } : {}) };
+}
+async function runCliExport(runtime: OcKritaRuntime, binary: KritaBinary, inputPath: string, outputPath: string, options: KritaCliExportOptions): Promise<KritaCliExportResult> {
+  return runtime.exportCli ? await runtime.exportCli(binary, inputPath, outputPath, options) : await exportWithKritaCli(binary, inputPath, outputPath, options);
+}
+function framePayload(docId: string, op: KritaAnimationOpKind, data: JsonObject, extra: Record<string, unknown> = {}): ToolResult {
+  return jsonResult({ ok: true, docId, action: "doc_animation_ops", op, ...data, ...extra });
+}
+
+/** Build the two animation and render/export tools bound to one runtime. */
+export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[] {
+  const animationOps: ToolDefinition = { name: "doc_animation_ops", description: "Configure timeline FPS/frame range, set current frame, add/duplicate/remove frames, toggle onion skin, or export a workspace-confined numbered frame sequence via bridge or headless CLI --export-sequence fallback.",
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: ANIMATION_OP_KINDS }, fps: { type: "number" }, frame: { type: "number" }, startFrame: { type: "number" }, endFrame: { type: "number" }, currentFrame: { type: "number" }, enabled: { type: "boolean" }, layer: { type: "string" }, outputDir: { type: "string" }, outputPath: { type: "string" }, path: { type: "string" }, pattern: { type: "string" }, fileName: { type: "string" } }, required: ["docId", "op"] },
+    async handler(args, context) {
+      const docId = reqString(args, "docId"), op = reqString(args, "op").trim();
+      if (!ANIMATION_OP_KINDS.includes(op as KritaAnimationOpKind)) throw new Error(`Unsupported doc_animation_ops operation: ${op}. Allowed: ${ANIMATION_OP_KINDS.join(", ")}.`);
+      const animationOp = op as KritaAnimationOpKind, session = runtime.store.getSession(docId), fps = argNumber(args, "fps");
+      if (fps !== undefined && (!Number.isFinite(fps) || fps < 1 || fps > 120)) throw new Error("`fps` must be between 1 and 120.");
+      const startFrame = argNumber(args, "startFrame"), endFrame = argNumber(args, "endFrame");
+      validateFrameValue(argNumber(args, "frame"), "frame"); validateFrameValue(argNumber(args, "currentFrame"), "currentFrame");
+      validateFrameValue(startFrame, "startFrame"); validateFrameValue(endFrame, "endFrame");
+      if (startFrame !== undefined && endFrame !== undefined && endFrame < startFrame) throw new Error("`endFrame` must be greater than or equal to `startFrame`.");
+      if (animationOp === "export_frame_sequence") {
+        const plan = planSequenceOutput(runtime, args), bridge = await bridgeStatus(runtime, context?.signal);
+        if (bridge?.running) {
+          const bridgeArgs: JsonObject = { ...args, document: session.workingPath, op: animationOp, outputDir: plan.directory, pattern: plan.pattern };
+          delete bridgeArgs.docId;
+          const data = await callBridgeChecked(runtime, getRuntimeBridge(runtime), "doc_animation_ops", bridgeArgs, context?.signal);
+          return framePayload(docId, animationOp, data, { mode: "bridge", outputDir: plan.directory, pattern: plan.pattern, workingPath: session.workingPath });
+        }
+        const binary = await requireKritaBinary(runtime), targetPath = materializePattern(plan.directory, plan.pattern);
+        const safeTarget = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, targetPath, { overwrite: true });
+        ensureDir(path.dirname(safeTarget.absolutePath));
+        const result = await runCliExport(runtime, binary, session.workingPath, safeTarget.absolutePath, { exportSequence: true, format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
+        const verified = verifyOutput(safeTarget.absolutePath, "png");
+        return framePayload(docId, animationOp, { outputPath: safeTarget.absolutePath, relativePath: toPosix(safeTarget.relativePath), ...verified, exportSequence: result.sequence, cliArgs: result.args }, { mode: "krita-cli", outputDir: plan.directory, pattern: plan.pattern, workingPath: session.workingPath, verified: true, frames: [{ frame: startFrame ?? 0, path: safeTarget.absolutePath, relativePath: toPosix(safeTarget.relativePath), ...verified }], count: 1 });
+      }
+      const { client } = await requireRunningBridge(runtime, context?.signal), mutating = MUTATING_ANIMATION_OPS.has(animationOp);
+      const snapshot = mutating ? runtime.store.snapshotWorkingCopy(docId, argString(args, "label") ?? `doc_animation_ops:${animationOp}`) : undefined;
+      const data = await callBridgeChecked(runtime, client, "doc_animation_ops", { ...args, document: session.workingPath, op: animationOp }, context?.signal);
+      const updated = mutating ? await persistBridgeWorkingCopy(runtime, client, session, context?.signal) : session;
+      return framePayload(docId, animationOp, data, { ...(snapshot ? { snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot) } : {}), workingPath: updated.workingPath, snapshotCount: updated.snapshotCount });
+    } };
+
+  const renderExport: ToolDefinition = { name: "doc_render_export", description: "Render a workspace PNG preview (live bridge, offline mergedimage.png extraction or headless Krita CLI fallback) with PngInspectionResult diagnostics and inline base64 image, or export verified png/jpg/webp/tiff/psd/pdf/kra deliverables confined inside the workspace.",
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, mode: { type: "string", enum: ["preview", "export"] }, format: { type: "string", enum: EXPORT_FORMATS }, profile: { type: "string", enum: Object.keys(EXPORT_PROFILES) }, outputPath: { type: "string" }, path: { type: "string" }, outputDir: { type: "string" }, filename: { type: "string" }, pattern: { type: "string" }, overwrite: { type: "boolean" }, maxDimension: { type: "number" }, region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } } }, quality: { type: "number" }, inlineImage: { type: "boolean" } }, required: ["docId"] },
+    async handler(args, context) {
+      const docId = reqString(args, "docId"), session = runtime.store.getSession(docId);
+      const modeRaw = (argString(args, "mode") ?? "preview").trim().toLowerCase();
+      if (modeRaw !== "preview" && modeRaw !== "export") throw new Error('`mode` must be "preview" or "export".');
+      const mode = modeRaw as "preview" | "export", formatArg = argString(args, "format")?.trim().toLowerCase();
+      if (formatArg && !EXPORT_FORMATS.includes(formatArg as KritaExportFormat)) throw new Error(`Unsupported export format: ${formatArg}. Allowed: ${EXPORT_FORMATS.join(", ")}.`);
+      const profileArg = argString(args, "profile")?.trim(), profile = profileArg ? EXPORT_PROFILES[profileArg as KritaExportProfile] : undefined;
+      if (profileArg && !profile) throw new Error(`Unsupported export profile: ${profileArg}. Allowed: ${Object.keys(EXPORT_PROFILES).join(", ")}.`);
+      const rawTarget = argString(args, "outputPath") ?? argString(args, "path"), filenameArg = argString(args, "filename"), outputDirArg = argString(args, "outputDir");
+      const inferredExt = path.extname((rawTarget ?? filenameArg ?? "").toLowerCase()).replace(/^\./, "");
+      const inferredFormat = normalizeFormat(inferredExt) === "jpeg" ? "jpeg" : normalizeFormat(inferredExt);
+      let format: KritaExportFormat = profile?.format ?? (formatArg ? formatArg as KritaExportFormat : EXPORT_FORMATS.includes(inferredFormat as KritaExportFormat) ? inferredFormat as KritaExportFormat : "png");
+      if (mode === "preview") format = "png";
+      const overwrite = argBool(args, "overwrite") === true, quality = argNumber(args, "quality");
+      if (quality !== undefined && (!Number.isFinite(quality) || quality < 0 || quality > 100)) throw new Error("`quality` must be between 0 and 100.");
+      const rawMaxDimension = argNumber(args, "maxDimension") ?? (mode === "preview" ? 1280 : undefined);
+      let maxDimension: number | undefined;
+      if (rawMaxDimension !== undefined) { if (!Number.isFinite(rawMaxDimension) || !(rawMaxDimension > 0)) throw new Error("`maxDimension` must be a positive number."); maxDimension = Math.min(MAX_DIMENSION, Math.round(rawMaxDimension)); }
+      const region = parseRegion(args.region), bridge = await bridgeStatus(runtime, context?.signal);
+      if (mode === "preview") {
+        const requested = rawTarget?.trim(), previewName = filenameArg?.trim() || `${session.id}-preview-${Date.now()}-${++previewSequence}.png`;
+        const safe = requested
+          ? resolveSingleOutput(runtime, requested, outputDirArg, filenameArg, previewName, overwrite)
+          : resolveSingleOutput(runtime, path.join(".oc-krita", "previews", previewName), undefined, undefined, previewName, true);
+        let source = "offline-merged", bridgeWarning: string | undefined, written = false;
+        if (bridge?.running) {
+          try {
+            await callBridgeChecked(runtime, getRuntimeBridge(runtime), "doc_render_export", { document: session.workingPath, mode: "preview", format: "png", outputPath: safe.absolutePath, ...(maxDimension !== undefined ? { maxDimension } : {}), ...(region ? { region } : {}), ...(quality !== undefined ? { quality } : {}) }, context?.signal);
+            if (existsSync(safe.absolutePath)) { written = true; source = "bridge"; }
+          } catch (error) { if (context?.signal?.aborted) throw error; bridgeWarning = errorMessage(error); }
+        }
+        if (!written) {
+          try { const merged = extractKraMergedPreview(readFileSync(session.workingPath)); if (merged) { writeFileSync(safe.absolutePath, merged, { mode: 0o600 }); written = true; source = "offline-merged"; bridgeWarning = undefined; } }
+          catch (error) { bridgeWarning = bridgeWarning ?? errorMessage(error); }
+        }
+        if (!written) {
+          const binary = await requireKritaBinary(runtime);
+          await runCliExport(runtime, binary, session.workingPath, safe.absolutePath, { format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
+          written = true; source = "krita-cli"; bridgeWarning = undefined;
+        }
+        if (written && source !== "bridge" && (region || maxDimension !== undefined)) {
+          try { transformPngPreview(safe.absolutePath, region, maxDimension); }
+          catch (error) { bridgeWarning = bridgeWarning ?? `Local preview transform failed: ${errorMessage(error)}`; }
+        }
+        const inspection = inspectPngFile(safe.absolutePath);
+        const metadata = { ok: true, docId, action: "doc_render_export", mode: "preview", format: "png", outputPath: safe.absolutePath, relativePath: toPosix(safe.relativePath), source, ...inspection, inspection, mimeType: "image/png", maxDimension: maxDimension ?? null, region: region ?? null, ...(quality !== undefined ? { quality } : {}), ...(bridgeWarning ? { bridgeWarning } : {}) };
+        const text = JSON.stringify(metadata, null, 2);
+        if (argBool(args, "inlineImage") === false) return textResult(text);
+        return imageResult(readFileSync(safe.absolutePath).toString("base64"), "image/png", text);
+      }
+      if (profileArg === "layers_png") {
+        const plan = planLayersOutput(runtime, args), bridge = await bridgeStatus(runtime, context?.signal);
+        if (!bridge?.running) throw new Error('Export profile "layers_png" requires the running Krita live bridge.');
+        const params: JsonObject = {
+          document: session.workingPath, mode: "export", format: "png", profile: "layers_png",
+          outputDir: plan.directory, pattern: plan.pattern, ...(quality !== undefined ? { quality } : {}),
+          ...(maxDimension !== undefined ? { maxDimension } : {}), ...(region ? { region } : {}),
+        };
+        const data = await callBridgeChecked(runtime, getRuntimeBridge(runtime), "doc_render_export", params, context?.signal);
+        const rawOutputs: unknown[] = Array.isArray(data.outputs) ? data.outputs : Array.isArray(data.files) ? data.files : [];
+        const entries: Record<string, unknown>[] = [];
+        for (const item of rawOutputs) {
+          const rawPath = typeof item === "string" ? item : isObject(item) ? (item.outputPath ?? item.path ?? item.filePath) : undefined;
+          if (typeof rawPath !== "string" || !rawPath.trim()) continue;
+          const absolute = path.isAbsolute(rawPath) ? rawPath : path.resolve(runtime.workspaceRoot, rawPath);
+          const verified = verifyOutput(absolute, "png"), relativePath = toPosix(path.relative(runtime.workspaceRoot, absolute));
+          entries.push({ outputPath: absolute, path: absolute, relativePath, ...verified });
+        }
+        if (entries.length === 0) throw new Error("Krita bridge layers_png export returned no output files.");
+        return jsonResult({
+          ok: true, docId, action: "doc_render_export", mode: "export", format: "png", profile: "layers_png",
+          outputDir: plan.directory, pattern: plan.pattern, verified: true, outputs: entries,
+          files: entries.map((entry) => entry.outputPath), relativePaths: entries.map((entry) => entry.relativePath),
+          count: entries.length, overwrite: true, ...(maxDimension !== undefined ? { maxDimension } : {}), region: region ?? null,
+          ...(quality !== undefined ? { quality } : {}), ...(data.layers !== undefined ? { layers: data.layers } : {}),
+        });
+      }
+      const extension = format === "jpeg" ? "jpg" : format, defaultName = `${session.id}.${extension}`;
+      const safe = resolveSingleOutput(runtime, rawTarget, outputDirArg, filenameArg, defaultName, overwrite), outPath = safe.absolutePath;
+      const params: JsonObject = { document: session.workingPath, mode: "export", format, outputPath: outPath, ...(quality !== undefined ? { quality } : {}), ...(maxDimension !== undefined ? { maxDimension } : {}), ...(region ? { region } : {}), ...(profileArg ? { profile: profileArg } : {}), ...(profile?.dpi ? { dpi: profile.dpi } : {}) };
+      let source = "bridge", bridgeWarning: string | undefined, exported = false;
+      if (bridge?.running) {
+        try { await callBridgeChecked(runtime, getRuntimeBridge(runtime), "doc_render_export", params, context?.signal); if (existsSync(outPath)) exported = true; else bridgeWarning = "Krita bridge export did not create the output file."; }
+        catch (error) { if (context?.signal?.aborted) throw error; bridgeWarning = errorMessage(error); }
+      }
+      if (!exported) {
+        if (format === "kra") {
+          const content = readFileSync(session.workingPath); if (content.length === 0) throw new Error("Working .kra is empty; cannot export KRA.");
+          writeFileSync(outPath, content, { mode: 0o600 }); exported = true; source = "local-copy";
+        } else if (CLI_EXPORT_FORMATS.has(format)) {
+          const binary = await requireKritaBinary(runtime);
+          await runCliExport(runtime, binary, session.workingPath, outPath, { format: normalizeFormat(format), ...(context?.signal ? { signal: context.signal } : {}) });
+          exported = true; source = "krita-cli";
+        } else throw new Error(`${bridgeWarning ?? "Krita live bridge is not running"} Format "${format}" requires the live bridge or an available Krita 5.x CLI export.`);
+      }
+      const verified = verifyOutput(outPath, format), entry = { outputPath: outPath, path: outPath, relativePath: toPosix(safe.relativePath), ...verified };
+      return jsonResult({ ok: true, docId, action: "doc_render_export", mode: "export", format, ...(profileArg ? { profile: profileArg } : {}), ...(profile?.dpi ? { dpi: profile.dpi } : {}), ...entry, source, verified: true, outputs: [entry], files: [outPath], relativePaths: [entry.relativePath], ...(quality !== undefined ? { quality } : {}), ...(maxDimension !== undefined ? { maxDimension } : {}), region: region ?? null, overwrite, ...(bridgeWarning ? { bridgeWarning } : {}) });
+    } };
+
+  return [animationOps, renderExport];
+}

@@ -1,0 +1,389 @@
+"""Loopback-only authenticated HTTP server and Qt main-thread dispatcher for Krita 5.x."""
+import hmac
+import json
+import os
+import secrets
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+try:
+    from PyQt5.QtCore import QCoreApplication, QObject, Qt, pyqtSignal
+except Exception:
+    try:
+        from PyQt6.QtCore import QCoreApplication, QObject, Qt, pyqtSignal
+    except Exception:
+        QCoreApplication = None
+
+        class _FallbackSignal:
+            def __init__(self):
+                self._slots = []
+
+            def connect(self, slot, *_args):
+                self._slots.append(slot)
+
+            def emit(self, value):
+                for slot in list(self._slots):
+                    slot(value)
+
+        class pyqtSignal:
+            def __init__(self, *_args):
+                self._name = None
+
+            def __set_name__(self, owner, name):
+                self._name = "_signal_" + name
+
+            def __get__(self, instance, owner=None):
+                if instance is None:
+                    return self
+                signal = instance.__dict__.get(self._name)
+                if signal is None:
+                    signal = _FallbackSignal()
+                    instance.__dict__[self._name] = signal
+                return signal
+
+        class QObject:
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+        class _FallbackQt:
+            class ConnectionType:
+                QueuedConnection = 1
+
+            QueuedConnection = 1
+
+        Qt = _FallbackQt()
+
+try:
+    from . import ops as bridge_ops
+except Exception:
+    import ops as bridge_ops
+
+BRIDGE_VERSION = "1.0.0"
+PORT_START = 19797
+PORT_END = 19820
+MAX_REQUEST_BYTES = 16 * 1024 * 1024
+TOKEN_HEADER = "X-OC-Krita-Token"
+DISCOVERY_FILE_NAME = "oc_krita_bridge.json"
+
+
+def resolve_discovery_path():
+    if sys.platform.startswith("win"):
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+        return os.path.join(base, "krita", DISCOVERY_FILE_NAME)
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~"), "Library", "Application Support", "krita", DISCOVERY_FILE_NAME)
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(data_home, "krita", DISCOVERY_FILE_NAME)
+
+
+def _path_within(path_value, root_value):
+    try:
+        return os.path.commonpath([path_value, root_value]) == root_value
+    except ValueError:
+        return False
+
+
+def _token_ok(provided, expected):
+    try:
+        return hmac.compare_digest(str(provided or "").encode("utf-8"), str(expected or "").encode("utf-8"))
+    except Exception:
+        return False
+
+
+def _qt_event_loop_ready():
+    if QCoreApplication is None:
+        return False
+    try:
+        return QCoreApplication.instance() is not None
+    except Exception:
+        return False
+
+
+class MainThreadDispatcher(QObject):
+    """Serializes libkis calls onto the Qt main thread with a single-flight lock."""
+
+    _request = pyqtSignal(object)
+
+    def __init__(self, handler):
+        try:
+            super().__init__()
+        except Exception:
+            pass
+        self._handler = handler
+        self._lock = threading.Lock()
+        queued = getattr(getattr(Qt, "ConnectionType", Qt), "QueuedConnection", 1)
+        try:
+            self._request.connect(self._run_on_main, queued)
+        except Exception:
+            self._request.connect(self._run_on_main)
+
+    def _run_on_main(self, envelope):
+        try:
+            try:
+                result = self._handler(envelope.get("payload"))
+                if not isinstance(result, dict):
+                    result = {"value": result}
+                envelope["result"] = {"ok": True, "data": result}
+            except Exception as exc:
+                code = str(getattr(exc, "code", "BRIDGE_ERROR"))
+                envelope["result"] = {
+                    "ok": False,
+                    "code": code,
+                    "error": "%s: %s" % (type(exc).__name__, exc),
+                }
+        finally:
+            try:
+                envelope["event"].set()
+            except Exception:
+                pass
+            try:
+                self._lock.release()
+            except Exception:
+                pass
+
+    def invoke(self, payload, timeout=120.0):
+        if not self._lock.acquire(False):
+            return {"ok": False, "code": "BRIDGE_BUSY", "error": "Krita bridge is busy processing another request."}
+        event = threading.Event()
+        envelope = {"payload": payload, "event": event, "result": None}
+        try:
+            if _qt_event_loop_ready():
+                self._request.emit(envelope)
+            else:
+                self._run_on_main(envelope)
+        except Exception:
+            try:
+                self._lock.release()
+            except Exception:
+                pass
+            raise
+        if not event.wait(max(0.05, float(timeout)) + 0.5):
+            return {"ok": False, "code": "BRIDGE_TIMEOUT", "error": "Timed out waiting for Krita main thread."}
+        result = envelope.get("result")
+        if not isinstance(result, dict):
+            return {"ok": False, "code": "BRIDGE_ERROR", "error": "Dispatcher returned no result."}
+        return result
+
+
+class _BridgeHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class BridgeServer:
+    """Owns the loopback HTTP server, ephemeral token, and discovery file."""
+
+    def __init__(self, port_start=PORT_START, port_end=PORT_END, token=None, discovery_path=None, handler=None, allowed_roots=None):
+        self.port_start = int(port_start)
+        self.port_end = int(port_end)
+        self.token = token or secrets.token_urlsafe(32)
+        self.discovery_path = discovery_path or resolve_discovery_path()
+        self.handler = handler or bridge_ops.dispatch_op
+        self.allowed_roots = allowed_roots
+        self.dispatcher = MainThreadDispatcher(self._dispatch_payload)
+        self.httpd = None
+        self.thread = None
+        self.port = None
+        self.started_at = None
+        self.krita_version = ""
+
+    @property
+    def url(self):
+        return "http://127.0.0.1:%d" % int(self.port) if self.port is not None else ""
+
+    def _dispatch_payload(self, payload):
+        if not isinstance(payload, dict):
+            raise ValueError("Bridge request must be a JSON object.")
+        op = payload.get("op")
+        if not isinstance(op, str) or not op.strip():
+            raise ValueError("Bridge request requires a non-empty string op.")
+        args = payload.get("args")
+        if args is None: args = {}
+        if not isinstance(args, dict):
+            raise ValueError("Bridge request args must be a JSON object.")
+        allowed_root = payload.get("allowedRoot")
+        if allowed_root is not None:
+            if not isinstance(allowed_root, str) or not allowed_root.strip() or "\0" in allowed_root:
+                raise ValueError("Bridge request allowedRoot must be a non-empty path string.")
+            root = os.path.realpath(allowed_root)
+            raw_root = str(allowed_root).strip().replace("\\", "/").rstrip("/")
+            is_raw_root = not raw_root or (len(raw_root) == 2 and raw_root[0].isalpha() and raw_root[1] == ":")
+            if is_raw_root or os.path.dirname(root) == root:
+                raise ValueError("Bridge request allowedRoot must not be a filesystem root.")
+            configured = self.allowed_roots
+            if configured is None:
+                raw_roots = os.environ.get("OC_KRITA_ALLOWED_ROOTS", "")
+                configured = [part.strip() for part in raw_roots.replace(",", os.pathsep).split(os.pathsep) if part.strip()]
+            elif isinstance(configured, str):
+                configured = [part.strip() for part in configured.replace(",", os.pathsep).split(os.pathsep) if part.strip()]
+            if configured:
+                norm_root = os.path.normcase(root)
+                roots = [os.path.normcase(os.path.realpath(item)) for item in configured if isinstance(item, str) and item.strip()]
+                if not any(_path_within(norm_root, allowed) for allowed in roots):
+                    raise ValueError("Bridge request allowedRoot is outside OC_KRITA_ALLOWED_ROOTS.")
+            try:
+                common = os.path.commonpath([root, os.path.realpath(allowed_root)])
+            except ValueError as exc:
+                raise ValueError("Invalid allowedRoot path: %s" % exc) from exc
+            if common != root:
+                raise ValueError("Invalid allowedRoot confinement.")
+            allowed_root = root
+        return self.handler(op.strip(), args, allowed_root)
+
+    def start(self, krita_version=""):
+        if self.httpd is not None: return self.port
+        self.krita_version = str(krita_version or "")
+        handler_class = _make_handler(self)
+        last_error = None
+        for port in range(self.port_start, self.port_end + 1):
+            try:
+                httpd = _BridgeHTTPServer(("127.0.0.1", port), handler_class)
+            except OSError as exc:
+                last_error = exc
+                continue
+            self.httpd = httpd
+            self.port = port
+            break
+        if self.httpd is None:
+            raise RuntimeError("No free loopback port in %d..%d: %s" % (self.port_start, self.port_end, last_error))
+        self.started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self.thread = threading.Thread(
+            target=self.httpd.serve_forever, kwargs={"poll_interval": 0.25},
+            name="oc-krita-bridge", daemon=True,
+        )
+        self.thread.start()
+        self._write_discovery()
+        return self.port
+
+    def _write_discovery(self):
+        payload = {
+            "pid": os.getpid(),
+            "port": self.port,
+            "token": self.token,
+            "url": self.url,
+            "kritaVersion": self.krita_version,
+            "bridgeVersion": BRIDGE_VERSION,
+            "startedAt": self.started_at,
+        }
+        directory = os.path.dirname(self.discovery_path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        temp_path = "%s.%d.%s.tmp" % (self.discovery_path, os.getpid(), secrets.token_hex(6))
+        fd = os.open(temp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False)
+            os.replace(temp_path, self.discovery_path)
+        except Exception:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+            raise
+
+    def _remove_discovery(self):
+        try:
+            with open(self.discovery_path, "r", encoding="utf-8") as handle:
+                current = json.load(handle)
+            if current.get("token") == self.token and int(current.get("pid", -1)) == os.getpid():
+                os.unlink(self.discovery_path)
+        except Exception:
+            pass
+
+    def stop(self):
+        httpd, thread = self.httpd, self.thread
+        self.httpd = None
+        self.thread = None
+        if httpd is not None:
+            try: httpd.shutdown()
+            except Exception: pass
+            try: httpd.server_close()
+            except Exception: pass
+        if thread is not None:
+            try: thread.join(timeout=2.0)
+            except Exception: pass
+        self._remove_discovery()
+
+
+def _make_handler(bridge):
+    class BridgeRequestHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "OcKritaBridge/" + BRIDGE_VERSION
+        timeout = 30
+
+        def log_message(self, format, *args):
+            return None
+
+        def handle_one_request(self):
+            try:
+                return BaseHTTPRequestHandler.handle_one_request(self)
+            except (TimeoutError, OSError):
+                self.close_connection = True
+
+        def _send_json(self, status, payload):
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except OSError:
+                pass
+
+        def _error(self, status, code, error):
+            self.close_connection = True
+            self._send_json(status, {"ok": False, "code": code, "error": error})
+
+        def _host_ok(self):
+            host = (self.headers.get("Host") or "").strip().lower()
+            port = int(bridge.port) if bridge.port is not None else -1
+            return host in ("127.0.0.1:%d" % port, "localhost:%d" % port)
+
+        def do_POST(self):
+            if not self._host_ok():
+                self._error(403, "INVALID_HOST", "Host header must be 127.0.0.1:<port> or localhost:<port>.")
+                return
+            if self.path.split("?", 1)[0] != "/v1/rpc":
+                self._error(404, "NOT_FOUND", "Not found.")
+                return
+            if not _token_ok(self.headers.get(TOKEN_HEADER, ""), bridge.token):
+                self._error(401, "UNAUTHORIZED", "Invalid or missing X-OC-Krita-Token.")
+                return
+            raw_length = self.headers.get("Content-Length")
+            try:
+                length = int(raw_length) if raw_length is not None else -1
+            except (TypeError, ValueError):
+                length = -1
+            if length < 0:
+                self._error(411, "LENGTH_REQUIRED", "Content-Length header is required.")
+                return
+            if length > MAX_REQUEST_BYTES:
+                self._error(413, "REQUEST_TOO_LARGE", "Request exceeds the 16 MiB limit.")
+                return
+            try:
+                raw_body = self.rfile.read(length) if length else b""
+            except (TimeoutError, OSError):
+                self._error(408, "REQUEST_TIMEOUT", "Timed out reading request body.")
+                return
+            if len(raw_body) != length:
+                self._error(400, "INCOMPLETE_BODY", "Request body ended early.")
+                return
+            try:
+                payload = json.loads(raw_body.decode("utf-8")) if raw_body else None
+            except Exception:
+                self._error(400, "BAD_JSON", "Request body must be valid UTF-8 JSON.")
+                return
+            if not isinstance(payload, dict):
+                self._error(400, "BAD_REQUEST", "Request body must be a JSON object.")
+                return
+            result = bridge.dispatcher.invoke(payload)
+            self._send_json(200, result)
+
+        def do_GET(self):
+            self._error(405, "METHOD_NOT_ALLOWED", "Only POST /v1/rpc is supported.")
+
+    return BridgeRequestHandler

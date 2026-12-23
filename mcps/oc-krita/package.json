@@ -1,0 +1,30 @@
+{
+  "name": "oc-krita",
+  "version": "0.1.0",
+  "description": "Zero-dependency Windows-first Krita 5.x MCP server, authenticated PyKrita bridge, and modular agency illustration/animation skills for OC-Media",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "oc-krita": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "pykrita",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

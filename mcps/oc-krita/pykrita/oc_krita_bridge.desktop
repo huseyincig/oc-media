@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=oc_krita_bridge
+X-Python-2-Compatible=false
+Encoding=UTF-8
+Name=OC Krita Bridge
+Comment=Authenticated loopback bridge for oc-krita automation
