@@ -4,6 +4,12 @@ dist/
 !packages/oc-media/dist/**
 !mcps/oc-inkscape/dist/
 !mcps/oc-inkscape/dist/**
+!mcps/oc-gimp/dist/
+!mcps/oc-gimp/dist/**
+!mcps/oc-krita/dist/
+!mcps/oc-krita/dist/**
+__pycache__/
+*.pyc
 coverage/
 *.tgz
 *.tsbuildinfo
