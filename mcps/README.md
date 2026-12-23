@@ -30,6 +30,15 @@ Rules for every module:
 
 The root `package.json` includes `mcps/*` in `workspaces` and excludes `mcps/_template`.
 
+## Available modules
+
+| Module | What it provides |
+| --- | --- |
+| [`oc-inkscape/`](./oc-inkscape/README.md) | Local Inkscape MCP server (14 tools) plus 5 role-agnostic vector design skills: core design loop, social/ad formats, logo and brand marks, multilingual typography, and visual polish. Supports Windows 11, Linux, and macOS with Inkscape 1.4.x/1.5+. |
+
+See the module README for registration of both the `mcp` server and the `skills` directory,
+multilingual font verification, and Windows Inkscape 1.4.x caveats.
+
 ## Creating a new module from `_template`
 
 1. Copy `mcps/_template/` to `mcps/<module-name>/` (lowercase letters, digits, and hyphens).

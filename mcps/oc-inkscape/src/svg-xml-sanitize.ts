@@ -1,0 +1,172 @@
+/** XML/SVG sanitization, URL allowlisting, and XML 1.0 character validation helpers. */
+
+const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const MAX_DATA_IMAGE_BYTES = 4 * 1024 * 1024;
+export const FORBIDDEN_ELEMENTS = new Set([
+  "foreignobject",
+  "iframe",
+  "object",
+  "embed",
+  "handler",
+  "listener",
+  "script",
+  "link",
+  "base",
+]);
+const URL_ATTRS = new Set(["href", "xlink:href", "src", "data", "action"]);
+const XMLNS_PREFIXES = [
+  "http://www.w3.org/",
+  "http://www.inkscape.org/",
+  "http://inkscape.sourceforge.net/",
+  "http://sodipodi.sourceforge.net/",
+];
+const CSS_URL_RE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
+const DATA_IMAGE_RE = /^data:image\/(png|jpeg|gif|webp);base64,/i;
+const XML_CHAR_REF = /^#(?:[xX][0-9A-Fa-f]+|[0-9]+)$/;
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+export function localName(name: string): string {
+  return name.includes(":") ? (name.split(":").pop() ?? name) : name;
+}
+
+export function isStyleTag(name: string): boolean {
+  return localName(name).toLowerCase() === "style";
+}
+
+function compactUrl(value: string): string {
+  return value.replace(/[\u0000-\u0020\u007f\s]+/g, "");
+}
+
+function isAllowedUrl(value: string): boolean {
+  const compact = compactUrl(value);
+  if (compact.startsWith("#")) return /^#[^\s"'<>]*$/.test(compact);
+  if (!DATA_IMAGE_RE.test(compact) || compact.length > MAX_DATA_IMAGE_BYTES + 64) return false;
+  const payload = compact.replace(DATA_IMAGE_RE, "");
+  if (payload.length > MAX_DATA_IMAGE_BYTES || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload) || payload.length % 4 !== 0) {
+    return false;
+  }
+  const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+  return (payload.length * 3) / 4 - padding <= MAX_DATA_IMAGE_BYTES;
+}
+
+function assertNoDangerousScheme(value: string, label: string): void {
+  const compact = compactUrl(value).toLowerCase();
+  if (compact.includes("javascript:")) fail(`Unsafe javascript: URL rejected in ${label}`);
+  if (compact.includes("vbscript:")) fail(`Unsafe vbscript: URL rejected in ${label}`);
+}
+
+function assertSafeCssUrls(value: string, label: string): void {
+  CSS_URL_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CSS_URL_RE.exec(value)) !== null) {
+    const url = match[1] ?? match[2] ?? match[3] ?? "";
+    if (!isAllowedUrl(url)) {
+      fail(`Unsafe url(...) rejected in ${label}: only #fragment or capped base64 image data URLs are allowed`);
+    }
+  }
+}
+
+/** Validate one CSS style declaration value (including every `url(...)`). */
+export function assertSafeStyleValue(prop: string, value?: string): void {
+  if (value === undefined) {
+    value = prop;
+    prop = "style";
+  }
+  if (/@import\b/i.test(value)) fail(`Unsafe @import rejected in style property "${prop}"`);
+  assertNoDangerousScheme(value, `style property "${prop}"`);
+  assertSafeCssUrls(value, `style property "${prop}"`);
+}
+
+export function assertSafeComment(text: string): void {
+  if (text.includes("--") || text.endsWith("-")) {
+    fail("Invalid XML comment: '--' and trailing '-' are not allowed");
+  }
+}
+
+/** Reject event handlers, dangerous schemes, unsafe URLs and xmlns escapes. */
+export function assertSafeAttribute(name: string, value: string): void {
+  if (!name || /[\s<>"'=/]/.test(name)) fail(`Invalid XML attribute name: ${name}`);
+  if (/^on[a-z]+$/i.test(name)) fail(`Unsafe event handler attribute rejected: ${name}`);
+  const lower = name.toLowerCase();
+  assertNoDangerousScheme(value, `attribute "${name}"`);
+  if (lower === "xmlns" || lower.startsWith("xmlns:")) {
+    const compact = compactUrl(value);
+    if (!XMLNS_PREFIXES.some((prefix) => compact.startsWith(prefix))) {
+      fail(`Unsafe xmlns namespace URI rejected in attribute "${name}"`);
+    }
+    return;
+  }
+  if (URL_ATTRS.has(lower) && !isAllowedUrl(value)) {
+    fail(`Unsafe URL rejected in attribute "${name}": only #fragment or capped base64 image data URLs are allowed`);
+  }
+  if (lower === "style") {
+    assertSafeStyleValue(lower, value);
+    return;
+  }
+  assertSafeCssUrls(value, `attribute "${name}"`);
+}
+
+/** Reject XXE declarations, active/external elements and javascript URLs in raw markup. */
+export function assertSafeSvgMarkup(xml: string): void {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
+    fail("Unsafe XML declaration rejected: DOCTYPE and ENTITY are not allowed");
+  }
+  const active = xml.match(
+    /<\s*((?:[A-Za-z_][\w.-]*:)?(?:foreignObject|iframe|object|embed|handler|listener|script|link|base))\b/i,
+  );
+  if (active) fail(`Unsafe <${active[1]}> element rejected`);
+  if (/javascript\s*:/i.test(xml)) fail("Unsafe javascript: URL rejected");
+}
+
+function isValidXmlCodePoint(cp: number): boolean {
+  return (
+    cp === 0x9 ||
+    cp === 0xa ||
+    cp === 0xd ||
+    (cp >= 0x20 && cp <= 0xd7ff) ||
+    (cp >= 0xe000 && cp <= 0xfffd) ||
+    (cp >= 0x10000 && cp <= 0x10ffff)
+  );
+}
+
+export function assertValidXmlChars(text: string): void {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) fail("Invalid XML character: unpaired surrogate");
+      const cp = ((code - 0xd800) << 10) + (next - 0xdc00) + 0x10000;
+      if (!isValidXmlCodePoint(cp)) fail("Invalid XML character in document");
+      i += 1;
+      continue;
+    }
+    if ((code >= 0xdc00 && code <= 0xdfff) || !isValidXmlCodePoint(code)) {
+      fail(`Invalid XML character U+${code.toString(16).toUpperCase().padStart(4, "0")}`);
+    }
+  }
+}
+
+export function decodeEntities(raw: string): string {
+  return raw.replace(/&([^;\s&]+);/g, (_match, body: string) => {
+    if (body.startsWith("#")) {
+      if (!XML_CHAR_REF.test(body)) fail(`Invalid XML character reference: &${body};`);
+      const isHex = body[1] === "x" || body[1] === "X";
+      const code = Number.parseInt(body.slice(isHex ? 2 : 1), isHex ? 16 : 10);
+      return Number.isFinite(code) && isValidXmlCodePoint(code)
+        ? String.fromCodePoint(code)
+        : fail(`Invalid XML character reference: &${body};`);
+    }
+    return NAMED_ENTITIES[body.toLowerCase()] ?? fail(`Unsupported XML entity: &${body};`);
+  });
+}
+
+export function escapeText(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+export function escapeAttr(value: string): string {
+  return escapeText(value).replace(/"/g, "&quot;");
+}

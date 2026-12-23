@@ -2,6 +2,8 @@ node_modules/
 dist/
 !packages/oc-media/dist/
 !packages/oc-media/dist/**
+!mcps/oc-inkscape/dist/
+!mcps/oc-inkscape/dist/**
 coverage/
 *.tgz
 *.tsbuildinfo
