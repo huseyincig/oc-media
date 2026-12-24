@@ -58,6 +58,9 @@ installers:
   zones, upstream HyperFrames vs. FFmpeg split, export checks.
 - `skills/oc-ffmpeg-production/SKILL.md` - role-agnostic FFmpeg/ffprobe delivery recipes: social
   profiles, H.264/AAC, -14 LUFS loudness, UTF-8 subtitles, verification.
+- `skills/oc-voiceover-captions/SKILL.md` - role-agnostic multilingual (Turkish, German, English)
+  voiceover and synced caption method: hardware-aware ONNX-first TTS selection, speech-ready text
+  normalization, 9:16 caption safe zones, music ducking and loudness mastering, licensing checks.
 - `skills/oc-brand-guardian-qa/SKILL.md` - severity-ranked pre-delivery review, video delivery QA,
   and regression checks.
 
@@ -82,6 +85,7 @@ The agency workflow centers on two plugin tools plus native OpenCode Desktop cap
 | Photo retouching, compositing, masks | GIMP 3 via `mcps/oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `mcps/oc-krita` |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
+| Voiceover, narration, spoken Reels, synced captions, subtitles | Hardware-aware TTS (ONNX-first local or licensed cloud) + bundled `oc-voiceover-captions` |
 | Cuts, 9:16 reframe, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI + bundled `oc-ffmpeg-production` |
 
 Production tools are not bundled into the plugin. Inkscape, GIMP 3, and Krita 5 connect through the

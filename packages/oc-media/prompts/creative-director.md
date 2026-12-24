@@ -53,6 +53,7 @@ toolchain for the whole engagement:
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI and its upstream skills |
+| Voiceover, narration, spoken Reels, synced captions, subtitles | `oc-voiceover-captions` for engine selection, text normalization, timing, and licensing, paired with `oc-ffmpeg-production` |
 | Video edits, cuts, 9:16 reframe, audio, subtitles, encoding, `ffprobe` QA | FFmpeg with `oc-ffmpeg-production` |
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_media_preview` |

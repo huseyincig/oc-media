@@ -121,7 +121,7 @@ SRT burn-in with explicit UTF-8 encoding and Reels/Stories safe margins:
 
 ```bash
 ffmpeg -i master.mp4 \
-  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,subtitles='C\:/path/subs.srt':charenc=UTF-8:force_style='FontName=Segoe UI,FontSize=42,MarginV=280,MarginL=64,MarginR=64,Outline=2'" \
+  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,subtitles='C\:/path/subs.srt':charenc=UTF-8:force_style='FontName=Segoe UI,FontSize=42,MarginV=280,MarginL=96,MarginR=180,Outline=2'" \
   -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart \
   -c:a aac -b:a 192k -ar 48000 -ac 2 captioned.mp4
 ```
@@ -134,8 +134,9 @@ ffmpeg -i master.mp4 -vf "ass='C\:/path/subs.ass'" \
 ```
 
 - For 1080x1920 Reels/Stories, place captions above the bottom UI band (`MarginV` around 260-320 px),
-  leave at least ~64 px horizontal margin and ~150 px at the top, and keep lines short enough to
-  avoid wrapping into controls.
+  reserve at least ~96 px on the left, ~180-240 px on the right to clear the social action rail,
+  and ~150 px at the top, keeping lines short enough to avoid wrapping into controls. For ASS files
+  prepared via `oc-voiceover-captions`, preserve the ASS safe-zone skeleton verbatim.
 - If libass reports font substitution or missing glyphs, specify an installed font with full
   coverage, save the file as UTF-8 without a conflicting legacy codepage declaration, and re-check
   an extracted frame containing `İ`, `ğ`, `ß`, `ẞ`, `„`, and `€`.

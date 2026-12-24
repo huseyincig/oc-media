@@ -29,7 +29,12 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 5. For video deliverables, run the `oc-ffmpeg-production` checks: verify codec, `yuv420p`, aspect
    ratio/resolution, fps, duration, and AAC audio with `ffprobe`, extract representative frames to
    spot-check captions, diacritics, safe zones, and clean endings, and compare the candidate beside
-   the reference or previous cut with `oc_media_preview` compare mode.
+   the reference or previous cut with `oc_media_preview` compare mode. When voiceover or captions
+   are present, apply the `oc-voiceover-captions` checks: 48 kHz AAC speech at -14 LUFS (-1.5 dBTP
+   stem headroom, final container <= -1.0 dBTP), stream `start_time`/tail integrity via `ffprobe`
+   plus caption timing aligned to word timestamps and cue frames, captions in 9:16 safe zones
+   (right action-rail clearance, <= 20 chars/s) with clean UTF-8 Turkish/German glyphs, and the
+   distinction between draft (`edge-tts`/Azure F0) and SLA-backed commercially licensed delivery.
 6. Classify each finding by severity:
    - Blocker: wrong claim, clipped essential text, broken codec, `pix_fmt`, aspect ratio, audio
      track, or clipped captions, missing disclosure, or clear brand violation.

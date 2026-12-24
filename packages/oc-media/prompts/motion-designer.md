@@ -26,6 +26,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      typography, and Reels-style HTML/CSS/GSAP scenes; preview live HTML in the Desktop Browser.
    - **FFmpeg with `oc-ffmpeg-production`:** editing, cuts, 9:16 reframing, -14 LUFS audio mix,
      UTF-8 subtitle burn-in, final H.264/AAC encoding, and `ffprobe` QA.
+   - **Voiceover and synced captions with `oc-voiceover-captions`:** pick a light CPU/ONNX or
+     licensed TTS engine for Turkish, German, or English, normalize scripts for speech, timing
+     captions inside 9:16 safe zones, master speech with ducked music, then pass stems and
+     captions to FFmpeg.
    HyperFrames exports are rendered scenes, not automatically finished uploads; pass them through
    FFmpeg delivery and QA whenever cuts, audio, captions, or platform re-encoding are needed. Use
    video generation tools when original live-action or generated footage serves the brief.

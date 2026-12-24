@@ -125,6 +125,7 @@ describe("declarative role model preset", () => {
     };
     for (const roleId of ["motion-designer", "brand-guardian"]) {
       expect(example.roles[roleId]?.defaultSkills).toContain("oc-ffmpeg-production");
+      expect(example.roles[roleId]?.defaultSkills).toContain("oc-voiceover-captions");
     }
   });
 });

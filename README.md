@@ -22,7 +22,7 @@ oc-media/
 |-- packages/
 |   `-- oc-media/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
-|       |-- skills/               # seven bundled, role-agnostic methodology skills
+|       |-- skills/               # eight bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
 |       |-- src/                  # plugin source, RPC, and configuration
 |       `-- tests/                # vitest suite
@@ -72,12 +72,12 @@ See `packages/oc-media/README.md` for the full role and command description, and
 
 ### Bundled methodology skills
 
-Seven role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
+Eight role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
 direction, brand strategy research, advertising copywriting, art direction and design, motion and
-video production, FFmpeg production and delivery, and pre-delivery quality review. None of their
-skill bodies name a concrete agency role or embed external application code or installers (the
-folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
-use them alongside their own tools.
+video production, FFmpeg production and delivery, voiceover and synced captions, and pre-delivery
+quality review. None of their skill bodies name a concrete agency role or embed external
+application code or installers (the folder identifier `oc-brand-guardian-qa` is a name, not a role
+binding), so any contributor can use them alongside their own tools.
 
 ### Optional modular MCPs (`mcps/*`)
 
@@ -95,6 +95,7 @@ contract and Windows registration examples.
 | Photo retouching, compositing, masks | GIMP 3.x via `mcps/oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `mcps/oc-krita` |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills (never forked) |
+| Voiceover, narration, spoken Reels, synced captions, subtitles | Hardware-aware TTS (ONNX-first local or licensed cloud) guided by bundled `oc-voiceover-captions` |
 | Cuts, 9:16 reframing, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
 | Deliverable review, Split Compare | `oc_media_preview` |

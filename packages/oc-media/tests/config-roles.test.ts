@@ -83,12 +83,12 @@ const EXPECTED_ROLES = {
   "motion-designer": {
     mode: "subagent",
     effort: "deep",
-    skills: ["oc-motion-video-production", "oc-ffmpeg-production"],
+    skills: ["oc-motion-video-production", "oc-ffmpeg-production", "oc-voiceover-captions"],
   },
   "brand-guardian": {
     mode: "subagent",
     effort: "low",
-    skills: ["oc-brand-guardian-qa", "oc-ffmpeg-production"],
+    skills: ["oc-brand-guardian-qa", "oc-ffmpeg-production", "oc-voiceover-captions"],
   },
 } as const;
 
@@ -291,6 +291,8 @@ describe("loadRolePrompts", () => {
     expect(prompts["creative-director"]).toContain("`oc-creative-direction`");
     expect(prompts["motion-designer"]).toContain("`oc-motion-video-production`");
     expect(prompts["motion-designer"]).toContain("`oc-ffmpeg-production`");
+    expect(prompts["motion-designer"]).toContain("`oc-voiceover-captions`");
+    expect(prompts["brand-guardian"]).toContain("`oc-voiceover-captions`");
     expect(Object.keys(prompts).sort()).toEqual(Object.keys(EXPECTED_ROLES).sort());
   });
 
@@ -403,7 +405,7 @@ describe("registerRoles", () => {
 });
 
 describe("bundled skills", () => {
-  it("loads all seven bundled skills with frontmatter name and description", () => {
+  it("loads all eight bundled skills with frontmatter name and description", () => {
     const skills = loadBundledSkills(packageRoot);
     expect(skills.map((skill) => skill.name).sort()).toEqual(
       [...new Set(Object.values(EXPECTED_ROLES).flatMap((role) => [...role.skills]))].sort(),
@@ -417,7 +419,7 @@ describe("bundled skills", () => {
 
   it("registers bundled skills but lets user skills shadow them", () => {
     const skills = loadBundledSkills(packageRoot);
-    expect(skills).toHaveLength(7);
+    expect(skills).toHaveLength(8);
     const editor = new MockSkillEditor();
     editor.skills.set("oc-creative-direction", {
       id: "oc-creative-direction",
@@ -427,10 +429,38 @@ describe("bundled skills", () => {
       content: "user",
     });
     const added = registerBundledSkills(editor, skills);
-    expect(added).toHaveLength(6);
+    expect(added).toHaveLength(7);
     expect(added).not.toContain("oc-creative-direction");
     expect(editor.skills.get("oc-creative-direction")?.description).toBe("user version");
     expect(registerBundledSkills(editor, skills)).toEqual([]);
+  });
+
+  it("ships the role-agnostic oc-voiceover-captions skill within the line budget", () => {
+    const skills = loadBundledSkills(packageRoot);
+    const skill = skills.find((entry) => entry.id === "oc-voiceover-captions");
+    expect(skill).toBeDefined();
+    expect(skill?.description?.length ?? 0).toBeGreaterThan(10);
+    expect(skill?.content).toContain("\n# ");
+    const lines = skill?.content.split(/\r?\n/).length ?? 0;
+    expect(lines).toBeLessThanOrEqual(500);
+    expect(lines).toBeLessThanOrEqual(450);
+    const roleNames = [
+      "creative-director",
+      "motion-designer",
+      "brand-guardian",
+      "copywriter",
+      "art-director",
+      "brand-strategist",
+      "creative director",
+      "motion designer",
+      "brand guardian",
+      "art director",
+      "brand strategist",
+    ];
+    const lower = (skill?.content ?? "").toLowerCase();
+    for (const roleName of roleNames) {
+      expect(lower).not.toContain(roleName);
+    }
   });
 
   it("returns an empty list when the skills directory is missing", () => {

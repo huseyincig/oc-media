@@ -69,7 +69,7 @@ export const DEFAULT_ROLES = {
         description: "Plans and produces motion and video deliverables, including storyboards, timing, captions, and export settings.",
         defaultEffort: "deep",
         promptFile: "prompts/motion-designer.md",
-        defaultSkills: ["oc-motion-video-production", "oc-ffmpeg-production"],
+        defaultSkills: ["oc-motion-video-production", "oc-ffmpeg-production", "oc-voiceover-captions"],
     }),
     "brand-guardian": builtinRole({
         name: "Brand Guardian",
@@ -77,7 +77,7 @@ export const DEFAULT_ROLES = {
         description: "Quality-assurance reviewer who checks consistency, claims, accessibility, and platform compliance before delivery.",
         defaultEffort: "low",
         promptFile: "prompts/brand-guardian.md",
-        defaultSkills: ["oc-brand-guardian-qa", "oc-ffmpeg-production"],
+        defaultSkills: ["oc-brand-guardian-qa", "oc-ffmpeg-production", "oc-voiceover-captions"],
     }),
 };
 /** Alias for {@link DEFAULT_ROLES}. */

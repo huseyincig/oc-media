@@ -53,6 +53,9 @@ Most short-form video is watched on a phone, often without sound:
   skills; inspect live HTML previews in the side Browser.
 - **FFmpeg + `oc-ffmpeg-production`:** cuts and trims, 9:16 reframing, voiceover/music mix at
   -14 LUFS, UTF-8 subtitle burn-in, final H.264/AAC encoding, and `ffprobe` QA.
+- **Voiceover and synced captions + `oc-voiceover-captions`:** choose a hardware-aware engine
+  (ONNX-first CPU or licensed cloud), normalize Turkish/German/English scripts, time captions for
+  9:16 safe zones, and master speech with ducked music; then pass stems and captions to FFmpeg.
 
 Render frame-accurate scenes upstream first, then assemble and verify the platform-ready file with
 FFmpeg when cuts, audio, captions, or re-encoding are needed.

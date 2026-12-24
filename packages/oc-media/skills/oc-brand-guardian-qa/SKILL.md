@@ -43,8 +43,13 @@ For rendered video, verify the technical container before visual sign-off (see
 
 - `ffprobe`: H.264 video, `yuv420p`, exact dimensions and display aspect ratio, square pixels,
   target fps, expected duration, and AAC 48 kHz stereo audio.
-- Audio loudness around -14 LUFS with true peak at or below -1 dBTP; captions still carry the
-  message when muted.
+- Audio loudness around -14 LUFS with final-container true peak at or below -1.0 dBTP (and
+  -1.5 dBTP stem headroom before final AAC encode); captions still carry the message when muted.
+- When voiceover or captions are present, apply `oc-voiceover-captions`: verify 48 kHz AAC 192 kbps
+  speech, `ffprobe` stream `start_time`/tail integrity plus caption alignment against word
+  timestamps and rendered cue frames, UTF-8 Turkish/German glyphs, 9:16 safe zones (including right
+  action-rail clearance and <= 20 chars/s readability), and commercial licensing for the voice
+  engine (draft `edge-tts` / Azure F0 is not final SLA delivery).
 - Extract representative frames (hook, midpoints, subtitle samples, final frame) and spot-check
   legibility, diacritics, UI safe zones, and clean endings.
 

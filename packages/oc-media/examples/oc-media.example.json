@@ -71,7 +71,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/motion-designer.md",
-      "defaultSkills": ["oc-motion-video-production", "oc-ffmpeg-production"],
+      "defaultSkills": ["oc-motion-video-production", "oc-ffmpeg-production", "oc-voiceover-captions"],
       "disabled": false,
       "permissions": {}
     },
@@ -85,7 +85,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/brand-guardian.md",
-      "defaultSkills": ["oc-brand-guardian-qa", "oc-ffmpeg-production"],
+      "defaultSkills": ["oc-brand-guardian-qa", "oc-ffmpeg-production", "oc-voiceover-captions"],
       "disabled": false,
       "permissions": {}
     }
