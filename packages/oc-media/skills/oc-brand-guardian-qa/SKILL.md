@@ -36,10 +36,25 @@ with the brief or reference when possible. Check in this order:
 6. **Technical polish:** no clipped elements, compression artifacts, unintended blanks, or truncated
    motion endings.
 
+### Video and motion delivery checks
+
+For rendered video, verify the technical container before visual sign-off (see
+`oc-ffmpeg-production` for exact commands):
+
+- `ffprobe`: H.264 video, `yuv420p`, exact dimensions and display aspect ratio, square pixels,
+  target fps, expected duration, and AAC 48 kHz stereo audio.
+- Audio loudness around -14 LUFS with true peak at or below -1 dBTP; captions still carry the
+  message when muted.
+- Extract representative frames (hook, midpoints, subtitle samples, final frame) and spot-check
+  legibility, diacritics, UI safe zones, and clean endings.
+
+Treat a broken codec, `pix_fmt`, aspect ratio, audio track, or clipped caption as a blocker.
+
 ## 3. Classify findings by severity
 
-- **Blocker:** incorrect claim, clipped or unreadable essential text, wrong aspect ratio, missing
-  mandatory disclosure, or clear brand violation. Do not deliver until resolved.
+- **Blocker:** incorrect claim, clipped or unreadable essential text, wrong aspect ratio, broken
+  video codec/`pix_fmt`/audio, missing mandatory disclosure, or clear brand violation. Do not
+  deliver until resolved.
 - **Improvement:** weak hierarchy, inconsistent spacing, off-brand accent, or uneven treatment
   across a set. Fix before final presentation when time allows.
 - **Note:** optional polish that does not affect understanding or delivery.
@@ -68,6 +83,7 @@ approved, approved with notes, or blocked pending specific corrections.
 
 - Baseline brief and brand references gathered before review.
 - All six check areas covered for every deliverable.
+- Video `ffprobe` metadata and extracted frames checked when a clip is delivered.
 - Findings ranked by severity with exact locations and concrete fixes.
 - Objective failures separated from creative preferences.
 - Revisions verified against both the original findings and regressions.

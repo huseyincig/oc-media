@@ -46,6 +46,17 @@ Most short-form video is watched on a phone, often without sound:
   for the copy owner.
 - Use only authorized media and clearly original generated elements.
 
+### Generated motion vs. delivery encoding
+
+- **Upstream HyperFrames (used directly, never forked):** programmatic motion graphics, kinetic
+  typography, and Reels-style HTML/CSS/GSAP scenes via the `hyperframes` CLI and its upstream
+  skills; inspect live HTML previews in the side Browser.
+- **FFmpeg + `oc-ffmpeg-production`:** cuts and trims, 9:16 reframing, voiceover/music mix at
+  -14 LUFS, UTF-8 subtitle burn-in, final H.264/AAC encoding, and `ffprobe` QA.
+
+Render frame-accurate scenes upstream first, then assemble and verify the platform-ready file with
+FFmpeg when cuts, audio, captions, or re-encoding are needed.
+
 ## 5. Verify the export
 
 Check every rendered or live preview before delivery:
@@ -69,4 +80,5 @@ previous cut so reviewers can judge pacing and legibility directly.
 - One visual idea per beat and a clear closing action.
 - Captions readable without sound at phone size.
 - Safe zones and ratios checked on the final export.
+- `ffprobe` and frame spot-checks confirm codec, `yuv420p`, ratio, fps, audio, and captions.
 - Motion character matches the brand and the campaign concept.

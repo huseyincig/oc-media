@@ -5,7 +5,36 @@ bundle or install external applications; each module connects to a tool that is 
 the user's machine, and is activated only when registered in `opencode.json`.
 
 This design keeps the core agency role prompts and methodology skills portable across studios with
-different toolchains.
+different toolchains. Inkscape, GIMP 3, and Krita 5 use modular `mcps/oc-*` servers here. HyperFrames
+and FFmpeg are deliberately **not** forked into `mcps/`: HyperFrames
+(`heygen-com/hyperframes`) runs directly via its upstream CLI and skills (refresh with
+`npx hyperframes skills update`), and FFmpeg/ffprobe run directly as system CLIs guided by the
+bundled `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md`.
+
+### Which tool for which job
+
+| Need | Tool / integration |
+| --- | --- |
+| Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `oc-inkscape` |
+| Photo retouching, compositing, masks | GIMP 3.x via `oc-gimp` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `oc-krita` |
+| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
+| Cuts, 9:16 reframe, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe + `oc-ffmpeg-production` |
+
+HyperFrames exports frame-accurate HTML/CSS/GSAP motion scenes; FFmpeg handles final assembly,
+-14 LUFS audio, UTF-8 subtitle burn-in, platform re-encoding, and `ffprobe` QA when a
+platform-ready video is required.
+
+### Missing tools: `/oc-doctor`, `oc_doctor`, `oc_doctor_apply`
+
+For environment setup, missing local applications or MCPs, and updates, run `/oc-doctor` or
+`oc_doctor` for a **read-only** check. Missing items are presented in the user's language with one
+choice: install/fix all or selected targets. A single `oc_doctor_apply` (`confirm: true`) then
+performs the batch install/fix silently and automatically re-verifies the environment.
+
+Windows caveats: installers may trigger a UAC elevation prompt, a newly installed CLI may need a
+PATH refresh or new session, and Krita's PyKrita bridge plugin requires restarting Krita before it
+is active. Follow any notice from the doctor and re-run the check before tool-dependent work.
 
 ## Module contract
 
@@ -80,14 +109,6 @@ package name from its documentation before use.
       "oc-krita": {
         "type": "local",
         "command": ["node", "C:/path/to/oc-media/mcps/oc-krita/dist/index.js"]
-      },
-      "hyperframes": {
-        "type": "local",
-        "command": ["npx", "-y", "<hyperframes-mcp-server>"]
-      },
-      "ffmpeg": {
-        "type": "local",
-        "command": ["npx", "-y", "<ffmpeg-mcp-server>"]
       }
     }
   },
@@ -99,6 +120,9 @@ package name from its documentation before use.
 }
 ```
 
+Register only the `oc-*` modules you actually use. HyperFrames and FFmpeg are invoked as CLIs
+rather than as forked MCP servers in this repository.
+
 OpenCode V2 defaults `"protocol"` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
 `initialize`). You can optionally add `"protocol": "legacy"` for classic MCP servers to skip the
 initial discovery probe, or register servers with `opencode mcp add --global <name> -- <command...>`.
@@ -108,21 +132,8 @@ OpenCode V2.6.7 Code Mode may expose MCP tools through the `execute` tool with d
 server entry when you want its tools available directly, or call them from Code Mode with
 `execute`/`search()`.
 
-If a module ships its own prebuilt local server in `mcps/<module>/dist/`, point the command at that
-entry instead, for example:
-
-```json
-{
-  "mcp": {
-    "servers": {
-      "ffmpeg": {
-        "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/ffmpeg/dist/index.js"]
-      }
-    }
-  }
-}
-```
+If a module ships its own prebuilt local server in `mcps/<module>/dist/`, point that module's
+command at its entry instead of `src/index.ts`.
 
 ### Permissions and safe operation
 

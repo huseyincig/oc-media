@@ -55,9 +55,11 @@ installers:
 - `skills/oc-art-direction-design/SKILL.md` - visual territory, reference adaptation, composition,
   type and color systems, exports.
 - `skills/oc-motion-video-production/SKILL.md` - beat sheets, sound-off legibility, pacing, safe
-  zones, export checks.
-- `skills/oc-brand-guardian-qa/SKILL.md` - severity-ranked pre-delivery review and regression
-  checks.
+  zones, upstream HyperFrames vs. FFmpeg split, export checks.
+- `skills/oc-ffmpeg-production/SKILL.md` - role-agnostic FFmpeg/ffprobe delivery recipes: social
+  profiles, H.264/AAC, -14 LUFS loudness, UTF-8 subtitles, verification.
+- `skills/oc-brand-guardian-qa/SKILL.md` - severity-ranked pre-delivery review, video delivery QA,
+  and regression checks.
 
 ## Commands and desktop capabilities
 
@@ -72,9 +74,31 @@ The agency workflow centers on two plugin tools plus native OpenCode Desktop cap
 - `open_file`: open a produced file in the Desktop session.
 - `Session media`: attach and inspect visual or video media in the session.
 
-Production tools such as Krita, GIMP, Inkscape, HyperFrames, FFmpeg, or image and video generation
-are not bundled into the plugin; they are connected independently as optional MCP modules or skills.
-See `../../mcps/README.md`.
+### Which tool for which job
+
+| Need | Tool / integration |
+| --- | --- |
+| Vector graphics, logos, print, PDF | Inkscape via `mcps/oc-inkscape` |
+| Photo retouching, compositing, masks | GIMP 3 via `mcps/oc-gimp` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `mcps/oc-krita` |
+| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
+| Cuts, 9:16 reframe, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI + bundled `oc-ffmpeg-production` |
+
+Production tools are not bundled into the plugin. Inkscape, GIMP 3, and Krita 5 connect through the
+modular `mcps/oc-*` servers. HyperFrames (`heygen-com/hyperframes`) is used directly via its
+upstream CLI and skills (refresh with `npx hyperframes skills update`) and is never forked here;
+its rendered scenes pass through FFmpeg delivery and QA when needed. FFmpeg and `ffprobe` are used
+directly as installed system CLIs guided by `skills/oc-ffmpeg-production/SKILL.md`. See
+`../../mcps/README.md` for MCP registration.
+
+### Environment check and batch fixes
+
+`/oc-doctor` (or `oc_doctor`) runs a read-only check of local applications and MCPs. Missing or
+outdated items are presented in the user's language with one choice: install/fix all or selected
+targets. A single `oc_doctor_apply` (`confirm: true`) then performs the batch install/fix silently
+and automatically re-verifies the environment. On Windows, allow any UAC elevation prompt, expect a
+PATH refresh or new session for newly installed CLIs, and restart Krita so the PyKrita bridge becomes
+active; re-check with `oc_doctor` before starting tool-dependent work.
 
 ## Configuration schema
 

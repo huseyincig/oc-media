@@ -22,7 +22,7 @@ oc-media/
 |-- packages/
 |   `-- oc-media/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
-|       |-- skills/               # six bundled, role-agnostic methodology skills
+|       |-- skills/               # seven bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
 |       |-- src/                  # plugin source, RPC, and configuration
 |       `-- tests/                # vitest suite
@@ -72,16 +72,57 @@ See `packages/oc-media/README.md` for the full role and command description, and
 
 ### Bundled methodology skills
 
-Six role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
+Seven role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
 direction, brand strategy research, advertising copywriting, art direction and design, motion and
-video production, and pre-delivery quality review. They contain no role names or app-specific code,
-so any contributor can use them alongside their own tools.
+video production, FFmpeg production and delivery, and pre-delivery quality review. None of their
+skill bodies name a concrete agency role or embed external application code or installers (the
+folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
+use them alongside their own tools.
 
 ### Optional modular MCPs (`mcps/*`)
 
 Local design and production tools are intentionally independent modules. Each module can provide an
 MCP server and its own skills, registered only when installed. See `mcps/README.md` for the module
 contract and Windows registration examples.
+
+## Toolchain and environment setup
+
+### Which tool for which job
+
+| Need | Tool / integration |
+| --- | --- |
+| Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `mcps/oc-inkscape` |
+| Photo retouching, compositing, masks | GIMP 3.x via `mcps/oc-gimp` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `mcps/oc-krita` |
+| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills (never forked) |
+| Cuts, 9:16 reframing, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
+| Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
+| Deliverable review, Split Compare | `oc_media_preview` |
+
+### Clean upstream strategy
+
+- **Inkscape, GIMP 3, Krita 5:** connected through the modular `mcps/oc-*` MCP servers in this
+  repository, registered only when installed.
+- **HyperFrames:** used directly upstream from `heygen-com/hyperframes` via its CLI and upstream
+  skills; refresh them with `npx hyperframes skills update`. It is never forked into this repo.
+  HyperFrames renders frame-accurate HTML/CSS/GSAP motion scenes; pass exports through FFmpeg for
+  cuts, audio, subtitles, platform re-encoding, and `ffprobe` QA when needed.
+- **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
+  `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, -14 LUFS loudness,
+  UTF-8 subtitle burn-in, and delivery verification). No FFmpeg MCP fork is required.
+
+### `/oc-doctor`, `oc_doctor`, and `oc_doctor_apply`
+
+For setup, missing local applications or MCPs, and tool updates, use `/oc-doctor` or call
+`oc_doctor` for a **read-only** environment check. The coordinator presents the missing or outdated
+items in the user's language and asks **once** whether to install/fix all of them or only selected
+targets. After that single choice, `oc_doctor_apply` (`confirm: true`) performs the batch
+install/fix without further per-item prompts and automatically re-verifies the environment.
+
+Caveats worth stating honestly: on Windows an installer may trigger a UAC elevation prompt, a
+newly installed CLI may require a PATH refresh or new session before it is visible, and the Krita 5
+PyKrita bridge requires restarting Krita before its plugin is active. Follow any restart or
+elevation notice returned by the doctor and re-run the check before tool-dependent work.
 
 ## OpenCode Desktop installation (Windows, Linux, macOS)
 

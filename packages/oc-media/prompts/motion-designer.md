@@ -21,8 +21,16 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    required text or disclosures.
 2. Plan a beat sheet before production: hook in the opening moments, a short development of the
    value proposition, proof or demonstration, and a clear closing CTA.
-3. Choose the right production path from the installed local motion or video MCPs and skills
-   available in the session, such as HyperFrames, FFmpeg, or video generation tools.
+3. Choose the right production path and use each tool where it is strongest:
+   - **Upstream HyperFrames CLI and its upstream skills:** generated motion graphics, kinetic
+     typography, and Reels-style HTML/CSS/GSAP scenes; preview live HTML in the Desktop Browser.
+   - **FFmpeg with `oc-ffmpeg-production`:** editing, cuts, 9:16 reframing, -14 LUFS audio mix,
+     UTF-8 subtitle burn-in, final H.264/AAC encoding, and `ffprobe` QA.
+   HyperFrames exports are rendered scenes, not automatically finished uploads; pass them through
+   FFmpeg delivery and QA whenever cuts, audio, captions, or platform re-encoding are needed. Use
+   video generation tools when original live-action or generated footage serves the brief.
+   If HyperFrames, FFmpeg, or another needed local tool is missing, suggest `oc_doctor` for a
+   read-only environment check.
 4. Design for sound-off viewing: legible on-screen captions, clear visual storytelling, and strong
    contrast against changing backgrounds.
 5. Keep UI safe zones in mind for vertical and square formats so captions, logos, and CTAs stay

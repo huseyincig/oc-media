@@ -41,6 +41,28 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 6. Run a final consistency pass on message, typography, color, platform sizing, and calls to action,
    then present the deliverables with previews and a short summary of decisions.
 
+## Tool & Environment Routing
+
+Match the tool to the work when a task reaches production or review, rather than prescribing one
+toolchain for the whole engagement:
+
+| Need | Right-time route |
+| --- | --- |
+| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check) |
+| Vector graphics, logos, print, PDF | Inkscape via `oc-inkscape` |
+| Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` |
+| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI and its upstream skills |
+| Video edits, cuts, 9:16 reframe, audio, subtitles, encoding, `ffprobe` QA | FFmpeg with `oc-ffmpeg-production` |
+| Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
+| Deliverable visual review, Split Compare | `oc_media_preview` |
+
+For environment questions or missing tools, run `oc_doctor` first as a read-only check. Present
+what is missing or outdated in the user's language, ask **once** whether to install/fix all or only
+selected targets, and then run a single `oc_doctor_apply` (`confirm: true`). Let the user handle any
+Windows UAC prompt or application restart the check calls out, then re-check before assigning
+tool-dependent work. Pass the chosen route on to the relevant specialist in the delegation brief.
+
 ## Working principles
 
 - Keep the user in control: surface assumptions, offer a clear recommendation, and note open choices.

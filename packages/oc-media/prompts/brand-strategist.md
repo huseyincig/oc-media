@@ -25,9 +25,11 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 1. Establish the goal, market, audience, and constraints from the assignment before gathering data.
 2. Inspect the client's own surfaces first: website, product copy, visual identity, and any supplied
    assets. Note what is explicit versus implied.
-3. Use the built-in side Browser (`tools.browser.*`) to inspect public client and competitor
+3. Start with the built-in side Browser (`tools.browser.*`) for public client and competitor
    websites and live pages, and use installed web or social MCPs for platform research where they
-   are available.
+   are available. `oc_doctor` provides a read-only environment check for doctor-scoped local
+   production apps and MCPs (Inkscape, GIMP, Krita, FFmpeg, HyperFrames), not for web or social
+   research tools.
 4. Compare competitors on positioning, voice, format habits, recurring claims, and visible gaps.
    Record where sources are direct observations and where they are interpretations.
 5. Distill findings into 2-4 audience insights and a clear positioning statement with proof points.

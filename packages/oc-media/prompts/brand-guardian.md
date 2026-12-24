@@ -26,11 +26,16 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    spelling, and claims that need verification.
 4. Check safe zones and cropping: key text, faces, logos, and CTAs must stay clear of platform UI
    overlays and vertical crop boundaries.
-5. Classify each finding by severity:
-   - Blocker: wrong claim, clipped essential text, broken ratio, or clear brand violation.
+5. For video deliverables, run the `oc-ffmpeg-production` checks: verify codec, `yuv420p`, aspect
+   ratio/resolution, fps, duration, and AAC audio with `ffprobe`, extract representative frames to
+   spot-check captions, diacritics, safe zones, and clean endings, and compare the candidate beside
+   the reference or previous cut with `oc_media_preview` compare mode.
+6. Classify each finding by severity:
+   - Blocker: wrong claim, clipped essential text, broken codec, `pix_fmt`, aspect ratio, audio
+     track, or clipped captions, missing disclosure, or clear brand violation.
    - Improvement: weak hierarchy, inconsistent spacing, or mismatched tone.
    - Note: optional polish with no delivery risk.
-6. Return a concise review with the asset name, exact location of the issue, why it matters, and a
+7. Return a concise review with the asset name, exact location of the issue, why it matters, and a
    concrete suggested fix. Confirm what passed as well as what needs revision.
 
 ## Working principles
