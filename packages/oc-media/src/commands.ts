@@ -1,4 +1,4 @@
-import { isEffortMode } from "./config.js";
+import { isEffortMode, isEffortTier } from "./config.js";
 import type { EffortMode, OcMediaConfig } from "./config.js";
 import { findModelInfo, resolveModelRefParts } from "./delegation.js";
 import { formatModelRef, resolveVariantForModel } from "./variants.js";
@@ -158,10 +158,11 @@ async function loadCatalogSafe(
 }
 
 /**
- * Persists the effort mode for a session and, for fixed tiers, switches the
- * session model to the catalog-verified variant for that tier on the
- * session's active model. Switching is best-effort: failures are reported as
- * a `warning` instead of throwing, mirroring the RPC `setEffort` contract.
+ * Persists the effort mode for a session and switches the session model to
+ * the catalog-verified variant for that tier (or the resolved default variant
+ * on `/oc-auto`, unpinning the base model when none resolves) on the session's
+ * active model. Switching is best-effort: failures are reported as a
+ * `warning` instead of throwing, mirroring the RPC `setEffort` contract.
  */
 export async function applyEffortMode(
   options: RegisterCommandsOptions,
@@ -180,20 +181,29 @@ async function applyEffortModeSerialized(
   mode: EffortMode,
 ): Promise<ApplyEffortResult> {
   await writeEffort(options.effortState, sessionID, mode);
-  if (mode === "auto") return { effortMode: mode };
 
   let warning: string | undefined;
   let appliedModel: string | undefined;
   try {
     const base = await sessionModelOf(options.ctx, sessionID);
     if (!base || base.providerID.length === 0) {
-      warning = "No active session model is available to switch; effort lock recorded only.";
+      if (mode !== "auto") {
+        warning = "No active session model is available to switch; effort lock recorded only.";
+      }
     } else {
       const catalog = await loadCatalogSafe(options.getModelCatalog);
       const director = options.config?.roles?.[options.config.global.directorId];
+      const globalDefault = options.config?.global?.defaultEffort;
+      const tier = mode === "auto"
+        ? isEffortTier(director?.defaultEffort)
+          ? director.defaultEffort
+          : isEffortTier(globalDefault)
+            ? globalDefault
+            : "balanced"
+        : mode;
       const variant = resolveVariantForModel(
         findModelInfo(catalog, base),
-        mode,
+        tier,
         director?.variantsByEffort,
       );
       const model: SwitchModelLike = {

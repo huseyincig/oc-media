@@ -344,7 +344,9 @@ export function createPixabayTools(runtime: PixabayRuntime): ToolDefinition[] {
           },
           size: enumProp(DOWNLOAD_SIZES, "Rendition size; defaults to web (images) or medium (videos)."),
           save_to_workspace: booleanProp("Export the asset into the workspace (default true)."),
-          workspace_path: stringProp("Optional workspace-relative destination confined under assets/."),
+          workspace_path: stringProp(
+            "Optional workspace-relative destination confined under assets/ or projects/<slug>/assets/ (updates that assets root's stock/ATTRIBUTION.md).",
+          ),
         },
         required: ["result_id", "hit_id"],
         additionalProperties: false,

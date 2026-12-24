@@ -1,4 +1,4 @@
-import { isEffortMode } from "./config.js";
+import { isEffortMode, isEffortTier } from "./config.js";
 import { findModelInfo, resolveModelRefParts } from "./delegation.js";
 import { formatModelRef, resolveVariantForModel } from "./variants.js";
 /** The four effort slash commands, in display order. */
@@ -79,10 +79,11 @@ async function loadCatalogSafe(getModelCatalog) {
     }
 }
 /**
- * Persists the effort mode for a session and, for fixed tiers, switches the
- * session model to the catalog-verified variant for that tier on the
- * session's active model. Switching is best-effort: failures are reported as
- * a `warning` instead of throwing, mirroring the RPC `setEffort` contract.
+ * Persists the effort mode for a session and switches the session model to
+ * the catalog-verified variant for that tier (or the resolved default variant
+ * on `/oc-auto`, unpinning the base model when none resolves) on the session's
+ * active model. Switching is best-effort: failures are reported as a
+ * `warning` instead of throwing, mirroring the RPC `setEffort` contract.
  */
 export async function applyEffortMode(options, sessionID, mode) {
     if (!isEffortMode(mode)) {
@@ -92,19 +93,27 @@ export async function applyEffortMode(options, sessionID, mode) {
 }
 async function applyEffortModeSerialized(options, sessionID, mode) {
     await writeEffort(options.effortState, sessionID, mode);
-    if (mode === "auto")
-        return { effortMode: mode };
     let warning;
     let appliedModel;
     try {
         const base = await sessionModelOf(options.ctx, sessionID);
         if (!base || base.providerID.length === 0) {
-            warning = "No active session model is available to switch; effort lock recorded only.";
+            if (mode !== "auto") {
+                warning = "No active session model is available to switch; effort lock recorded only.";
+            }
         }
         else {
             const catalog = await loadCatalogSafe(options.getModelCatalog);
             const director = options.config?.roles?.[options.config.global.directorId];
-            const variant = resolveVariantForModel(findModelInfo(catalog, base), mode, director?.variantsByEffort);
+            const globalDefault = options.config?.global?.defaultEffort;
+            const tier = mode === "auto"
+                ? isEffortTier(director?.defaultEffort)
+                    ? director.defaultEffort
+                    : isEffortTier(globalDefault)
+                        ? globalDefault
+                        : "balanced"
+                : mode;
+            const variant = resolveVariantForModel(findModelInfo(catalog, base), tier, director?.variantsByEffort);
             const model = {
                 id: base.modelID,
                 providerID: base.providerID,

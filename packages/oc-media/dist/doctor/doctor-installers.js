@@ -8,7 +8,7 @@ import { applyOcMediaModels } from "./doctor-models.js";
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
 import { applyWhisperCppInstall, applyWhisperModelInstall } from "./doctor-video-install.js";
-import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
+import { DOCTOR_ALL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
 export { planInstallTarget } from "./doctor-install-catalog.js";
 function isPermissionFailure(result) {
     const text = `${result.stderr}\n${result.stdout}\n${result.error ?? ""}`;
@@ -354,10 +354,19 @@ export async function applyDoctor(deps, options) {
     const signal = options.signal ?? deps.signal;
     const activeDeps = signal && deps.signal !== signal ? { ...deps, signal } : deps;
     const before = await runDoctor(activeDeps, { scope });
+    const fromAll = validated.includes("all");
+    const explicitTargets = new Set(validated.filter((target) => target !== "all"));
+    const unsupportedSkip = (target) => {
+        if (!fromAll || explicitTargets.has(target))
+            return undefined;
+        const item = before.items.find((entry) => entry.target === target);
+        return item?.status === "unsupported" && !item.fixable ? item : undefined;
+    };
     const selected = new Set();
-    if (validated.includes("all")) {
+    if (fromAll) {
+        const allTargets = new Set(DOCTOR_ALL_TARGETS);
         for (const item of before.items) {
-            if (!item.target || item.target === "repo-update" || item.target === "oc-media-models")
+            if (!item.target || !allTargets.has(item.target))
                 continue;
             if (item.status === "missing" || item.status === "outdated" || item.status === "unsupported" ||
                 ((item.status === "warning" || item.status === "error") && item.fixable)) {
@@ -369,15 +378,26 @@ export async function applyDoctor(deps, options) {
         if (target !== "all")
             selected.add(target);
     const beforeMakeMyClipOk = before.items.find((item) => item.target === "makemyclip")?.status === "ok";
-    const makeMyClipInBatch = selected.has("makemyclip") && !beforeMakeMyClipOk;
+    const makeMyClipInBatch = selected.has("makemyclip") && !beforeMakeMyClipOk && !unsupportedSkip("makemyclip");
     if (makeMyClipInBatch)
         selected.add("opencode-config");
     const requested = DOCTOR_TARGET_IDS.filter((target) => selected.has(target));
     const actions = [];
     const executedOnce = new Set();
+    const skippedUnsupported = new Set();
     for (const target of requested) {
         if (signal?.aborted) {
             actions.push({ target, status: "skipped", message: "Aborted before action.", errorCode: "aborted" });
+            continue;
+        }
+        const unsupported = unsupportedSkip(target);
+        if (unsupported) {
+            skippedUnsupported.add(target);
+            actions.push({
+                target, status: "skipped",
+                message: unsupported.hint ?? unsupported.summary,
+                ...(unsupported.errorCode ? { errorCode: unsupported.errorCode } : {}),
+            });
             continue;
         }
         const current = before.items.find((item) => item.target === target);
@@ -395,18 +415,19 @@ export async function applyDoctor(deps, options) {
         }
     }
     const after = await runDoctor(activeDeps, { scope });
-    const statusFor = (report, target) => report.items.find((item) => item.target === target)?.status;
     const itemFor = (report, target) => report.items.find((item) => item.target === target);
     const actionable = new Set(["missing", "outdated", "unsupported", "error"]);
     const isActionable = (item) => item !== undefined && (actionable.has(item.status) || (item.status === "warning" && item.fixable));
     const fixed = requested.filter((target) => {
-        const prior = statusFor(before, target);
-        return prior !== undefined && prior !== "ok" && statusFor(after, target) === "ok";
+        const prior = itemFor(before, target)?.status;
+        return prior !== undefined && prior !== "ok" && itemFor(after, target)?.status === "ok";
     });
     const restartPending = new Set(actions
         .filter((action) => action.restartRequired === true && action.status !== "failed")
         .map((action) => action.target));
     const remaining = requested.filter((target) => {
+        if (skippedUnsupported.has(target))
+            return false;
         const now = itemFor(after, target);
         if (!now)
             return false;
@@ -415,19 +436,11 @@ export async function applyDoctor(deps, options) {
         return now.status === "warning" && restartPending.has(target);
     });
     const regressed = DOCTOR_TARGET_IDS.filter((target) => {
-        const prior = statusFor(before, target);
+        const prior = itemFor(before, target)?.status;
         return prior === "ok" && isActionable(itemFor(after, target));
     });
-    const ok = actions.every((action) => action.status !== "failed" && action.status !== "skipped") &&
-        remaining.length === 0;
-    return {
-        ok,
-        scope,
-        requested,
-        actions,
-        before,
-        after,
-        diff: { fixed, remaining, regressed },
-    };
+    const ok = actions.every((action) => action.status !== "failed" &&
+        (action.status !== "skipped" || skippedUnsupported.has(action.target))) && remaining.length === 0;
+    return { ok, scope, requested, actions, before, after, diff: { fixed, remaining, regressed } };
 }
 //# sourceMappingURL=doctor-installers.js.map

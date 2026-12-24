@@ -30,13 +30,18 @@ Without a baseline, a review becomes a matter of taste.
 ## 2. Inspect each asset at its real viewing size
 
 Open the deliverable in a preview that matches its intended placement, and compare it side by side
-with the brief or reference when possible. Check in this order:
+with the brief or reference when possible: call
+`oc_media_preview { path, mode: "compare", compareWith }` with a workspace-relative `path` and
+workspace-relative `compareWith` (brief, approved reference, or earlier version). When the Desktop
+GUI preview is unavailable, fall back to `open_file`, the side Browser (`tools.browser.*`), or
+`Session media` and state that Split Compare was not available. Check in this order:
 
 1. **Message accuracy:** headline, offer, claims, disclaimers, and CTA match the approved copy.
 2. **Copy-visual alignment:** imagery, color, and motion reinforce the same promise and tone; no
    visual contradicts a written claim.
 3. **Brand consistency:** palette, type, logo treatment, and voice align with the identity.
-4. **Typography and readability:** hierarchy is clear, contrast is sufficient, lines do not break
+4. **Typography and readability:** hierarchy is clear, WCAG AA contrast is met (`>= 4.5:1` for
+   body/proof copy, `>= 3:1` for large display text and UI elements/icons), lines do not break
    awkwardly, and essential text is legible at thumbnail or phone size.
 5. **Ratios and safe zones:** exact aspect ratio is correct, and text, faces, logos, and CTAs stay
    clear of platform UI bands and crop boundaries.
@@ -69,8 +74,9 @@ For rendered video, verify the technical container before visual sign-off (see
 - When voiceover or captions are present, apply `oc-voiceover-captions`: verify 48 kHz AAC 192 kbps
   speech, `ffprobe` stream `start_time`/tail integrity plus caption alignment against word
   timestamps and rendered cue frames, UTF-8 Turkish/German glyphs, 9:16 safe zones (including right
-  action-rail clearance and <= 20 chars/s readability), and commercial licensing for the voice
-  engine (draft `edge-tts` / Azure F0 is not final SLA delivery).
+  action-rail clearance and <= 20 chars/s readability), commercial licensing for the voice engine
+  (draft `edge-tts` / Azure F0 is not final SLA delivery), and music/SFX licensing (track license,
+  attribution, and commercial clearance for every bed, sting, or effect).
 - Extract representative frames (hook, midpoints, subtitle samples, final frame) and spot-check
   legibility, diacritics, UI safe zones, and clean endings.
 
@@ -110,7 +116,9 @@ approved, approved with notes, or blocked pending specific corrections.
 - Baseline `projects/YYYY-MM-DD-slug/brief.md` and `brand/{profile.md,brand-kit.json,brand-voice.md}`
   gathered before review, with campaign findings kept out of `brand/`.
 - All check areas covered for every deliverable, including cutout alpha, hook separation, natural
-  DE/TR/EN copy, and Desktop Browser live viewport previews.
+  DE/TR/EN copy, WCAG AA contrast (>= 4.5:1 body / >= 3:1 large display and UI), voiceover and
+  music/SFX licensing, `oc_media_preview` compare mode (or stated non-GUI fallback), and Desktop
+  Browser live viewport previews.
 - Video `ffprobe` metadata and extracted frames checked when a clip is delivered.
 - Findings ranked by severity with exact locations and concrete fixes.
 - Objective failures separated from creative preferences.

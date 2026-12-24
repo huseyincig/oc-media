@@ -15,9 +15,10 @@ import type { DoctorApplyAction, DoctorDeps, DoctorErrorCode, DoctorExecResult, 
 import { downloadBufferWithPolicy, downloadFileWithSha256, VideoDownloadError } from "./doctor-video-download.js";
 import {
   MAKEMYCLIP_MIN_NODE_MAJOR, MAX_WHISPER_CPP_DOWNLOAD_BYTES, MAX_WHISPER_MODEL_DOWNLOAD_BYTES,
-  WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_BYTES, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL,
-  findBundledMakeMyClipSkillsDir, probeNodeVersion, scenedetectVenvDir, whisperCppReleaseSha256,
-  whisperCppReleaseUrl, whisperInstallDir, whisperModelPath,
+  WHISPER_CPP_RELEASE_TAG, WHISPER_MODEL_OVERRIDE_MIN_BYTES, WHISPER_SMALL_MODEL_BYTES,
+  WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL,
+  findBundledMakeMyClipSkillsDir, inspectWhisperModelFile, probeNodeVersion, scenedetectVenvDir,
+  whisperCppReleaseSha256, whisperCppReleaseUrl, whisperInstallDir, whisperModelPath,
 } from "./doctor-video-tools.js";
 
 const WHISPER_ARCHIVE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
@@ -355,6 +356,18 @@ function verifyExistingWhisperModel(candidate: string): boolean {
 export async function applyWhisperModelInstall(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction> {
   const target: DoctorTargetId = "whisper-model";
   const targetPath = whisperModelPath(deps);
+  for (const key of ["MAKEMYCLIP_WHISPER_MODEL", "WHISPER_MODEL_PATH"]) {
+    const override = getEnvValue(deps.env, key)?.trim();
+    if (!override) continue;
+    const info = inspectWhisperModelFile(deps, override, { minBytes: WHISPER_MODEL_OVERRIDE_MIN_BYTES });
+    if (info.exists && info.valid) {
+      return {
+        target,
+        status: "already_ok",
+        message: `Whisper.cpp model override from ${key} is already present at ${override}.`,
+      };
+    }
+  }
   if (verifyExistingWhisperModel(targetPath)) {
     return { target, status: "already_ok", message: `Whisper.cpp multilingual model is already present at ${targetPath}.` };
   }

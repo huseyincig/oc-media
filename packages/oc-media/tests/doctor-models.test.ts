@@ -120,6 +120,7 @@ describe("declarative role model preset", () => {
       expect(loaded.config.roles[roleId]?.model).toBe(role.model);
       expect(loaded.config.roles[roleId]?.defaultEffort).toBe(role.defaultEffort);
     }
+    expect(preset.roles["brand-guardian"]?.defaultEffort).toBe("low");
     const example = JSON.parse(readFileSync(examplePath, "utf8")) as {
       roles: Record<string, { defaultSkills?: string[] }>;
     };
@@ -253,6 +254,7 @@ describe("oc-media-models doctor target", () => {
     expect(written.roles["brand-guardian"]).toEqual({
       model: preset.roles["brand-guardian"]!.model,
       defaultEffort: preset.roles["brand-guardian"]!.defaultEffort,
+      variantsByEffort: expectedVariants("brand-guardian", ADVERTISED_VARIANTS),
     });
 
     const after = await runDoctor(fx.deps, { scope: "project" });

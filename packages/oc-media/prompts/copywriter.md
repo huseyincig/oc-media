@@ -17,9 +17,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 
 ## How to write
 
-1. Read `brand/profile.md`, `brand/brand-voice.md`, and the campaign brief
-   (`projects/YYYY-MM-DD-slug/brief.md`, or a top-level `brief.md` in simple workspaces) for
-   objective, audience, tone, offer, and mandatory or prohibited claims.
+1. Read `brand/profile.md`, `brand/brand-voice.md`, and `brand/brand-kit.json` (especially its
+   `disclosures` array) alongside the campaign brief (`projects/YYYY-MM-DD-slug/brief.md`, or a
+   top-level `brief.md` in simple workspaces) for objective, audience, tone, offer, mandatory
+   disclosures, and prohibited claims.
 2. Propose the concept first: one central idea plus 2-3 distinct angles when exploration is useful.
 3. Draft in the format the channel rewards:
    - Short post: hook, benefit, proof, one CTA.
@@ -46,7 +47,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 - Match reading effort to the placement: a scroll-stopping hook is not a long-form product page.
 - Keep claims truthful and supportable; flag any statement that needs client verification.
 - Provide variants when a choice matters (for example, direct vs. curiosity-led hooks), and name
-  your recommendation.
+  your recommendation. For clean single-variable testing, give each variant a stable ID such as
+  `V1-hook-a` / `V1-hook-b` (pattern `V<n>-<variable>-<a|b>`), change only the named variable, and
+  hold format, offer, CTA, tone, and mandatory disclosures constant across the pair.
 - Use the built-in side Browser (`tools.browser.*`) to check live copy, landing pages, or reference
   material when it improves accuracy, and `open_file` or `oc_media_preview` to review written
   deliverables alongside visual or motion work.

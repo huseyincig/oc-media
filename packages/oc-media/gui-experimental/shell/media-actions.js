@@ -6,14 +6,6 @@ var helpers = require("./rpc-helpers.js");
 var tasks = require("./studio-task.js");
 var MAX_TEXT_PREVIEW_BYTES = 64 * 1024;
 var MAX_TEXT_PREVIEW_READ_BYTES = 256 * 1024;
-/** @type {Record<string, number>} */
-var TEXT_PREVIEW_EXTS = { md: 1, json: 1, srt: 1, ass: 1, vtt: 1, txt: 1 };
-/** @param {string} path @returns {string} */
-function previewExtension(path) {
-  var clean = String(path || "").split(/[?#]/)[0];
-  var dot = clean.lastIndexOf(".");
-  return dot < 0 || dot === clean.length - 1 ? "" : clean.slice(dot + 1).toLowerCase();
-}
 /** @param {string} value @returns {string} */
 function normalizeSlashes(value) {
   return String(value || "").replace(/\\/g, "/");
@@ -31,8 +23,8 @@ function textPreviewPathError(path, state) {
   for (var index = 0; index < parts.length; index += 1) {
     if (parts[index] === "..") return "Path traversal is not allowed for text preview.";
   }
-  if (!TEXT_PREVIEW_EXTS[previewExtension(path)]) {
-    return "Unsupported extension for text preview (allowed: md, json, srt, ass, vtt, txt).";
+  if (!helpers.isTextPreviewPath(path)) {
+    return "Unsupported extension for text preview (allowed: " + Object.keys(helpers.TEXT_PREVIEW_EXTS).join(", ") + ").";
   }
   var isAbs = norm.charAt(0) === "/" || /^[A-Za-z]:\//.test(norm) || norm.indexOf("//") === 0;
   if (isAbs) {

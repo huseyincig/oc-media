@@ -176,7 +176,7 @@ function sanitizePermissions(value, warnings, label) {
     return undefined;
 }
 /** Sanitizes one role layer onto the current merged role. */
-function sanitizeRole(raw, current, warnings, roleId, projectPromptRoots) {
+function sanitizeRole(raw, current, warnings, roleId, promptRoots) {
     const next = { ...current };
     if (!isRecord(raw)) {
         warnings.push(`Ignoring role "${roleId}" because it is not an object.`);
@@ -219,9 +219,8 @@ function sanitizeRole(raw, current, warnings, roleId, projectPromptRoots) {
     }
     const promptFile = nonEmptyString(raw.promptFile);
     if (promptFile !== undefined) {
-        if (projectPromptRoots &&
-            !isSafePromptFile(promptFile, projectPromptRoots.workspaceDir, projectPromptRoots.packageRoot)) {
-            warnings.push(`Ignoring promptFile for role "${roleId}" because it escapes the workspace or package root.`);
+        if (!isSafePromptFile(promptFile, promptRoots.workspaceDir, promptRoots.packageRoot)) {
+            warnings.push(`Ignoring promptFile for role "${roleId}" because it is not a safe relative path inside the workspace or package root.`);
         }
         else {
             next.promptFile = promptFile;
@@ -242,7 +241,7 @@ function sanitizeRole(raw, current, warnings, roleId, projectPromptRoots) {
     return next;
 }
 /** Applies one parsed JSON layer (global then roles) onto the draft config. */
-function applyLayer(raw, config, warnings, source, projectPromptRoots) {
+function applyLayer(raw, config, warnings, source, promptRoots) {
     if (!isRecord(raw)) {
         if (raw !== undefined)
             warnings.push(`Ignoring config in ${source} because it is not an object.`);
@@ -278,7 +277,7 @@ function applyLayer(raw, config, warnings, source, projectPromptRoots) {
                 defaultSkills: [],
                 disabled: false,
             };
-            config.roles[roleId] = sanitizeRole(rawRole, current, warnings, roleId, projectPromptRoots);
+            config.roles[roleId] = sanitizeRole(rawRole, current, warnings, roleId, promptRoots);
         }
     }
 }
@@ -314,6 +313,8 @@ function unwrapPluginOptions(value) {
  */
 export function loadConfig(options) {
     const workspaceDir = options.workspaceDir || process.cwd();
+    const packageRoot = options.packageRoot || workspaceDir;
+    const promptRoots = { workspaceDir, packageRoot };
     const userConfigDir = options.userConfigDir;
     const warnings = [];
     const loaded = [];
@@ -323,23 +324,22 @@ export function loadConfig(options) {
         const layer = readJsonLayer(globalPath, warnings);
         if (layer !== undefined) {
             loaded.push(globalPath);
-            applyLayer(layer, config, warnings, globalPath);
+            applyLayer(layer, config, warnings, globalPath, promptRoots);
         }
     }
     const preferredProject = join(workspaceDir, ".opencode", "oc-media.json");
     const rootProject = join(workspaceDir, "oc-media.json");
     const projectPath = existsSync(preferredProject) ? preferredProject : existsSync(rootProject) ? rootProject : undefined;
-    const packageRoot = options.packageRoot || workspaceDir;
     if (projectPath !== undefined) {
         const layer = readJsonLayer(projectPath, warnings);
         if (layer !== undefined) {
             loaded.push(projectPath);
-            applyLayer(layer, config, warnings, projectPath, { workspaceDir, packageRoot });
+            applyLayer(layer, config, warnings, projectPath, promptRoots);
         }
     }
     const pluginLayer = unwrapPluginOptions(options.pluginOptions);
     if (pluginLayer !== undefined) {
-        applyLayer(pluginLayer, config, warnings, "plugin options");
+        applyLayer(pluginLayer, config, warnings, "plugin options", promptRoots);
     }
     const director = config.roles[config.global.directorId];
     if (director === undefined) {

@@ -54,6 +54,9 @@ boolean ran; verify the resulting geometry with
 | `stroke_to_path` | Convert a stroke into an outlined shape when stroke width must be frozen |
 | `text_to_path` | Convert live text on selected objects (Inkscape internal action `object-to-path`); keep the live-text master |
 | `inset` / `outset` | Consistent optical spacing, knockout gaps, and parallel contours using Inkscape's built-in default step |
+| `combine` | Join multiple selected paths into one compound path (subpaths remain independent) |
+| `break_apart` | Split a compound path back into individual paths for multicolor or optical adjustment |
+| `fit_page_to_content` | Run select-all then `page-fit-to-selection` to fit the page to the mark's bounds (no `targetIds` needed) |
 | `simplify` | Reduce node count on traced curves; use sparingly and verify visually |
 
 Craft rules:
@@ -70,6 +73,11 @@ Craft rules:
 - Apply `simplify` last and compare before/after with `doc_history`; heavy simplification creates
   kinks and destroys intentional tension.
 - Convert strokes with `stroke_to_path` before scaling or export if exact weight matters.
+- For reversible geometry effects on `<path>` masters, use `doc_lpe` with exact MCP identifiers
+  such as `fillet_chamfer` (Corners/Fillet-Chamfer), `mirror_symmetry`, `power_stroke`
+  (Powerstroke/Taper Stroke), `bend` (Bend Path), `envelope` (Perspective/Envelope), `offset`,
+  `roughen`, `simplify`, and `clone_original`; see the full 18-kind LPE table in
+  `../oc-inkscape-visual-polish/SKILL.md`.
 
 ## Letter-logo, monogram, and infinite-loop techniques
 
@@ -122,6 +130,15 @@ rescue it. Document an approved simplified small-size variant when the full mark
 32px.
 
 ## Handoff deliverables
+
+For a square 1024 px brand mark canvas, use the `logo_1024` preset (`doc_create { preset:
+"logo_1024" }`, 1024 x 1024, `safeMarginPx: 51`). Save editable masters under
+`projects/YYYY-MM-DD-slug/sources/`, draft/icon-pack exports under
+`projects/YYYY-MM-DD-slug/exports/`, and approved finals under
+`projects/YYYY-MM-DD-slug/deliverables/` (for example `projects/YYYY-MM-DD-slug/sources/logo_v01.svg`
+→ `projects/YYYY-MM-DD-slug/exports/logo_icons/` →
+`projects/YYYY-MM-DD-slug/deliverables/logo_final.svg`; legacy top-level `exports/` and
+`deliverables/` remain accepted for simple workspaces).
 
 Save the editable master first with `doc_save`, review with `doc_history`, hide guide groups with
 `display: none`, then produce exports with `doc_export` (all five profiles: `social_png_2x`,

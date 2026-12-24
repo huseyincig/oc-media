@@ -251,12 +251,15 @@ export function probeOcMediaConfig(deps) {
 /** Runs environment/configuration probes in deterministic order. */
 export async function probeEnvironment(deps, scope = "all", context = {}) {
     const makeMyClip = context.makeMyClip ?? (await probeMakeMyClip(deps));
-    const makeMyClipSkills = context.makeMyClipSkills ??
-        (makeMyClip.status === "ok" ? await probeMakeMyClipSkills(deps) : undefined);
+    const makeMyClipSkills = makeMyClip.status === "unsupported"
+        ? undefined
+        : context.makeMyClipSkills ?? (await probeMakeMyClipSkills(deps));
     const makeMyClipSkillDir = makeMyClipSkills?.status === "ok" && makeMyClipSkills.path
         ? pathApiFor(deps.platform, makeMyClipSkills.path).dirname(makeMyClipSkills.path)
         : undefined;
     return [
+        makeMyClip,
+        ...(makeMyClipSkills ? [makeMyClipSkills] : []),
         probeOpenCodeConfig(deps, scope, {
             makeMyClipInstalled: makeMyClip.status === "ok",
             ...(makeMyClipSkillDir ? { makeMyClipSkillDir } : {}),
@@ -271,17 +274,13 @@ export async function runDoctor(deps, options = {}) {
     const scope = options.scope ?? "all";
     if (!DOCTOR_SCOPES.includes(scope))
         throw new TypeError(`invalid-scope: ${String(scope)}`);
-    const makeMyClip = await probeMakeMyClip(deps);
-    const makeMyClipSkills = await probeMakeMyClipSkills(deps);
     const items = [
         ...(await probeApps(deps)),
         await probeKritaBridge(deps),
         await probeScenedetect(deps),
-        makeMyClip,
-        makeMyClipSkills,
+        ...(await probeEnvironment(deps, scope)),
         await probeWhisperCpp(deps),
         await probeWhisperModel(deps),
-        ...(await probeEnvironment(deps, scope, { makeMyClip, makeMyClipSkills })),
         await probeOcMediaModels(deps, scope),
     ];
     const missing = [];

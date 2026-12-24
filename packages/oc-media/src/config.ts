@@ -307,7 +307,7 @@ function sanitizeRole(
   current: RoleConfig,
   warnings: string[],
   roleId: string,
-  projectPromptRoots?: PromptFileRoots,
+  promptRoots: PromptFileRoots,
 ): RoleConfig {
   const next: RoleConfig = { ...current };
   if (!isRecord(raw)) {
@@ -344,12 +344,9 @@ function sanitizeRole(
   }
   const promptFile = nonEmptyString(raw.promptFile);
   if (promptFile !== undefined) {
-    if (
-      projectPromptRoots &&
-      !isSafePromptFile(promptFile, projectPromptRoots.workspaceDir, projectPromptRoots.packageRoot)
-    ) {
+    if (!isSafePromptFile(promptFile, promptRoots.workspaceDir, promptRoots.packageRoot)) {
       warnings.push(
-        `Ignoring promptFile for role "${roleId}" because it escapes the workspace or package root.`,
+        `Ignoring promptFile for role "${roleId}" because it is not a safe relative path inside the workspace or package root.`,
       );
     } else {
       next.promptFile = promptFile;
@@ -373,7 +370,7 @@ function applyLayer(
   config: OcMediaConfig,
   warnings: string[],
   source: string,
-  projectPromptRoots?: PromptFileRoots,
+  promptRoots: PromptFileRoots,
 ): void {
   if (!isRecord(raw)) {
     if (raw !== undefined) warnings.push(`Ignoring config in ${source} because it is not an object.`);
@@ -411,7 +408,7 @@ function applyLayer(
         current,
         warnings,
         roleId,
-        projectPromptRoots,
+        promptRoots,
       );
     }
   }
@@ -449,6 +446,8 @@ function unwrapPluginOptions(value: unknown): unknown {
  */
 export function loadConfig(options: LoadConfigOptions): LoadedConfig {
   const workspaceDir = options.workspaceDir || process.cwd();
+  const packageRoot = options.packageRoot || workspaceDir;
+  const promptRoots: PromptFileRoots = { workspaceDir, packageRoot };
   const userConfigDir = options.userConfigDir;
   const warnings: string[] = [];
   const loaded: string[] = [];
@@ -459,25 +458,24 @@ export function loadConfig(options: LoadConfigOptions): LoadedConfig {
     const layer = readJsonLayer(globalPath, warnings);
     if (layer !== undefined) {
       loaded.push(globalPath);
-      applyLayer(layer, config, warnings, globalPath);
+      applyLayer(layer, config, warnings, globalPath, promptRoots);
     }
   }
 
   const preferredProject = join(workspaceDir, ".opencode", "oc-media.json");
   const rootProject = join(workspaceDir, "oc-media.json");
   const projectPath = existsSync(preferredProject) ? preferredProject : existsSync(rootProject) ? rootProject : undefined;
-  const packageRoot = options.packageRoot || workspaceDir;
   if (projectPath !== undefined) {
     const layer = readJsonLayer(projectPath, warnings);
     if (layer !== undefined) {
       loaded.push(projectPath);
-      applyLayer(layer, config, warnings, projectPath, { workspaceDir, packageRoot });
+      applyLayer(layer, config, warnings, projectPath, promptRoots);
     }
   }
 
   const pluginLayer = unwrapPluginOptions(options.pluginOptions);
   if (pluginLayer !== undefined) {
-    applyLayer(pluginLayer, config, warnings, "plugin options");
+    applyLayer(pluginLayer, config, warnings, "plugin options", promptRoots);
   }
 
   const director = config.roles[config.global.directorId];

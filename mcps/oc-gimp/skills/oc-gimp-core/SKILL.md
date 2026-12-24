@@ -62,7 +62,11 @@ every rendered PNG.
      After the user confirms installation, call `gimp_status { refresh: true }` and re-check
      `installed` and `supported` before continuing.
 3. Call `doc_create` with an exact preset or explicit `width`/`height`/DPI, or `doc_open` on a
-   **copy** of a client master. Never mutate an original source file in place.
+   **copy** of a client master. `doc_create` defaults `semanticLayers: true` and already creates
+   `01-background`, `02-artwork`, `03-typography`, and `04-accents`; confirm with `doc_inspect` and
+   do **not** duplicate them with `add_layer`. Only add layers when opening a document created
+   without semantic layers or when the brief requires extra structure. Never mutate an original
+   source file in place.
 4. Establish the tonal baseline with `doc_inspect` (dimensions, DPI, precision, base type) and
    `doc_render_preview` (histogram/clipping diagnostics: `clippedHighlightsRatio`,
    `clippedShadowsRatio`, `meanLuma`, `nearWhiteRatio`, `transparentRatio`, `allBlank`). Decide what
@@ -80,8 +84,9 @@ predictable:
 | `03-typography` | All editable GIMP 3.x TextLayers and type treatments |
 | `04-accents` | CTA badges, highlights, rules, small ornaments |
 
-- Batch setup with `doc_edit_batch` (`add_layer`, `import_layer`, `reorder_layer`,
-  `set_layer_props`, `duplicate_layer`); verify with `doc_inspect`.
+- `doc_create` already provides the four default semantic layers; use `doc_edit_batch`
+  (`import_layer`, `reorder_layer`, `set_layer_props`, `duplicate_layer`, and `add_layer` only for
+  genuinely extra layers) and verify the stack with `doc_inspect`.
 - Attach masks rather than erasing pixels (`doc_mask_ops`), and keep filters as NDE
   `DrawableFilter`s (`doc_filter_ops`).
 - Save a `doc_history` checkpoint before any destructive or cumulative operation.
@@ -111,6 +116,14 @@ Run the closed critique loop in [Export & Critique](../oc-gimp-export-critique/S
 `doc_render_preview` plus 100% region zoom crops on mask edges and text, clipping/histogram review,
 `doc_history` before/after comparison, and targeted fixes until defects are gone. `doc_save` the XCF
 master, then `doc_export` to a separate output path with the appropriate delivery profile.
+
+**Campaign path example:** save editable XCF masters under
+`projects/YYYY-MM-DD-slug/sources/`, WIP renders and alternative exports under
+`projects/YYYY-MM-DD-slug/exports/`, and approved finals under
+`projects/YYYY-MM-DD-slug/deliverables/` (for example `projects/YYYY-MM-DD-slug/sources/campaign_v01.xcf`
+→ `projects/YYYY-MM-DD-slug/exports/campaign_draft.png` →
+`projects/YYYY-MM-DD-slug/deliverables/campaign_final.png`). Legacy top-level `sources/`,
+`exports/`, and `deliverables/` remain accepted for simple workspaces.
 
 ## XCF master vs export separation
 

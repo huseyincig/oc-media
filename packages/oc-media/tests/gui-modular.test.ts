@@ -3,9 +3,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-
 const guiDir = join(dirname(fileURLToPath(import.meta.url)), "..", "gui-experimental");
-
 function loadGui(entry: string, overrides: Record<string, unknown> = {}, cache: Map<string, unknown> = new Map(), fromDir: string = guiDir): any {
   const resolved = isAbsolute(entry) ? entry : resolve(fromDir, entry);
   if (cache.has(resolved)) return cache.get(resolved);
@@ -18,36 +16,27 @@ function loadGui(entry: string, overrides: Record<string, unknown> = {}, cache: 
       throw new Error(`Unexpected GUI require: ${id}`);
     },
   };
-  runInNewContext(readFileSync(resolved, "utf8"), sandbox, { filename: resolved });
-  cache.set(resolved, mod.exports); return mod.exports;
+  runInNewContext(readFileSync(resolved, "utf8"), sandbox, { filename: resolved }); cache.set(resolved, mod.exports); return mod.exports;
 }
-const fakeEditor = (initial = ""): any => {
-  let text = initial;
-  return { Text: () => text, SetText: (v: unknown) => { text = String(v || ""); }, Version: () => 0 };
-};
+const fakeEditor = (initial = ""): any => { let text = initial; return { Text: () => text, SetText: (v: unknown) => { text = String(v || ""); }, Version: () => 0 }; };
 function makeUi(): any {
   const node = (kind: string) => (props: any, children?: any) => ({ kind, props: props || {}, children: children || [] });
   const icon = (a: any, props?: any) => ({ kind: "icon", props: typeof a === "string" ? { ...(props || {}), name: a } : (a || {}), children: [] });
   const ui: any = { text: (text: any, props?: any) => ({ kind: "text", props: { ...(props || {}), text }, children: [] }), icon, hex: (value: any) => ({ color: String(value) }) };
-  const kinds = ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image", "video",
-    "embed", "dropZone", "box", "frame", "dragItem", "panelSidebar", "virtualList", "slider", "openInButton", "settingsRow", "markdown", "code"];
+  const kinds = ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image", "video", "embed", "dropZone", "box", "frame", "dragItem", "panelSidebar", "virtualList", "slider", "openInButton", "settingsRow", "markdown", "code"];
   for (const kind of kinds) ui[kind] = node(kind);
   return ui;
 }
 function findAll(root: any, predicate: (node: any) => boolean, out: any[] = []): any[] {
   if (!root) return out;
   if (Array.isArray(root)) { root.forEach((entry) => findAll(entry, predicate, out)); return out; }
-  if (typeof root !== "object") return out;
-  if (predicate(root)) out.push(root);
-  findAll(root.children, predicate, out);
-  return out;
+  if (typeof root !== "object") return out; if (predicate(root)) out.push(root);
+  findAll(root.children, predicate, out); return out;
 }
 const findNode = (root: any, predicate: (node: any) => boolean): any => findAll(root, predicate)[0];
 function makeSignal(): any {
   const listeners: Array<(...args: any[]) => any> = [];
-  return { Version: () => 0, Fire: () => { for (const fn of listeners) fn(); },
-    Connect: (fn: any) => { listeners.push(fn); return { Disconnect: () => undefined }; },
-    emit: (...args: any[]) => { for (const fn of listeners) fn(...args); } };
+  return { Version: () => 0, Fire: () => { for (const fn of listeners) fn(); }, Connect: (fn: any) => { listeners.push(fn); return { Disconnect: () => undefined }; }, emit: (...args: any[]) => { for (const fn of listeners) fn(...args); } };
 }
 function makeServices(overrides: Record<string, any> = {}): Record<string, any> {
   return {
@@ -65,9 +54,7 @@ function makeServices(overrides: Record<string, any> = {}): Record<string, any> 
     Contracts: { Provide: () => null, Use: () => { throw new Error("none"); } }, ...overrides,
   };
 }
-const makeHostCtx = (services: Record<string, any>): any => ({
-  CreateSignal: () => makeSignal(), CreateEditor: (initial: string) => fakeEditor(initial), GetService: (name: string) => services[name] || {},
-});
+const makeHostCtx = (services: Record<string, any>): any => ({ CreateSignal: () => makeSignal(), CreateEditor: (initial: string) => fakeEditor(initial), GetService: (name: string) => services[name] || {} });
 const envOverrides = (ui: any) => ({ "@opencode/ui": ui, "@opencode/plugin": { defineWindow: (factory: any) => factory } });
 function makeHost(serviceOverrides: Record<string, any> = {}) {
   const ui = makeUi(), cache = new Map<string, unknown>(), load = (entry: string) => loadGui(entry, envOverrides(ui), cache), services = makeServices(serviceOverrides);
@@ -78,11 +65,7 @@ function makeInitEnv(options: { services?: Record<string, any>; rpc?: any } = {}
   const calls: any = { panels: [], commands: [], provided: [], withdrawn: 0, openPanels: [], videoReleases: [], contract: null, settings: null, mcp: null, refreshCount: 0, hot: null, signals: [] };
   const disposing = makeSignal(), services = makeServices(options.services);
   if (options.rpc) services.Server.RpcAsync = options.rpc;
-  services.Contracts = { Provide: (id: string, api: any) => {
-    calls.provided.push(id);
-    if (id === "oc-media.studio.v1") { calls.contract = api; return { Withdraw: () => { calls.withdrawn += 1; } }; }
-    throw new Error("unexpected contract id " + id);
-  } };
+  services.Contracts = { Provide: (id: string, api: any) => { calls.provided.push(id); if (id === "oc-media.studio.v1") { calls.contract = api; return { Withdraw: () => { calls.withdrawn += 1; } }; } throw new Error("unexpected contract id " + id); } };
   services.Layout.OpenPanel = (...args: any[]) => { calls.openPanels.push(args); };
   services.Video.Release = (id: any) => { calls.videoReleases.push(id); };
   const ctx: any = {
@@ -97,7 +80,6 @@ function makeInitEnv(options: { services?: Record<string, any>; rpc?: any } = {}
   load("init.js")(ctx);
   return { ui, load, services, ctx, calls, disposing };
 }
-
 describe("OC-Media modular Studio bootstrap", () => {
   it("registers studio + inspect panels, built-in tabs, contract and disposes cleanly", () => {
     const env = makeInitEnv(), studio = env.calls.panels[0], inspect = env.calls.panels[1];
@@ -148,7 +130,6 @@ describe("OC-Media modular Studio bootstrap", () => {
     host.dispose(); expect(withdrawn).toBe(1);
   });
 });
-
 describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
   it("renders Assets virtualList, end sidebar padding, brand kit, companion master thumbs and context actions", async () => {
     const loads: any[] = [], openReqs: any[] = [], ran: any[] = [];
@@ -180,7 +161,6 @@ describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
     await findNode(row, (node: any) => node.kind === "frame" && node.props.onContextMenu).props.onContextMenu({ x: 12, y: 18 });
     expect(menuSpec).toMatchObject({ x: 12, y: 18 }); expect(menuSpec.items.map((item: any) => item.title)).toEqual(expect.arrayContaining(["Preview", "Custom Action"])); expect(ran).toEqual(["designs/hero.xcf"]);
   });
-
   it("renders progressive images, video controls, audio OS gate and master companion previews", async () => {
     const prog: string[] = [], seeks: any[] = [], rates: any[] = [], opens: any[] = [];
     let menuSpec: any = null, platform = "linux", position: any = null;
@@ -224,7 +204,6 @@ describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
     const noComp = docs.renderMasterPreview({ path: "designs/sole.kra", kind: "master", assetRole: "master" }, host, {}, "s1");
     expect(findNode(noComp, (node: any) => node.props.key === "master-info-card")).toBeTruthy(); expect(prog).toEqual([]);
   });
-
   it("renders cached markdown, srt and brand-kit text previews without reloading", () => {
     const env = makeHost(), { host } = env; let reads = 0;
     host.readTextPreview = async () => { reads += 1; return null; };
@@ -238,6 +217,17 @@ describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
     expect(findNode(docs.renderTextPreview({ path: "captions/script.srt" }, host, {}, "s1"), (node: any) => node.kind === "code").props.language).toBe("srt");
     const kit = docs.renderTextPreview({ path: "brand/brand-kit.json" }, host, {}, "s1");
     expect(findNode(kit, (node: any) => node.props.key === "brand-kit-header")).toBeTruthy(); expect(findNode(kit, (node: any) => node.kind === "code").props.language).toBe("json"); expect(reads).toBe(0);
+  });
+  it("keeps fcpxml/xml/master extension parity and never plays project files as video", () => {
+    const env = makeHost(), { host } = env, media = env.load("modules/previewers-media.js"), docs = env.load("modules/previewers-docs.js"), helpers = env.load("rpc-helpers.js"), reg = env.load("shell/studio-registry.js").createStudioRegistry(() => undefined);
+    media.registerMediaPreviewers(reg); docs.registerDocPreviewers(reg);
+    host.state.textPreviews = { "sources/timeline.fcpxml": { status: "loaded", ok: true, text: "<fcpxml/>", truncated: false }, "sources/edit.xml": { status: "loaded", ok: true, text: "<x/>", truncated: false }, "captions/script.csv": { status: "loaded", ok: true, text: "a,b", truncated: false } };
+    expect(helpers.classifyPath("timeline.fcpxml")).toBe("video"); expect(helpers.classifyPath("edit.xml")).toBe("document"); expect(helpers.isMasterFile("art.psd")).toBe(true); expect(helpers.isMasterFile("vector.ai")).toBe(true); expect(helpers.isPlayableVideoPath("clip.ogv")).toBe(true); expect(helpers.isPlayableVideoPath("timeline.fcpxml")).toBe(false);
+    for (const path of ["timeline.fcpxml", "edit.xml", "motion.aep", "cut.prproj"]) { const asset = { path: path, kind: helpers.classifyPath(path) }; expect((reg.previewerFor(asset, host) || {}).id).not.toBe("video"); expect(findNode(media.renderVideoPreview(asset, host, {}, "s1"), (n: any) => n.kind === "video")).toBeUndefined(); }
+    expect(reg.previewerFor({ path: "clips/demo.mp4", kind: "video" }, host).id).toBe("video");
+    expect(findNode(docs.renderTextPreview({ path: "sources/timeline.fcpxml" }, host, {}, "s1"), (n: any) => n.kind === "code").props.language).toBe("fcpxml"); expect(findNode(docs.renderTextPreview({ path: "sources/edit.xml" }, host, {}, "s1"), (n: any) => n.kind === "code").props.language).toBe("xml"); expect(findNode(docs.renderTextPreview({ path: "captions/script.csv" }, host, {}, "s1"), (n: any) => n.kind === "code").props.language).toBe("csv");
+    Object.assign(host.state, { sessionId: "s1", previewPath: "sources/timeline.fcpxml" });
+    expect(findNode(env.load("modules/preview-module.js").renderPreview({}, host, "s1"), (n: any) => n.kind === "video")).toBeUndefined();
   });
   it("renders ratio-preserving compare panes, metadata, quick pairs and muted videos", () => {
     const env = makeHost(), { host } = env;
@@ -287,7 +277,6 @@ describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
     expect(host.registry.statusStrip(host).map((item: any) => item.id)).toEqual(expect.arrayContaining(["team-workers", "team-mcp", "team-stale"]));
   });
 });
-
 describe("OC-Media instance tabs and localization", () => {
   it("opens asset and worker inspect tabs via Layout.OpenPanel and cleans up on close", async () => {
     const env = makeInitEnv({ rpc: async (_id: string, _method: string, input: any) => ({ ok: true, json: { output: { ok: true, normalizedPath: input && input.path ? input.path : "" } } }) });
@@ -322,6 +311,7 @@ describe("OC-Media instance tabs and localization", () => {
     const helpers = loadGui("rpc-helpers.js", {}, new Map());
     for (const roleKey of Object.values(helpers.ROLE_I18N_KEYS)) keys.add(String(roleKey));
     expect([...keys].filter((key) => !(key in en) || !(key in tr)).sort()).toEqual([]);
+    expect([en["assets.folder.research"], tr["assets.folder.research"], en["project.openBrief"], tr["project.openBrief"]].every(Boolean)).toBe(true);
     expect(keys.size).toBeGreaterThan(100);
     for (const key of Object.keys(en)) { expect(typeof en[key]).toBe("string"); expect(typeof tr[key]).toBe("string"); expect(en[key]).not.toBe(""); expect(tr[key]).not.toBe(""); }
   });
@@ -434,6 +424,17 @@ describe("OC-Media active project scope and 3-layer workspace UX", () => {
     expect(findNode(allTree, (n: any) => n.props.key === "assets-brand-card")).toBeTruthy();
     await brandButton.props.onPress();
     expect(opens).toEqual([{ sessionId: "s1", path: "brand/profile.md", mode: "studio" }]);
+  });
+  it("filters research assets and quick-opens the active project brief", async () => {
+    const env = makeHost(), { host } = env, opens: any[] = [], p1 = "2026-12-25-alpha", p2 = "2026-12-25-beta";
+    host.requestOpen = async (request: any) => { opens.push(request); return { ok: true, normalizedPath: request.path }; };
+    Object.assign(host.state, { sessionId: "s1", activeProject: "all", assetFolder: "research", projects: [{ id: p1, path: "projects/" + p1, hasBrief: true, assetCount: 2, modifiedAt: "" }, { id: p2, path: "projects/" + p2, hasBrief: false, assetCount: 1, modifiedAt: "" }], assets: [{ path: "projects/" + p1 + "/research/scenes/01.jpg", kind: "image", label: "Scene 1", project: p1 }, { path: "research/notes.md", kind: "document", label: "Notes" }, { path: "projects/" + p1 + "/assets/hero.png", kind: "image", label: "Hero", project: p1 }] });
+    const assets = env.load("modules/assets-module.js"), tree = assets.renderAssets({}, host, "s1", { width: 700, isWide: true });
+    expect(findNode(tree, (n: any) => n.kind === "button" && n.props.key === "assets-folder-research")).toBeTruthy(); expect(findNode(tree, (n: any) => n.kind === "virtualList").props.count).toBe(2);
+    host.state.activeProject = p1; const panel = env.load("studio-panel.js"), props = { sessionId: "s1", directory: "/ws", width: 620, height: 400, locale: "en" };
+    const brief = findNode(panel.renderStudioPanel({}, host, props, host.registry), (n: any) => n.kind === "button" && n.props.key === "studio-project-open-brief");
+    expect(brief.props.text).toBe("Brief"); await brief.props.onPress(); expect(opens).toEqual([{ sessionId: "s1", path: "projects/" + p1 + "/brief.md", mode: "studio" }]);
+    host.state.activeProject = p2; expect(findNode(panel.renderStudioPanel({}, host, props, host.registry), (n: any) => n.props.key === "studio-project-open-brief")).toBeUndefined();
   });
   it("focuses Preview hints on the active project and quick-opens its latest asset", async () => {
     const env = makeHost(), { host } = env, opens: any[] = [], p1 = "2026-12-25-alpha", p2 = "2026-12-25-beta";

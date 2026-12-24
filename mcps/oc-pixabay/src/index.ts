@@ -129,7 +129,7 @@ export function handleInitialize(params: unknown): unknown {
     capabilities: { tools: { listChanged: false } },
     serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
     instructions:
-      "Pixabay media search and library server. Search with pixabay_search_images or pixabay_search_videos, page cached results with pixabay_paginate, inspect with pixabay_get_detail, download with pixabay_download_asset (exports to assets/stock and updates ATTRIBUTION.md), manage stored assets with pixabay_library_list and pixabay_library_remove, and check configuration with pixabay_status. Preserve attribution notices in delivered work.",
+      "Pixabay media search and library server. Search with pixabay_search_images or pixabay_search_videos, page cached results with pixabay_paginate, inspect with pixabay_get_detail, download with pixabay_download_asset (exports under assets/ or projects/<slug>/assets/, updates that root's stock/ATTRIBUTION.md), manage stored assets with pixabay_library_list and pixabay_library_remove, and check configuration with pixabay_status. Preserve attribution notices in delivered work.",
   };
 }
 

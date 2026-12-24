@@ -67,9 +67,8 @@ function existsRegularFile(deps, candidate) {
     try {
         return statSync(candidate).isFile();
     }
-    catch (error) {
-        const code = error.code;
-        return code === "ENOENT" || code === "ENOTDIR";
+    catch {
+        return false;
     }
 }
 /** Returns the isolated venv directory used for PySceneDetect (scenedetect-headless). */
@@ -314,7 +313,7 @@ export function inspectWhisperModelFile(deps, candidate, options = {}) {
     catch (error) {
         const code = error.code;
         if (code === "ENOENT" || code === "ENOTDIR")
-            return { exists: true, valid: true };
+            return { exists: false, valid: false };
         return { exists: true, valid: false, detail: error instanceof Error ? error.message : String(error) };
     }
 }

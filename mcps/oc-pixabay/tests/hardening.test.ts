@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   truncateSync,
   writeFileSync,
@@ -247,6 +248,39 @@ describe("review hardening regressions", () => {
     expect(assetCalls).toBe(0);
     expect(existsSync(path.join(ctx.workspaceDir, "assets", "stock", "ATTRIBUTION.md"))).toBe(false);
     expect(existsSync(path.join(ctx.workspaceDir, ".opencode"))).toBe(false);
+  });
+
+  it("exports to project-scoped assets with per-root attribution and rejects invalid project paths", async () => {
+    let assetCalls = 0;
+    const ctx = makeServer(async (input) => {
+      const url = String(input);
+      if (url.startsWith("https://pixabay.com/api/")) {
+        return jsonResponse({ total: 1, totalHits: 1, hits: [imageHit(810, { user: "Project" })] });
+      }
+      assetCalls += 1;
+      return new Response(new Uint8Array([1, 2]), { status: 200, headers: { "content-type": "image/jpeg" } });
+    });
+    const search = toolJson(await ctx.call("pixabay_search_images", { query: "project" }));
+    for (const workspacePath of [
+      "projects/2026-12-25-launch/assets/stock/ATTRIBUTION.md",
+      "projects/.hidden/assets/x.jpg",
+      "projects/2026-12-25-launch/sources/x.jpg",
+    ]) {
+      await expect(
+        ctx.call("pixabay_download_asset", { result_id: search.result_id, hit_id: 810, workspace_path: workspacePath }),
+      ).rejects.toThrow(/Workspace path/);
+    }
+    expect(assetCalls).toBe(0);
+    const workspacePath = "projects/2026-12-25-launch/assets/stock/hero.jpg";
+    const exported = toolJson(
+      await ctx.call("pixabay_download_asset", { result_id: search.result_id, hit_id: 810, workspace_path: workspacePath }),
+    );
+    expect(exported.workspace_path).toBe(workspacePath);
+    expect(assetCalls).toBe(1);
+    const projectDir = path.join(ctx.workspaceDir, "projects", "2026-12-25-launch", "assets", "stock");
+    expect(existsSync(path.join(projectDir, "hero.jpg"))).toBe(true);
+    expect(readFileSync(path.join(projectDir, "ATTRIBUTION.md"), "utf8")).toContain("image-810-web");
+    expect(existsSync(path.join(ctx.workspaceDir, "assets", "stock", "ATTRIBUTION.md"))).toBe(false);
   });
 
   it("cancels a queued request before its tool handler runs", async () => {

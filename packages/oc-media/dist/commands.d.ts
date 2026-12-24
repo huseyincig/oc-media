@@ -60,10 +60,11 @@ export interface ApplyEffortResult {
     warning?: string;
 }
 /**
- * Persists the effort mode for a session and, for fixed tiers, switches the
- * session model to the catalog-verified variant for that tier on the
- * session's active model. Switching is best-effort: failures are reported as
- * a `warning` instead of throwing, mirroring the RPC `setEffort` contract.
+ * Persists the effort mode for a session and switches the session model to
+ * the catalog-verified variant for that tier (or the resolved default variant
+ * on `/oc-auto`, unpinning the base model when none resolves) on the session's
+ * active model. Switching is best-effort: failures are reported as a
+ * `warning` instead of throwing, mirroring the RPC `setEffort` contract.
  */
 export declare function applyEffortMode(options: RegisterCommandsOptions, sessionID: string, mode: EffortMode): Promise<ApplyEffortResult>;
 /**

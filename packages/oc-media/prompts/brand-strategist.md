@@ -29,7 +29,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 3. Start with the built-in side Browser (`tools.browser.*`) for public client and competitor
    websites and live pages, and use installed web or social MCPs for platform research where they
    are available. Follow `oc-social-growth-research` for the hybrid Desktop Browser + `yt-dlp`
-   discovery matrix (public channel metadata, outlier multiples, no-download auto-captions) and
+   discovery matrix (public channel metadata, outlier multiples, no-download auto-captions; write
+   `yt-dlp` `channel_meta.json` strictly into `projects/YYYY-MM-DD-slug/research/channel_meta.json`)
+   and
    central `whisper.cpp` (`whisper-cli` + `ggml-small.bin` via `MAKEMYCLIP_WHISPER_MODEL`) for
    authorized TR/DE/EN transcription. For visual shot breakdown of reference or client videos,
    route pre-edit scene detection and keyframes to `oc-scene-analysis` (`scenedetect-headless`,
@@ -43,8 +45,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    `whisper.cpp`, and `@makemyclip/editor`), not for web or social research tools.
 4. Compare competitors on positioning, voice, format habits, recurring claims, and visible gaps.
    Record where sources are direct observations and where they are interpretations. Keep
-   campaign-specific competitor and reference notes, scene breakdowns, and transcripts inside
-   `projects/YYYY-MM-DD-slug/research/` (or `assets/` for raw client footage); only approved
+   `channel_meta.json` and all campaign-specific competitor and reference notes, scene breakdowns,
+   and transcripts strictly inside `projects/YYYY-MM-DD-slug/research/` (or
+   `projects/YYYY-MM-DD-slug/assets/` for raw client footage); never leave `channel_meta.json` at
+   workspace root or in `brand/`; only approved
    permanent brand facts may update `brand/brand-kit.json` and `brand/brand-voice.md` (never global
    user directories), so downstream work shares one source of truth. Keep all campaign outputs in
    `projects/YYYY-MM-DD-slug/{brief.md,research,assets,sources,exports,deliverables}`.

@@ -179,7 +179,36 @@ function starterFiles(name, language) {
     const scope = "Permanent approved brand memory shared across every campaign and project.";
     const campaign = "Campaign-specific briefs, research, sources, exports, and deliverables belong under `projects/YYYY-MM-DD-slug/`; never overwrite approved brand memory for a single campaign.";
     const profile = `# ${name} - Brand Profile\n\n${scope}\n${campaign}\n\n- Client: ${name}\n- Preferred language: ${language}\n\n## Positioning\n\nDescribe the approved positioning, promise, and differentiators.\n\n## Audience\n\nRecord the approved audience segments and their needs.\n\n## Approved Brand Memory\n\nKeep only durable, approved brand facts here so every campaign starts from one source of truth.\n`;
-    const kitData = { name, language, scope: `${scope} Campaign-specific work belongs under projects/YYYY-MM-DD-slug/.`, colors: [], typography: {}, logos: [], profile: "brand/profile.md", voice: "brand/brand-voice.md" };
+    const safeZones = {
+        still_9x16: {
+            canvas: "1080x1920",
+            usage: "Static 9:16 Story / Reels cover graphics (art and headlines)",
+            top: 250,
+            bottom: 380,
+            right: 140,
+            left: 54,
+        },
+        video_captions_9x16: {
+            canvas: "1080x1920",
+            usage: "Burned-in video captions (ASS/SRT on 9:16 video)",
+            top: 150,
+            bottom: [260, 320],
+            right: [180, 240],
+            leftMin: 96,
+        },
+    };
+    const kitData = {
+        name,
+        language,
+        scope: `${scope} Campaign-specific work belongs under projects/YYYY-MM-DD-slug/.`,
+        colors: [],
+        typography: {},
+        logos: [],
+        disclosures: [],
+        safeZones,
+        profile: "brand/profile.md",
+        voice: "brand/brand-voice.md",
+    };
     const kit = `${JSON.stringify(kitData, null, 2)}\n`;
     const voice = `# ${name} - Brand Voice\n\nPermanent approved brand memory for voice shared across every campaign and project.\nCampaign-specific messaging and copy belong under \`projects/YYYY-MM-DD-slug/\`; keep this file limited to approved brand voice memory.\n\n## Voice Principles\n\nDescribe the approved tone, rhythm, and vocabulary.\n\n## Approved Terminology\n\nRecord preferred words, phrases, and claims every campaign should reuse.\n`;
     return [

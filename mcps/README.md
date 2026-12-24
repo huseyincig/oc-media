@@ -67,7 +67,7 @@ The root `package.json` includes `mcps/*` in `workspaces` and excludes `mcps/_te
 | [`oc-inkscape/`](./oc-inkscape/README.md) | Zero-dependency Inkscape 1.4.x/1.5+ MCP server (14 tools) plus 5 role-agnostic vector design skills: core loop, social/ad formats, logo and brand marks, multilingual typography, and visual polish. |
 | [`oc-gimp/`](./oc-gimp/README.md) | Zero-dependency GIMP 3.x headless Python-Fu MCP server (14 tools) plus 5 role-agnostic raster/photo skills: core loop, masks & compositing, color grading & retouch, typography & social, and export critique. |
 | [`oc-krita/`](./oc-krita/README.md) | Zero-dependency Krita 5.x hybrid MCP server (14 tools) + authenticated loopback PyKrita bridge plugin + offline `.kra` inspector plus 5 role-agnostic illustration/animation skills: core loop, illustration & painting, concept art, vector text, and 2D animation & color management. |
-| [`oc-pixabay/`](./oc-pixabay/README.md) | 8-tool stock sourcing MCP server (photos, illustrations, vectors, B-roll video) + role-agnostic `oc-pixabay-stock` skill: token-lean slim hits, 24h disk cache, free pagination/detail, `assets/stock/` download with attribution compliance. |
+| [`oc-pixabay/`](./oc-pixabay/README.md) | 8-tool stock sourcing MCP server (photos, illustrations, vectors, B-roll video) + role-agnostic `oc-pixabay-stock` skill: token-lean slim hits, 24h disk cache, free cached pagination/detail, and `workspace_path` downloads into `assets/stock/` or `projects/YYYY-MM-DD-slug/assets/stock/` with project-scoped `ATTRIBUTION.md` compliance. |
 
 See each module's README for OpenCode V2 `mcp.servers` + `skills` registration, multilingual font
 verification, and Windows 11 notes.

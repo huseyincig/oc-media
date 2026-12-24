@@ -55,9 +55,10 @@ function exists(deps: DoctorDeps, candidate: string): boolean {
 }
 function existsRegularFile(deps: DoctorDeps, candidate: string): boolean {
   if (!exists(deps, candidate)) return false;
-  try { return statSync(candidate).isFile(); } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    return code === "ENOENT" || code === "ENOTDIR";
+  try {
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
   }
 }
 
@@ -304,7 +305,7 @@ export function inspectWhisperModelFile(deps: DoctorDeps, candidate: string, opt
     return { exists: true, valid: true, size: stat.size };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return { exists: true, valid: true };
+    if (code === "ENOENT" || code === "ENOTDIR") return { exists: false, valid: false };
     return { exists: true, valid: false, detail: error instanceof Error ? error.message : String(error) };
   }
 }

@@ -61,7 +61,7 @@ Most short-form video is watched on a phone, often without sound:
 - Work from the approved script, supplied assets, and established visual system.
 - Maintain consistent color treatment, type style, and logo handling with the rest of the campaign.
 - If on-screen wording needs tightening for clarity or timing, keep the meaning and flag the change
-  for the copy owner.
+  against the approved copy record.
 - Use only authorized media and clearly original generated elements.
 
 ### Tool selection matrix (no overlap)
@@ -73,14 +73,22 @@ Pick exactly one primary production path per job, then verify with FFmpeg:
 | Pre-edit scene detection, shot rhythm, reference keyframes | **PySceneDetect (`oc-scene-analysis`, `scenedetect-headless`)** — CPU-only, isolated Python env via `/oc-doctor`; `detect-adaptive`, `detect-content`, `detect-threshold`, `list-scenes`, `save-images -n 1`/`-n 3`, optional `split-video`; inspect keyframes before handoff | `research/scenes/<video-slug>/` (competitor/reference) or `assets/scenes/<video-slug>/` (raw client footage) |
 | Talking-head and multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, 9:16/1:1/4:5 reframe, -14 LUFS loudness, NLE XML | **MakeMyClip Editor** (upstream `editor` skill / `makemyclip-editor` MCP, `@makemyclip/editor`, Node >= 24) — interactive browser timeline via `clip ui` (previewable in the OpenCode Desktop right Browser pane); DaVinci Resolve / Premiere Pro / Final Cut Pro XML export | Timelines and NLE XML in `sources/`, drafts in `exports/`, approved finals in `deliverables/` |
 | From-scratch HTML/CSS/SVG motion graphics, product commercials, kinetic typography | **HyperFrames** (used directly upstream, never forked) via the `hyperframes` CLI and upstream skills; inspect live HTML previews in the side Browser | Projects in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
+| Hand-drawn frame-by-frame animation (12 fps PNG sequences) | **Krita 5 (`oc-krita`, `oc-krita-animation-color`)** — `configure_timeline`, `set_current_frame`, `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`; encode numbered PNG frames with FFmpeg | `.kra` master in `sources/`, frame sequences/drafts in `exports/`, approved finals in `deliverables/` |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, format transcoding, `ffprobe` QC | **FFmpeg (`oc-ffmpeg-production`)** — system `ffmpeg`/`ffprobe` CLI, H.264/AAC delivery encoding, UTF-8 subtitle burn-in | Drafts in `exports/`, approved finals in `deliverables/` |
 
 **Shared environment reuse:** MakeMyClip must always reuse the system FFmpeg via
 `MAKEMYCLIP_FFMPEG_PATH` and the single central `whisper.cpp` runtime via
-`MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` (`~/.cache/oc-media/whisper/ggml-small.bin`,
-managed by `/oc-doctor`). Never download duplicate Whisper models. For voiceover and synced
-captions outside the editor, `oc-voiceover-captions` covers hardware-aware TTS selection,
-DE/TR/EN text normalization, 9:16 safe zones, ducking, and loudness mastering.
+`MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` (`~/.cache/oc-media/whisper/ggml-small.bin`
+with default XDG cache, or the path reported by `oc_doctor`'s `whisper-model` item, managed by
+`/oc-doctor`). Never download duplicate Whisper models. For voiceover and synced captions outside
+the editor, `oc-voiceover-captions` covers hardware-aware TTS selection, DE/TR/EN text
+normalization, 9:16 safe zones, ducking, and loudness mastering.
+
+**Single-owner transcription and loudness (CPU / <= 4 GB VRAM):** transcribe each source **once**
+with the central `whisper-cli` or MakeMyClip's shared model, never both, then reuse the cached
+`.srt` and JSON word timestamps. Normalize loudness **once** on the final mix with a single owner —
+either MakeMyClip (-14 LUFS) or `oc-ffmpeg-production` two-pass `loudnorm`, never both — and avoid
+double `loudnorm` passes or redundant H.264/AAC re-encodes.
 
 Render frame-accurate scenes or editor timelines first, then assemble and verify the
 platform-ready file with FFmpeg when custom filters, muxing, captions, or re-encoding are needed.

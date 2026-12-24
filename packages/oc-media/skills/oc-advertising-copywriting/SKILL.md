@@ -6,16 +6,17 @@ description: Develop campaign concepts, taglines, headlines, social post and car
 # Advertising Copywriting Method
 
 Use this method when words must carry a campaign idea across ads, social formats, and short scripts.
-It focuses on message strategy and language; production of visual or video assets belongs to the
-specialists handling those formats.
+It focuses on message strategy and language; visual and video production follow their own methods.
 
 ## 1. Start from the brief, not from a blank page
 
-Extract the working constraints before drafting:
+Read `brand/profile.md`, `brand/brand-voice.md`, and `brand/brand-kit.json` (especially its
+`disclosures` array) alongside the campaign brief before drafting. Extract the working constraints:
 
 - One central message and the proof behind it.
 - Audience trigger, barrier, and desired action.
 - Brand voice attributes and words or claims to avoid.
+- Mandatory disclosures from `brand/brand-kit.json` `disclosures` and the brief.
 - Placement, length limits, and whether the copy is read, heard, or both.
 
 Write a single sentence stating what the reader should think or do after seeing the piece.
@@ -61,7 +62,10 @@ of offers.
 - Check reading effort against the placement: a feed hook is not a product page.
 - Verify every factual, numeric, or comparative claim; mark anything needing client confirmation.
 - Keep terminology, capitalization, and CTA phrasing consistent across the set.
-- Provide variants only when the choice is meaningful, and state which one you recommend.
+- Provide variants only when the choice is meaningful, and state which one you recommend. For
+  single-variable testing, assign stable IDs such as `V1-hook-a` / `V1-hook-b` (pattern
+  `V<n>-<variable>-<a|b>`), change only the named variable, and hold format, offer, CTA, tone, and
+  mandatory disclosures constant across the pair.
 
 ## 6. Deliver copy-ready output
 

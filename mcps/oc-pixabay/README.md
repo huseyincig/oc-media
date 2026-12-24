@@ -6,8 +6,10 @@ vector, and B-roll video sourcing through 8 MCP tools and one role-agnostic skil
 needs licensed visual assets inside a workspace, with attribution recorded alongside the files.
 
 The module caches search results on disk for **24 hours**, returns **token-lean slim hits**, makes
-pagination and detail inspection free from cache, and downloads selected assets into
-`assets/stock/` with an `assets/stock/ATTRIBUTION.md` ledger. It does not hotlink remote URLs.
+pagination and detail inspection free from cache, and downloads selected assets into `assets/stock/`
+or `projects/YYYY-MM-DD-slug/assets/stock/` with a project-scoped
+`projects/YYYY-MM-DD-slug/assets/stock/ATTRIBUTION.md` ledger (or top-level
+`assets/stock/ATTRIBUTION.md`). It does not hotlink remote URLs.
 
 ## Prerequisites
 
@@ -73,11 +75,11 @@ checkout path:
 | Tool | What it does |
 | --- | --- |
 | `pixabay_status` | Reports API-key mode (demo vs user key), data/cache location, and rate-limit readiness |
-| `pixabay_search_images` | Token-lean slim image hits (`query` max 100 chars); filter by `orientation` (`vertical`/`horizontal`), `image_type` (`photo`/`illustration`/`vector`), `colors`, `editors_choice`, `min_width`/`min_height`, `lang` (`de`/`tr`/`en`) |
-| `pixabay_search_videos` | Token-lean slim B-roll video hits (`query` max 100 chars); filter by `video_type` (`film`/`animation`), `category`, `editors_choice`, `order`, `min_width`/`min_height`, `lang` (`de`/`tr`/`en`), and inspect returned `renditions` dimensions for 9:16 vs 16:9 selection |
-| `pixabay_paginate` | Fetches further pages of a cached search without repeating the initial search cost |
+| `pixabay_search_images` | Token-lean slim image hits (`query` max 100 chars); filter by `orientation` (`vertical`/`horizontal`), `image_type` (`photo`/`illustration`/`vector`), `category`, `colors`, `editors_choice`, `order` (`popular`/`latest`), `min_width`/`min_height`, `safesearch`, `lang` (`de`/`tr`/`en`), `full_tags` |
+| `pixabay_search_videos` | Token-lean slim B-roll video hits (`query` max 100 chars); filter by `video_type` (`film`/`animation`), `category`, `editors_choice`, `order` (`popular`/`latest`), `min_width`/`min_height`, `safesearch`, `lang` (`de`/`tr`/`en`), `full_tags`, and inspect returned `renditions` dimensions for 9:16 vs 16:9 selection |
+| `pixabay_paginate` | Returns the next 12 hits free from the cached 50-hit window (`result_id`, optional `full_tags`); fetches the next API page only when that window is exhausted |
 | `pixabay_get_detail` | Expands one cached hit to full metadata, including `attribution` / `attribution_notice`, before download |
-| `pixabay_download_asset` | Downloads a chosen size locally; `save_to_workspace: true` writes into `assets/stock/` (or a custom path confined inside `assets/`) and updates `assets/stock/ATTRIBUTION.md` |
+| `pixabay_download_asset` | Downloads a chosen size locally; `save_to_workspace: true` writes into `assets/stock/` or the `workspace_path` destination under `projects/YYYY-MM-DD-slug/assets/` (or `assets/`), and updates that assets root's `stock/ATTRIBUTION.md` |
 | `pixabay_library_list` | Lists locally stored assets in the persistent download library for review and reuse |
 | `pixabay_library_remove` | Removes an unused asset and its manifest record from the persistent local library (leaves the 24h search cache and workspace copies untouched) |
 
@@ -89,6 +91,21 @@ checkout path:
 | Videos | `large`, `medium`, `small`, `tiny` |
 
 Pick the smallest size that satisfies the delivery canvas: for images use `orientation: "vertical"` / `min_width`/`min_height` for 9:16 Reels and Stories and `orientation: "horizontal"` for 16:9 banners; for videos inspect the returned `renditions` width and height to choose 9:16 vs 16:9 clips.
+
+### Optional search parameters and workspace destinations
+
+Both `pixabay_search_images` and `pixabay_search_videos` accept `category` (Pixabay category filter),
+`editors_choice` (boolean), `order` (`"popular"` or `"latest"`), `safesearch` (boolean), and
+`full_tags` (boolean; returns all tags instead of the first 8, default `false`; also accepted by
+`pixabay_paginate`). `pixabay_paginate` serves 12 hits at a time free from the cached 50-hit window
+and calls the API for the next page only once that window is exhausted.
+
+`pixabay_download_asset` accepts `workspace_path` as the destination file path confined to
+`assets/...` or `projects/YYYY-MM-DD-slug/assets/...` (date-prefixed ASCII slug; `ATTRIBUTION.md`
+itself may not be the download target). A project-scoped path such as
+`projects/YYYY-MM-DD-slug/assets/stock/hero.jpg` updates the project ledger at
+`projects/YYYY-MM-DD-slug/assets/stock/ATTRIBUTION.md`, keeping campaign attribution separate from
+reusable top-level `assets/stock/ATTRIBUTION.md`.
 
 ## Token economy, caching, and rate limits
 
@@ -103,11 +120,12 @@ Pick the smallest size that satisfies the delivery canvas: for images use `orien
 
 ## Attribution and safe operation
 
-- Preserve `attribution` and `attribution_notice` in `assets/stock/ATTRIBUTION.md` and in campaign
-  notes or credits wherever an asset is used. Review current Pixabay terms before commercial use,
-  especially for identifiable people, logos, or trademarks.
+- Preserve `attribution` and `attribution_notice` in the target `stock/ATTRIBUTION.md` (for example
+  `projects/YYYY-MM-DD-slug/assets/stock/ATTRIBUTION.md`) and in campaign notes or credits wherever
+  an asset is used. Review current Pixabay terms before commercial use, especially for identifiable
+  people, logos, or trademarks.
 - **No hotlinking:** every layout, SVG, HTML, or video edit references local files under
-  `assets/stock/`, never remote image/video URLs.
+  `assets/stock/` or `projects/YYYY-MM-DD-slug/assets/stock/`, never remote image/video URLs.
 - Use `pixabay_library_list` / `pixabay_library_remove` for housekeeping; do not remove assets
   referenced by a deliverable.
 - Grant file-write permissions explicitly in `opencode.json` or via session approval prompts;

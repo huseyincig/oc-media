@@ -7,11 +7,9 @@ var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../shell/media-cache.js");
 var tasks = require("../shell/studio-task.js");
 /** @type {Record<string, number>} */
-var TEXT_EXTS = { md: 1, json: 1, srt: 1, ass: 1, vtt: 1, txt: 1 };
-/** @type {Record<string, number>} */
-var MASTER_EXTS = { xcf: 1, kra: 1 };
-/** @type {Record<string, number>} */
 var IMAGE_EXTS = { png: 1, webp: 1, jpg: 1, jpeg: 1, gif: 1, svg: 1, avif: 1, bmp: 1, tif: 1, tiff: 1, heic: 1, heif: 1, ico: 1 };
+/** @type {Record<string, number>} */
+var CODE_EXTS = { json: 1, xml: 1, fcpxml: 1, srt: 1, ass: 1, vtt: 1, csv: 1, yaml: 1, yml: 1 };
 /** @type {WeakMap<object, Record<string, any>> | null} */
 var deferredLoads = typeof WeakMap === "function" ? new WeakMap() : null;
 /** @type {Record<string, any>} */
@@ -116,7 +114,7 @@ function renderMasterPreview(asset, hostArg, view, sessionId) {
     if (svgHandle) children.push(ui.image({ key: "master-svg-image", image: svgHandle, label: path, fit: "contain", preview: true, w: "full", h: 300, radius: 8 }));
     else children.push(ui.text(tr(host, "preview.masterNeedLocal", "Open this master in a local app to view it."), { key: "master-svg-missing", size: 12 }));
   } else {
-    var companionIsImage = Boolean(companion) && !MASTER_EXTS[extensionOf(companion)] && Boolean(IMAGE_EXTS[extensionOf(companion)]);
+    var companionIsImage = Boolean(companion) && !helpers.isMasterFile(companion) && Boolean(IMAGE_EXTS[extensionOf(companion)]);
     var companionHandle = companionIsImage ? imageHandle(host, companion) : null;
     if (companionHandle) {
       children.push(ui.text(tr(host, "preview.companionPreview", "Companion export") + ": " + companion, { key: "master-companion-path", size: 12, mono: true, selectable: true, truncate: true }));
@@ -238,7 +236,7 @@ function renderTextPreview(asset, hostArg, view, sessionId) {
   var children = [];
   if (path.toLowerCase().endsWith("brand-kit.json")) children.push(brandKitHeader(host, state));
   if (extension === "md" && typeof ui.markdown === "function") children.push(ui.markdown({ key: "text-markdown", source: source, size: 12, selectable: true }));
-  else if ((extension === "json" || extension === "srt" || extension === "ass" || extension === "vtt") && typeof ui.code === "function") children.push(ui.code({ key: "text-code", content: source, language: extension, wrap: true, maxLines: 24 }));
+  else if (CODE_EXTS[extension] && typeof ui.code === "function") children.push(ui.code({ key: "text-code", content: source, language: extension, wrap: true, maxLines: 24 }));
   else if (extension !== "md") children.push(ui.text(source, { key: "text-mono", size: 12, mono: true, selectable: true }));
   else children.push(ui.text(source, { key: "text-markdown-fallback", size: 12, mono: true, selectable: true }));
   if (record.truncated) children.push(ui.text(tr(host, "preview.textTruncated", "Preview truncated to 64 KB."), { key: "text-truncated", size: 11 }));
@@ -246,13 +244,14 @@ function renderTextPreview(asset, hostArg, view, sessionId) {
 }
 /** @param {any} asset @returns {boolean} */
 function matchesMaster(asset) {
-  var extension = extensionOf(helpers.assetPathOf(asset));
-  if (MASTER_EXTS[extension]) return true;
+  var path = helpers.assetPathOf(asset);
+  var extension = extensionOf(path);
+  if (helpers.isMasterFile(path)) return true;
   if (extension !== "svg" || !asset || typeof asset !== "object") return false;
   return String(asset.assetRole || "") === "master" || Boolean(companionValue(asset.companionPreview));
 }
 /** @param {any} asset @returns {boolean} */
-function matchesText(asset) { return Boolean(TEXT_EXTS[extensionOf(helpers.assetPathOf(asset))]); }
+function matchesText(asset) { return helpers.isTextPreviewPath(helpers.assetPathOf(asset)); }
 /** @param {any} registry @returns {void} */
 function registerDocPreviewers(registry) {
   if (!registry || typeof registry.registerPreviewer !== "function") return;

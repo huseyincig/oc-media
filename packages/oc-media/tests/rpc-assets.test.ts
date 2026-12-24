@@ -269,6 +269,34 @@ describe("asset classification and listing", () => {
     expect(kinds).toEqual(expected);
   });
 
+  it("pairs video and timeline masters with mp4/webm/mov exports without cross-kind pairing", () => {
+    const workspace = makeTempDir("oc-media-video-pairs-");
+    const project = "2026-03-04-video";
+    for (const file of [
+      `projects/${project}/sources/edit.fcpxml`, `projects/${project}/exports/edit.mp4`,
+      `projects/${project}/sources/motion.aep`, `projects/${project}/exports/motion.webm`,
+      `projects/${project}/sources/cut.prproj`, `projects/${project}/deliverables/cut.mov`,
+      `projects/${project}/sources/score.wav`, "assets/timeline.xml", "assets/timeline.mp4",
+      "assets/still.svg", "assets/still.mp4",
+    ]) writeFile(join(workspace, file));
+    const byPath = new Map(
+      listWorkspaceAssets(workspace, createDefaultConfig().global.assetDirs).map((asset) => [asset.path, asset]),
+    );
+    expect(byPath.get(`projects/${project}/sources/edit.fcpxml`)).toMatchObject({
+      assetRole: "master", companionPreview: `projects/${project}/exports/edit.mp4`,
+    });
+    expect(byPath.get(`projects/${project}/exports/edit.mp4`)).toMatchObject({
+      assetRole: "export", companionPreview: `projects/${project}/sources/edit.fcpxml`,
+    });
+    expect(byPath.get(`projects/${project}/sources/motion.aep`)?.companionPreview).toBe(`projects/${project}/exports/motion.webm`);
+    expect(byPath.get(`projects/${project}/sources/cut.prproj`)?.companionPreview).toBe(`projects/${project}/deliverables/cut.mov`);
+    expect(byPath.get("assets/timeline.xml")).toMatchObject({ assetRole: "master", companionPreview: "assets/timeline.mp4" });
+    expect(byPath.get("assets/timeline.mp4")).toMatchObject({ assetRole: "export", companionPreview: "assets/timeline.xml" });
+    expect(byPath.get("assets/still.svg")).toMatchObject({ assetRole: "master" });
+    expect(byPath.get("assets/still.svg")?.companionPreview).toBeUndefined();
+    expect(byPath.get("assets/still.mp4")?.assetRole).toBeUndefined();
+  });
+
   it("enriches directories, brand roles, and master-export pairs", () => {
     const workspace = makeTempDir("oc-media-pairs-");
     const files = [

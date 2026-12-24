@@ -178,7 +178,7 @@ export function createEditTools(runtime: OcGimpRuntime): ToolDefinition[] {
   const maskOps: ToolDefinition = {
     name: "doc_mask_ops",
     description: "Add, invert, feather, levels-adjust, apply or remove layer masks; create luminosity masks or knockout a uniform background color.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: MASK_OP_KINDS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, maskType: { type: "string", enum: MASK_TYPES }, color: { type: "string" }, threshold: { type: "number" }, feather: { type: "number" }, levels: { type: "object" }, label: { type: "string" } }, required: ["docId", "op"] },
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: MASK_OP_KINDS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, maskType: { type: "string", enum: MASK_TYPES }, color: { type: "string" }, threshold: { type: "number" }, feather: { type: "number" }, levels: { type: "object" }, merge: { type: "boolean", description: "Bake GEGL-backed mask effects into the layer instead of keeping them non-destructive (knockout_color defaults to true)." }, label: { type: "string" } }, required: ["docId", "op"] },
     async handler(args, context) {
       const docId = reqString(args, "docId"), op = requireOp(reqString(args, "op"), MASK_OP_KINDS, "mask operation");
       const params = paramRecord(args); params.op = op; params.kind = op;

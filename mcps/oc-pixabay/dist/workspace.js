@@ -95,6 +95,7 @@ export function abortDownloadError(signal) {
     error.name = "AbortError";
     return error;
 }
+const PROJECT_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export function resolveWorkspaceTarget(kind, hitId, size, ext, options) {
     const root = path.resolve(options.workspaceDir ?? process.cwd());
     mkdirSync(root, { recursive: true });
@@ -103,6 +104,9 @@ export function resolveWorkspaceTarget(kind, hitId, size, ext, options) {
     const requested = options.workspacePath !== undefined && options.workspacePath.trim() !== "" ? options.workspacePath : defaultRelative;
     if (requested.includes("\0"))
         throw new Error("Workspace path must not contain NUL bytes.");
+    if (requested.split(/[\\/]+/).includes("..")) {
+        throw new Error("Workspace path escapes the workspace directory: parent-directory segments are not allowed.");
+    }
     const target = path.isAbsolute(requested) ? path.resolve(requested) : path.resolve(root, requested);
     if (target === root)
         throw new Error("Workspace path must point to a file inside the workspace.");
@@ -112,20 +116,33 @@ export function resolveWorkspaceTarget(kind, hitId, size, ext, options) {
     }
     const posixRelative = relative.split(path.sep).join("/");
     const segments = posixRelative.split("/");
-    if (!posixRelative.startsWith("assets/"))
-        throw new Error("Workspace path must stay inside assets/.");
     if (segments.some((segment) => segment.startsWith("."))) {
         throw new Error("Workspace path must not contain dot-segments.");
     }
-    if (posixRelative.toLowerCase() === "assets/stock/attribution.md") {
+    let prefixSegments;
+    if (segments[0] === "assets" && segments.length >= 2) {
+        prefixSegments = ["assets"];
+    }
+    else if (segments[0] === "projects" &&
+        segments.length >= 4 &&
+        segments[2] === "assets" &&
+        PROJECT_SLUG_RE.test(segments[1] ?? "")) {
+        prefixSegments = ["projects", segments[1], "assets"];
+    }
+    else {
+        throw new Error("Workspace path must stay inside assets/ or projects/<slug>/assets/.");
+    }
+    const assetSegments = segments.slice(prefixSegments.length);
+    if (assetSegments.some((segment) => segment.toLowerCase() === "attribution.md")) {
         throw new Error("Workspace path must not target ATTRIBUTION.md.");
     }
+    const assetsRoot = path.resolve(root, ...prefixSegments);
     assertRealConfined(realRoot, target);
-    return { root, realRoot, target, relative: posixRelative };
+    return { root, realRoot, target, relative: posixRelative, assetsRoot };
 }
 function updateAttributionFile(target, entry) {
-    const attributionPath = path.resolve(target.root, "assets", "stock", "ATTRIBUTION.md");
-    if (!isInsideOrEqual(target.root, attributionPath)) {
+    const attributionPath = path.join(target.assetsRoot, "stock", "ATTRIBUTION.md");
+    if (!isInsideOrEqual(target.root, attributionPath) || !isInsideOrEqual(target.assetsRoot, attributionPath)) {
         throw new Error("Attribution path escapes the workspace directory.");
     }
     assertRealConfined(target.realRoot, attributionPath);

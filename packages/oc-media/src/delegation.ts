@@ -2,6 +2,7 @@ import { isEffortTier } from "./config.js";
 import type { EffortMode, EffortTier, LoadedConfig, OcMediaConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
 import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
+import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import {
   effectiveTierForDelegate,
   loadCatalogSafe,
@@ -18,8 +19,6 @@ export const DELEGATE_TOOL_NAME = "oc_delegate";
 
 /** Built-in host tool that `oc_delegate` is rewritten to before execution. */
 export const SUBAGENT_TOOL_NAME = "subagent";
-
-const DOCTOR_APPLY_TOOL_NAME = "oc_doctor_apply";
 
 /** Pure JSON Schema for the `oc_delegate` tool input. */
 export const OC_DELEGATE_INPUT_SCHEMA = {
@@ -225,7 +224,7 @@ export function createContextHook(config?: ConfigLike): ContextHook {
       if (String(event.agent ?? "") !== directorId) {
         const record = tools as Record<string, unknown>;
         delete record[DELEGATE_TOOL_NAME];
-        delete record[DOCTOR_APPLY_TOOL_NAME];
+        delete record[OC_DOCTOR_APPLY_TOOL_NAME];
       }
     } catch {
       // Hiding is best-effort visibility shaping only.

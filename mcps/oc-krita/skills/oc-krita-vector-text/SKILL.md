@@ -130,8 +130,12 @@ main cause of clipped or colliding type on narrow 4:5 and 9:16 canvases.
 | Left | 54 | Default safe margin |
 
 Place hero visual, headline, proof/subhead, and CTA inside the remaining live area (roughly
-`x: 72..940`, `y: 270..1520`) and confirm with `doc_render_export { mode: "preview" }`. Preset
-aliases: `story` / `reels` → `ig_story_9x16`, `square` → `ig_square_1x1`.
+`x: 72..940`, `y: 270..1520`) and confirm with `doc_render_export { mode: "preview" }`.
+
+**Complete `doc_create` preset aliases:** `story` / `reels` → `ig_story_9x16`,
+`square` / `ig_post_1x1` → `ig_square_1x1`, `a4_print` → `print_a4_300dpi`,
+`animation_12fps` → `anim_1080p_12fps`, and `concept_4k` → `concept_landscape_4k` (canonical
+presets also include `ig_post_4x5`, `hd_16x9`, and `custom`).
 
 ## Typography preflight checklist
 

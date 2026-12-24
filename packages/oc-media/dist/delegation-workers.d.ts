@@ -17,7 +17,7 @@ export interface DelegationCallEventLike {
     input?: unknown;
 }
 /** Builds a unique worker key so parallel same-role workers never collapse. */
-export declare function createWorkerKey(agent: string, childSessionID?: string, callID?: string): string;
+export declare function createWorkerKey(agent: string, _childSessionID?: string, callID?: string): string;
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export declare function trackDelegatedWorker(effortState: object, event: DelegationCallEventLike, agent: string, childSessionID?: string): string | undefined;
 /** Removes the tracked worker for a completed or failed delegated call. */

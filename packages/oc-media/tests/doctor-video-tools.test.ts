@@ -96,7 +96,8 @@ describe("video tool metadata and probes", () => {
     expect(whisperModelDir(win)).toBe("C:\\Users\\Alice\\AppData\\Local\\oc-media\\cache\\whisper");
     expect(whisperModelPath(win)).toBe("C:\\Users\\Alice\\AppData\\Local\\oc-media\\cache\\whisper\\ggml-small.bin");
     const report = await runDoctor(makeRepoFixture({ platform: "linux" }).deps);
-    for (const target of NEW_TARGETS) expect(report.items.some((item) => item.target === target)).toBe(true);
+    for (const target of NEW_TARGETS.filter((target) => target !== "makemyclip-skills")) expect(report.items.some((item) => item.target === target)).toBe(true);
+    expect(report.items.some((item) => item.target === "makemyclip-skills")).toBe(false);
   });
 
   it("probes scenedetect, whisper-cli, and model exact-size/override rules", async () => {

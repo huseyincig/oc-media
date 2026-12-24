@@ -19,14 +19,18 @@ Organize work in three layers when a workspace serves multiple clients or campai
   preserved; never link or hotlink outside the workspace. Do not create a duplicate stock archive
   there: `oc-pixabay` already manages central deduplicated stock downloads
   (`~/.oc-pixabay/library/`) and exports selected assets into the active project.
-- **Layer 2 — Client / Personal Channel Workspace (`clients/<client>/` or `personal/<channel>/`):**
-  permanent approved brand memory in `brand/profile.md` (company/channel profile, products,
-  website, handles, audience), `brand/brand-kit.json` (palette, typography, logo rules, visual
-  constraints), and `brand/brand-voice.md` (tone, register, slogans, do/don't copy rules).
-  Client-scoped reusable assets live in `assets/` (`logos/`, `products/`, `images/`, `videos/`,
-  `templates/`). **Strict memory boundary:** only approved permanent brand facts enter `brand/`;
-  campaign briefs, competitor research, drafts, and one-off creative decisions stay inside
-  `projects/YYYY-MM-DD-slug/`. Initialize a client/channel with `/oc-init-client` (non-destructive
+- **Layer 2 — Active Session Workspace Root (one workspace per client/channel):** Layer 2 is the
+  open session workspace itself, not a nested `clients/<client>/` or `personal/<channel>/` folder.
+  Permanent approved brand memory lives directly at workspace root in `brand/profile.md`
+  (company/channel profile, products, website, handles, audience), `brand/brand-kit.json` (palette,
+  typography, logo rules, visual constraints, disclosures), and `brand/brand-voice.md` (tone,
+  register, slogans, do/don't copy rules). Client-scoped reusable assets live directly at workspace
+  root in `assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`).
+  **Intake check:** before reading `brand/`, confirm the active workspace matches the target client
+  (workspace identity plus the `client` field in `brand/profile.md`; ask when ambiguous).
+  **Strict memory boundary:** only approved permanent brand facts enter `brand/`; campaign briefs,
+  competitor research, drafts, and one-off creative decisions stay inside
+  `projects/YYYY-MM-DD-slug/`. Initialize the workspace with `/oc-init-client` (non-destructive
   starter scaffold) or simply describe the client/project in natural language and create the needed
   folders automatically.
 - **Layer 3 — Per-Campaign Project Folder (`projects/YYYY-MM-DD-slug/`):** a date-prefixed ASCII-safe
@@ -80,6 +84,10 @@ Match depth of work to the decision at hand:
 State the chosen level and why; revisit it only if new information changes the risk.
 
 ## 4. Sequence the work
+
+Use this method either in solo/direct execution (one contributor handles brief, production, and
+review) or in multi-agent coordination through `oc_delegate`; the brief, dependency map, and
+synthesis gates are identical in both modes.
 
 Map dependencies before starting:
 

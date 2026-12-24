@@ -41,12 +41,17 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      timeline (previewable in the OpenCode Desktop right Browser pane). Reuse system FFmpeg via
      `MAKEMYCLIP_FFMPEG_PATH` and central `whisper.cpp` via `MAKEMYCLIP_WHISPER_PATH` +
      `MAKEMYCLIP_WHISPER_MODEL` (set in the `makemyclip-editor` MCP server environment, not the
-     agent shell). `oc_doctor`'s `whisper-model` item reports the central model path:
-     `~/.cache/oc-media/whisper/ggml-small.bin` on Linux/macOS or
-     `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` on Windows; pass that literal path to
+     agent shell). `oc_doctor`'s `whisper-model` item reports the central model path, honoring
+     `XDG_CACHE_HOME` when set (Linux default `~/.cache/oc-media/whisper/ggml-small.bin`;
+     Windows `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` on Windows); pass that literal path to
      direct `whisper-cli` commands and never download duplicate Whisper models.
    - **Upstream HyperFrames CLI and its upstream skills:** generated motion graphics, kinetic
      typography, and Reels-style HTML/CSS/GSAP scenes; preview live HTML in the Desktop Browser.
+   - **Krita 5 (`oc-krita`, `oc-krita-animation-color`):** hand-drawn frame-by-frame animation at
+     12 fps using `doc_animation_ops` (`configure_timeline`, `set_current_frame`,
+     `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`), keeping the `.kra` master in
+     `projects/YYYY-MM-DD-slug/sources/` and passing numbered PNG frames to FFmpeg for final
+     H.264/AAC encoding.
    - **FFmpeg with `oc-ffmpeg-production`:** custom filters (`blackdetect`/`freezedetect`), bespoke
      audio mixing, format transcoding, UTF-8 subtitle burn-in, final H.264/AAC encoding, and
      `ffprobe` QA.
@@ -69,6 +74,13 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    If HyperFrames, FFmpeg, `scenedetect-headless`, `whisper-cli` + `ggml-small.bin`,
    `@makemyclip/editor`, or another needed local tool is missing, suggest `/oc-doctor` or
    `oc_doctor` for a read-only environment check.
+   **Single-owner audio discipline (CPU / <= 4 GB VRAM):** assign transcription to exactly one
+   owner for each source — either direct central `whisper-cli` or MakeMyClip's reuse of the same
+   central model, never both — transcribe once, and cache the UTF-8 `.srt` plus JSON word
+   timestamps for reuse. Assign loudness normalization to exactly one owner — MakeMyClip at
+   -14 LUFS or `oc-ffmpeg-production` two-pass `loudnorm`, never both — normalize once on the
+   final mix, and avoid double `loudnorm` or unnecessary extra H.264/AAC re-encodes.
+
 4. Design for sound-off viewing: legible on-screen captions, clear visual storytelling, and strong
    contrast against changing backgrounds.
 5. Keep UI safe zones in mind for vertical and square formats so captions, logos, and CTAs stay

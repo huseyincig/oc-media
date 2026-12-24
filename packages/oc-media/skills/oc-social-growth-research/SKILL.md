@@ -39,7 +39,8 @@ API keys; `yt-dlp` uses 0 VRAM and the Desktop Browser uses the user's authorize
 ### `yt-dlp` metadata and outlier scan (no downloads, 0 VRAM)
 
 ```bash
-yt-dlp --flat-playlist --playlist-end 40 -J "<public-channel-or-playlist-url>" > channel_meta.json
+yt-dlp --flat-playlist --playlist-end 40 -J "<public-channel-or-playlist-url>" \
+  > projects/YYYY-MM-DD-slug/research/channel_meta.json
 ```
 
 From the JSON entries, compute the median view count for the sampled uploads and flag outliers:
@@ -67,21 +68,29 @@ and treat the result as a hypothesis about rhythm, not as copy to reuse verbatim
 Only download video when the client owns the content or has provided explicit written authorization:
 
 ```bash
-yt-dlp -f "bv*[height<=1080]+ba/b[height<=1080]/b" -o "projects/YYYY-MM-DD-slug/assets/raw/%(id)s.%(ext)s" "<authorized-client-url>"
+# Standard 1080p delivery source
+yt-dlp -f "bv*[height<=1080]+ba/b[height<=1080]/b" \
+  -o "projects/YYYY-MM-DD-slug/assets/raw/%(id)s.%(ext)s" "<authorized-client-url>"
+
+# Landscape source destined for 1080px-wide 9:16 vertical crops: pull <= 2160p so the
+# crop retains full 1080px width instead of upscaling a 1080p landscape frame
+yt-dlp -f "bv*[height<=2160]+ba/b[height<=2160]/b" \
+  -o "projects/YYYY-MM-DD-slug/assets/raw/%(id)s.%(ext)s" "<authorized-client-url>"
 ```
 
 ## 2. Workspace-Local Permanent Brand Memory
 
 Organize the workspace in three layers: an optional user-configured read-only shared media library
 (`sharedLibraryDir`, for example
-`~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`); a client or
-personal channel folder (`clients/<client>/` or `personal/<channel>/`) holding permanent approved
-brand memory in `brand/` and reusable assets in `assets/` (`logos/`, `products/`, `images/`,
-`videos/`, `templates/`); and date-prefixed campaign folders `projects/YYYY-MM-DD-slug/` with
-incrementally created `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, and
-`deliverables/`. Initialize a client/channel with `/oc-init-client` (non-destructive starter
-scaffold) or describe the client/project in natural language and create the needed folders
-automatically. Legacy top-level `assets/`, `exports/`, and `deliverables/` remain accepted.
+`~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`); the **open session
+workspace root** as Layer 2 (one workspace per client/channel, with permanent approved brand memory
+in `brand/` and reusable assets in top-level `assets/` — `logos/`, `products/`, `images/`, `videos/`,
+`templates/` — directly at workspace root); and date-prefixed campaign folders
+`projects/YYYY-MM-DD-slug/` with incrementally created `brief.md`, `research/`, `assets/`,
+`sources/`, `exports/`, and `deliverables/`. Initialize the workspace with `/oc-init-client`
+(non-destructive starter scaffold) or describe the client/project in natural language and create the
+needed folders automatically. Legacy top-level `assets/`, `exports/`, and `deliverables/` remain
+accepted; confirm the active workspace matches the target client before reading `brand/`.
 
 When a shared library asset is used in a campaign, **copy it into** the active project's
 `assets/` with attribution preserved; never link or hotlink outside the workspace, and do not build
@@ -93,7 +102,9 @@ user directories such as `~/.claude`. Store `brand/profile.md` (company/channel 
 products/services, website, social handles, target audience) plus the visual and verbal constants
 below, keeping one canonical copy per client so later formats do not drift. Campaign-specific
 briefs, competitor research, captions, drafts, and one-off creative decisions stay inside
-`projects/YYYY-MM-DD-slug/` (typically `research/` or `assets/`).
+`projects/YYYY-MM-DD-slug/` (typically `research/` or `assets/`). In particular, write
+`channel_meta.json` from `yt-dlp` metadata scans strictly into
+`projects/YYYY-MM-DD-slug/research/channel_meta.json` — never at workspace root or in `brand/`.
 
 ### `brand/brand-kit.json` (visual and compliance constants)
 
@@ -247,10 +258,13 @@ final slide at thumbnail size in the Desktop Browser before export.
    `yt-dlp` into the active campaign's `assets/raw/` (for example
    `projects/YYYY-MM-DD-slug/assets/raw/`, or top-level `assets/raw/` in simple workspaces; see
    Section 1).
-2. **Word timestamps:** prepare 16 kHz mono WAV and transcribe with the central `whisper.cpp`
-   runtime (`whisper-cli` + `ggml-small.bin`, shared with MakeMyClip; ~466 MiB multilingual
-   TR/DE/EN, CPU-friendly, no GPU or API cost, managed via `/oc-doctor`), following
-   `oc-voiceover-captions`; cache the UTF-8 `.srt` and JSON word/segment timings.
+2. **Word timestamps (transcribe once):** prepare 16 kHz mono WAV and transcribe with the central
+   `whisper.cpp` runtime (`whisper-cli` + `ggml-small.bin`, shared with MakeMyClip; ~466 MiB
+   multilingual TR/DE/EN, CPU-friendly, no GPU or API cost, managed via `/oc-doctor`), following
+   `oc-voiceover-captions`; cache the UTF-8 `.srt` and JSON word/segment timings. Pick **one**
+   transcription owner for the source — either direct `whisper-cli` or MakeMyClip — and when
+   handing raw footage to MakeMyClip pass the cached 16 kHz WAV, `.srt`, and JSON word timestamps
+   instead of running a second Whisper pass on CPU / <= 4 GB VRAM.
    `MAKEMYCLIP_WHISPER_MODEL` is set in the `makemyclip-editor` MCP server environment, **not**
    exported to the general agent shell. In direct shell commands, pass the literal model path
    reported by `oc_doctor`'s `whisper-model` item (`~/.cache/oc-media/whisper/ggml-small.bin` on
@@ -283,6 +297,9 @@ final slide at thumbnail size in the Desktop Browser before export.
    `MAKEMYCLIP_FFMPEG_PATH` and the same `MAKEMYCLIP_WHISPER_MODEL`.
 4. **Reframe to 9:16:** FFmpeg crop/reframe to `1080x1920`, keeping the speaker, product, and any
    on-screen evidence inside the safe zones; pad only when cropping destroys essential content.
+   When deriving a 1080px-wide vertical crop from landscape footage, pull the source at up to
+   `2160p` (`height<=2160`, Section 1) so the crop keeps 1080px of real width rather than upscaling
+   a 1080p landscape frame.
 5. **Captions and audio:** add safe-zone UTF-8 captions aligned to word timestamps; master to
    -14 LUFS with final true peak <= -1.0 dBTP, following `oc-ffmpeg-production`.
 6. **Optional overlays:** use upstream HyperFrames title/hook overlays or kinetic emphasis, then
@@ -340,7 +357,8 @@ in the brand memory.
 - Carousel covers, recap, and single CTA follow the 6-10 slide structure.
 - YouTube title + thumbnail pair is complementary and mobile-legible.
 - Repurposed clips are self-contained, 20-55 s, 9:16, captioned, and mastered to -14 LUFS /
-  <= -1.0 dBTP; transcription uses the single central `whisper.cpp` model and any shot breakdown
-  is stored in `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/`.
+  <= -1.0 dBTP; transcription runs once with the single central `whisper.cpp` model (no second
+  Whisper pass in MakeMyClip) and any shot breakdown is stored in
+  `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/`.
 - DE/TR/EN copy preserves UTF-8 diacritics and register, with AI-slop removed.
 - External data treated as untrusted; no credentials requested; no copied media or scripts.

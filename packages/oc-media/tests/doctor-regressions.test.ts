@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync as fsExistsSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,7 +10,14 @@ import {
   patchOpenCodeConfigText,
 } from "../src/doctor/doctor-config-patch.js";
 import { inspectOpenCodeConfig } from "../src/doctor/doctor-opencode-config.js";
-import { cleanupTempDirs, makeRepoFixture } from "./doctor-fixtures.js";
+import { probeEnvironment, runDoctor } from "../src/doctor/doctor-probes-env.js";
+import { applyWhisperModelInstall } from "../src/doctor/doctor-video-install.js";
+import {
+  WHISPER_MODEL_OVERRIDE_MIN_BYTES,
+  inspectWhisperModelFile,
+  probeMakeMyClipSkills,
+} from "../src/doctor/doctor-video-tools.js";
+import { cleanupTempDirs, execResult, failExec, makeRepoFixture } from "./doctor-fixtures.js";
 
 afterEach(cleanupTempDirs);
 
@@ -175,5 +182,63 @@ describe("doctor command and JSONC editing regressions", () => {
     expect(Array.isArray(parsed.skills)).toBe(true);
     expect(parsed.skills.length).toBeGreaterThan(0);
     expect(parsed.skills.every((entry) => typeof entry === "string")).toBe(true);
+  });
+});
+
+describe("doctor audit round 1 regressions", () => {
+  it("never reports a missing model or skill file as present after a delete race", async () => {
+    const fx = makeRepoFixture({ existsSync: () => true });
+    expect(
+      inspectWhisperModelFile(fx.deps, join(fx.root, "deleted.bin"), { minBytes: 1 }),
+    ).toEqual({ exists: false, valid: false });
+    expect((await probeMakeMyClipSkills(fx.deps)).status).toBe("missing");
+  });
+
+  it("skips downloading ggml-small.bin when a valid env-override model already exists", async () => {
+    for (const key of ["MAKEMYCLIP_WHISPER_MODEL", "WHISPER_MODEL_PATH"] as const) {
+      const fx = makeRepoFixture();
+      const override = join(fx.homeDir, "custom-model.bin");
+      writeFileSync(override, "");
+      truncateSync(override, WHISPER_MODEL_OVERRIDE_MIN_BYTES);
+      let fetchCalls = 0;
+      const deps = {
+        ...fx.deps,
+        env: { ...fx.deps.env, [key]: override },
+        fetchImpl: (async () => {
+          fetchCalls += 1;
+          return new Response(null, { status: 500 });
+        }) as typeof fetch,
+      };
+      const result = await applyWhisperModelInstall(deps);
+      expect(result).toMatchObject({ target: "whisper-model", status: "already_ok" });
+      expect(result.message).toContain(override);
+      expect(fetchCalls).toBe(0);
+    }
+  });
+
+  it("gates makemyclip-skills consistently across probeEnvironment and runDoctor", async () => {
+    const unsupported = makeRepoFixture();
+    const report = await runDoctor(unsupported.deps, { scope: "all" });
+    const env = await probeEnvironment(unsupported.deps, "all");
+    expect(report.items.find((item) => item.target === "makemyclip")?.status).toBe("unsupported");
+    expect(report.items.some((item) => item.target === "makemyclip-skills")).toBe(false);
+    expect(env.some((item) => item.target === "makemyclip-skills")).toBe(false);
+    expect(env.some((item) => item.target === "makemyclip")).toBe(true);
+
+    const supported = makeRepoFixture({
+      exec: async (file, args) =>
+        args[0] === "--version"
+          ? execResult(file, args, { stdout: "v24.0.0" })
+          : failExec(file, args),
+    });
+    const nodePath = join(supported.binDir, "node");
+    writeFileSync(nodePath, "#!/bin/sh\n", { mode: 0o755 });
+    supported.deps.existsSync = (candidate) =>
+      candidate === nodePath || (candidate.startsWith(supported.root) && fsExistsSync(candidate));
+    const supportedReport = await runDoctor(supported.deps, { scope: "all" });
+    expect(supportedReport.items.find((item) => item.target === "makemyclip")?.status).toBe("missing");
+    expect(supportedReport.items.some((item) => item.target === "makemyclip-skills")).toBe(true);
+    const supportedEnv = await probeEnvironment(supported.deps, "all");
+    expect(supportedEnv.some((item) => item.target === "makemyclip-skills")).toBe(true);
   });
 });

@@ -8,9 +8,7 @@ var mediaCache = require("../shell/media-cache.js");
 /** @type {number[]} */
 var RATES = [0.5, 1, 1.5, 2];
 /** @type {Record<string, number>} */
-var IMAGE_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, svg: 1, avif: 1, bmp: 1, ico: 1, tif: 1, tiff: 1, heic: 1, heif: 1 };
-/** @type {Record<string, number>} */
-var MASTER_EXTS = { xcf: 1, kra: 1 };
+var IMAGE_EXTS = { png: 1, webp: 1, jpg: 1, jpeg: 1, gif: 1, svg: 1, avif: 1, bmp: 1, tif: 1, tiff: 1, heic: 1, heif: 1, ico: 1 };
 /** @param {any} host @param {string} key @param {string} fallback @param {any} [args] @returns {string} */
 function tr(host, key, fallback, args) {
   try { if (host && typeof host.t === "function") { var value = host.t(key, args); if (value !== undefined && value !== null && String(value) && String(value) !== key) return String(value); } } catch (ignored) { /* fallback */ }
@@ -118,10 +116,10 @@ function seekSlider(host, key, time, duration, onSeek) {
 function matchesImage(asset) {
   var path = helpers.assetPathOf(asset);
   var ext = extensionOf(path);
-  return Boolean(path) && !MASTER_EXTS[ext] && (Boolean(IMAGE_EXTS[ext]) || (helpers.assetKindOf(asset) === "image" && !MASTER_EXTS[ext]));
+  return Boolean(path) && !helpers.isMasterFile(path) && (Boolean(IMAGE_EXTS[ext]) || helpers.assetKindOf(asset) === "image");
 }
-/** @param {any} asset @returns {boolean} */
-function matchesVideo(asset) { return helpers.assetKindOf(asset) === "video" || helpers.classifyPath(helpers.assetPathOf(asset)) === "video"; }
+/** Only actual playable video containers may render through ui.video. @param {any} asset @returns {boolean} */
+function matchesVideo(asset) { return helpers.isPlayableVideoPath(helpers.assetPathOf(asset)); }
 /** @param {any} asset @returns {boolean} */
 function matchesAudio(asset) { return helpers.assetKindOf(asset) === "audio" || helpers.classifyPath(helpers.assetPathOf(asset)) === "audio"; }
 /** @param {any} asset @returns {boolean} */
@@ -155,7 +153,7 @@ function renderImagePreview(asset, hostArg, view, sessionId) {
   var args = resolveArgs(asset, hostArg, view, sessionId);
   var host = args.host;
   var path = helpers.assetPathOf(args.asset);
-  if (MASTER_EXTS[extensionOf(path)]) {
+  if (helpers.isMasterFile(path)) {
     return ui.col({ key: "preview-image-missing", gap: 6 }, [
       ui.text(tr(host, "preview.unsupported", "This file type opens in the local app or browser."), { key: "preview-image-missing-text", size: 12 }),
       ui.text(path, { key: "preview-image-missing-path", size: 12, mono: true, selectable: true, truncate: true })
@@ -179,6 +177,12 @@ function renderVideoPreview(asset, hostArg, view, sessionId) {
   var host = args.host;
   var state = stateOf(host);
   var path = helpers.assetPathOf(args.asset);
+  if (!helpers.isPlayableVideoPath(path)) {
+    return ui.col({ key: "preview-video-unsupported", gap: 6 }, [
+      ui.text(tr(host, "preview.unsupported", "This file type opens in the local app or browser."), { key: "preview-video-unsupported-text", size: 12 }),
+      ui.text(path, { key: "preview-video-unsupported-path", size: 12, mono: true, selectable: true, truncate: true })
+    ]);
+  }
   var id = state.videoId && (!state.videoSrc || state.videoSrc === path) ? state.videoId : null;
   var playing = false, muted = Boolean(state.videoMuted), time = 0, duration = 0, rate = Number(state.videoRate) || 1;
   var videoSvc = id ? svcOf(host, "Video") : null;

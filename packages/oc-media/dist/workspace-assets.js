@@ -32,6 +32,12 @@ export const ASSET_EXTENSIONS = {
     aep: "video",
     prproj: "video",
     fcpxml: "video",
+    kdenlive: "video",
+    mlt: "video",
+    veg: "video",
+    drp: "video",
+    edl: "video",
+    otio: "video",
     mp3: "audio",
     wav: "audio",
     ogg: "audio",
@@ -96,8 +102,21 @@ function canonicalDirKey(dirPath) {
         ? resolved.toLowerCase()
         : resolved;
 }
-const MASTER_EXTENSIONS = new Set(["svg", "xcf", "kra"]);
-const EXPORT_PRIORITY = { png: 0, webp: 1, pdf: 2, jpg: 3 };
+const IMAGE_MASTER_EXTENSIONS = new Set(["svg", "xcf", "kra"]);
+const TIMELINE_MASTER_EXTENSIONS = new Set([
+    "fcpxml",
+    "xml",
+    "aep",
+    "prproj",
+    "kdenlive",
+    "mlt",
+    "veg",
+    "drp",
+    "edl",
+    "otio",
+]);
+const IMAGE_EXPORT_PRIORITY = { png: 0, webp: 1, pdf: 2, jpg: 3 };
+const VIDEO_EXPORT_PRIORITY = { mp4: 0, webm: 1, mov: 2 };
 function baseNameOf(relativePath) {
     const slash = relativePath.lastIndexOf("/");
     return slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
@@ -180,6 +199,12 @@ function matchesProjectFilter(asset, filter) {
     }
     return filter.mode === "project" && asset.project === filter.id;
 }
+function exportPriorityFor(master) {
+    const ext = extensionOf(master.path);
+    return master.kind === "video" || TIMELINE_MASTER_EXTENSIONS.has(ext)
+        ? VIDEO_EXPORT_PRIORITY
+        : IMAGE_EXPORT_PRIORITY;
+}
 function pairMastersWithExports(assets, bySlot) {
     const masters = assets
         .filter((asset) => asset.assetRole === "master")
@@ -187,13 +212,14 @@ function pairMastersWithExports(assets, bySlot) {
     const claimed = new Set();
     for (const master of masters) {
         const stem = stemOf(master.path);
+        const exportPriority = exportPriorityFor(master);
         const candidates = [];
         for (const dir of exportSearchDirs(master.directory ?? ".", master.project)) {
             for (const candidate of bySlot.get(`${dir}\0${stem}`) ?? []) {
                 const ext = extensionOf(candidate.path);
                 if (candidate.assetRole !== undefined || claimed.has(candidate.path))
                     continue;
-                if (typeof EXPORT_PRIORITY[ext] !== "number")
+                if (typeof exportPriority[ext] !== "number")
                     continue;
                 if (master.project !== undefined) {
                     if (candidate.project !== master.project)
@@ -210,7 +236,8 @@ function pairMastersWithExports(assets, bySlot) {
             const sameB = b.project === master.project ? 0 : 1;
             if (sameA !== sameB)
                 return sameA - sameB;
-            const extDiff = (EXPORT_PRIORITY[extensionOf(a.path)] ?? 99) - (EXPORT_PRIORITY[extensionOf(b.path)] ?? 99);
+            const extDiff = (exportPriority[extensionOf(a.path)] ?? 99) -
+                (exportPriority[extensionOf(b.path)] ?? 99);
             if (extDiff !== 0)
                 return extDiff;
             const timeDiff = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
@@ -239,7 +266,8 @@ function enrichAssets(assets) {
         else if (project !== undefined && inProjectSources(asset.path, project)) {
             asset.assetRole = "master";
         }
-        else if (MASTER_EXTENSIONS.has(extensionOf(asset.path)) &&
+        else if ((IMAGE_MASTER_EXTENSIONS.has(extensionOf(asset.path)) ||
+            TIMELINE_MASTER_EXTENSIONS.has(extensionOf(asset.path))) &&
             !(project !== undefined && inProjectOutput(asset.path, project))) {
             asset.assetRole = "master";
         }

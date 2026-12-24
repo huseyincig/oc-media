@@ -52,6 +52,14 @@ function callIDOf(event: DelegationCallEventLike): string | undefined {
     : undefined;
 }
 
+function roleOf(event: DelegationCallEventLike): string | undefined {
+  if (typeof event.input !== "object" || event.input === null || Array.isArray(event.input)) {
+    return undefined;
+  }
+  const agent = (event.input as Record<string, unknown>).agent;
+  return typeof agent === "string" && agent.trim().length > 0 ? agent.trim() : undefined;
+}
+
 function safeCall(action: (() => unknown) | undefined): void {
   if (!action) return;
   try {
@@ -74,9 +82,11 @@ function taskSummaryOf(input: unknown): string | undefined {
 }
 
 /** Builds a unique worker key so parallel same-role workers never collapse. */
-export function createWorkerKey(agent: string, childSessionID?: string, callID?: string): string {
-  if (childSessionID) return childSessionID;
-  return `${agent}:${callID ?? randomUUID()}`;
+export function createWorkerKey(agent: string, _childSessionID?: string, callID?: string): string {
+  const unique = typeof callID === "string" && callID.trim().length > 0
+    ? callID.trim()
+    : randomUUID();
+  return `${agent}:${unique}`;
 }
 
 /** Records an active delegated worker and remembers its call for `execute.after`. */
@@ -169,20 +179,23 @@ export function releaseDelegatedWorker(
   const tracker = trackers.get(effortState);
   if (!tracker) return undefined;
   const callID = callIDOf(event);
+  const sessionList = tracker.bySession.get(sessionID);
   let entry: PendingWorker | undefined;
   if (callID) {
     const callKey = `${sessionID}:${callID}`;
     entry = tracker.byCall.get(callKey);
     if (entry) tracker.byCall.delete(callKey);
-  } else {
-    entry = tracker.bySession.get(sessionID)?.shift();
+  } else if (sessionList && sessionList.length > 0) {
+    const role = roleOf(event);
+    entry = role
+      ? sessionList.find((candidate) => candidate.agent === role)
+      : sessionList[0];
     if (entry?.callKey) tracker.byCall.delete(entry.callKey);
   }
   if (!entry) return undefined;
-  const list = tracker.bySession.get(sessionID);
-  if (list) {
-    if (callID) removeEntry(list, entry);
-    if (list.length === 0) tracker.bySession.delete(sessionID);
+  if (sessionList) {
+    removeEntry(sessionList, entry);
+    if (sessionList.length === 0) tracker.bySession.delete(sessionID);
   }
   const state = effortState as DelegationWorkerStateLike;
   safeCall(

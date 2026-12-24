@@ -27,8 +27,13 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    MakeMyClip timelines or NLE XML in `projects/YYYY-MM-DD-slug/sources/` and any
    `oc-scene-analysis` keyframes/CSV in `projects/YYYY-MM-DD-slug/research/scenes/<video-slug>/`
    or `projects/YYYY-MM-DD-slug/assets/scenes/<video-slug>/`.
-2. Review each asset at its intended viewing size and aspect ratio; use `oc_media_preview` compare
-   mode to place a candidate beside the brief, a reference, or an earlier version.
+2. Review each asset at its intended viewing size and aspect ratio; verify WCAG AA contrast
+   (`>= 4.5:1` for body/proof copy, `>= 3:1` for large display text and UI elements/icons) on
+   rendered frames. Use `oc_media_preview { path, mode: "compare", compareWith }` with a
+   workspace-relative `path` and workspace-relative `compareWith` to place the candidate beside the
+   brief, a reference, or an earlier version; when the Desktop GUI preview is unavailable, fall
+   back to `open_file`, the side Browser (`tools.browser.*`), or `Session media` and state that
+   Split Compare was not available.
 3. Check copy against the visual or motion frame: headline accuracy, offer details, CTA wording,
    spelling, and claims that need verification.
 4. Check safe zones and cropping: key text, faces, logos, and CTAs must stay clear of platform UI
@@ -43,6 +48,8 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    timestamps or `WordBoundary` events and cue frames, captions in 9:16 safe zones
    (right action-rail clearance, <= 20 chars/s) with clean UTF-8 Turkish/German glyphs, and the
    distinction between draft (`edge-tts`/Azure F0) and SLA-backed commercially licensed delivery.
+   Also check licensing for background music and SFX (track license, attribution, and commercial
+   clearance) alongside voiceover licensing, and confirm any mandatory disclosures are present.
    Also verify prepared cutouts (`assets/clean/*.png` inside the active campaign project) for real
    alpha edges and halos, DE/TR/EN natural copy (no AI-slop, UTF-8 diacritics, consistent register),
    and distinct spoken vs.
@@ -67,7 +74,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 8. Close the loop: after the responsible specialist fixes the findings, re-inspect the updated
    deliverable to confirm every reported finding is resolved, then scan for regressions introduced by
    the fix (shifted safe zones, new type overflow, changed contrast). Record the final status clearly:
-   approved, approved with notes, or blocked pending specific corrections.
+   approved, approved with notes, or blocked pending specific corrections. For multi-asset audits,
+   record every finding, its severity, location, applied standard, fix, and final status in
+   `projects/YYYY-MM-DD-slug/qa-review.md`, keeping campaign findings out of `brand/`.
 
 ## Working principles
 

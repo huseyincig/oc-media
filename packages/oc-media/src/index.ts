@@ -32,6 +32,7 @@ import type { DoctorCommandContextLike } from "./doctor/doctor-command.js";
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export {
   BUILT_IN_ROLES,
+  DEFAULT_ASSET_DIRS,
   DEFAULT_CONFIG,
   DEFAULT_ROLES,
   createDefaultConfig,
@@ -71,26 +72,31 @@ export type {
 export {
   formatModelRef,
   getAvailableVariantIds,
+  isPersistentVariant,
   loadModelCatalog,
   parseModelRef,
   resolveVariantForModel,
 } from "./variants.js";
 export type { ModelInfoLike, ParsedModelRef } from "./variants.js";
-export { EffortStateManager, createEffortState, effortStorageKey } from "./effort-state.js";
+export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStorageKey } from "./effort-state.js";
 export type { RecentPreview, StorageLike } from "./effort-state.js";
-export { loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
+export { humanizeRoleId, loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
 export type { AgentEditorLike, AgentInfoLike, ResolvedPrompts } from "./roles.js";
 export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from "./skills.js";
 export type { BundledSkill, SkillEditorLike, SkillInfoLike } from "./skills.js";
 export {
+  ASSET_EXTENSIONS,
+  MAX_ASSET_LIST_LIMIT,
+  SKIP_DIRS,
   classifyAssetPath,
   escapesRelativePath,
   listWorkspaceAssets,
   resolveWorkspacePath,
 } from "./workspace-assets.js";
-export type { AssetKind, WorkspaceAsset } from "./workspace-assets.js";
+export type { AssetKind, AssetRole, WorkspaceAsset } from "./workspace-assets.js";
 export {
   DELEGATE_TOOL_NAME,
+  OC_DELEGATE_INPUT_SCHEMA,
   SUBAGENT_TOOL_NAME,
   createAfterExecuteHook,
   createBeforeExecuteHook,

@@ -108,13 +108,13 @@ Never approximate ratios or non-uniformly scale a finished layout.
 | `ig_post_4x5` | 1080 x 1350 | 144 | 54 | Instagram Feed 4:5; 72-90px for extra breathing room |
 | `ig_square_1x1` | 1080 x 1080 | 144 | 54 | Square feed / profile grid |
 | `ig_story_9x16` | 1080 x 1920 | 144 | 54 | Story/Reels; mandatory UI safe zones below |
-| `facebook_feed_ad` | 1200 x 628 | 144 | 48 | Reserve space for platform ad copy |
-| `youtube_thumb` | 1280 x 720 | 144 | 48 | Keep focal point away from bottom-right duration stamp |
+| `facebook_feed_ad` | 1200 x 628 | 144 | 60 | Reserve space for platform ad copy |
+| `youtube_thumb` | 1280 x 720 | 144 | 64 | Keep focal point away from bottom-right duration stamp |
 | `a4_print_300dpi` | 2480 x 3508 | 300 | 118 | A4 print at 300 DPI; use print export profiles |
-| `hd_16x9` | 1920 x 1080 | 144 | 64 | Full HD 16:9 landscape |
+| `hd_16x9` | 1920 x 1080 | 144 | 96 | Full HD 16:9 landscape |
 
 Accepted aliases: `fb_ad` → `facebook_feed_ad`, `a4_portrait` / `a4_print` → `a4_print_300dpi`,
-`story` / `reels` → `ig_story_9x16`, `square` → `ig_square_1x1`.
+`story` / `reels` → `ig_story_9x16`, `square` / `ig_post_1x1` → `ig_square_1x1`.
 
 ### Static 9:16 Story / Reels Cover Graphics (`1080x1920`) — UI safe zones (mandatory)
 

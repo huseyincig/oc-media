@@ -20,6 +20,7 @@ var FOLDERS = [
   { id: "exports", key: "assets.folder.exports", fallback: "Exports", icon: "download" },
   { id: "assets", key: "assets.folder.assets", fallback: "Assets", icon: "photo" },
   { id: "sources", key: "assets.folder.sources", fallback: "Sources", icon: "file-tree" },
+  { id: "research", key: "assets.folder.research", fallback: "Research", icon: "magnifying-glass" },
   { id: "brand", key: "assets.folder.brand", fallback: "Brand", icon: "brain" },
   { id: "masters", key: "assets.folder.masters", fallback: "Masters", icon: "file-tree" }
 ];
@@ -151,6 +152,7 @@ function matchesFolder(asset, folder) {
   if (id === "exports") return role === "export" || dir === "exports" || dir.indexOf("exports/") === 0;
   if (id === "deliverables") return dir === "deliverables" || dir.indexOf("deliverables/") === 0 || dir === "outputs" || dir.indexOf("outputs/") === 0;
   if (id === "sources") return dir === "sources" || dir.indexOf("sources/") === 0;
+  if (id === "research") return dir === "research" || dir.indexOf("research/") === 0;
   return id === "assets" ? dir === "assets" || dir.indexOf("assets/") === 0 : true;
 }
 /** @param {any[]} assets @param {any} state @param {string} query @returns {any[]} */

@@ -221,7 +221,7 @@ function createHost(ctx) {
    * @returns {any}
    */
   function ensureVideo(path) {
-    if (classifyPath(path) !== "video") return null;
+    if (!helpers.isPlayableVideoPath(path)) return null;
     if (state.videoId && state.videoSrc === path) return state.videoId;
     releaseVideo();
     var id = null;
@@ -252,7 +252,7 @@ function createHost(ctx) {
       if (state.videoSrc && state.videoSrc !== next) releaseVideo();
       state.previewPath = next;
       if (next) editors.path.SetText(next);
-      if (classifyPath(next) === "video") ensureVideo(next);
+      if (helpers.isPlayableVideoPath(next)) ensureVideo(next);
     }
     fire();
   }

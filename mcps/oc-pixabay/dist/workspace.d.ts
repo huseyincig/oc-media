@@ -10,6 +10,7 @@ export interface WorkspaceTarget {
     realRoot: string;
     target: string;
     relative: string;
+    assetsRoot: string;
 }
 export interface WorkspaceEntry {
     entry_id: string;

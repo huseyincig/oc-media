@@ -229,7 +229,7 @@ export function createDocTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
   const save: ToolDefinition = {
     name: "doc_save",
     description: "Atomically save the working SVG to a workspace-confined path. Repeat saves to the session-owned savedPath need no overwrite; other existing files require overwrite: true.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, path: { type: "string" }, pruneDefs: { type: "boolean" }, overwrite: { type: "boolean" } }, required: ["docId"] },
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, path: { type: "string" }, outputPath: { type: "string", description: "Optional alias for path: workspace-confined destination SVG path." }, pruneDefs: { type: "boolean" }, overwrite: { type: "boolean" } }, required: ["docId"] },
     async handler(args) {
       const docId = reqString(args, "docId"), session = runtime.store.getSession(docId);
       const svg = runtime.store.readWorkingCopy(docId);

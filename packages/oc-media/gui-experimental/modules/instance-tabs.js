@@ -239,8 +239,7 @@ function buildInspectPanelSpec(host, registry, callbacks) {
       if (parsed && parsed.kind === "asset") {
         var stored = state.inspectTabs && state.inspectTabs[parsed.key];
         var path = String(stored && typeof stored === "object" && stored.path ? stored.path : parsed.path || "");
-        var ext = (String(path).match(/\.([a-z0-9]+)$/i) || ["", ""])[1].toLowerCase();
-        var isText = /^(txt|md|markdown|json|csv|srt|vtt|ass|log|xml|ya?ml|html?|css|m?js|tsx?|jsx)$/.test(ext);
+        var isText = helpers.isTextPreviewPath(path);
         if (path && isText && typeof host.readTextPreview === "function" && !(state.textPreviews && state.textPreviews[path])) {
           try { var loading = host.readTextPreview(path); if (loading && typeof loading.catch === "function") loading.catch(function () { /* recorded by host */ }); } catch (ignored) { /* best-effort */ }
         }

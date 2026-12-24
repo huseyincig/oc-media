@@ -26,7 +26,7 @@ dedicated managed venv) and confirm before running it.
 | German native + fast TR/EN draft + auto subtitles | `edge-tts` (isolated install: `uv tool install edge-tts`) | 0 local model weight; supports `--write-media` and `--write-subtitles` in one call | Draft/internal preview only, not a commercial SLA |
 | Commercial SLA final ad delivery | Microsoft Azure AI Speech | Cloud service; paid S0+ tier for formal commercial SLA (`WordBoundary` timestamps); free F0 tier (500K chars/month) for drafts/testing | Paid S0+ for SLA final delivery; F0 for draft/testing |
 | Commercial cloning / emotional direction | ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service | Commercial plan required for client delivery |
-| Local word-level subtitles (TR + DE + EN) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; `MAKEMYCLIP_WHISPER_MODEL` is set in the `makemyclip-editor` MCP server environment (not the agent shell) and points to `~/.cache/oc-media/whisper/ggml-small.bin` (Linux/macOS) or `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` (Windows) as reported by `oc_doctor`'s `whisper-model` item | Works on client footage and TTS tracks; never download a second Whisper model |
+| Local word-level subtitles (TR + DE + EN) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; see the single central Whisper path callout below | Works on client footage and TTS tracks; never download a second Whisper model |
 
 **Isolated environment policy** (matches `oc-local-image-prep`): never install `seslen-tts`,
 `pocket-tts-turkish`, `kokoro-onnx`, or `edge-tts` into global system Python or into the embedded
@@ -41,14 +41,15 @@ pipx install edge-tts
 # or a dedicated managed venv (never the system or app-embedded Python)
 ```
 
-The central `whisper.cpp` runtime (`whisper-cli`; `MAKEMYCLIP_WHISPER_PATH` in MakeMyClip/MCP
-configuration) and its single `ggml-small.bin` model are installed and verified through
-`/oc-doctor` / `oc_doctor`, not via Python packages. **`MAKEMYCLIP_WHISPER_MODEL` is set in the
-`makemyclip-editor` MCP server environment, not exported to the general agent shell.** For direct
-`whisper-cli` commands, read the literal path from `oc_doctor`'s `whisper-model` item
-(`~/.cache/oc-media/whisper/ggml-small.bin` on Linux/macOS or
-`%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` on Windows). Reuse this exact shared model
-for all transcription, including MakeMyClip timelines; never download duplicate Whisper models.
+> **Central Whisper path (single reference):** The central `whisper.cpp` runtime (`whisper-cli`;
+> `MAKEMYCLIP_WHISPER_PATH` in MakeMyClip/MCP configuration) and its single `ggml-small.bin` model
+> are installed and verified through `/oc-doctor` / `oc_doctor`, not via Python packages.
+> `MAKEMYCLIP_WHISPER_MODEL` is set in the `makemyclip-editor` MCP server environment, **not**
+> exported to the general agent shell, so never rely on `$MAKEMYCLIP_WHISPER_MODEL` in direct shell
+> commands. Read the literal model path from `oc_doctor`'s `whisper-model` item, honoring
+> `XDG_CACHE_HOME` when set (Linux default `~/.cache/oc-media/whisper/ggml-small.bin`; Windows
+> `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin`). Reuse this exact shared model for every
+> transcription job and never download duplicate Whisper models.
 
 `edge-tts` voice examples:
 
@@ -138,25 +139,25 @@ with the central `whisper.cpp` CLI (`whisper-cli`) and cache the word/segment ti
 # 1) Prepare 16 kHz mono PCM WAV when the source is another format or sample rate
 ffmpeg -i vo_track.mp4 -vn -ac 1 -ar 16000 -c:a pcm_s16le vo_track_16k.wav
 
-# 2) Transcribe with the single central model shared with MakeMyClip.
-#    Use the literal path reported by oc_doctor's whisper-model item; do NOT assume
-#    $MAKEMYCLIP_WHISPER_MODEL is exported (it is MCP-server-only):
-#    Linux/macOS: ~/.cache/oc-media/whisper/ggml-small.bin
-#    Windows:     %LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin
+# 2) Transcribe once with the single central model shared with MakeMyClip, using the
+#    literal path from oc_doctor's whisper-model item (see the central Whisper path callout).
 #    -l accepts tr | de | en | auto; -ojf/-sow give segment and word timestamps; -osrt writes UTF-8 SRT
 whisper-cli -m "<whisper-model-path>" -f vo_track_16k.wav -l de -ojf -osrt -sow
 ```
 
-Replace `<whisper-model-path>` with the exact path reported by `oc_doctor`'s `whisper-model` item
-(~466 MiB, multilingual TR/DE/EN, CPU-friendly, no GPU or API cost). `MAKEMYCLIP_WHISPER_MODEL` is
-set in the `makemyclip-editor` MCP server environment, **not** in the general agent shell, so never
-rely on `$MAKEMYCLIP_WHISPER_MODEL` in direct shell commands; `whisper-cli` is managed via
-`/oc-doctor` (`MAKEMYCLIP_WHISPER_PATH` in MakeMyClip/MCP configuration). Reuse this exact model
-for every transcription job and never download duplicate Whisper models. Read the JSON timestamp
-sidecars for word boundaries and use the UTF-8 `.srt` as the caption base, fixing unusual proper
-nouns against the approved script; never ship raw ASR errors.
+Replace `<whisper-model-path>` with the exact path from the central Whisper path callout above and
+never re-transcribe the same source when handing footage to MakeMyClip: pass the cached 16 kHz WAV,
+`.srt`, and JSON word timestamps instead. Read the JSON timestamp sidecars for word boundaries and
+use the UTF-8 `.srt` as the caption base, fixing unusual proper nouns against the approved script;
+never ship raw ASR errors.
 
 ## 4. Audio mastering, music ducking, and handoff
+
+**Single loudness-normalization owner:** assign final normalization to exactly one path — either
+MakeMyClip (-14 LUFS) or `oc-ffmpeg-production` two-pass `loudnorm` — never both. Normalize once on
+the final mix and avoid repeat `loudnorm` passes or redundant H.264/AAC re-encodes on CPU / <= 4 GB
+VRAM hardware. The stem pass below leaves -1.5 dBTP headroom so the chosen final owner can reach
+<= -1.0 dBTP in one pass.
 
 Process every voiceover to a clean stem before mixing:
 
@@ -184,7 +185,9 @@ ffmpeg -i vo_master.wav -i music.wav -filter_complex \
   -map "[aout]" -c:a pcm_s16le -ar 48000 -ac 2 mixed.wav
 ```
 
-Then run the two-pass `loudnorm` on `mixed.wav` and encode the final audio:
+If `oc-ffmpeg-production` owns final normalization, apply its two-pass `loudnorm` once to
+`mixed.wav` and encode; if MakeMyClip owns it, hand `vo_master.wav`/`mixed.wav` to MakeMyClip
+without a second normalization:
 
 ```bash
 ffmpeg -i mixed.wav -c:a aac -b:a 192k -ar 48000 -ac 2 mix_delivery.m4a
@@ -249,7 +252,9 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
   engine installed only in an isolated `uv tool` / `pipx` / managed venv, never system or
   GIMP/Krita Python.
 - Script normalized for German/Turkish (or English) before synthesis; no raw symbols left for TTS.
-- Voiceover mastered to 48 kHz stereo AAC 192 kbps at -14 LUFS (-1.5 dBTP stem headroom, final container <= -1.0 dBTP) with ducked music.
+- Voiceover mastered to 48 kHz stereo AAC 192 kbps at -14 LUFS (-1.5 dBTP stem headroom, final
+  container <= -1.0 dBTP) with ducked music; final loudness normalized once by a single owner
+  (`oc-ffmpeg-production` or MakeMyClip), never double-processed.
 - Captions are UTF-8 without BOM, synced to word timings (<= 20 chars/s), max 2 lines, inside 9:16 safe zones.
 - Burned-in preview frames checked for Turkish/German glyphs, cue timing alignment, and right-rail clearance.
 - Draft (`edge-tts` / Azure F0) clearly separated from SLA-backed commercially licensed final delivery.

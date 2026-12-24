@@ -98,7 +98,7 @@ function paneMedia(host, slot, path) {
       return ui.image({ key: "compare-image-" + slot, image: handle, label: path, fit: "contain", preview: true, w: "full", h: 320, radius: 8 });
     }
   }
-  if (kind === "video") {
+  if (helpers.isPlayableVideoPath(path)) {
     return ui.video({ key: "compare-video-" + slot, src: path, w: "full", h: 320, radius: 8, controls: true, playing: false, muted: true });
   }
   if (kind === "audio") return ui.col({ key: "compare-audio-" + slot, gap: 8 }, [

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { applyEffortMode } from "../src/commands.js";
-import { createDefaultConfig, DEFAULT_ASSET_DIRS } from "../src/config.js";
+import { createDefaultConfig, DEFAULT_ASSET_DIRS, loadConfig } from "../src/config.js";
 import type { OcMediaConfig } from "../src/config.js";
 import {
   createAfterExecuteHook,
@@ -386,5 +386,110 @@ describe("workspace assets and preview validation", () => {
     } finally {
       await cleanup?.();
     }
+  });
+});
+
+describe("audit round 1 config, delegation, auto effort, and exports", () => {
+  it("validates promptFile on global and plugin layers and rejects traversal and null bytes", () => {
+    const workspaceDir = makeTempDir("oc-media-prompt-layer-ws-");
+    const userConfigDir = makeTempDir("oc-media-prompt-layer-user-");
+    const packageRoot = makeTempDir("oc-media-prompt-layer-pkg-");
+    writeFileSync(join(userConfigDir, "oc-media.json"), JSON.stringify({
+      roles: {
+        copywriter: { promptFile: "../escape.md" },
+        "brand-guardian": { promptFile: "prompts/brand-guardian.md" },
+      },
+    }));
+    const loaded = loadConfig({
+      workspaceDir,
+      packageRoot,
+      userConfigDir,
+      pluginOptions: {
+        roles: {
+          "art-director": { promptFile: "prompts/../prompts/art-director.md" },
+          "motion-designer": { promptFile: "prompts/bad\0.md" },
+          "social-specialist": {
+            mode: "subagent",
+            defaultEffort: "low",
+            promptFile: "prompts/social.md",
+          },
+        },
+      },
+    });
+    expect(loaded.config.roles.copywriter?.promptFile).toBe("prompts/copywriter.md");
+    expect(loaded.config.roles["brand-guardian"]?.promptFile).toBe("prompts/brand-guardian.md");
+    expect(loaded.config.roles["art-director"]?.promptFile).toBe("prompts/art-director.md");
+    expect(loaded.config.roles["motion-designer"]?.promptFile).toBe("prompts/motion-designer.md");
+    expect(loaded.config.roles["social-specialist"]?.promptFile).toBe("prompts/social.md");
+    expect(loaded.warnings.filter((warning) => warning.includes("promptFile"))).toHaveLength(3);
+  });
+
+  it("unpins the active session model when /oc-auto resolves no default variant", async () => {
+    const switchCalls: unknown[] = [];
+    const options = {
+      ctx: {
+        session: {
+          get: async () => ({
+            model: { providerID: "openai", id: "gpt-test", variant: "high" },
+          }),
+          switchModel: async (input: unknown) => {
+            switchCalls.push(input);
+          },
+        },
+      },
+      config: createDefaultConfig(),
+      effortState: new EffortStateManager(),
+      getModelCatalog: async () => [
+        { providerID: "openai", id: "gpt-test", modelID: "gpt-test", variants: [] },
+      ],
+    };
+    const result = await applyEffortMode(options, "s-auto", "auto");
+    expect(result).toMatchObject({ effortMode: "auto", appliedModel: "openai/gpt-test" });
+    expect(switchCalls).toEqual([
+      { sessionID: "s-auto", model: { id: "gpt-test", providerID: "openai" } },
+    ]);
+  });
+
+  it("uses unique random worker keys without call ids and releases oldest matching role", async () => {
+    const effortState = new EffortStateManager();
+    const options = {
+      ctx: makeDelegationCtx(),
+      config: makeConfig(),
+      effortState,
+      getModelCatalog: async () => CATALOG,
+    };
+    const before = createBeforeExecuteHook(options);
+    const after = createAfterExecuteHook(options);
+    await before(delegateEvent(""));
+    await before(delegateEvent(""));
+    const workers = effortState.getActiveWorkers("s1");
+    expect(workers).toHaveLength(2);
+    expect(new Set(workers).size).toBe(2);
+    expect(workers.every((key) => key.startsWith("copywriter:"))).toBe(true);
+    await after({ tool: "oc_delegate", sessionID: "s1", input: { agent: "art-director" } });
+    expect(effortState.getActiveWorkers("s1")).toHaveLength(2);
+    await after({ tool: "oc_delegate", sessionID: "s1", input: { agent: "copywriter" } });
+    expect(effortState.getActiveWorkers("s1")).toHaveLength(1);
+    await after({ tool: "oc_delegate", sessionID: "s1", input: { agent: "copywriter" } });
+    expect(effortState.getActiveWorkers("s1")).toEqual([]);
+  });
+
+  it("re-exports the documented public helpers from the package index", async () => {
+    const api = await import("../src/index.js");
+    for (const name of [
+      "DEFAULT_ASSET_DIRS",
+      "ASSET_EXTENSIONS",
+      "SKIP_DIRS",
+      "MAX_ASSET_LIST_LIMIT",
+      "isPersistentVariant",
+      "OC_DELEGATE_INPUT_SCHEMA",
+      "MAX_RECENT_PREVIEWS",
+      "humanizeRoleId",
+    ]) {
+      expect(api).toHaveProperty(name);
+    }
+    expect(api.isPersistentVariant("persistent")).toBe(true);
+    expect(api.MAX_ASSET_LIST_LIMIT).toBe(100);
+    expect(api.humanizeRoleId("art-director")).toBe("Art Director");
   });
 });

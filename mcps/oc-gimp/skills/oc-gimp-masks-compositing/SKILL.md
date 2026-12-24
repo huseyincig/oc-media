@@ -123,6 +123,22 @@ For products on white or uniform studio backgrounds, prefer a mask over pixel er
 Verify composition after each pass with `doc_inspect` (`layerCount`, `layers[].blendMode`,
 `opacity`, `hasMask`, `visible`) and `doc_render_preview` full canvas + detail crops.
 
+## Selection, transform, and fill helpers
+
+Composite assembly also relies on `doc_selection_ops` and `doc_edit_batch` helpers alongside masks:
+
+| Tool / `kind` | Parameters and use |
+| --- | --- |
+| `doc_selection_ops` `select_all` | Select the full canvas before a full-layer fill or gradient mask base |
+| `doc_selection_ops` `select_none` | Drop the active selection (marching ants) without touching pixels — use this when you only want to deselect |
+| `doc_selection_ops` `invert` | Invert the active selection so the area outside a subject receives the adjustment; distinct from `doc_mask_ops` `invert_mask`, which swaps revealed/hidden mask regions |
+| `doc_selection_ops` `clear_selection` | **Destructive pixel clear:** runs `edit_clear` on the target drawable within the active selection, not just deselection; snapshot first and use on duplicates |
+| `doc_edit_batch` `gradient_fill` | `fromColor`/`toColor`, `gradientType: "linear" \| "radial"`, `direction: "horizontal" \| "vertical" \| "diagonal"`; fill a layer or selection with a gradient for scrims, backdrops, and feathered composite transitions |
+| `doc_edit_batch` `scale_layer` | `width`, `height`, optional `localOrigin`; resize a composited element or shadow layer without distorting the whole canvas |
+| `doc_edit_batch` `rotate_layer` | `angle` (or `degrees`); rotate a duplicated element or its contact shadow to match the key light |
+| `doc_edit_batch` `flip_layer` | `axis: "horizontal" \| "vertical"`; mirror a duplicate element |
+| `doc_edit_batch` `trim_to_content` | Crops the whole image to its non-empty content bounds; snapshot before use and re-check UI safe margins after trimming |
+
 ## Failure modes and fixes
 
 | Symptom | Likely cause | Fix |

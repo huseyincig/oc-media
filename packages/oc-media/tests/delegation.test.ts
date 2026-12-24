@@ -197,12 +197,14 @@ describe("oc_delegate rewrite in execute.before", () => {
     expect((event.input as { model?: string }).model).toBe("openai/gpt-test");
   });
 
-  it("passes an explicit child sessionID through and tracks it as the worker", async () => {
+  it("passes an explicit child sessionID through and tracks a unique worker key", async () => {
     const { hook, effortState } = makeHook();
     const event = delegateEvent({ effort: "low", sessionID: "child-9" });
     await hook(event);
     expect(event.input).toMatchObject({ sessionID: "child-9", model: "openai/gpt-test#low" });
-    expect(effortState.getActiveWorkers("s1")).toEqual(["child-9"]);
+    const workers = effortState.getActiveWorkers("s1");
+    expect(workers).toEqual([expect.stringMatching(/^copywriter:/)]);
+    expect(workers).not.toEqual(["child-9"]);
   });
 
   it("injects the locked variant into direct subagent calls that omit model", async () => {
@@ -319,12 +321,17 @@ describe("effort slash commands", () => {
     }
   });
 
-  it("/oc-auto restores auto without switching the session model", async () => {
+  it("/oc-auto restores auto and switches to the resolved default variant", async () => {
     const setup = makeCommands();
     setup.effortState.setEffortSync("s1", "deep");
     await setup.editor.defs.get("oc-auto")!.execute({ sessionID: "s1" });
     expect(setup.effortState.getEffortSync("s1")).toBe("auto");
-    expect(setup.switchCalls).toEqual([]);
+    expect(setup.switchCalls).toEqual([
+      {
+        sessionID: "s1",
+        model: { id: "gpt-test", providerID: "openai", variant: "medium" },
+      },
+    ]);
     expect(setup.stateChanges).toEqual(["s1"]);
   });
 });

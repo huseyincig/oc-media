@@ -23,6 +23,14 @@ function projectOptionRejected(err) {
   if (message.indexOf("project") >= 0 && /(unknown|unexpected|additional|unrecognized|not allowed|not supported|unsupported|invalid|validation|extra|schema)/.test(message)) return true;
   return /(unknown|unexpected|additional|unrecognized|extra)\s+(property|field|key)|validation|schema|invalid input|invalid request|unsupported/.test(message);
 }
+/** Older servers valid only the five concrete kinds and reject `kind: "other"`. @param {any} err @returns {boolean} */
+function kindOptionRejected(err) {
+  var message = String((err && (err.message || err.error)) || err || "").toLowerCase();
+  if (!message) return false;
+  if (message.indexOf("kind") >= 0 && /(unknown|unexpected|additional|unrecognized|not allowed|not supported|unsupported|invalid|not valid|not a valid|validation|extra|schema|enum|allowed|one of|must be|expected)/.test(message)) return true;
+  if (/\bother\b/.test(message) && /(unknown|unexpected|unrecognized|unsupported|not supported|invalid|not valid|not allowed)/.test(message)) return true;
+  return /(unknown|unexpected|unrecognized|unsupported|invalid)/.test(message) && /(enum|option|value|filter)/.test(message);
+}
 
 /**
  * @param {any} deps { state, rpc, svc, t, fire, ensureSession }
@@ -183,7 +191,7 @@ function createRefreshController(deps) {
     try {
       return { data: await rpc.listAssets(input), fallback: false };
     } catch (err) {
-      if (!project || !projectOptionRejected(err)) throw err;
+      if (!project || !projectOptionRejected(err) || kindOptionRejected(err)) throw err;
       /** @type {any} */
       var fallbackInput = {};
       Object.keys(input || {}).forEach(function (/** @type {string} */ key) {
@@ -225,18 +233,29 @@ function createRefreshController(deps) {
           /** @type {any[]} */
           var responses = [];
           var usedFallback = false;
-          if (state.assetKind === "other") {
-            // The server filters by one kind only; "other" means web + document.
-            var fallbackResults = await Promise.all(OTHER_ASSET_KINDS.map(function (/** @type {string} */ kind) {
-              /** @type {any} */
-              var input = { sessionID: sid, kind: kind, limit: 100 };
-              if (project) input.project = project;
-              return listAssetsScoped(input, project);
-            }));
-            responses = fallbackResults.map(function (/** @type {any} */ entry) {
-              if (entry && entry.fallback) usedFallback = true;
-              return entry ? entry.data : null;
-            });
+          var otherQuery = state.assetKind === "other";
+          if (otherQuery) {
+            // Newer servers filter "other" in one call; older ones reject the kind.
+            /** @type {any} */
+            var otherInput = { sessionID: sid, kind: "other", limit: 100 };
+            if (project) otherInput.project = project;
+            try {
+              var otherResult = await listAssetsScoped(otherInput, project);
+              if (otherResult.fallback) usedFallback = true;
+              responses = [otherResult.data];
+            } catch (err) {
+              if (!kindOptionRejected(err)) throw err;
+              var fallbackResults = await Promise.all(OTHER_ASSET_KINDS.map(function (/** @type {string} */ kind) {
+                /** @type {any} */
+                var legacyInput = { sessionID: sid, kind: kind, limit: 100 };
+                if (project) legacyInput.project = project;
+                return listAssetsScoped(legacyInput, project);
+              }));
+              responses = fallbackResults.map(function (/** @type {any} */ entry) {
+                if (entry && entry.fallback) usedFallback = true;
+                return entry ? entry.data : null;
+              });
+            }
           } else {
             /** @type {any} */
             var input = { sessionID: sid, limit: 100 };
@@ -261,6 +280,7 @@ function createRefreshController(deps) {
             if (usedFallback) rows = filterAssetsByProject(rows, project, roots);
             merged = merged.concat(rows);
           });
+          if (otherQuery) merged = merged.slice(0, 100);
           state.assets = stateHelpers.normalizeAssetRows(merged, roots);
         } catch (err) {
           if (!disposed && !signalAborted() && state.sessionId === sid && seq === assetsRequested) {

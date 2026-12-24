@@ -146,6 +146,8 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
   var projects = state && Array.isArray(state.projects) ? state.projects : [];
   var active = normalizeScope(state.activeProject);
   if (!projects.length && active === "all") return null;
+  /** @type {any} */
+  var activeEntry = null;
   /** @type {any[]} */
   var items = [
     { id: "all", label: scopeLabel(host, "all"), icon: "folder" },
@@ -154,6 +156,7 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
   projects.forEach(function (/** @type {any} */ project) {
     var id = project && project.id ? String(project.id).trim() : "";
     if (!id) return;
+    if (id === active) activeEntry = project;
     /** @type {any} */
     var item = { id: id, label: id };
     if (typeof project.assetCount === "number" && Number.isFinite(project.assetCount)) {
@@ -185,11 +188,36 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
     }
   });
   if (layout && layout.isCompact) props.w = "full";
+  /** @type {any[]} */
+  var headChildren = [
+    ui.text(tr(host, "projects.scope", "Project scope"), { key: "studio-project-scope-label", size: 11, weight: "semibold" }),
+    scopeBadge(host, state, "studio-project-active-badge")
+  ];
+  if (activeEntry && activeEntry.hasBrief === true && active !== "all" && active !== "__brand__") {
+    var briefPath = "projects/" + active + "/brief.md";
+    var briefText = tr(host, "project.openBrief", "Brief");
+    headChildren.push(ui.button({
+      key: "studio-project-open-brief", text: briefText, icon: "file-document", size: "small", variant: "ghost",
+      label: briefText + ": " + briefPath, help: briefPath,
+      onPress: async function () {
+        var sid = String(sessionId || (state && state.sessionId) || "");
+        try {
+          if (host && typeof host.requestOpen === "function") {
+            await host.requestOpen({ sessionId: sid, path: briefPath, mode: "studio" });
+            return;
+          }
+        } catch (err) {
+          try { if (host && typeof host.logError === "function") host.logError("OC-Media open brief failed", err); } catch (ignored) { /* best effort */ }
+          return;
+        }
+        state.previewPath = briefPath;
+        state.tab = "preview";
+        try { if (host && typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ }
+      }
+    }));
+  }
   return ui.col({ key: "studio-project-scope", gap: 4 }, [
-    ui.row({ key: "studio-project-scope-head", gap: 6, align: "center", wrap: true }, [
-      ui.text(tr(host, "projects.scope", "Project scope"), { key: "studio-project-scope-label", size: 11, weight: "semibold" }),
-      scopeBadge(host, state, "studio-project-active-badge")
-    ]),
+    ui.row({ key: "studio-project-scope-head", gap: 6, align: "center", wrap: true }, headChildren),
     ui.tabs(props)
   ]);
 }

@@ -30,7 +30,7 @@ target language (German, English, Turkish, or as briefed); never translate appro
 | `doc_write_svg` | Replace a document with complete authored SVG markup |
 | `doc_align_distribute` | Align/distribute explicit `targetIds` against `canvas`, `safe_zone`, `selection`, or `target` |
 | `doc_path_ops` | Boolean ops, `object_to_path`, inset/outset, simplify, `trace_bitmap` |
-| `doc_lpe` | Apply, update, or remove DOM Live Path Effects on `<path>` targets |
+| `doc_lpe` | Apply, update, or remove DOM Live Path Effects on `<path>` targets (18 accepted `lpe` kinds; see `../oc-inkscape-visual-polish/SKILL.md`) |
 | `doc_render_preview` | Render PNG previews with grid, safe zones, region zoom, backdrop control |
 | `doc_export` | Export SVG, PDF, and PNG via 5 profiles, layer exports, and `textToPath` |
 
@@ -53,8 +53,9 @@ Treat each stage as a gate. Do not skip visual review or rely on a command's exi
      **offer to install Inkscape using `installGuidance.recommendedCommand` only after explicit
      user approval** (never install silently) or provide `installGuidance.downloadUrl`. Once
      installed, call `inkscape_status { refresh: true }` before continuing.
-3. Call `doc_create` with the exact preset or explicit `width`/`height` and `viewBox`, or `doc_open`
-   on a **copy** of an existing master. Never mutate an original client file in place.
+3. Call `doc_create` with the exact preset (including `logo_1024` for a 1024x1024 square brand
+   mark canvas) or explicit `width`/`height` and `viewBox`, or `doc_open` on a **copy** of an
+   existing master. Never mutate an original client file in place.
 4. Preflight fonts before setting type: verify the exact family is installed and that its `cmap`
    covers the client's language with `inkscape_status { includeFonts: true, fontQuery: "<family>", glyphSet: "german" | "turkish" | "latin_ext" }`
    and `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`.
@@ -130,6 +131,13 @@ A render is evidence, not decoration. Run this loop on every meaningful revision
    `profile: "web_svg"` or `format: "plain-svg"` with `pruneDefs: true`. With `profile: "layers_png"`,
    files are named `<prefix>-<layerId>.png` (for example `exports/layer-01-background.png` when
    `outputPath: "exports/layer"`), so `outputPath` controls the directory and prefix.
+   **Campaign path example:** editable SVG masters in `projects/YYYY-MM-DD-slug/sources/`, WIP and
+   layer exports in `projects/YYYY-MM-DD-slug/exports/`, and approved finals in
+   `projects/YYYY-MM-DD-slug/deliverables/` (for example
+   `projects/YYYY-MM-DD-slug/sources/mark_v01.svg` →
+   `projects/YYYY-MM-DD-slug/exports/mark_draft.png` →
+   `projects/YYYY-MM-DD-slug/deliverables/mark_final.svg`; legacy top-level `exports/` and
+   `deliverables/` remain accepted for simple workspaces).
 4. Verify exported files: dimensions, alpha channel, text conversion, clipping, and visual match to
    the approved preview. Use `doc_render_preview` on the final document once more when needed.
 5. Optionally call `doc_open_in_inkscape` to leave the final master open for human review.
@@ -143,6 +151,11 @@ A render is evidence, not decoration. Run this loop on every meaningful revision
   internal `object-to-path` action; or on a dedicated export copy (`doc_export` with
   `profile: "print_pdf_text_to_paths"` or `textToPath: true` for print). Flattening everything early
   destroys editability.
+- **Additional `doc_path_ops`:** `combine` (`path-combine`) joins multiple selected paths into one
+  compound path while keeping subpaths; `break_apart` (`path-break-apart`) splits a compound path
+  back into individual paths; `fit_page_to_content` runs select-all then `page-fit-to-selection` to
+  resize the page to the artwork bounds (no `targetIds` needed). Snapshot with `doc_history` before
+  any of these path operations and verify geometry with `doc_inspect { includeGeometry: true }`.
 - **Use `<use>` clones** for repeated motifs, icons, and card tiles: define one master in `<defs>`
   and place transformed `<use href="#master">` instances. Edits to the master propagate to all
   clones; files stay smaller and visually consistent. When instances need different colors, define

@@ -233,9 +233,11 @@ function promptCandidate(rootDir, unified) {
  */
 export function isSafePromptFile(promptFile, workspaceDir, packageRoot) {
     const trimmed = promptFile.trim();
-    if (trimmed.length === 0 || isAbsolutePromptFile(trimmed))
+    if (trimmed.length === 0 || trimmed.includes("\0") || isAbsolutePromptFile(trimmed))
         return false;
     const unified = trimmed.replace(/\\/g, "/");
+    if (unified.split("/").some((segment) => segment === ".."))
+        return false;
     const candidates = [];
     for (const rootDir of [workspaceDir, packageRoot]) {
         const candidate = promptCandidate(rootDir, unified);

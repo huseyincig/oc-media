@@ -16,19 +16,31 @@ var ROLE_I18N_KEYS = {
   "brand-guardian": "role.brandGuardian", brandGuardian: "role.brandGuardian"
 };
 /** @type {Record<string, number>} */
-var IMAGE_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, svg: 1, avif: 1, bmp: 1, ico: 1, tif: 1, tiff: 1, heic: 1, heif: 1 };
+var IMAGE_EXTS = {
+  png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, svg: 1, avif: 1, bmp: 1, ico: 1,
+  tif: 1, tiff: 1, heic: 1, heif: 1, xcf: 1, kra: 1, psd: 1, ai: 1
+};
 /** @type {Record<string, number>} */
-var VIDEO_EXTS = { mp4: 1, webm: 1, mov: 1, m4v: 1, mkv: 1, avi: 1, mpg: 1, mpeg: 1 };
+var VIDEO_EXTS = {
+  mp4: 1, webm: 1, mov: 1, m4v: 1, mkv: 1, avi: 1, mpg: 1, mpeg: 1,
+  aep: 1, prproj: 1, fcpxml: 1
+};
+/** @type {Record<string, number>} */
+var PLAYABLE_VIDEO_EXTS = { mp4: 1, webm: 1, mov: 1, m4v: 1, mkv: 1, ogv: 1 };
 /** @type {Record<string, number>} */
 var AUDIO_EXTS = { mp3: 1, wav: 1, ogg: 1, m4a: 1, flac: 1, aac: 1, opus: 1 };
 /** @type {Record<string, number>} */
 var WEB_EXTS = { html: 1, htm: 1 };
 /** @type {Record<string, number>} */
-var MASTER_EXTS = { xcf: 1, kra: 1 };
+var MASTER_EXTS = { xcf: 1, kra: 1, psd: 1, ai: 1 };
 /** @type {Record<string, number>} */
 var DOCUMENT_EXTS = {
   pdf: 1, txt: 1, md: 1, doc: 1, docx: 1, xls: 1, xlsx: 1, ppt: 1, pptx: 1,
-  csv: 1, rtf: 1, odt: 1, epub: 1, srt: 1, ass: 1, vtt: 1, json: 1
+  csv: 1, rtf: 1, odt: 1, epub: 1, srt: 1, ass: 1, vtt: 1, json: 1, xml: 1
+};
+/** Shared text-previewable extension list used by docs, media actions and inspect. @type {Record<string, number>} */
+var TEXT_PREVIEW_EXTS = {
+  md: 1, json: 1, xml: 1, fcpxml: 1, srt: 1, ass: 1, vtt: 1, txt: 1, csv: 1, yaml: 1, yml: 1
 };
 /** @type {Record<string, number>} */
 var DECLARED_ASSET_KINDS = { image: 1, video: 1, audio: 1, web: 1, document: 1, master: 1 };
@@ -133,6 +145,10 @@ function extensionOf(path) {
   if (dot < 0 || dot === clean.length - 1) return "";
   return clean.slice(dot + 1).toLowerCase();
 }
+/** @param {string} path @returns {boolean} */
+function isPlayableVideoPath(path) { return Boolean(PLAYABLE_VIDEO_EXTS[extensionOf(path)]); }
+/** @param {string} path @returns {boolean} */
+function isTextPreviewPath(path) { return Boolean(TEXT_PREVIEW_EXTS[extensionOf(path)]); }
 /** Classify a path by extension. @param {string} path @returns {string} */
 function classifyPath(path) {
   var ext = extensionOf(path);
@@ -381,7 +397,9 @@ function normalizeRoles(rows, translate) {
 }
 module.exports = {
   RPC_ID: RPC_ID, RPC_RESULT_KEYS: RPC_RESULT_KEYS, EFFORT_MODES: EFFORT_MODES, ROLE_I18N_KEYS: ROLE_I18N_KEYS,
+  TEXT_PREVIEW_EXTS: TEXT_PREVIEW_EXTS, PLAYABLE_VIDEO_EXTS: PLAYABLE_VIDEO_EXTS,
   classifyPath: classifyPath, isMasterFile: isMasterFile, isUrlLike: isUrlLike, baseName: baseName,
+  isPlayableVideoPath: isPlayableVideoPath, isTextPreviewPath: isTextPreviewPath,
   assetPathOf: assetPathOf, assetKindOf: assetKindOf, assetLabelOf: assetLabelOf,
   normalizedWorkspacePath: normalizedWorkspacePath, relativizeWorkspacePath: relativizeWorkspacePath,
   projectOfPath: projectOfPath, assetProjectOf: assetProjectOf, pathInProjectScope: pathInProjectScope,

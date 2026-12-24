@@ -20,9 +20,9 @@ Create each canvas with `doc_create` using exact pixel dimensions and a matching
 approximate ratios or resize a finished layout by non-uniform scaling.
 
 The default safe margin is **5% of each axis** (54px on 1080px social canvases), with
-preset-specific overrides such as `facebook_feed_ad` 60px, `youtube_thumb` 64px, and `hd_16x9` 96px;
-use **72-90px** when the layout needs extra visual breathing room (and match the platform notes
-below).
+preset-specific overrides such as `facebook_feed_ad` 60px, `youtube_thumb` 64px, and `hd_16x9` 96px
+(`logo_1024` provides a 1024x1024 square mark canvas with 51px safe margin); use **72-90px** when
+the layout needs extra visual breathing room (and match the platform notes below).
 
 | Format | Canvas (`width x height`) | Ratio | Safe-zone notes |
 | --- | --- | --- | --- |
@@ -153,7 +153,18 @@ transparent layers:
   `profile: "print_pdf_text_to_paths"` or `textToPath: true` only on a dedicated export copy for
   print or font-risky client handoff; never destroy the live master.
 - Avoid LPEs or filters that a downstream exporter rasterizes unpredictably; verify layer exports
-  with `doc_render_preview` or by inspecting the exported images.
+  with `doc_render_preview` or by inspecting the exported images. When LPEs are safe for the target
+  export, pass exact `doc_lpe` identifiers (`fillet_chamfer`, `mirror_symmetry`, `power_stroke`,
+  `bend`, `envelope`, `offset`, `roughen`, `simplify`, `clone_original`, and the remaining kinds in
+  `../oc-inkscape-visual-polish/SKILL.md`) after `doc_path_ops { op: "object_to_path" }`.
+- Path cleanup helpers: `doc_path_ops` also supports `combine` (merge selected paths into one
+  compound path), `break_apart` (split compound paths), and `fit_page_to_content` (fit the page to
+  artwork bounds). Snapshot with `doc_history` first.
+- **Campaign path example:** editable SVG masters in `projects/YYYY-MM-DD-slug/sources/`, layer
+  exports and drafts in `projects/YYYY-MM-DD-slug/exports/`, and approved finals in
+  `projects/YYYY-MM-DD-slug/deliverables/` (for example
+  `projects/YYYY-MM-DD-slug/exports/social-01-03-typography.png`; legacy top-level `exports/` and
+  `deliverables/` remain accepted for simple workspaces).
 
 ## Pre-delivery checklist
 

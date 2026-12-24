@@ -105,15 +105,33 @@ Live Path Effects (LPEs) are stored as `inkscape:path-effect` definitions in `<d
 non-destructive in an Inkscape SVG master. Apply them via
 `doc_lpe { docId, targetId, lpe: "<kind>", action: "apply" | "update" | "remove", params: { ... } }`:
 
-| LPE | Practical use |
+The `lpe` argument accepts these **exact MCP identifiers** (pass the identifier, not the Inkscape
+UI label):
+
+| `lpe` identifier | Practical use (Inkscape UI name where different) |
 | --- | --- |
-| `fillet_chamfer` | Rounded or chamfered corners on cards and badges without redrawing geometry |
+| `fillet_chamfer` | Corners / Fillet-Chamfer: rounded or chamfered corners on cards and badges without redrawing geometry |
 | `mirror_symmetry` | Axis-symmetric ornaments, emblems, and abstract flourishes |
-| `bend` | Curved ribbons, arcs, and badges along a parametric bend path |
-| `envelope` | Warp artwork or type into a quadrilateral / perspective frame |
-| `roughen` | Subtle hand-drawn or organic edge; keep amplitude low for studio polish |
-| `power_stroke` | Variable-width calligraphic or tapered strokes |
-| `offset` | Parallel contour / outlined silhouette for layered accents |
+| `power_stroke` | Powerstroke / Taper Stroke: variable-width calligraphic or tapered strokes (`start_offset` / `end_offset` defaults 0) |
+| `bend` | Bend Path: curved ribbons, arcs, and badges along a parametric bend path |
+| `envelope` | Perspective / Envelope: warp artwork or type into a quadrilateral / perspective frame |
+| `offset` | Parallel contour / outlined silhouette for layered accents (`offset` default 4 px) |
+| `roughen` | Subtle hand-drawn or organic edge; keep amplitude low for studio polish (`roughness` 1, `iterations` 2 defaults) |
+| `simplify` | Reduce excess path nodes non-destructively; compare before/after with `doc_history` |
+| `clone_original` | Link a clone of the original path as an LPE-driven duplicate |
+| `spiro` | Spirograph-style parametric curve ornaments |
+| `sketch` | Sketchy, hand-drawn stroke variation |
+| `tiling` | Repeat a tile across the path geometry |
+| `attach_path` | Attach a path to another path's anchor / tangent |
+| `fill_between_strokes` | Fill the region enclosed between two strokes |
+| `rotate_copies` | Radial rotated copies of the target path |
+| `pattern_along_path` | Repeat a pattern motif along the target path |
+| `ruler` | Parametric measurement marks along a path |
+| `measure_segments` | Segment-length measurement annotation |
+
+Common Inkscape UI LPE names map to MCP identifiers as follows: Corners → `fillet_chamfer`,
+Powerstroke / Taper Stroke → `power_stroke`, Bend Path → `bend`, Perspective / Envelope →
+`envelope`.
 
 - `action` accepts only `"apply"`, `"update"`, or `"remove"` (there is no `"bake"` action).
   `update` merges new `params` over existing `<inkscape:path-effect>` attributes; `remove` detaches
@@ -166,7 +184,15 @@ Execute this checklist on **every** `doc_render_preview` pass and record concret
    `savedPath` need no `overwrite: true`; other existing files require `overwrite: true`), compare
    with `doc_history`, and call `doc_export` with the appropriate profile (`social_png_2x`,
    `web_svg`, `print_pdf_text_to_paths`, `icon_pack`, `layers_png`) or explicit `format`/`textToPath`,
-   and verify the exported files.
+   and verify the exported files. For campaign work, save editable SVG masters under
+   `projects/YYYY-MM-DD-slug/sources/`, drafts and layer exports under
+   `projects/YYYY-MM-DD-slug/exports/`, and approved finals under
+   `projects/YYYY-MM-DD-slug/deliverables/`.
+
+When cleaning path geometry during polish, `doc_path_ops` also supports `combine` (join selected
+paths into one compound path), `break_apart` (split a compound path into individual paths), and
+`fit_page_to_content` (resize the page to the artwork bounds). Snapshot with `doc_history` first and
+verify bounds with `doc_inspect { includeGeometry: true }`.
 
 ## Common polish failures and fixes
 

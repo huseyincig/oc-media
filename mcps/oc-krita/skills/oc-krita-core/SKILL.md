@@ -52,14 +52,17 @@ rendered PNG returned by `doc_render_export { mode: "preview" }`.
    and `bridge` state. Complete the mandatory missing-app / bridge workflow below before painting.
 3. Call `doc_create` with an exact preset (`ig_post_4x5`, `ig_square_1x1`, `ig_story_9x16`,
    `hd_16x9`, `concept_landscape_4k`, `print_a4_300dpi`, `anim_1080p_12fps`, or `custom`) or
-   `doc_open` on a **copy** of a client `.kra` master. Never mutate an original master in place.
+   `doc_open` on a **copy** of a client `.kra` master. `doc_create` defaults `semanticLayers: true`
+   and already creates all seven semantic layers below; confirm with `doc_inspect` and do **not**
+   duplicate them via `doc_layer_ops`. Never mutate an original master in place.
 4. Establish the baseline with `doc_inspect` (dimensions, DPI, `colorModel`, `colorDepth`,
    `colorProfile`, layer tree) and a blank `doc_render_export { mode: "preview" }`.
 
 ### Stage 2 — Composition & Semantic Layer Stack
 
-Block in large shapes, values, and focal hierarchy before rendering detail. Create the seven-layer
-semantic stack with `doc_layer_ops` and verify order with `doc_inspect`:
+Block in large shapes, values, and focal hierarchy before rendering detail. The seven-layer
+semantic stack is created automatically by `doc_create`; verify its order with `doc_inspect` and
+adjust only if the brief needs extra layers:
 
 | Layer | Contains |
 | --- | --- |
@@ -98,14 +101,18 @@ and color-space conversion.
 2. `doc_history` before/after comparison; restore a snapshot if a pass regressed the artwork.
 3. `doc_save` the editable `.kra` master, then export to a **separate output path** via
    `doc_render_export` with the appropriate format/profile. Verify every exported file on disk.
+   **Campaign path example:** `projects/YYYY-MM-DD-slug/sources/artwork_v01.kra` →
+   `projects/YYYY-MM-DD-slug/exports/artwork_draft.png` →
+   `projects/YYYY-MM-DD-slug/deliverables/artwork_final.png` (legacy top-level `sources/`,
+   `exports/`, and `deliverables/` remain accepted for simple workspaces).
 
 ## KRA master vs export separation
 
 - **`.kra` master** (`doc_save`): layered, editable source of truth with paint/vector/group layers,
   masks, filter layers, and live vector text. Never `flatten` or `merge_down` the master.
 - **Export** (`doc_render_export`): a derived flattened deliverable (`png`, `jpg`, `jpeg`, `webp`,
-  `tiff`, `psd`, `pdf`) or a layer/frame set (`layers_png`, `animation_frames_png`) at a distinct
-  path. Bake or flatten only on a duplicate or export copy.
+  `tiff`, `psd`, `pdf`, `kra`) or a layer/frame set (`layers_png`, `animation_frames_png`) at a
+  distinct path. Bake or flatten only on a duplicate or export copy.
 
 ## Alpha Inheritance clipping groups
 

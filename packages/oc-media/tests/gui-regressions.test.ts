@@ -3,12 +3,9 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
-
 const guiDir = join(dirname(fileURLToPath(import.meta.url)), "..", "gui-experimental");
-
 function loadGui(entry: string, overrides: Record<string, unknown> = {}, cache: Map<string, unknown> = new Map(), fromDir: string = guiDir): any {
-  const resolved = isAbsolute(entry) ? entry : resolve(fromDir, entry);
-  if (cache.has(resolved)) return cache.get(resolved);
+  const resolved = isAbsolute(entry) ? entry : resolve(fromDir, entry); if (cache.has(resolved)) return cache.get(resolved);
   const mod = { exports: {} as any };
   const sandbox: Record<string, unknown> = { module: mod, exports: mod.exports, console, setTimeout, clearTimeout, require: (id: string) => {
     if (Object.prototype.hasOwnProperty.call(overrides, id)) return overrides[id];
@@ -20,28 +17,21 @@ function loadGui(entry: string, overrides: Record<string, unknown> = {}, cache: 
 const fakeEditor = (initial = ""): any => { let text = initial; return { Text: () => text, SetText: (v: unknown) => { text = String(v || ""); }, Version: () => 0 }; };
 function makeFakeUi(): any {
   const node = (kind: string) => (props: any, children?: any) => ({ kind, props: props || {}, children: children || [] });
-  const ui: any = { text: (text: any, props?: any) => ({ kind: "text", props: { ...(props || {}), text }, children: [] }),
-    icon: (a: any, props?: any) => ({ kind: "icon", props: typeof a === "string" ? { ...(props || {}), name: a } : (a || {}), children: [] }), hex: (v: any) => ({ color: String(v) }) };
+  const ui: any = { text: (text: any, props?: any) => ({ kind: "text", props: { ...(props || {}), text }, children: [] }), icon: (a: any, props?: any) => ({ kind: "icon", props: typeof a === "string" ? { ...(props || {}), name: a } : (a || {}), children: [] }), hex: (v: any) => ({ color: String(v) }) };
   for (const kind of ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image", "video", "embed", "dropZone", "box", "frame", "dragItem", "virtualList", "slider", "panelSidebar", "openInButton", "settingsRow", "markdown", "code"]) ui[kind] = node(kind);
   return ui;
 }
-function findNode(root: any, predicate: (node: any) => boolean): any {
-  if (Array.isArray(root)) { for (const entry of root) { const found = findNode(entry, predicate); if (found) return found; } return undefined; }
-  if (!root || typeof root !== "object") return undefined;
-  return predicate(root) ? root : findNode(root.children, predicate);
+function findNode(root: any, predicate: (node: any) => boolean): any { if (Array.isArray(root)) { for (const entry of root) { const found = findNode(entry, predicate); if (found) return found; } return undefined; }
+  return !root || typeof root !== "object" ? undefined : (predicate(root) ? root : findNode(root.children, predicate));
 }
 function mediaActionsFor(state: any, rpc: any, svc: (name: string) => any, extra: any = {}): any {
-  const cache = new Map<string, unknown>(), mod = loadGui("media-actions.js", {}, cache);
-  Object.assign(state, { ...loadGui("rpc-helpers.js", {}, cache).createInitialState(), ...state });
-  return mod.createMediaActions({ svc, t: (key: string) => key, state, rpc, fire: extra.fire || (() => undefined), editors: { path: fakeEditor(""), compareA: fakeEditor(""), compareB: fakeEditor("") },
-    ensureSession: () => undefined, setPreviewPath: extra.setPreviewPath || ((path: string) => { state.previewPath = path; }),
-    toastInfo: extra.toastInfo || (() => undefined), toastError: extra.toastError || (() => undefined) });
+  const cache = new Map<string, unknown>(), mod = loadGui("media-actions.js", {}, cache); Object.assign(state, { ...loadGui("rpc-helpers.js", {}, cache).createInitialState(), ...state });
+  return mod.createMediaActions({ svc, t: (key: string) => key, state, rpc, fire: extra.fire || (() => undefined), editors: { path: fakeEditor(""), compareA: fakeEditor(""), compareB: fakeEditor("") }, ensureSession: () => undefined, setPreviewPath: extra.setPreviewPath || ((path: string) => { state.previewPath = path; }), toastInfo: extra.toastInfo || (() => undefined), toastError: extra.toastError || (() => undefined) });
 }
 describe("GUI media-actions fail-closed regressions", () => {
   it("does not apply rejected or RPC-failed non-URL paths; URLs may still open", async () => {
     const state: any = { sessionId: "s1", previewPath: "assets/safe.png", tab: "preview" }, applied: string[] = [], toasts: unknown[][] = [];
-    const svc = () => ({ OpenPanel: () => undefined }), extra = { setPreviewPath: (path: string) => { applied.push(path); state.previewPath = path; },
-      toastInfo: (...args: unknown[]) => toasts.push(["info", ...args]), toastError: (...args: unknown[]) => toasts.push(["error", ...args]) };
+    const svc = () => ({ OpenPanel: () => undefined }), extra = { setPreviewPath: (path: string) => { applied.push(path); state.previewPath = path; }, toastInfo: (...args: unknown[]) => toasts.push(["info", ...args]), toastError: (...args: unknown[]) => toasts.push(["error", ...args]) };
     const actions = mediaActionsFor(state, { requestPreview: async () => ({ ok: false, error: "Path is outside the workspace.", normalizedPath: "../outside.png" }) }, svc, extra);
     expect(await actions.requestOpen({ sessionId: "s1", path: "../outside.png", mode: "studio" })).toMatchObject({ ok: false });
     expect(state.previewPath).toBe("assets/safe.png"); expect(state.tab).toBe("preview"); expect(applied).toEqual([]); expect(toasts).toHaveLength(1);
@@ -77,6 +67,7 @@ describe("GUI media-actions fail-closed regressions", () => {
     expect(await actions.readTextPreview("notes/retry.txt")).toMatchObject({ status: "error", ok: false, error: "transient" });
     expect(await actions.readTextPreview("notes/retry.txt")).toMatchObject({ status: "loaded", ok: true, text: "recovered:notes/retry.txt" }); expect(reads).toBe(2);
     await actions.readTextPreview("notes/retry.txt", { force: true }); expect(reads).toBe(3);
+    for (const ext of ["xml", "fcpxml", "csv", "yaml", "yml"]) expect(await actions.readTextPreview("notes/data." + ext, { force: true })).toMatchObject({ ok: true });
     expect(await actions.readTextPreview("/ws/notes/inside.txt", { force: true })).toMatchObject({ status: "loaded", ok: true });
   });
   it("polls Audio.Position clock on non-Linux platforms and cancels on stop/session switch", async () => {
@@ -496,5 +487,14 @@ describe("GUI absolute-path, scope sanitization and mixed-version regressions", 
     calls.length = 0; rpc.listAssets = async (input: any) => { calls.push(input); throw new Error("boom"); };
     await ctrl.refreshAssets("s1", { project: "2026-12-25-alpha" });
     expect(calls).toHaveLength(1); expect(String(state.error)).toContain("boom");
+  });
+  it("fetches other assets with one capped RPC call and falls back to document+web on old servers", async () => {
+    const cache = new Map<string, unknown>(), refresh = loadGui("shell/studio-refresh.js", {}, cache), helpers = loadGui("rpc-helpers.js", {}, cache), state: any = helpers.createInitialState(), calls: any[] = [];
+    state.sessionId = "s1"; state.assetKind = "other";
+    const rpc: any = { listAssets: async (input: any) => { calls.push(input); return { workspaceRoot: "/ws", assets: Array.from({ length: 140 }, (_, i) => ({ path: "notes/doc-" + i + ".md", kind: "document" })) }; } };
+    const ctrl = refresh.createRefreshController({ state, rpc, svc: () => ({}), t: (key: string) => key, fire: () => undefined, ensureSession: () => undefined });
+    await ctrl.refreshAssets("s1"); expect(calls).toEqual([{ sessionID: "s1", kind: "other", limit: 100 }]); expect(state.assets.length).toBe(100);
+    calls.length = 0; state.assets = []; rpc.listAssets = async (input: any) => { calls.push(input); if (input.kind === "other") throw new Error('Invalid kind "other": expected one of image, video, audio, web, document'); const kind = input.kind, count = kind === "document" ? 70 : 50; return { workspaceRoot: "/ws", assets: Array.from({ length: count }, (_, i) => ({ path: kind + "/file-" + i + (kind === "web" ? ".html" : ".md"), kind })) }; };
+    await ctrl.refreshAssets("s1"); expect(calls.map((c: any) => c.kind)).toEqual(["other", "document", "web"]); expect(calls.every((c: any) => c.limit === 100)).toBe(true); expect(state.assets.length).toBe(100);
   });
 });

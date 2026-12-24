@@ -14,6 +14,13 @@ function callIDOf(event) {
         ? candidate.trim()
         : undefined;
 }
+function roleOf(event) {
+    if (typeof event.input !== "object" || event.input === null || Array.isArray(event.input)) {
+        return undefined;
+    }
+    const agent = event.input.agent;
+    return typeof agent === "string" && agent.trim().length > 0 ? agent.trim() : undefined;
+}
 function safeCall(action) {
     if (!action)
         return;
@@ -37,10 +44,11 @@ function taskSummaryOf(input) {
     return undefined;
 }
 /** Builds a unique worker key so parallel same-role workers never collapse. */
-export function createWorkerKey(agent, childSessionID, callID) {
-    if (childSessionID)
-        return childSessionID;
-    return `${agent}:${callID ?? randomUUID()}`;
+export function createWorkerKey(agent, _childSessionID, callID) {
+    const unique = typeof callID === "string" && callID.trim().length > 0
+        ? callID.trim()
+        : randomUUID();
+    return `${agent}:${unique}`;
 }
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export function trackDelegatedWorker(effortState, event, agent, childSessionID) {
@@ -122,6 +130,7 @@ export function releaseDelegatedWorker(effortState, event) {
     if (!tracker)
         return undefined;
     const callID = callIDOf(event);
+    const sessionList = tracker.bySession.get(sessionID);
     let entry;
     if (callID) {
         const callKey = `${sessionID}:${callID}`;
@@ -129,18 +138,19 @@ export function releaseDelegatedWorker(effortState, event) {
         if (entry)
             tracker.byCall.delete(callKey);
     }
-    else {
-        entry = tracker.bySession.get(sessionID)?.shift();
+    else if (sessionList && sessionList.length > 0) {
+        const role = roleOf(event);
+        entry = role
+            ? sessionList.find((candidate) => candidate.agent === role)
+            : sessionList[0];
         if (entry?.callKey)
             tracker.byCall.delete(entry.callKey);
     }
     if (!entry)
         return undefined;
-    const list = tracker.bySession.get(sessionID);
-    if (list) {
-        if (callID)
-            removeEntry(list, entry);
-        if (list.length === 0)
+    if (sessionList) {
+        removeEntry(sessionList, entry);
+        if (sessionList.length === 0)
             tracker.bySession.delete(sessionID);
     }
     const state = effortState;

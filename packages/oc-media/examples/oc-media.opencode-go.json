@@ -31,7 +31,8 @@
     },
     "brand-guardian": {
       "model": "opencode-go/mimo-v2.6-flash",
-      "defaultEffort": "balanced"
+      "defaultEffort": "low",
+      "variantsByEffort": { "low": "low", "balanced": "medium", "deep": "high" }
     }
   }
 }

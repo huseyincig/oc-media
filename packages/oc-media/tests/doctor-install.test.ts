@@ -1,17 +1,18 @@
-import { existsSync as fsExistsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync as fsExistsSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
 import { applyDoctor } from "../src/doctor/doctor-installers.js";
 import { distNeedsRebuild, probeOcMediaConfig } from "../src/doctor/doctor-probes-env.js";
 import { formatDoctorApplyResult } from "../src/doctor/doctor-tools.js";
+import { WHISPER_SMALL_MODEL_BYTES } from "../src/doctor/doctor-video-tools.js";
 import type { DoctorDeps, DoctorExecResult } from "../src/doctor/doctor-types.js";
 import { createDoctorDeps } from "../src/doctor/doctor-types.js";
 import { cleanupTempDirs, execFail, execResult, failExec, makeRepoFixture } from "./doctor-fixtures.js";
 
 afterEach(cleanupTempDirs);
 
-function setupApplyWorld(): {
+function setupApplyWorld(options: { nodeVersion?: string } = {}): {
   fx: ReturnType<typeof makeRepoFixture>;
   deps: DoctorDeps;
   calls: Array<{ file: string; args: string[]; cwd?: string }>;
@@ -47,12 +48,16 @@ function setupApplyWorld(): {
     writeFileSync(join(fx.binDir, name), "#!/bin/sh\n", { mode: 0o755 });
   }
   const modelPath = join(fx.homeDir, ".cache", "oc-media", "whisper", "ggml-small.bin");
+  mkdirSync(join(fx.homeDir, ".cache", "oc-media", "whisper"), { recursive: true });
+  writeFileSync(modelPath, "");
+  truncateSync(modelPath, WHISPER_SMALL_MODEL_BYTES);
   mkdirSync(join(fx.binDir, "models"), { recursive: true });
   writeFileSync(join(fx.binDir, "models", "realesrgan-x4plus.param"), "weights");
   const aptGet = join(fx.binDir, "apt-get");
   const sudo = join(fx.binDir, "sudo");
   const calls: Array<{ file: string; args: string[]; cwd?: string }> = [];
   const reloads = { mcp: 0, skill: 0 };
+  const nodeVersion = options.nodeVersion ?? "v24.0.0";
   const exec = async (file: string, args: string[], options?: { cwd?: string }): Promise<DoctorExecResult> => {
     calls.push({ file, args: [...args], ...(options?.cwd ? { cwd: options.cwd } : {}) });
     if (file === sudo && args.includes(aptGet)) {
@@ -81,7 +86,7 @@ function setupApplyWorld(): {
         inkscape: "Inkscape 1.4.2",
         gimp: "GNU Image Manipulation Program version 3.0.4",
         krita: "Krita 5.2.9",
-        node: "v24.0.0",
+        node: nodeVersion,
         hyperframes: "hyperframes 1.2.3",
         scenedetect: "PySceneDetect 0.6.7",
         clip: "MakeMyClip Editor 1.2.3",
@@ -172,6 +177,22 @@ describe("oc_doctor_apply orchestration", () => {
     expect(
       calls.filter((call) => call.file === fallbackSudo && call.args.includes(fallbackApt)).length,
     ).toBe(installCalls);
+  });
+
+  it("skips unsupported non-fixable targets in an all batch instead of failing", async () => {
+    const { deps } = setupApplyWorld({ nodeVersion: "v22.19.0" });
+    const result = await applyDoctor(deps, { confirm: true, targets: ["all"] });
+    expect(result.requested).toContain("makemyclip");
+    expect(result.requested).not.toContain("makemyclip-skills");
+    const skipped = result.actions.find((action) => action.target === "makemyclip");
+    expect(skipped).toMatchObject({ target: "makemyclip", status: "skipped" });
+    expect(skipped?.message).toContain("Node.js");
+    expect(result.diff.remaining).not.toContain("makemyclip");
+    expect(result.ok).toBe(true);
+
+    const explicit = await applyDoctor(deps, { confirm: true, targets: ["makemyclip"] });
+    expect(explicit.actions.find((action) => action.target === "makemyclip")?.status).toBe("failed");
+    expect(explicit.ok).toBe(false);
   });
 
   it("selects fixable warning targets on all and keeps ok false while warning remains", async () => {

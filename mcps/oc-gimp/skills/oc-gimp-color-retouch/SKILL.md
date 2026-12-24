@@ -147,6 +147,21 @@ GIMP 3.x attaches **non-destructive `DrawableFilter`s** to layers. Manage them t
 - Verify after each `add_filter` with `doc_render_preview`; a filter that produces halos, banding,
   or unexpected color shifts should be removed rather than compensated with more filters.
 
+## Supporting transform, gradient, and selection ops
+
+Beyond grading ops, `doc_edit_batch` and `doc_selection_ops` expose the geometry and selection
+helpers used during retouch setups:
+
+| Tool / `kind` | Parameters and use |
+| --- | --- |
+| `doc_edit_batch` `gradient_fill` | `fromColor`/`toColor`, `gradientType: "linear" \| "radial"`, `direction: "horizontal" \| "vertical" \| "diagonal"`; fills the target layer (or active selection) with a two-color gradient — useful for neutral test backdrops, masking scrims, and smooth tonal fields |
+| `doc_edit_batch` `scale_layer` | `width`, `height`, optional `localOrigin`; resize a duplicated layer to match a plate before retouch blending |
+| `doc_edit_batch` `rotate_layer` | `angle` (or `degrees`); rotate a duplicated layer, snapshot first |
+| `doc_edit_batch` `flip_layer` | `axis: "horizontal" \| "vertical"`; mirror a duplicate when aligning symmetrical texture or lighting references |
+| `doc_edit_batch` `trim_to_content` | Crops the whole image to its non-empty content bounds; snapshot first and verify safe margins afterward |
+| `doc_selection_ops` `select_all` / `select_none` / `invert` | Select the whole canvas, drop the selection, or invert the active selection before applying a localized grade or retouch |
+| `doc_selection_ops` `clear_selection` | **Clears the target drawable's pixels** (`edit_clear`, within any active selection), not merely the selection outline; use `select_none` to drop the selection, and snapshot before `clear_selection` |
+
 ## Non-negotiable rules
 
 1. Histogram and `doc_render_preview` diagnostics before and after every grade.

@@ -1,12 +1,12 @@
 import { isEffortTier } from "./config.js";
 import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
+import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { effectiveTierForDelegate, loadCatalogSafe, readSessionState, resolveDelegatedModelRef, resolveTargetBase, } from "./delegation-models.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 /** Tool name registered by this module and hidden from non-director agents. */
 export const DELEGATE_TOOL_NAME = "oc_delegate";
 /** Built-in host tool that `oc_delegate` is rewritten to before execution. */
 export const SUBAGENT_TOOL_NAME = "subagent";
-const DOCTOR_APPLY_TOOL_NAME = "oc_doctor_apply";
 /** Pure JSON Schema for the `oc_delegate` tool input. */
 export const OC_DELEGATE_INPUT_SCHEMA = {
     type: "object",
@@ -95,7 +95,7 @@ export function createContextHook(config) {
             if (String(event.agent ?? "") !== directorId) {
                 const record = tools;
                 delete record[DELEGATE_TOOL_NAME];
-                delete record[DOCTOR_APPLY_TOOL_NAME];
+                delete record[OC_DOCTOR_APPLY_TOOL_NAME];
             }
         }
         catch {

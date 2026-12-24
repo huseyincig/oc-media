@@ -210,15 +210,13 @@ describe("initClientWorkspace and /oc-init-client", () => {
     expect(profile).toContain("projects/YYYY-MM-DD-slug/");
     const voice = readFileSync(join(workspace, "brand", "brand-voice.md"), "utf8");
     expect(voice).toContain("projects/YYYY-MM-DD-slug/");
-    const kit = JSON.parse(
-      readFileSync(join(workspace, "brand", "brand-kit.json"), "utf8"),
-    ) as Record<string, unknown>;
+    const kit = JSON.parse(readFileSync(join(workspace, "brand", "brand-kit.json"), "utf8")) as Record<string, unknown>;
     expect(kit.name).toBe("Acme Studio");
     expect(kit.language).toBe("Turkish");
     expect(String(kit.scope)).toContain("projects/YYYY-MM-DD-slug/");
-    expect(result.created).toEqual(
-      expect.arrayContaining(["brand/profile.md", "brand/brand-kit.json", "brand/brand-voice.md"]),
-    );
+    expect(kit.disclosures).toEqual([]);
+    expect(kit.safeZones).toMatchObject({ still_9x16: { top: 250, bottom: 380 }, video_captions_9x16: { top: 150, leftMin: 96 } });
+    expect(result.created).toEqual(expect.arrayContaining(["brand/profile.md", "brand/brand-kit.json", "brand/brand-voice.md"]));
   });
 
   it("is idempotent and never overwrites existing brand files", () => {
