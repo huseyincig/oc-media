@@ -1,9 +1,13 @@
 /** Pure-TS sfnt/ttcf `name`/`cmap` parser for TrueType, OpenType and TTC font faces. */
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 import { TextDecoder } from "node:util";
 export const MAX_FONT_BYTES = 32 * 1024 * 1024;
 const MAX_TTC_FACES = 64;
 const MAX_CMAP_RANGES = 65536;
+const MAX_DIRECTORY_TABLES = 4096;
+const MAX_NAME_TABLE_BYTES = 4 * 1024 * 1024;
+const MAX_CMAP_TABLE_BYTES = 16 * 1024 * 1024;
 const TTC_MAGIC = 0x74746366;
 const UTF16_BE = new TextDecoder("utf-16be");
 let macDecoder;
@@ -41,7 +45,7 @@ function parseSfntDirectory(view, base) {
     if (!SFNT_MAGICS.has(scalarType))
         throw new Error(`Unsupported sfnt scalar type: 0x${scalarType.toString(16)}`);
     const numTables = u16(view, base + 4);
-    if (numTables === 0 || numTables > 4096)
+    if (numTables === 0 || numTables > MAX_DIRECTORY_TABLES)
         throw new Error(`Malformed font: invalid table count ${numTables}`);
     const tables = new Map();
     for (let index = 0; index < numTables; index += 1) {
@@ -258,11 +262,18 @@ function parseCmapTable(view, record, glyphCount) {
     }
     return mergeRanges(ranges);
 }
+function assertTableWithinCap(record, maxBytes) {
+    if (record && record.length > maxBytes) {
+        throw new Error(`Font table "${record.tag}" length ${record.length} exceeds the ${maxBytes}-byte limit`);
+    }
+}
 function readFace(view, directory) {
     const nameRecord = directory.tables.get("name");
+    assertTableWithinCap(nameRecord, MAX_NAME_TABLE_BYTES);
     const names = nameRecord ? parseNameTable(view, nameRecord) : new Map();
     const glyphCount = parseMaxpGlyphCount(view, directory.tables.get("maxp"));
     const cmapRecord = directory.tables.get("cmap");
+    assertTableWithinCap(cmapRecord, MAX_CMAP_TABLE_BYTES);
     const ranges = cmapRecord ? parseCmapTable(view, cmapRecord, glyphCount) : [];
     return {
         family: names.get("family") ?? "", subfamily: names.get("subfamily") ?? "",
@@ -279,6 +290,14 @@ function formatFromExtension(filePath) {
     if (ext === ".ttf")
         return "truetype";
     return "unknown";
+}
+function makeFontFaceRecord(filePath, format, faceIndex, sizeBytes, face) {
+    return {
+        path: filePath, filePath, fileName: path.basename(filePath), format,
+        family: face.family, subfamily: face.subfamily, fullName: face.fullName,
+        postScriptName: face.postScriptName, glyphCount: face.glyphCount,
+        sizeBytes, faceIndex, ranges: face.ranges,
+    };
 }
 /** Parse a TrueType/OpenType/TTC face into family metadata and `cmap` ranges. */
 export function parseFontBuffer(buffer, filePath, faceIndex = 0) {
@@ -308,12 +327,7 @@ export function parseFontBuffer(buffer, filePath, faceIndex = 0) {
         format = directory.scalarType === 0x4f54544f ? "opentype" : "truetype";
     }
     const face = readFace(view, directory);
-    return {
-        path: filePath, filePath, fileName: path.basename(filePath), format,
-        family: face.family, subfamily: face.subfamily, fullName: face.fullName,
-        postScriptName: face.postScriptName, glyphCount: face.glyphCount,
-        sizeBytes: view.byteLength, faceIndex, ranges: face.ranges,
-    };
+    return makeFontFaceRecord(filePath, format, faceIndex, view.byteLength, face);
 }
 export function parseFontFaces(buffer, filePath) {
     const view = asDataView(buffer);
@@ -330,6 +344,92 @@ export function parseFontFaces(buffer, filePath) {
     for (let index = 0; index < numFonts; index += 1)
         faces.push(parseFontBuffer(buffer, filePath, index));
     return faces;
+}
+function readFileRange(fd, fileSize, offset, length, context) {
+    const invalid = !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0
+        || offset > fileSize || length > fileSize - offset;
+    if (invalid)
+        throw new Error(`Malformed font (${context}): truncated at offset ${offset}`);
+    if (length === 0)
+        return Buffer.alloc(0);
+    const buffer = Buffer.allocUnsafe(length);
+    let filled = 0;
+    while (filled < length) {
+        const read = readSync(fd, buffer, filled, length - filled, offset + filled);
+        if (read <= 0)
+            throw new Error(`Malformed font (${context}): truncated at offset ${offset + filled}`);
+        filled += read;
+    }
+    return buffer;
+}
+function readSfntDirectoryFromFile(fd, fileSize, base) {
+    const header = asDataView(readFileRange(fd, fileSize, base, 12, "sfnt header"));
+    const scalarType = u32(header, 0);
+    if (!SFNT_MAGICS.has(scalarType))
+        throw new Error(`Unsupported sfnt scalar type: 0x${scalarType.toString(16)}`);
+    const numTables = u16(header, 4);
+    if (numTables === 0 || numTables > MAX_DIRECTORY_TABLES)
+        throw new Error(`Malformed font: invalid table count ${numTables}`);
+    const directory = asDataView(readFileRange(fd, fileSize, base + 12, numTables * 16, "table record"));
+    const tables = new Map();
+    for (let index = 0; index < numTables; index += 1) {
+        const recordOffset = index * 16, tag = readTag(directory, recordOffset);
+        const offset = u32(directory, recordOffset + 8), length = u32(directory, recordOffset + 12);
+        if (offset > fileSize || length > fileSize - offset)
+            throw new Error(`Malformed font table "${tag}": out-of-bounds offset/length`);
+        tables.set(tag, { tag, offset, length });
+    }
+    return { scalarType, tables };
+}
+function readTableSlice(fd, fileSize, record, maxBytes) {
+    if (!record)
+        return null;
+    return readFileRange(fd, fileSize, record.offset, Math.min(record.length, maxBytes), `table "${record.tag}"`);
+}
+function readFaceFromFile(fd, fileSize, directory) {
+    const nameRecord = directory.tables.get("name");
+    assertTableWithinCap(nameRecord, MAX_NAME_TABLE_BYTES);
+    const nameBytes = readTableSlice(fd, fileSize, nameRecord, MAX_NAME_TABLE_BYTES);
+    const names = nameBytes ? parseNameTable(asDataView(nameBytes), { tag: "name", offset: 0, length: nameBytes.byteLength }) : new Map();
+    const maxpBytes = readTableSlice(fd, fileSize, directory.tables.get("maxp"), 6);
+    const glyphCount = maxpBytes ? parseMaxpGlyphCount(asDataView(maxpBytes), { tag: "maxp", offset: 0, length: maxpBytes.byteLength }) : 0;
+    const cmapRecord = directory.tables.get("cmap");
+    assertTableWithinCap(cmapRecord, MAX_CMAP_TABLE_BYTES);
+    const cmapBytes = readTableSlice(fd, fileSize, cmapRecord, MAX_CMAP_TABLE_BYTES);
+    const ranges = cmapBytes ? parseCmapTable(asDataView(cmapBytes), { tag: "cmap", offset: 0, length: cmapBytes.byteLength }, glyphCount) : [];
+    return {
+        family: names.get("family") ?? "", subfamily: names.get("subfamily") ?? "",
+        fullName: names.get("fullName") ?? "", postScriptName: names.get("postScriptName") ?? "",
+        glyphCount, ranges,
+    };
+}
+/** Parse all faces of a font file via targeted header/table slice reads (no full-file load). */
+export function parseFontFileFaces(filePath) {
+    const fd = openSync(filePath, "r");
+    try {
+        const fileSize = fstatSync(fd).size;
+        if (fileSize > MAX_FONT_BYTES)
+            throw new Error(`Font file exceeds ${MAX_FONT_BYTES} byte limit: ${filePath}`);
+        const magic = u32(asDataView(readFileRange(fd, fileSize, 0, 4, "file header")), 0);
+        if (magic !== TTC_MAGIC) {
+            const directory = readSfntDirectoryFromFile(fd, fileSize, 0);
+            const format = directory.scalarType === 0x4f54544f ? "opentype" : "truetype";
+            return [makeFontFaceRecord(filePath, format, 0, fileSize, readFaceFromFile(fd, fileSize, directory))];
+        }
+        const numFonts = u32(asDataView(readFileRange(fd, fileSize, 0, 12, "ttcf header")), 8);
+        if (numFonts === 0 || numFonts > MAX_TTC_FACES)
+            throw new Error(`Malformed font collection: invalid face count ${numFonts}`);
+        const offsets = asDataView(readFileRange(fd, fileSize, 12, numFonts * 4, "ttcf offsets"));
+        const faces = [];
+        for (let index = 0; index < numFonts; index += 1) {
+            const directory = readSfntDirectoryFromFile(fd, fileSize, u32(offsets, index * 4));
+            faces.push(makeFontFaceRecord(filePath, "ttc", index, fileSize, readFaceFromFile(fd, fileSize, directory)));
+        }
+        return faces;
+    }
+    finally {
+        closeSync(fd);
+    }
 }
 export { formatFromExtension };
 //# sourceMappingURL=fonts-cmap-parse.js.map

@@ -7,15 +7,13 @@ import {
   parseJsonc,
 } from "./doctor-config-patch.js";
 import type { OpenCodeMcpServerName } from "./doctor-config-patch.js";
+import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorItem, DoctorScope } from "./doctor-types.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function pathApiFor(platform: NodeJS.Platform): typeof posix | typeof win32 {
-  return platform === "win32" ? win32 : posix;
 }
 function lstatSafe(candidatePath: string): ReturnType<typeof lstatSync> | undefined {
   try {
@@ -38,7 +36,7 @@ function isWithinRoot(api: typeof posix | typeof win32, root: string, target: st
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${api.sep}`) && !api.isAbsolute(rel));
 }
 function isProjectConfigPathConfined(deps: DoctorDeps, candidatePath: string): boolean {
-  const api = pathApiFor(deps.platform);
+  const api = pathApiFor(deps.platform, deps.workspaceDir, candidatePath);
   const workspacePath = api.resolve(deps.workspaceDir);
   const resolvedCandidate = api.resolve(candidatePath);
   if (!isWithinRoot(api, workspacePath, resolvedCandidate)) return false;
@@ -73,8 +71,8 @@ export interface OpenCodeConfigFindings {
 }
 
 function globalConfigDir(deps: DoctorDeps): string {
-  const api = pathApiFor(deps.platform);
   const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+  const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
   return xdg ? api.join(xdg, "opencode") : api.join(deps.homeDir, ".config", "opencode");
 }
 
@@ -83,7 +81,8 @@ export function opencodeConfigCandidates(
   deps: DoctorDeps,
   scope: DoctorScope,
 ): { project: string[]; global: string[] } {
-  const api = pathApiFor(deps.platform);
+  const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+  const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
   const projectDir = api.join(deps.workspaceDir, ".opencode");
   const globalDir = globalConfigDir(deps);
   const rawProject = [api.join(projectDir, "opencode.json"), api.join(projectDir, "opencode.jsonc")];
@@ -113,7 +112,7 @@ export function selectOpenCodeConfigPath(deps: DoctorDeps, scope: DoctorScope): 
     }
   }
   if (scope === "global") return candidates.global[0]!;
-  const api = pathApiFor(deps.platform);
+  const api = pathApiFor(deps.platform, deps.workspaceDir);
   const fallback = api.join(deps.workspaceDir, ".opencode", "opencode.json");
   if (!isProjectConfigPathConfined(deps, fallback)) {
     const error = new Error(
@@ -142,7 +141,7 @@ function hasOcMediaPluginEntry(entries: unknown[], packageRoot: string): boolean
 
 function skillKey(value: string, platform: NodeJS.Platform): string {
   const normalized = value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-  return platform === "win32" ? normalized.toLowerCase() : normalized;
+  return platform === "win32" || isWindowsRootedPath(value) ? normalized.toLowerCase() : normalized;
 }
 
 /** Inspects OpenCode V2 config files for plugin, MCP servers, skills, and legacy V1 keys. */
@@ -159,7 +158,7 @@ export function inspectOpenCodeConfig(
   const files: string[] = [];
   const errors: string[] = [];
   if (scope !== "global") {
-    const api = pathApiFor(deps.platform);
+    const api = pathApiFor(deps.platform, deps.workspaceDir);
     for (const rawPath of [
       api.join(deps.workspaceDir, ".opencode", "opencode.json"),
       api.join(deps.workspaceDir, ".opencode", "opencode.jsonc"),

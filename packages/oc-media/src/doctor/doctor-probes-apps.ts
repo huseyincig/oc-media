@@ -1,4 +1,5 @@
-import { posix, win32 } from "node:path";
+import { win32 } from "node:path";
+import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import {
   extraPathDirs,
@@ -63,20 +64,61 @@ export async function probeInkscape(deps: DoctorDeps): Promise<DoctorItem> {
     : { ...base, status: "outdated", fixable: true, summary: `Inkscape ${found.version.version} is older than 1.4.`, hint: "Update Inkscape with oc_doctor_apply." };
 }
 
+const GIMP3_WINDOWS_EXES = [
+  "gimp-console-3.2.exe",
+  "gimp-console-3.0.exe",
+  "gimp-console-3.exe",
+  "gimp-console.exe",
+  "gimp-3.2.exe",
+  "gimp-3.exe",
+  "gimp.exe",
+];
+const GIMP2_WINDOWS_EXES = ["gimp-console-2.10.exe", "gimp-2.10.exe"];
+
+async function windowsGimpCandidates(deps: DoctorDeps): Promise<string[]> {
+  const loc = windowsLocations(deps);
+  const known: string[] = [];
+  const gimp3Dirs = [
+    ...(loc.localAppData ? [win32.join(loc.localAppData, "Programs", "GIMP 3", "bin")] : []),
+    win32.join(loc.programFiles, "GIMP 3", "bin"),
+    win32.join(loc.programFilesX86, "GIMP 3", "bin"),
+  ];
+  for (const dir of gimp3Dirs) {
+    for (const exe of GIMP3_WINDOWS_EXES) known.push(win32.join(dir, exe));
+  }
+  for (const dir of [win32.join(loc.programFiles, "GIMP 2", "bin"), win32.join(loc.programFilesX86, "GIMP 2", "bin")]) {
+    for (const exe of GIMP2_WINDOWS_EXES) known.push(win32.join(dir, exe));
+  }
+  const scanDirs = [...gimp3Dirs, ...(loc.winGetLinks ? [loc.winGetLinks] : [])];
+  for (const dir of scanDirs) {
+    let entries: string[] = [];
+    try {
+      entries = deps.readDir(dir);
+    } catch {
+      entries = [];
+    }
+    for (const entry of entries) {
+      if (/^gimp-console-3.*\.exe$/i.test(entry) || /^gimp-3\..*\.exe$/i.test(entry)) {
+        known.push(win32.join(dir, entry));
+      }
+    }
+  }
+  if (loc.winGetLinks) {
+    for (const exe of [...GIMP3_WINDOWS_EXES, ...GIMP2_WINDOWS_EXES]) {
+      known.push(win32.join(loc.winGetLinks, exe));
+    }
+  }
+  known.push(
+    ...(await windowsUninstallCandidates(deps, "GIMP", [...GIMP3_WINDOWS_EXES, ...GIMP2_WINDOWS_EXES])),
+  );
+  return known;
+}
+
 /** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */
 export async function probeGimp(deps: DoctorDeps): Promise<DoctorItem> {
   const known: string[] = [];
   if (deps.platform === "win32") {
-    const loc = windowsLocations(deps);
-    known.push(
-      win32.join(loc.programFiles, "GIMP 3", "bin", "gimp-console-3.0.exe"),
-      win32.join(loc.programFiles, "GIMP 3", "bin", "gimp-3.0.exe"),
-      win32.join(loc.programFiles, "GIMP 2", "bin", "gimp-console-2.10.exe"),
-      win32.join(loc.programFiles, "GIMP 2", "bin", "gimp-2.10.exe"),
-      ...(loc.localAppData ? [win32.join(loc.localAppData, "Programs", "GIMP 3", "bin", "gimp-3.0.exe")] : []),
-      ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, "gimp-console-3.0.exe"), win32.join(loc.winGetLinks, "gimp-3.0.exe"), win32.join(loc.winGetLinks, "gimp-2.10.exe")] : []),
-      ...(await windowsUninstallCandidates(deps, "GIMP", ["gimp-3.0.exe", "gimp-console-3.0.exe", "gimp-2.10.exe", "gimp-console-2.10.exe"])),
-    );
+    known.push(...(await windowsGimpCandidates(deps)));
   } else if (deps.platform === "darwin") {
     known.push("/Applications/GIMP.app/Contents/MacOS/gimp", "/Applications/GIMP-3.app/Contents/MacOS/gimp");
   } else {
@@ -85,7 +127,17 @@ export async function probeGimp(deps: DoctorDeps): Promise<DoctorItem> {
   const gimpOverride = getEnvValue(deps.env, "GIMP_BIN")?.trim();
   const found = await probeBinary(
     deps,
-    ["gimp-console-3.0", "gimp-3.0", "gimp-console-2.10", "gimp-2.10", "gimp"],
+    [
+      "gimp-console-3.2",
+      "gimp-console-3.0",
+      "gimp-console-3",
+      "gimp-console",
+      "gimp-3.2",
+      "gimp-3",
+      "gimp-console-2.10",
+      "gimp-2.10",
+      "gimp",
+    ],
     known,
     parseGimpVersion,
     {
@@ -103,7 +155,7 @@ export async function probeGimp(deps: DoctorDeps): Promise<DoctorItem> {
   return { ...base, status: "ok", fixable: false, summary: `GIMP ${found.version.version} is installed.` };
 }
 
-/** Probes Krita and accepts only 5.x. */
+/** Probes Krita and accepts 5.x and newer. */
 export async function probeKrita(deps: DoctorDeps): Promise<DoctorItem> {
   const known: string[] = [];
   const override = getEnvValue(deps.env, "KRITA_BIN")?.trim();
@@ -123,14 +175,14 @@ export async function probeKrita(deps: DoctorDeps): Promise<DoctorItem> {
   }
   const found = await probeBinary(deps, ["krita"], known, parseKritaVersion, {
     preferredPaths: override ? [override] : [],
-    supported: (version) => version.major === 5,
+    supported: (version) => version.major >= 5,
   });
   if (!found?.version) {
-    return missingItem("krita", "krita", doctorTargetTitle("krita"), "Krita 5 is not installed.", "Install Krita 5 with oc_doctor_apply.");
+    return missingItem("krita", "krita", doctorTargetTitle("krita"), "Krita 5.x+ is not installed.", "Install Krita 5.x+ with oc_doctor_apply.");
   }
   const base = { id: "krita", target: "krita" as const, title: doctorTargetTitle("krita"), path: found.path, version: found.version.version };
-  if (found.version.major !== 5) {
-    return { ...base, status: "unsupported", fixable: true, summary: `Krita ${found.version.version} is unsupported; Krita 5.x is required.`, hint: "Install Krita 5 with oc_doctor_apply." };
+  if (found.version.major < 5) {
+    return { ...base, status: "unsupported", fixable: true, summary: `Krita ${found.version.version} is unsupported; Krita 5.x+ is required.`, hint: "Install Krita 5.x+ with oc_doctor_apply." };
   }
   return { ...base, status: "ok", fixable: false, summary: `Krita ${found.version.version} is installed.` };
 }
@@ -231,6 +283,26 @@ export async function probeNode(deps: DoctorDeps): Promise<DoctorItem> {
   };
 }
 
+async function npmGlobalPrefixCandidates(deps: DoctorDeps): Promise<string[]> {
+  try {
+    const result = await deps.exec("npm", ["prefix", "-g"], {
+      timeoutMs: 4_000,
+      env: deps.env,
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    if (!result.ok || result.status !== 0) return [];
+    const prefix = result.stdout.trim().split(/\r?\n/)[0]?.trim();
+    if (!prefix) return [];
+    if (deps.platform === "win32" || /^[A-Za-z]:[\\/]/.test(prefix)) {
+      return [win32.join(prefix, "hyperframes.cmd"), win32.join(prefix, "hyperframes.exe")];
+    }
+    const api = pathApiFor(deps.platform, deps.homeDir, prefix);
+    return [api.join(prefix, "bin", "hyperframes"), api.join(prefix, "hyperframes")];
+  } catch {
+    return [];
+  }
+}
+
 /** Probes the upstream HyperFrames CLI. */
 export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
   const known: string[] = [];
@@ -241,13 +313,16 @@ export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
       ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, "hyperframes.exe")] : []),
     );
   } else {
+    const api = pathApiFor(deps.platform, deps.homeDir);
     known.push(
       "/usr/local/bin/hyperframes",
       "/opt/homebrew/bin/hyperframes",
-      posix.join(deps.homeDir, ".npm-global", "bin", "hyperframes"),
-      posix.join(deps.homeDir, ".local", "bin", "hyperframes"),
+      api.join(api.dirname(process.execPath), "hyperframes"),
+      api.join(deps.homeDir, ".npm-global", "bin", "hyperframes"),
+      api.join(deps.homeDir, ".local", "bin", "hyperframes"),
     );
   }
+  known.push(...(await npmGlobalPrefixCandidates(deps)));
   const found = await probeBinary(deps, ["hyperframes"], known, parseHyperframesVersion);
   if (!found) {
     return missingItem("hyperframes", "hyperframes", doctorTargetTitle("hyperframes"), "HyperFrames CLI is not installed.", "Install HyperFrames with oc_doctor_apply (requires Node.js >= 22.19).");
@@ -268,7 +343,7 @@ export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
 /** Scans OpenCode and agents skill roots for upstream HyperFrames skills. */
 export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorItem> {
   const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
-  const api = deps.platform === "win32" ? win32 : posix;
+  const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
   const roots = [
     api.join(deps.workspaceDir, ".opencode", "skills"),
     api.join(deps.homeDir, ".config", "opencode", "skills"),
@@ -278,7 +353,7 @@ export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorIt
   const seen = new Set<string>();
   const matches: string[] = [];
   for (const root of roots) {
-    const key = deps.platform === "win32" ? root.toLowerCase() : root;
+    const key = deps.platform === "win32" || api === win32 ? root.toLowerCase() : root;
     if (seen.has(key)) continue;
     seen.add(key);
     let exists = false;

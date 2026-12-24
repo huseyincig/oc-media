@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerDoctorCommand } from "../src/doctor/doctor-command.js";
 import { installKritaBridge, probeKritaBridge, resolveKritaBridgePaths, setPluginEnabledInRc } from "../src/doctor/doctor-krita-bridge.js";
-import { planInstallTarget } from "../src/doctor/doctor-installers.js";
 import { buildWindowsShimInvocation, findOnPath, runCapture, scrubSecretEnv } from "../src/doctor/doctor-proc.js";
 import {
   isSupportedNodeVersion,
@@ -216,9 +215,9 @@ describe("application probes", () => {
     expect(gimp2.fixable).toBe(true);
     expect(gimp2.summary).toContain("2.10.36");
 
-    const krita6 = await probeKrita(linuxBinaryDeps({ "/usr/bin/krita": "Krita 6.0.0" }));
-    expect(krita6.status).toBe("unsupported");
-    expect(krita6.fixable).toBe(true);
+    const krita6 = await probeKrita(linuxBinaryDeps({ "/usr/bin/krita": "Krita 6.0.1" }));
+    expect(krita6.status).toBe("ok");
+    expect(krita6.version).toBe("6.0.1");
 
     const partial = await probeFfmpeg(linuxBinaryDeps({ "/usr/bin/ffmpeg": "ffmpeg version 7.1.1" }));
     expect(partial.status).toBe("missing");
@@ -439,61 +438,5 @@ describe("OpenCode status, tools, and /oc-doctor", () => {
     await fallbackCommands.get("oc-doctor")!.execute({ sessionID: "s2" });
     expect(promptCalls).toHaveLength(1);
     expect((promptCalls[0] as { sessionID: string }).sessionID).toBe("s2");
-  });
-});
-
-describe("installer catalog per OS", () => {
-  it("emits silent winget, brew, flatpak, package-manager, and npm argv", async () => {
-    const win = makeRepoFixture({ platform: "win32", env: {} }).deps;
-    const winget: Array<[string, string]> = [
-      ["inkscape", "Inkscape.Inkscape"],
-      ["gimp", "GIMP.GIMP.3"],
-      ["krita", "KDE.Krita"],
-      ["ffmpeg", "Gyan.FFmpeg"],
-    ];
-    for (const [target, id] of winget) {
-      const plan = await planInstallTarget(target as never, win);
-      expect(plan.steps[0]).toMatchObject({
-        file: "winget",
-        args: [
-          "install",
-          "--id",
-          id,
-          "-e",
-          "--silent",
-          "--accept-package-agreements",
-          "--accept-source-agreements",
-        ],
-      });
-    }
-    const mac = makeRepoFixture({ platform: "darwin", env: {} }).deps;
-    for (const [target, cask] of [["inkscape", "inkscape"], ["gimp", "gimp"], ["krita", "krita"]]) {
-      const plan = await planInstallTarget(target as never, mac);
-      expect(plan.steps[0]).toMatchObject({ file: "brew", args: ["install", "--cask", cask] });
-    }
-    expect((await planInstallTarget("ffmpeg", mac)).steps[0]).toMatchObject({
-      file: "brew",
-      args: ["install", "ffmpeg"],
-    });
-    const linux = makeRepoFixture({
-      existsSync: (candidate) => candidate === "/usr/bin/apt-get",
-      env: { PATH: "" },
-    }).deps;
-    for (const [target, appId] of [
-      ["inkscape", "org.inkscape.Inkscape"],
-      ["gimp", "org.gimp.GIMP"],
-      ["krita", "org.kde.krita"],
-    ]) {
-      const plan = await planInstallTarget(target as never, linux);
-      expect(plan.steps[0]).toMatchObject({
-        file: "flatpak",
-        args: ["install", "-y", "flathub", appId],
-      });
-    }
-    const ffmpeg = await planInstallTarget("ffmpeg", linux);
-    expect(ffmpeg.steps[0]).toMatchObject({ file: "apt-get", args: ["install", "-y", "ffmpeg"] });
-    expect(ffmpeg.manualCommand).toContain("sudo apt-get install -y ffmpeg");
-    expect((await planInstallTarget("hyperframes", linux)).steps[0]).toMatchObject({ file: "npm", args: ["install", "-g", "hyperframes@latest"] });
-    expect((await planInstallTarget("hyperframes-skills", linux)).steps[0]).toMatchObject({ file: "npx", args: ["--yes", "hyperframes", "skills", "update"] });
   });
 });

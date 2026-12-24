@@ -83,6 +83,8 @@ export declare class KritaRunnerError extends Error {
 export declare function resolveTaskkillPath(env?: NodeJS.ProcessEnv): string;
 /** Build a scrubbed environment for Krita CLI/GUI child processes. */
 export declare function buildKritaEnv(platform?: NodeJS.Platform, baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+/** Force the offscreen QPA plugin on headless Linux to avoid xcb/SIGABRT probes. */
+export declare function applyHeadlessLinuxQtEnv(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 /** Export a `.kra` or image through Krita's headless CLI and verify a fresh output file. */
 export declare function exportWithKritaCli(binary: KritaBinary | string, inputPath: string, outputPath: string, options?: KritaCliExportOptions): Promise<KritaCliExportResult>;
 /** Launch the detached Krita GUI for a file and resolve once the spawn event fires. */

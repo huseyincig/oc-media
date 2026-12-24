@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +14,7 @@ import type { ToolDefinition } from "../src/types";
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix = "oc-krita-mcp-session-"): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
   tempDirs.push(dir);
   return dir;
 }
@@ -142,6 +142,28 @@ describe("session-store and path hardening", () => {
       .toThrow(/outside workspace root/i);
     expect(() => resolveWorkspacePath(root, "art.kra:stream")).toThrow(/ADS|:/i);
     expect(() => resolveWorkspacePath(root, "ART~1.kra")).toThrow(/short-name/i);
+  });
+  it("rejects chained symlink targets whose .. cancels lexically after expansion", () => {
+    const root = makeTempDir(), outside = makeTempDir("oc-krita-outside-");
+    symlinkSync(outside, path.join(root, "b"), "dir");
+    symlinkSync("b/../escape", path.join(root, "a"));
+    expect(() => resolveWorkspacePath(root, "a/file.kra")).toThrow(WorkspacePathError);
+  });
+  it("accepts canonical-alias absolute target paths and absolute sessionsDir", () => {
+    const realRoot = makeTempDir("oc-krita-real-ws-");
+    const aliasParent = makeTempDir("oc-krita-alias-");
+    const aliasRoot = path.join(aliasParent, "workspace");
+    symlinkSync(realRoot, aliasRoot, process.platform === "win32" ? "junction" : "dir");
+    expect(resolveWorkspacePath(realRoot, path.join(aliasRoot, "designs", "card.kra"))).toEqual({
+      absolutePath: path.join(realRoot, "designs", "card.kra"), relativePath: path.join("designs", "card.kra"),
+    });
+    expect(resolveSafeOutputPath(
+      realRoot, path.join(aliasRoot, ".oc-krita", "sessions"), path.join(aliasRoot, "exports", "card.kra"),
+    )).toEqual({
+      absolutePath: path.join(realRoot, "exports", "card.kra"), relativePath: path.join("exports", "card.kra"),
+    });
+    const store = new SessionStore(realRoot, { sessionsDir: path.join(aliasRoot, ".oc-krita", "sessions") });
+    expect(store.sessionsDir).toBe(path.join(realRoot, ".oc-krita", "sessions"));
   });
   it("cleans atomic temp files on failure, sweeps startup orphans and writes 0o400 immutable files", () => {
     const root = makeTempDir(), targetDir = path.join(root, "targetdir");

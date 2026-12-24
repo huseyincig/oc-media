@@ -92,6 +92,12 @@ export function buildKritaEnv(platform = process.platform, baseEnv = process.env
         env.DBUS_SESSION_BUS_ADDRESS = "disabled:";
     return env;
 }
+/** Force the offscreen QPA plugin on headless Linux to avoid xcb/SIGABRT probes. */
+export function applyHeadlessLinuxQtEnv(platform, env) {
+    if (platform !== "linux" || env.QT_QPA_PLATFORM || env.DISPLAY || env.WAYLAND_DISPLAY)
+        return env;
+    return { ...env, QT_QPA_PLATFORM: "offscreen" };
+}
 function executableOf(binary) {
     const command = typeof binary === "string" ? binary : binary?.executablePath;
     const platform = typeof binary === "string" ? process.platform : (binary?.platform ?? process.platform);
@@ -258,7 +264,7 @@ export async function exportWithKritaCli(binary, inputPath, outputPath, options 
         inputPath, "--export", "--export-filename", outputPath,
         ...(sequence ? ["--export-sequence"] : []),
     ];
-    const env = buildKritaEnv(effectivePlatform, { ...process.env, ...(options.env ?? {}) });
+    const env = applyHeadlessLinuxQtEnv(effectivePlatform, buildKritaEnv(effectivePlatform, { ...process.env, ...(options.env ?? {}) }));
     const invocation = {
         command, args, ...(options.cwd ? { cwd: options.cwd } : {}), env,
         timeoutMs: options.timeoutMs ?? DEFAULT_KRITA_EXPORT_TIMEOUT_MS,

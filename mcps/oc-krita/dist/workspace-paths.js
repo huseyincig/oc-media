@@ -26,6 +26,17 @@ function canonicalizePotential(targetPath) {
         }
     }
 }
+function mapAbsoluteInput(rawRoot, root, normalizedInput) {
+    if (!path.isAbsolute(normalizedInput))
+        return normalizedInput;
+    if (isInside(rawRoot, normalizedInput)) {
+        const relative = path.relative(rawRoot, normalizedInput);
+        return relative ? path.join(root, relative) : root;
+    }
+    if (isInside(root, normalizedInput))
+        return normalizedInput;
+    return canonicalizePotential(normalizedInput);
+}
 function validatePortableSegments(targetPath, rawInput) {
     const normalized = rawInput.replace(/\\/g, "/");
     const withoutDrive = /^[A-Za-z]:\//.test(normalized) ? normalized.slice(2) : normalized;
@@ -38,6 +49,9 @@ function validatePortableSegments(targetPath, rawInput) {
             throw new WorkspacePathError(`Refusing Windows short-name ~<digit> segment: ${targetPath}`);
     }
 }
+function rawSegments(input) {
+    return input.replace(/\\/g, "/").split("/").filter((segment) => segment.length > 0 && segment !== ".");
+}
 function rawRelativeSegments(root, rawInput) {
     const input = rawInput.replace(/\\/g, "/"), normalizedRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
     const fold = (value) => process.platform === "win32" ? value.toLowerCase() : value;
@@ -46,19 +60,87 @@ function rawRelativeSegments(root, rawInput) {
         if (foldedInput === foldedRoot)
             return [];
         if (!foldedInput.startsWith(foldedRoot + "/"))
-            return input.split("/").filter(Boolean);
-        return input.slice(normalizedRoot.length + 1).split("/").filter(Boolean);
+            return rawSegments(input);
+        return rawSegments(input.slice(normalizedRoot.length + 1));
     }
-    return input.split("/").filter(Boolean);
+    return rawSegments(input);
 }
-function assertConfinedResolvedPath(root, rawInput, targetPath) {
+/** Resolve a symlink target component by component so `..` applies after prior symlinks expand. */
+function resolveSymlinkTargetPath(baseDir, linkTarget) {
+    const absolute = path.isAbsolute(linkTarget);
+    const root = absolute ? path.parse(linkTarget).root : "";
+    let current = absolute ? root : baseDir;
+    const queue = rawSegments(absolute ? linkTarget.slice(root.length) : linkTarget);
+    let hops = 0;
+    while (queue.length > 0) {
+        const segment = queue.shift();
+        if (segment === "..") {
+            current = path.dirname(current);
+            continue;
+        }
+        const next = path.join(current, segment);
+        try {
+            current = realpathSync(next);
+            continue;
+        }
+        catch (error) {
+            const code = error.code;
+            if (code !== "ENOENT" && code !== "ENOTDIR")
+                return path.resolve(next);
+        }
+        let info;
+        try {
+            info = lstatSync(next);
+        }
+        catch {
+            info = undefined;
+        }
+        if (!info?.isSymbolicLink()) {
+            current = next;
+            continue;
+        }
+        hops += 1;
+        if (hops > 40)
+            throw new WorkspacePathError(`Refusing symlink chain that is too deep: ${linkTarget}`);
+        let nested = "";
+        try {
+            nested = readlinkSync(next);
+        }
+        catch { /* unreadable link treated as unresolved */ }
+        if (!nested) {
+            current = next;
+            continue;
+        }
+        if (path.isAbsolute(nested)) {
+            const nestedRoot = path.parse(nested).root;
+            current = nestedRoot;
+            queue.unshift(...rawSegments(nested.slice(nestedRoot.length)));
+        }
+        else {
+            queue.unshift(...rawSegments(nested));
+        }
+    }
+    return current;
+}
+function assertConfinedResolvedPath(root, rawInput, absolutePath, targetPath) {
     let realRoot = root;
     try {
         realRoot = realpathSync(root);
     }
     catch { /* workspace may not exist yet */ }
+    const relative = path.relative(root, absolutePath);
+    if (relative === "" || !isInside(root, absolutePath))
+        throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
+    try {
+        if (!isInside(realRoot, realpathSync(absolutePath)))
+            throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
+    }
+    catch (error) {
+        if (error instanceof WorkspacePathError)
+            throw error;
+    }
     let current = realRoot, hops = 0;
-    let queue = rawRelativeSegments(root, rawInput);
+    const queue = rawRelativeSegments(root, rawInput);
     while (queue.length > 0) {
         const segment = queue.shift();
         if (!segment || segment === ".")
@@ -96,37 +178,48 @@ function assertConfinedResolvedPath(root, rawInput, targetPath) {
         catch {
             throw new WorkspacePathError(`Refusing unreadable symlink: ${targetPath}`);
         }
-        const targetAbsolute = path.resolve(current, linkTarget);
-        let targetRelative;
-        if (isInside(realRoot, targetAbsolute))
-            targetRelative = path.relative(realRoot, targetAbsolute);
-        else if (isInside(root, targetAbsolute))
-            targetRelative = path.relative(root, targetAbsolute);
-        else
+        let targetAbsolute;
+        try {
+            targetAbsolute = realpathSync(next);
+        }
+        catch (error) {
+            const code = error.code;
+            if (code !== "ENOENT" && code !== "ENOTDIR")
+                throw new WorkspacePathError(`Refusing unverifiable symlink inside workspace: ${targetPath}`);
+            targetAbsolute = resolveSymlinkTargetPath(current, linkTarget);
+        }
+        if (!isInside(realRoot, targetAbsolute))
             throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
-        queue = [...targetRelative.split(path.sep).filter((part) => part.length > 0), ...queue];
+        const targetRelative = path.relative(realRoot, targetAbsolute);
+        queue.unshift(...rawRelativeSegments(realRoot, targetRelative));
         current = realRoot;
     }
     if (!isInside(realRoot, current))
         throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
 }
+/** Canonicalize a workspace root (resolving e.g. macOS /var -> /private/var), or its nearest real ancestor. */
+export function canonicalizeWorkspaceRoot(workspaceRoot) {
+    return canonicalizePotential(path.resolve(workspaceRoot));
+}
 /** Resolve a user path inside `workspaceRoot`, blocking traversal, ADS names and escaping symlinks. */
 export function resolveWorkspacePath(workspaceRoot, targetPath) {
-    const root = path.resolve(workspaceRoot);
+    const rawRoot = path.resolve(workspaceRoot), root = canonicalizeWorkspaceRoot(rawRoot);
     if (typeof targetPath !== "string" || targetPath.includes("\0")) {
         throw new WorkspacePathError("Target path must be a string without NUL bytes.");
     }
     const normalizedInput = path.sep === "/" ? targetPath.replace(/\\/g, "/") : targetPath;
     validatePortableSegments(targetPath, normalizedInput);
-    const absolutePath = path.resolve(root, normalizedInput), relativePath = path.relative(root, absolutePath);
+    const mappedInput = mapAbsoluteInput(rawRoot, root, normalizedInput);
+    const absolutePath = path.resolve(root, mappedInput), relativePath = path.relative(root, absolutePath);
     if (relativePath === "" || !isInside(root, absolutePath))
         throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-    assertConfinedResolvedPath(root, normalizedInput, targetPath);
+    assertConfinedResolvedPath(root, mappedInput, absolutePath, targetPath);
     return { absolutePath, relativePath: relativePath || path.basename(absolutePath) };
 }
 /** Canonicalize parent+basename, rejecting .git/session paths, escaping symlinks and unapproved overwrites. */
 export function resolveSafeOutputPath(workspaceRoot, sessionsDir, targetPath, options = {}) {
-    const root = path.resolve(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
+    const rawRoot = path.resolve(workspaceRoot), root = canonicalizeWorkspaceRoot(rawRoot);
+    const resolved = resolveWorkspacePath(rawRoot, targetPath);
     const absolute = resolved.absolutePath, base = path.basename(absolute);
     if (!base || base === "." || base === "..")
         throw new WorkspacePathError(`Invalid output path: ${targetPath}`);
@@ -144,7 +237,7 @@ export function resolveSafeOutputPath(workspaceRoot, sessionsDir, targetPath, op
         || (logicalSegments[0] === ".oc-krita" && logicalSegments[1] === "sessions"))
         throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
     const sessionsAbsolute = path.isAbsolute(sessionsDir) ? path.resolve(sessionsDir) : path.resolve(root, sessionsDir);
-    const realSessions = canonicalizePotential(sessionsAbsolute);
+    const realSessions = canonicalizeWorkspaceRoot(sessionsAbsolute);
     if (canonicalTarget === realSessions || isInside(realSessions, canonicalTarget))
         throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
     let existing;

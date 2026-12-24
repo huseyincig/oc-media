@@ -37,7 +37,14 @@ function sanitizeEnvCandidate(raw, platform) {
         return null;
     return isAbsoluteFor(platform, cleaned) ? cleaned : null;
 }
-/** Parse `gimp-console --version` output (GIMP 2.x and 3.x formats). */
+function parseVersionMatch(match, clean) {
+    const major = Number.parseInt(match[1], 10), minor = Number.parseInt(match[2], 10);
+    const patch = match[3] === undefined ? 0 : Number.parseInt(match[3], 10);
+    if (!Number.isFinite(major) || !Number.isFinite(minor) || !Number.isFinite(patch))
+        return null;
+    return { major, minor, patch, raw: clean.trim() };
+}
+/** Parse `gimp-console --version` output (GIMP 2.x/3.x, localized GNU lines and exit-0 first-line fallback). */
 export function parseGimpVersion(output) {
     if (typeof output !== "string")
         return null;
@@ -45,6 +52,7 @@ export function parseGimpVersion(output) {
     const patterns = [
         /GIMP\s+(?:version\s+)?v?(\d+)\.(\d+)(?:\.(\d+))?/i,
         /GNU\s+Image\s+Manipulation\s+Program[^\n]*?v?(\d+)\.(\d+)(?:\.(\d+))?/i,
+        /(?:GNU|GIMP)[^\n]*?\b(\d+)\.(\d+)(?:\.(\d+))?\b/i,
         /(?:^|\n)\s*version\s+v?(\d+)\.(\d+)(?:\.(\d+))?/i,
         /(?:^|\n)\s*v?(\d+)\.(\d+)(?:\.(\d+))?\s*(?:\(|$)/m,
     ];
@@ -52,11 +60,16 @@ export function parseGimpVersion(output) {
         const match = clean.match(pattern);
         if (!match)
             continue;
-        const major = Number.parseInt(match[1], 10), minor = Number.parseInt(match[2], 10);
-        const patch = match[3] === undefined ? 0 : Number.parseInt(match[3], 10);
-        if (!Number.isFinite(major) || !Number.isFinite(minor) || !Number.isFinite(patch))
-            continue;
-        return { major, minor, patch, raw: clean.trim() };
+        const parts = parseVersionMatch(match, clean);
+        if (parts)
+            return parts;
+    }
+    const firstLine = clean.split("\n").map((line) => line.trim()).find((line) => line.length > 0) ?? "";
+    const fallback = firstLine.match(/(?:^|[^\d.])v?(\d+)\.(\d+)(?:\.(\d+))?(?=$|[^\d.])/);
+    if (fallback) {
+        const parts = parseVersionMatch(fallback, clean);
+        if (parts && parts.major >= 1)
+            return parts;
     }
     return null;
 }
@@ -348,9 +361,12 @@ function sanitizeProbeEnv(platform, env) {
             delete copy[key];
             continue;
         }
-        if (platform === "win32" && /^(?:LANG|LC_ALL)$/i.test(key))
+        if (/^(?:LANG|LC_ALL|LANGUAGE)$/i.test(key))
             delete copy[key];
     }
+    copy.LANG = "C";
+    copy.LC_ALL = "C";
+    copy.LANGUAGE = "en";
     if (platform === "linux")
         copy.DBUS_SESSION_BUS_ADDRESS = "disabled:";
     return copy;
@@ -412,7 +428,7 @@ async function probeGimpVersion(commandPath, prefix, probe, options) {
     catch {
         return null;
     }
-    if (exitCodeOf(result) !== 0 || result.error || result.truncated)
+    if (exitCodeOf(result) !== 0 || result.error || result.truncated || result.timedOut)
         return null;
     const raw = `${result.stdout ?? ""}\n${result.stderr ?? ""}`.trim();
     const parts = parseGimpVersion(raw);

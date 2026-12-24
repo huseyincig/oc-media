@@ -1,5 +1,5 @@
 import type { FontFaceRecord, FontFormat, GlyphCheckResult, NamedGlyphSet } from "./types.js";
-export { parseFontBuffer } from "./fonts-cmap-parse.js";
+export { parseFontBuffer, parseFontFileFaces } from "./fonts-cmap-parse.js";
 /** German mandatory set incl. uppercase Eszett `ẞ` (U+1E9E), en dash and NBSP. */
 export declare const GERMAN_REQUIRED_CHARS = "\u00E4\u00F6\u00FC\u00C4\u00D6\u00DC\u00DF\u1E9E\u201E\u201C\u20AC\u2013\u00A0";
 /** Turkish distinct dotted/dotless I set with full uppercase/lowercase coverage. */

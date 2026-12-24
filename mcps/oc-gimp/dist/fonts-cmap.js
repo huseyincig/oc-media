@@ -1,9 +1,10 @@
 /** Cross-platform font discovery plus cmap coverage helpers backed by the pure-TS sfnt parser. */
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { MAX_FONT_BYTES, formatFromExtension, mergeRanges, parseFontFaces } from "./fonts-sfnt.js";
+import { formatFromExtension, mergeRanges } from "./fonts-sfnt.js";
+import { parseFontFileFaces } from "./fonts-sfnt-file.js";
 export { parseFontBuffer } from "./fonts-sfnt.js";
 /** German mandatory set incl. uppercase Eszett `ẞ` (U+1E9E), en dash and NBSP. */
 export const GERMAN_REQUIRED_CHARS = "äöüÄÖÜßẞ„“€–\u00A0";
@@ -99,9 +100,7 @@ export function discoverSystemFonts(extraDirs = [], forceRefresh = false) {
             const info = statSync(filePath);
             if (!info.isFile())
                 throw new Error("Font path is not a regular file");
-            if (info.size > MAX_FONT_BYTES)
-                throw new Error(`Font file exceeds ${MAX_FONT_BYTES} byte limit`);
-            for (const face of parseFontFaces(readFileSync(filePath), filePath))
+            for (const face of parseFontFileFaces(filePath))
                 records.push(face);
         }
         catch (error) {

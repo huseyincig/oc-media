@@ -1,5 +1,6 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,7 +18,7 @@ import {
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix = "oc-krita-test-"): string {
-  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
   tempDirs.push(dir);
   return dir;
 }
@@ -321,6 +322,27 @@ describe("session-store", () => {
     expect(() => store.getSession("missing")).toThrow(/Session not found/);
     expect(() => store.commitWorkingFile("snap-1", session.originalPath)).toThrow(/original\.kra/);
     expect(store.listSessions().map((entry) => entry.id)).toEqual(["snap-1"]);
+  });
+  it("canonicalizes symlinked workspace roots and session output paths consistently", () => {
+    const realRoot = makeTempDir("oc-krita-real-ws-");
+    const aliasParent = makeTempDir("oc-krita-alias-");
+    const aliasRoot = path.join(aliasParent, "workspace");
+    symlinkSync(realRoot, aliasRoot, process.platform === "win32" ? "junction" : "dir");
+    const resolved = resolveWorkspacePath(aliasRoot, "designs/card.kra");
+    expect(resolved.absolutePath).toBe(path.join(realRoot, "designs", "card.kra"));
+    expect(resolved.relativePath).toBe(path.join("designs", "card.kra"));
+    const store = new SessionStore(aliasRoot);
+    expect(store.workspaceRoot).toBe(realRoot);
+    const session = store.createSession({ id: "symlink-1", title: "Symlink", initialBuffer: Buffer.from("KRA") });
+    expect(session.workingPath.startsWith(realRoot + path.sep)).toBe(true);
+    const saved = store.save("symlink-1", "exports/symlink.kra");
+    expect(saved.path).toBe(path.join(realRoot, "exports", "symlink.kra"));
+    expect(saved.relativePath).toBe("exports/symlink.kra");
+    const out = resolveSafeOutputPath(
+      aliasRoot, path.join(aliasRoot, ".oc-krita", "sessions"), "exports/symlink.kra", { overwrite: true },
+    );
+    expect(out.absolutePath).toBe(saved.path);
+    expect(out.relativePath).toBe("exports/symlink.kra");
   });
   it("supports reversible undo/restore with preRestoreSnapshot and safe atomic saves", () => {
     const root = makeTempDir("oc-krita-ws-");

@@ -30,6 +30,22 @@ function canonicalizePotential(targetPath: string): string {
     }
   }
 }
+/**
+ * Resolve a workspace root to its canonical realpath when it exists, falling back
+ * to the canonical existing ancestor or lexical resolved path when it does not.
+ */
+export function canonicalizeWorkspaceRoot(workspaceRoot: string): string {
+  return canonicalizePotential(workspaceRoot);
+}
+function mapAbsoluteInput(rawRoot: string, root: string, normalizedInput: string): string {
+  if (!path.isAbsolute(normalizedInput)) return normalizedInput;
+  if (isInside(rawRoot, normalizedInput)) {
+    const relative = path.relative(rawRoot, normalizedInput);
+    return relative ? path.join(root, relative) : root;
+  }
+  if (isInside(root, normalizedInput)) return normalizedInput;
+  return canonicalizePotential(normalizedInput);
+}
 function rawSegments(relativeInput: string): string[] { return relativeInput.replace(/\\/g, "/").split("/").filter((segment) => segment.length > 0 && segment !== "."); }
 function splitTargetSegments(raw: string): string[] { return raw.replace(/\\/g, "/").split("/").filter((segment) => segment.length > 0 && segment !== "."); }
 
@@ -145,13 +161,14 @@ export function assertPortableOutputSegments(relativePath: string, platform: Nod
 
 /** Resolve a user path inside `workspaceRoot`, blocking traversal, ADS names and escaping symlinks. */
 export function resolveWorkspacePath(workspaceRoot: string, targetPath: string): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot);
+  const rawRoot = path.resolve(workspaceRoot), root = canonicalizeWorkspaceRoot(rawRoot);
   if (typeof targetPath !== "string" || targetPath.includes("\0")) throw new WorkspacePathError("Target path must be a string without NUL bytes.");
   const normalizedInput = path.sep === "/" ? targetPath.replace(/\\/g, "/") : targetPath;
   validatePortableSegments(targetPath, normalizedInput);
-  const absolutePath = path.resolve(root, normalizedInput), relativePath = path.relative(root, absolutePath);
+  const mappedInput = mapAbsoluteInput(rawRoot, root, normalizedInput);
+  const absolutePath = path.resolve(root, mappedInput), relativePath = path.relative(root, absolutePath);
   if (relativePath === "" || !isInside(root, absolutePath)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-  assertConfinedResolvedPath(root, normalizedInput, absolutePath, targetPath);
+  assertConfinedResolvedPath(root, mappedInput, absolutePath, targetPath);
   return { absolutePath, relativePath: relativePath || path.basename(absolutePath) };
 }
 
@@ -159,7 +176,7 @@ export function resolveWorkspacePath(workspaceRoot: string, targetPath: string):
 export function resolveSafeOutputPath(
   workspaceRoot: string, sessionsDir: string, targetPath: string, options: SafeOutputPathOptions = {},
 ): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
+  const rawRoot = path.resolve(workspaceRoot), root = canonicalizeWorkspaceRoot(rawRoot), resolved = resolveWorkspacePath(rawRoot, targetPath);
   const absolute = resolved.absolutePath, base = path.basename(absolute);
   if (!base || base === "." || base === "..") throw new WorkspacePathError(`Invalid output path: ${targetPath}`);
   const realRoot = canonicalizePotential(root), canonicalTarget = path.join(canonicalizePotential(path.dirname(absolute)), base);
@@ -179,8 +196,8 @@ export function resolveSafeOutputPath(
     || (logicalSegments[0] === ".oc-inkscape" && logicalSegments[1] === "sessions")) {
     throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
   }
-  const sessionsAbsolute = path.isAbsolute(sessionsDir) ? path.resolve(sessionsDir) : path.resolve(root, sessionsDir);
-  const realSessions = canonicalizePotential(sessionsAbsolute);
+  const sessionsAbsolute = path.isAbsolute(sessionsDir) ? sessionsDir : path.resolve(root, sessionsDir);
+  const realSessions = canonicalizeWorkspaceRoot(sessionsAbsolute);
   if (canonicalTarget === realSessions || isInside(realSessions, canonicalTarget)) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
   let existing: Stats | undefined;
   try { existing = lstatSync(absolute); } catch (error) {

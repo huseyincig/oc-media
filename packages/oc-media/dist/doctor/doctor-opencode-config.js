@@ -1,13 +1,11 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { OPENCODE_MCP_SERVERS, existingMcpSkillDirs, isUsableMcpEntry, parseJsonc, } from "./doctor-config-patch.js";
+import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function pathApiFor(platform) {
-    return platform === "win32" ? win32 : posix;
 }
 function lstatSafe(candidatePath) {
     try {
@@ -31,7 +29,7 @@ function isWithinRoot(api, root, target) {
     return rel === "" || (rel !== ".." && !rel.startsWith(`..${api.sep}`) && !api.isAbsolute(rel));
 }
 function isProjectConfigPathConfined(deps, candidatePath) {
-    const api = pathApiFor(deps.platform);
+    const api = pathApiFor(deps.platform, deps.workspaceDir, candidatePath);
     const workspacePath = api.resolve(deps.workspaceDir);
     const resolvedCandidate = api.resolve(candidatePath);
     if (!isWithinRoot(api, workspacePath, resolvedCandidate))
@@ -54,13 +52,14 @@ function isProjectConfigPathConfined(deps, candidatePath) {
     return true;
 }
 function globalConfigDir(deps) {
-    const api = pathApiFor(deps.platform);
     const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+    const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
     return xdg ? api.join(xdg, "opencode") : api.join(deps.homeDir, ".config", "opencode");
 }
 /** Lists project/global opencode.json(c) candidates in stable order for the chosen scope. */
 export function opencodeConfigCandidates(deps, scope) {
-    const api = pathApiFor(deps.platform);
+    const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+    const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
     const projectDir = api.join(deps.workspaceDir, ".opencode");
     const globalDir = globalConfigDir(deps);
     const rawProject = [api.join(projectDir, "opencode.json"), api.join(projectDir, "opencode.jsonc")];
@@ -92,7 +91,7 @@ export function selectOpenCodeConfigPath(deps, scope) {
     }
     if (scope === "global")
         return candidates.global[0];
-    const api = pathApiFor(deps.platform);
+    const api = pathApiFor(deps.platform, deps.workspaceDir);
     const fallback = api.join(deps.workspaceDir, ".opencode", "opencode.json");
     if (!isProjectConfigPathConfined(deps, fallback)) {
         const error = new Error(`config-io-error: refusing to use project config path outside workspace: ${fallback}`);
@@ -116,7 +115,7 @@ function hasOcMediaPluginEntry(entries, packageRoot) {
 }
 function skillKey(value, platform) {
     const normalized = value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    return platform === "win32" ? normalized.toLowerCase() : normalized;
+    return platform === "win32" || isWindowsRootedPath(value) ? normalized.toLowerCase() : normalized;
 }
 /** Inspects OpenCode V2 config files for plugin, MCP servers, skills, and legacy V1 keys. */
 export function inspectOpenCodeConfig(deps, scope = "all") {
@@ -129,7 +128,7 @@ export function inspectOpenCodeConfig(deps, scope = "all") {
     const files = [];
     const errors = [];
     if (scope !== "global") {
-        const api = pathApiFor(deps.platform);
+        const api = pathApiFor(deps.platform, deps.workspaceDir);
         for (const rawPath of [
             api.join(deps.workspaceDir, ".opencode", "opencode.json"),
             api.join(deps.workspaceDir, ".opencode", "opencode.jsonc"),

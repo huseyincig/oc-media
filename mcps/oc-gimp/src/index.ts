@@ -51,11 +51,11 @@ export interface OcGimpServer {
 
 /** Create the in-memory MCP server and runtime without touching stdio. */
 export function createOcGimpServer(options: OcGimpServerOptions = {}): OcGimpServer {
-  const workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-  const store = new SessionStore(workspaceRoot, {
+  const store = new SessionStore(path.resolve(options.workspaceRoot ?? process.cwd()), {
     ...(options.sessionsDir ? { sessionsDir: options.sessionsDir } : {}),
     ...(options.now ? { now: options.now } : {}),
   });
+  const workspaceRoot = store.workspaceRoot;
   let cached: GimpBinary | null = options.binary ?? null;
   let pending: Promise<GimpBinary | null> | null = null;
   const executor = typeof options.executor === "function" ? options.executor : options.executor?.executor;

@@ -5,10 +5,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildGimpPythonScript } from "../src/gimp-python-gen";
+import { findPython3 } from "./python-probe";
 
 const fakeGiRoot = fileURLToPath(new URL("./fake_gi", import.meta.url));
-const pythonProbe = spawnSync("python3", ["--version"], { encoding: "utf8" });
-const hasPython = !pythonProbe.error && pythonProbe.status === 0;
+const python3Executable = findPython3();
+const hasPython = python3Executable !== null;
 const tempDirs: string[] = [];
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -38,7 +39,7 @@ function runPythonJob(
   };
   writeFileSync(scriptPath, buildGimpPythonScript(), "utf8");
   writeFileSync(jobFile, JSON.stringify(prepared), "utf8");
-  const result = spawnSync("python3", ["-B", scriptPath], {
+  const result = spawnSync(python3Executable ?? "python3", ["-B", scriptPath], {
     encoding: "utf8",
     timeout: 20000,
     env: {
@@ -66,7 +67,7 @@ function expectOk(run: PythonResult): asserts run is PythonResult & { payload: {
 }
 function skipWithoutPython(ctx: { skip: (note?: string) => void }): boolean {
   if (hasPython) return true;
-  ctx.skip("python3 is not available on this host.");
+  ctx.skip("Python 3 is not available on this host.");
   return false;
 }
 

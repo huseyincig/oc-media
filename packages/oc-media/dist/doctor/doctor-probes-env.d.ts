@@ -1,6 +1,7 @@
 import type { DoctorDeps, DoctorItem, DoctorReport, DoctorScope } from "./doctor-types.js";
 export { inspectOpenCodeConfig, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
+export { probeHyperframes } from "./doctor-probes-apps.js";
 export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
 export interface DoctorMcpEntry {
     name: string;

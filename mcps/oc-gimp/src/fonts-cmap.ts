@@ -1,10 +1,11 @@
 /** Cross-platform font discovery plus cmap coverage helpers backed by the pure-TS sfnt parser. */
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 import type { CmapRange, FontFaceRecord, GlyphCheckResult, NamedGlyphSet } from "./types.js";
-import { MAX_FONT_BYTES, formatFromExtension, mergeRanges, parseFontFaces } from "./fonts-sfnt.js";
+import { formatFromExtension, mergeRanges } from "./fonts-sfnt.js";
+import { parseFontFileFaces } from "./fonts-sfnt-file.js";
 
 export { parseFontBuffer } from "./fonts-sfnt.js";
 
@@ -79,8 +80,7 @@ export function discoverSystemFonts(
     try {
       const info = statSync(filePath);
       if (!info.isFile()) throw new Error("Font path is not a regular file");
-      if (info.size > MAX_FONT_BYTES) throw new Error(`Font file exceeds ${MAX_FONT_BYTES} byte limit`);
-      for (const face of parseFontFaces(readFileSync(filePath), filePath)) records.push(face);
+      for (const face of parseFontFileFaces(filePath)) records.push(face);
     } catch (error) { records.push(errorRecord(filePath, error)); }
   }
   fontDiscoveryCache.set(cacheKey, records.slice());

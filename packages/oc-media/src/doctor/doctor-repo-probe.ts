@@ -1,14 +1,10 @@
-import { posix, win32 } from "node:path";
 import { repoRootOf } from "./doctor-config-patch.js";
+import { pathApiFor } from "./doctor-path.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
 
-function pathApiFor(platform: NodeJS.Platform): typeof posix | typeof win32 {
-  return platform === "win32" ? win32 : posix;
-}
-
 function collectFiles(deps: DoctorDeps, root: string): string[] {
-  const api = pathApiFor(deps.platform);
+  const api = pathApiFor(deps.platform, root);
   const files: string[] = [];
   const walk = (dir: string, depth: number): void => {
     if (depth > 8) return;
@@ -27,7 +23,7 @@ function collectFiles(deps: DoctorDeps, root: string): string[] {
 
 /** Checks whether compiled dist output exists and is at least as new as all src files. */
 export function distNeedsRebuild(deps: DoctorDeps, packageRoot: string = deps.packageRoot): boolean {
-  const api = pathApiFor(deps.platform);
+  const api = pathApiFor(deps.platform, packageRoot);
   const distIndex = api.join(packageRoot, "dist", "index.js");
   const distMtime = deps.mtimeMs(distIndex);
   if (distMtime === undefined) return true;
@@ -41,8 +37,8 @@ export function distNeedsRebuild(deps: DoctorDeps, packageRoot: string = deps.pa
 
 /** Probes git checkout state and dist freshness for the explicit-only repo-update target. */
 export async function probeRepoUpdate(deps: DoctorDeps): Promise<DoctorItem> {
-  const api = pathApiFor(deps.platform);
   const repoRoot = repoRootOf(deps.packageRoot, deps.platform);
+  const api = pathApiFor(deps.platform, repoRoot);
   const base: DoctorItem = {
     id: "repo-update",
     target: "repo-update",

@@ -9,7 +9,9 @@ import { errorMessage, imageResult, isObject, textResult } from "./mcp-stdio.js"
 import { inspectPngFile, PNG_SIGNATURE } from "./png-inspect.js";
 import { transformPngPreview } from "./png-transform.js";
 import { exportWithKritaCli, type KritaCliExportOptions, type KritaCliExportResult } from "./krita-runner.js";
-import { resolveSafeOutputPath, resolveWorkspacePath } from "./session-store.js";
+import {
+  canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, type ResolvedWorkspacePath,
+} from "./session-store.js";
 import {
   argBool, argNumber, argString, bridgeStatus, callBridgeChecked, describeSnapshot, getRuntimeBridge,
   jsonResult, persistBridgeWorkingCopy, reqString, requireKritaBinary, requireRunningBridge, toPosix,
@@ -32,6 +34,11 @@ const IMAGE_EXT_RE = /^\.(?:png|jpe?g|webp|tiff?)$/i;
 let previewSequence = 0;
 
 function ensureDir(dirPath: string): string { mkdirSync(dirPath, { recursive: true }); return dirPath; }
+function safeOutput(runtime: OcKritaRuntime, targetPath: string, overwrite: boolean): ResolvedWorkspacePath {
+  const root = canonicalizeWorkspaceRoot(runtime.workspaceRoot);
+  const sessionsDir = canonicalizeWorkspaceRoot(runtime.store.sessionsDir);
+  return resolveSafeOutputPath(root, sessionsDir, targetPath, { overwrite });
+}
 function normalizeFormat(value: string): string { const lower = value.toLowerCase(); return lower === "jpeg" ? "jpg" : lower === "tif" ? "tiff" : lower; }
 function validateFrameValue(value: number | undefined, key: string): void {
   if (value === undefined) return;
@@ -49,11 +56,11 @@ function resolveSingleOutput(runtime: OcKritaRuntime, rawTarget: string | undefi
   if (!candidate) candidate = path.join(outputDir?.trim() || "exports", filename?.trim() || defaultName);
   else if (/[\\/]$/.test(candidate)) candidate = path.join(candidate, filename?.trim() || defaultName);
   else {
-    try { const resolved = resolveWorkspacePath(runtime.workspaceRoot, candidate); if (statSync(resolved.absolutePath).isDirectory()) candidate = path.join(candidate, filename?.trim() || defaultName); }
+    try { const resolved = resolveWorkspacePath(canonicalizeWorkspaceRoot(runtime.workspaceRoot), candidate); if (statSync(resolved.absolutePath).isDirectory()) candidate = path.join(candidate, filename?.trim() || defaultName); }
     catch { /* resolveSafeOutputPath enforces confinement and reports the error */ }
   }
   if (!path.extname(candidate)) candidate += path.extname(defaultName) || ".png";
-  const safe = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, candidate, { overwrite });
+  const safe = safeOutput(runtime, candidate, overwrite);
   ensureDir(path.dirname(safe.absolutePath));
   return safe;
 }
@@ -66,7 +73,7 @@ function planSequenceOutput(runtime: OcKritaRuntime, args: JsonObject): { direct
   else { dirCandidate = rawTarget; pattern = argString(args, "pattern") ?? argString(args, "fileName") ?? "frame-%04d.png"; }
   if (pattern.includes("/") || pattern.includes("\\") || pattern.includes("\0")) throw new Error(`Invalid frame sequence filename pattern: ${pattern}`);
   const probeName = pattern.replace(/\{[^}]*\}/g, "").replace(/%[0-9]*d/gi, "").replace(/[^A-Za-z0-9._-]/g, "_") || "frame.png";
-  const probe = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, path.join(dirCandidate, probeName), { overwrite: true });
+  const probe = safeOutput(runtime, path.join(dirCandidate, probeName), true);
   const directory = path.dirname(probe.absolutePath);
   ensureDir(directory);
   return { directory, pattern };
@@ -83,7 +90,7 @@ function planLayersOutput(runtime: OcKritaRuntime, args: JsonObject): { director
   }
   if (pattern.includes("/") || pattern.includes("\\") || pattern.includes("\0")) throw new Error(`Invalid layers_png filename pattern: ${pattern}`);
   const probeName = pattern.replace(/\{[^}]*\}/g, "").replace(/[^A-Za-z0-9._-]/g, "_") || "layer.png";
-  const probe = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, path.join(dirCandidate, probeName), { overwrite: true });
+  const probe = safeOutput(runtime, path.join(dirCandidate, probeName), true);
   const directory = path.dirname(probe.absolutePath);
   ensureDir(directory);
   return { directory, pattern };
@@ -143,7 +150,7 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
           return framePayload(docId, animationOp, data, { mode: "bridge", outputDir: plan.directory, pattern: plan.pattern, workingPath: session.workingPath });
         }
         const binary = await requireKritaBinary(runtime), targetPath = materializePattern(plan.directory, plan.pattern);
-        const safeTarget = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, targetPath, { overwrite: true });
+        const safeTarget = safeOutput(runtime, targetPath, true);
         ensureDir(path.dirname(safeTarget.absolutePath));
         const result = await runCliExport(runtime, binary, session.workingPath, safeTarget.absolutePath, { exportSequence: true, format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
         const verified = verifyOutput(safeTarget.absolutePath, "png");
@@ -223,7 +230,7 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
           return jsonResult({ ok: true, docId, action: "doc_render_export", mode: "export", format: "png", profile: "animation_frames_png", outputDir: plan.directory, pattern: plan.pattern, source: "bridge", ...data });
         }
         const binary = await requireKritaBinary(runtime), targetPath = materializePattern(plan.directory, plan.pattern);
-        const safeTarget = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, targetPath, { overwrite: true });
+        const safeTarget = safeOutput(runtime, targetPath, true);
         ensureDir(path.dirname(safeTarget.absolutePath));
         const result = await runCliExport(runtime, binary, session.workingPath, safeTarget.absolutePath, { exportSequence: true, format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
         const verified = verifyOutput(safeTarget.absolutePath, "png"), relativePath = toPosix(safeTarget.relativePath);
@@ -249,9 +256,9 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
         for (const item of rawOutputs) {
           const rawPath = typeof item === "string" ? item : isObject(item) ? (item.outputPath ?? item.path ?? item.filePath) : undefined;
           if (typeof rawPath !== "string" || !rawPath.trim()) continue;
-          const safeOutput = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, rawPath, { overwrite: true });
-          const verified = verifyOutput(safeOutput.absolutePath, "png"), relativePath = toPosix(safeOutput.relativePath);
-          entries.push({ outputPath: safeOutput.absolutePath, path: safeOutput.absolutePath, relativePath, ...verified });
+          const safeOutputPath = safeOutput(runtime, rawPath, true);
+          const verified = verifyOutput(safeOutputPath.absolutePath, "png"), relativePath = toPosix(safeOutputPath.relativePath);
+          entries.push({ outputPath: safeOutputPath.absolutePath, path: safeOutputPath.absolutePath, relativePath, ...verified });
         }
         if (entries.length === 0) throw new Error("Krita bridge layers_png export returned no output files.");
         return jsonResult({

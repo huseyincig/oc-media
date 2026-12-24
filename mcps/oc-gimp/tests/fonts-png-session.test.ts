@@ -1,5 +1,6 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, truncateSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,8 @@ import {
   checkGlyphCoverage, findFontFamily, parseFontBuffer,
 } from "../src/fonts-cmap";
 import { PNG_SIGNATURE, inspectPngBuffer, inspectPngFile } from "../src/png-inspect";
+import { parseFontFileFaces } from "../src/fonts-sfnt-file";
+import { MAX_FONT_BYTES, parseFontBuffer as parseSfntBuffer } from "../src/fonts-sfnt";
 import {
   SessionStore, WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath,
 } from "../src/session-store";
@@ -85,6 +88,18 @@ function buildTtf(chars: string, family = "Test Sans"): Buffer {
   });
   return font;
 }
+function buildTtcFromTtf(ttf: Buffer): Buffer {
+  const padding = 16, out = Buffer.alloc(padding + ttf.length);
+  out.writeUInt32BE(0x74746366, 0); out.writeUInt32BE(0x00010000, 4);
+  out.writeUInt32BE(1, 8); out.writeUInt32BE(padding, 12);
+  ttf.copy(out, padding);
+  const numTables = ttf.readUInt16BE(4);
+  for (let index = 0; index < numTables; index += 1) {
+    const recordOffset = padding + 12 + index * 16;
+    out.writeUInt32BE(ttf.readUInt32BE(12 + index * 16 + 8) + padding, recordOffset + 8);
+  }
+  return out;
+}
 function crc32(data: Buffer): number {
   let crc = 0xffffffff;
   for (const byte of data) {
@@ -157,6 +172,51 @@ describe("fonts-cmap", () => {
     }
     expect(checkGlyphCoverage(full, "ää")).toMatchObject({ total: 1, covered: 1, coverage: 1, complete: true });
     expect(checkGlyphCoverage(full, "ẞ")).toMatchObject({ total: 1, covered: 1, complete: true });
+  });
+  it("reads sfnt header, table directory and name/maxp/cmap slices from a font file", () => {
+    const root = makeTempDir("oc-gimp-font-");
+    const filePath = path.join(root, "TurkishSans-Regular.ttf");
+    const fontBuffer = buildTtf(TURKISH_REQUIRED_CHARS, "Turkish Sans");
+    writeFileSync(filePath, fontBuffer);
+    const faces = parseFontFileFaces(filePath);
+    expect(faces).toHaveLength(1);
+    expect(faces[0]).toMatchObject({
+      path: filePath, fileName: "TurkishSans-Regular.ttf", format: "truetype",
+      family: "Turkish Sans", subfamily: "Regular", glyphCount: 4, faceIndex: 0,
+      sizeBytes: fontBuffer.length,
+    });
+    expect(faces[0]).toEqual(parseFontBuffer(fontBuffer, filePath));
+    expect(checkGlyphCoverage(faces[0], "turkish")).toMatchObject({ complete: true, missing: [] });
+    const truncatedPath = path.join(root, "truncated.ttf"); writeFileSync(truncatedPath, Buffer.from([0, 1]));
+    expect(() => parseFontFileFaces(truncatedPath)).toThrow(/truncated/i);
+  });
+  it("caps single-face files at MAX_FONT_BYTES while allowing large TTC collections and rejecting oversized tables", () => {
+    const root = makeTempDir("oc-gimp-font-limits-");
+    const ttcPath = path.join(root, "Collection.ttc");
+    const ttcBuffer = buildTtcFromTtf(buildTtf(TURKISH_REQUIRED_CHARS, "Collection Sans"));
+    writeFileSync(ttcPath, ttcBuffer);
+    expect(parseFontFileFaces(ttcPath)[0]).toMatchObject({
+      format: "ttc", family: "Collection Sans", faceIndex: 0, sizeBytes: ttcBuffer.length,
+    });
+    truncateSync(ttcPath, MAX_FONT_BYTES + 4096);
+    expect(parseFontFileFaces(ttcPath)[0]).toMatchObject({ format: "ttc", family: "Collection Sans", sizeBytes: MAX_FONT_BYTES + 4096 });
+
+    const largeTtfPath = path.join(root, "large.ttf");
+    writeFileSync(largeTtfPath, buildTtf("ab", "Large Sans"));
+    truncateSync(largeTtfPath, MAX_FONT_BYTES + 1);
+    expect(() => parseFontFileFaces(largeTtfPath)).toThrow(/exceeds.*byte limit/i);
+
+    const oversizedPath = path.join(root, "oversizedName.ttf");
+    const oversized = Buffer.alloc(28);
+    oversized.writeUInt32BE(0x00010000, 0); oversized.writeUInt16BE(1, 4);
+    oversized.write("name", 12, 4, "ascii"); oversized.writeUInt32BE(28, 20);
+    oversized.writeUInt32BE(4 * 1024 * 1024 + 1, 24);
+    writeFileSync(oversizedPath, oversized);
+    truncateSync(oversizedPath, 28 + 4 * 1024 * 1024 + 1);
+    expect(() => parseFontFileFaces(oversizedPath)).toThrow(/name.*exceeds.*scan limit/i);
+    const oversizedBuffer = Buffer.alloc(28 + 4 * 1024 * 1024 + 1);
+    oversized.copy(oversizedBuffer);
+    expect(() => parseSfntBuffer(oversizedBuffer, oversizedPath)).toThrow(/name.*exceeds.*scan limit/i);
   });
   it("rejects truncated, unsupported, out-of-bounds and invalid-face font buffers", () => {
     expect(() => parseFontBuffer(Buffer.from([0, 1, 0]), "/fonts/bad.ttf")).toThrow(/truncated/i);
@@ -231,8 +291,9 @@ describe("png-inspect", () => {
 describe("session-store", () => {
   it("resolves workspace paths and blocks traversal, escapes and internal storage writes", () => {
     const root = makeTempDir("oc-gimp-ws-");
+    const canonicalRoot = realpathSync(root);
     const resolved = resolveWorkspacePath(root, "designs/final logo.xcf");
-    expect(resolved.absolutePath).toBe(path.join(root, "designs", "final logo.xcf"));
+    expect(resolved.absolutePath).toBe(path.join(canonicalRoot, "designs", "final logo.xcf"));
     expect(resolved.relativePath).toBe(path.join("designs", "final logo.xcf"));
     expect(() => resolveWorkspacePath(root, "../outside.xcf")).toThrow(WorkspacePathError);
     expect(() => resolveWorkspacePath(root, path.join(root, "..", "outside.xcf"))).toThrow(WorkspacePathError);
@@ -246,13 +307,14 @@ describe("session-store", () => {
   });
   it("creates binary .xcf sessions with immutable original and reversible snapshots", () => {
     const root = makeTempDir("oc-gimp-ws-");
+    const canonicalRoot = realpathSync(root);
     const store = new SessionStore(root, { now: () => new Date("2026-01-02T03:04:05.000Z") });
     const original = Buffer.from([0x67, 0x69, 0x6d, 0x70, 0x00, 0x78, 0x63, 0x66, 0xff, 0x10]);
     const session = store.createSession({ id: "snap-1", title: "Binary XCF", initialBuffer: original });
     expect(session).toMatchObject({
-      id: "snap-1", title: "Binary XCF", workspaceRoot: root, snapshotCount: 0, savedPath: null,
-      originalPath: path.join(root, ".oc-gimp", "sessions", "snap-1", "original.xcf"),
-      workingPath: path.join(root, ".oc-gimp", "sessions", "snap-1", "working.xcf"),
+      id: "snap-1", title: "Binary XCF", workspaceRoot: canonicalRoot, snapshotCount: 0, savedPath: null,
+      originalPath: path.join(canonicalRoot, ".oc-gimp", "sessions", "snap-1", "original.xcf"),
+      workingPath: path.join(canonicalRoot, ".oc-gimp", "sessions", "snap-1", "working.xcf"),
       createdAt: "2026-01-02T03:04:05.000Z",
     });
     expect(store.readOriginalCopy("snap-1")).toEqual(original);
@@ -322,12 +384,13 @@ describe("session-store", () => {
   });
   it("saves atomically inside the workspace with POSIX relativePath and blocks escapes", () => {
     const root = makeTempDir("oc-gimp-ws-");
+    const canonicalRoot = realpathSync(root);
     const store = new SessionStore(root);
     const content = Buffer.from([0x78, 0x63, 0x66, 0x00, 0x01, 0xff]);
     store.createSession({ id: "save-1", title: "Save", initialBuffer: content });
     const saved = store.save("save-1", "exports/final.xcf");
     expect(saved.relativePath).toBe("exports/final.xcf");
-    expect(saved.path).toBe(path.join(root, "exports", "final.xcf"));
+    expect(saved.path).toBe(path.join(canonicalRoot, "exports", "final.xcf"));
     expect(saved.sizeBytes).toBe(content.length);
     expect(readFileSync(saved.path)).toEqual(content);
     expect(saved.session.savedPath).toBe("exports/final.xcf");

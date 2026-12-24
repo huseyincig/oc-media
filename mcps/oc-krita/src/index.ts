@@ -55,11 +55,11 @@ export interface OcKritaServer {
 
 /** Create the in-memory MCP server and runtime without touching stdio. */
 export function createOcKritaServer(options: OcKritaServerOptions = {}): OcKritaServer {
-  const workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-  const store = new SessionStore(workspaceRoot, {
+  const store = new SessionStore(options.workspaceRoot ?? process.cwd(), {
     ...(options.sessionsDir ? { sessionsDir: options.sessionsDir } : {}),
     ...(options.now ? { now: options.now } : {}),
   });
+  const workspaceRoot = store.workspaceRoot;
   let cached: KritaBinary | null = options.binary ?? null;
   let pending: Promise<KritaBinary | null> | null = null;
   const executor = typeof options.executor === "function" ? options.executor : options.executor?.executor;

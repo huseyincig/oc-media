@@ -4,6 +4,7 @@ import json
 import math
 import os
 import secrets
+import socketserver
 import sys
 import threading
 import time
@@ -11,10 +12,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 try:
     from PyQt5.QtCore import QCoreApplication, QObject, Qt, pyqtSignal
-except Exception:
+except ImportError:
     try:
         from PyQt6.QtCore import QCoreApplication, QObject, Qt, pyqtSignal
-    except Exception:
+    except ImportError:
         QCoreApplication = None
 
         class _FallbackSignal:
@@ -238,6 +239,13 @@ class MainThreadDispatcher(QObject):
 class _BridgeHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def server_bind(self):
+        # HTTPServer.server_bind() calls socket.getfqdn(), blocking 20+ seconds on macOS.
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
 
 
 class BridgeServer:

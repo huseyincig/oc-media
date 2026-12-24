@@ -1,5 +1,5 @@
 /** Workspace path confinement, traversal validation and canonical output resolution. */
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync, type Stats } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -21,6 +21,15 @@ function canonicalizePotential(targetPath: string): string {
     }
   }
 }
+function mapAbsoluteInput(rawRoot: string, root: string, normalizedInput: string): string {
+  if (!path.isAbsolute(normalizedInput)) return normalizedInput;
+  if (isInside(rawRoot, normalizedInput)) {
+    const relative = path.relative(rawRoot, normalizedInput);
+    return relative ? path.join(root, relative) : root;
+  }
+  if (isInside(root, normalizedInput)) return normalizedInput;
+  return canonicalizePotential(normalizedInput);
+}
 function validatePortableSegments(targetPath: string, rawInput: string): void {
   const normalized = rawInput.replace(/\\/g, "/");
   const withoutDrive = /^[A-Za-z]:\//.test(normalized) ? normalized.slice(2) : normalized;
@@ -30,22 +39,65 @@ function validatePortableSegments(targetPath: string, rawInput: string): void {
     if (/~\d/.test(segment)) throw new WorkspacePathError(`Refusing Windows short-name ~<digit> segment: ${targetPath}`);
   }
 }
+function rawSegments(input: string): string[] {
+  return input.replace(/\\/g, "/").split("/").filter((segment) => segment.length > 0 && segment !== ".");
+}
 function rawRelativeSegments(root: string, rawInput: string): string[] {
   const input = rawInput.replace(/\\/g, "/"), normalizedRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
   const fold = (value: string): string => process.platform === "win32" ? value.toLowerCase() : value;
   if (path.isAbsolute(input) || /^[A-Za-z]:\//.test(input)) {
     const foldedInput = fold(input), foldedRoot = fold(normalizedRoot);
     if (foldedInput === foldedRoot) return [];
-    if (!foldedInput.startsWith(foldedRoot + "/")) return input.split("/").filter(Boolean);
-    return input.slice(normalizedRoot.length + 1).split("/").filter(Boolean);
+    if (!foldedInput.startsWith(foldedRoot + "/")) return rawSegments(input);
+    return rawSegments(input.slice(normalizedRoot.length + 1));
   }
-  return input.split("/").filter(Boolean);
+  return rawSegments(input);
 }
-function assertConfinedResolvedPath(root: string, rawInput: string, targetPath: string): void {
+/** Resolve a symlink target component by component so `..` applies after prior symlinks expand. */
+function resolveSymlinkTargetPath(baseDir: string, linkTarget: string): string {
+  const absolute = path.isAbsolute(linkTarget);
+  const root = absolute ? path.parse(linkTarget).root : "";
+  let current = absolute ? root : baseDir;
+  const queue = rawSegments(absolute ? linkTarget.slice(root.length) : linkTarget);
+  let hops = 0;
+  while (queue.length > 0) {
+    const segment = queue.shift() as string;
+    if (segment === "..") { current = path.dirname(current); continue; }
+    const next = path.join(current, segment);
+    try { current = realpathSync(next); continue; } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") return path.resolve(next);
+    }
+    let info: Stats | undefined;
+    try { info = lstatSync(next); } catch { info = undefined; }
+    if (!info?.isSymbolicLink()) { current = next; continue; }
+    hops += 1;
+    if (hops > 40) throw new WorkspacePathError(`Refusing symlink chain that is too deep: ${linkTarget}`);
+    let nested = "";
+    try { nested = readlinkSync(next); } catch { /* unreadable link treated as unresolved */ }
+    if (!nested) { current = next; continue; }
+    if (path.isAbsolute(nested)) {
+      const nestedRoot = path.parse(nested).root;
+      current = nestedRoot;
+      queue.unshift(...rawSegments(nested.slice(nestedRoot.length)));
+    } else {
+      queue.unshift(...rawSegments(nested));
+    }
+  }
+  return current;
+}
+function assertConfinedResolvedPath(root: string, rawInput: string, absolutePath: string, targetPath: string): void {
   let realRoot = root;
   try { realRoot = realpathSync(root); } catch { /* workspace may not exist yet */ }
+  const relative = path.relative(root, absolutePath);
+  if (relative === "" || !isInside(root, absolutePath)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
+  try {
+    if (!isInside(realRoot, realpathSync(absolutePath))) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
+  } catch (error) {
+    if (error instanceof WorkspacePathError) throw error;
+  }
   let current = realRoot, hops = 0;
-  let queue = rawRelativeSegments(root, rawInput);
+  const queue = rawRelativeSegments(root, rawInput);
   while (queue.length > 0) {
     const segment = queue.shift() as string;
     if (!segment || segment === ".") continue;
@@ -55,7 +107,7 @@ function assertConfinedResolvedPath(root: string, rawInput: string, targetPath: 
       continue;
     }
     const next = path.join(current, segment);
-    let info;
+    let info: Stats | undefined;
     try { info = lstatSync(next); } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ENOENT" || code === "ENOTDIR") { current = next; continue; }
@@ -66,34 +118,43 @@ function assertConfinedResolvedPath(root: string, rawInput: string, targetPath: 
     if (hops > 40) throw new WorkspacePathError(`Refusing symlink chain that is too deep: ${targetPath}`);
     let linkTarget: string;
     try { linkTarget = readlinkSync(next); } catch { throw new WorkspacePathError(`Refusing unreadable symlink: ${targetPath}`); }
-    const targetAbsolute = path.resolve(current, linkTarget);
-    let targetRelative: string;
-    if (isInside(realRoot, targetAbsolute)) targetRelative = path.relative(realRoot, targetAbsolute);
-    else if (isInside(root, targetAbsolute)) targetRelative = path.relative(root, targetAbsolute);
-    else throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
-    queue = [...targetRelative.split(path.sep).filter((part) => part.length > 0), ...queue];
+    let targetAbsolute: string;
+    try { targetAbsolute = realpathSync(next); } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw new WorkspacePathError(`Refusing unverifiable symlink inside workspace: ${targetPath}`);
+      targetAbsolute = resolveSymlinkTargetPath(current, linkTarget);
+    }
+    if (!isInside(realRoot, targetAbsolute)) throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
+    const targetRelative = path.relative(realRoot, targetAbsolute);
+    queue.unshift(...rawRelativeSegments(realRoot, targetRelative));
     current = realRoot;
   }
   if (!isInside(realRoot, current)) throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
 }
+/** Canonicalize a workspace root (resolving e.g. macOS /var -> /private/var), or its nearest real ancestor. */
+export function canonicalizeWorkspaceRoot(workspaceRoot: string): string {
+  return canonicalizePotential(path.resolve(workspaceRoot));
+}
 /** Resolve a user path inside `workspaceRoot`, blocking traversal, ADS names and escaping symlinks. */
 export function resolveWorkspacePath(workspaceRoot: string, targetPath: string): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot);
+  const rawRoot = path.resolve(workspaceRoot), root = canonicalizeWorkspaceRoot(rawRoot);
   if (typeof targetPath !== "string" || targetPath.includes("\0")) {
     throw new WorkspacePathError("Target path must be a string without NUL bytes.");
   }
   const normalizedInput = path.sep === "/" ? targetPath.replace(/\\/g, "/") : targetPath;
   validatePortableSegments(targetPath, normalizedInput);
-  const absolutePath = path.resolve(root, normalizedInput), relativePath = path.relative(root, absolutePath);
+  const mappedInput = mapAbsoluteInput(rawRoot, root, normalizedInput);
+  const absolutePath = path.resolve(root, mappedInput), relativePath = path.relative(root, absolutePath);
   if (relativePath === "" || !isInside(root, absolutePath)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-  assertConfinedResolvedPath(root, normalizedInput, targetPath);
+  assertConfinedResolvedPath(root, mappedInput, absolutePath, targetPath);
   return { absolutePath, relativePath: relativePath || path.basename(absolutePath) };
 }
 /** Canonicalize parent+basename, rejecting .git/session paths, escaping symlinks and unapproved overwrites. */
 export function resolveSafeOutputPath(
   workspaceRoot: string, sessionsDir: string, targetPath: string, options: SafeOutputPathOptions = {},
 ): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
+  const rawRoot = path.resolve(workspaceRoot), root = canonicalizeWorkspaceRoot(rawRoot);
+  const resolved = resolveWorkspacePath(rawRoot, targetPath);
   const absolute = resolved.absolutePath, base = path.basename(absolute);
   if (!base || base === "." || base === "..") throw new WorkspacePathError(`Invalid output path: ${targetPath}`);
   const realRoot = canonicalizePotential(root), canonicalTarget = path.join(canonicalizePotential(path.dirname(absolute)), base);
@@ -107,7 +168,7 @@ export function resolveSafeOutputPath(
   if ((lowerSegments[0] === ".oc-krita" && lowerSegments[1] === "sessions")
     || (logicalSegments[0] === ".oc-krita" && logicalSegments[1] === "sessions")) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
   const sessionsAbsolute = path.isAbsolute(sessionsDir) ? path.resolve(sessionsDir) : path.resolve(root, sessionsDir);
-  const realSessions = canonicalizePotential(sessionsAbsolute);
+  const realSessions = canonicalizeWorkspaceRoot(sessionsAbsolute);
   if (canonicalTarget === realSessions || isInside(realSessions, canonicalTarget)) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
   let existing;
   try { existing = lstatSync(absolute); } catch (error) {

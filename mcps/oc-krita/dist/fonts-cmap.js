@@ -1,10 +1,10 @@
 /** Cross-platform font discovery plus pure-TS sfnt/ttcf `name`/`cmap` coverage helpers. */
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { formatFromExtension, MAX_FONT_BYTES, parseFontBuffer, parseFontFaces } from "./fonts-cmap-parse.js";
-export { parseFontBuffer } from "./fonts-cmap-parse.js";
+import { formatFromExtension, MAX_FONT_BYTES, parseFontBuffer, parseFontFileFaces } from "./fonts-cmap-parse.js";
+export { parseFontBuffer, parseFontFileFaces } from "./fonts-cmap-parse.js";
 /** German mandatory set incl. uppercase Eszett `ẞ` (U+1E9E), en dash and NBSP. */
 export const GERMAN_REQUIRED_CHARS = "äöüÄÖÜßẞ„“€–\u00A0";
 /** Turkish distinct dotted/dotless I set with full uppercase/lowercase coverage. */
@@ -121,7 +121,7 @@ export function discoverSystemFonts(extraDirs = [], forceRefresh = false) {
                 throw new Error("Font path is not a regular file");
             if (info.size > MAX_FONT_BYTES)
                 throw new Error(`Font file exceeds ${MAX_FONT_BYTES} byte limit`);
-            for (const face of parseFontFaces(readFileSync(filePath), filePath))
+            for (const face of parseFontFileFaces(filePath))
                 records.push(face);
         }
         catch (error) {

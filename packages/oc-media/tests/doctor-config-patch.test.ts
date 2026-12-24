@@ -309,10 +309,8 @@ describe("atomic config writes", () => {
     expect(parsed.plugins[0]).toContain("oc-media");
     for (const server of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
       expect(parsed.mcp.servers[server]?.type).toBe("local");
-      expect(parsed.mcp.servers[server]?.command).toEqual([
-        "node",
-        join(root, "mcps", server, "dist", "index.js").replace(/\\/g, "/"),
-      ]);
+      const expectedCommand = join(root, "mcps", server, "dist", "index.js").replace(/\\/g, "/");
+      expect(parsed.mcp.servers[server]?.command).toEqual(["node", expectedCommand]);
       expect(parsed.mcp.servers[server]?.command[1]).not.toContain("\\");
       expect(parsed.skills).toContain(join(root, "mcps", server, "skills").replace(/\\/g, "/"));
     }

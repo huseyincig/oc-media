@@ -4,6 +4,11 @@ import { TextDecoder } from "node:util";
 import type { CmapRange, FontFaceRecord, FontFormat } from "./types.js";
 
 export const MAX_FONT_BYTES = 32 * 1024 * 1024;
+export const MAX_TABLE_SLICE_BYTES: Record<string, number> = {
+  name: 4 * 1024 * 1024,
+  cmap: 16 * 1024 * 1024,
+  maxp: 64,
+};
 const MAX_TTC_FACES = 64;
 const MAX_CMAP_RANGES = 65536;
 const TTC_MAGIC = 0x74746366;
@@ -198,21 +203,39 @@ function parseCmapTable(view: DataView, record: TableRecord, glyphCount: number)
   return mergeRanges(ranges);
 }
 
-interface FaceData {
+export interface FaceData {
   family: string; subfamily: string; fullName: string; postScriptName: string;
   glyphCount: number; ranges: CmapRange[];
 }
-function readFace(view: DataView, directory: SfntDirectory): FaceData {
-  const nameRecord = directory.tables.get("name");
-  const names = nameRecord ? parseNameTable(view, nameRecord) : new Map<string, string>();
-  const glyphCount = parseMaxpGlyphCount(view, directory.tables.get("maxp"));
-  const cmapRecord = directory.tables.get("cmap");
-  const ranges = cmapRecord ? parseCmapTable(view, cmapRecord, glyphCount) : [];
+/** Parse `name`, `maxp` and `cmap` table slices that are already located in memory. */
+export function parseFaceTables(tables: ReadonlyMap<string, Uint8Array>): FaceData {
+  const entry = (tag: string): { view: DataView; record: TableRecord } | null => {
+    const data = tables.get(tag);
+    if (!data) return null;
+    return { view: asDataView(data), record: { tag, offset: 0, length: data.byteLength } };
+  };
+  const nameEntry = entry("name");
+  const names = nameEntry ? parseNameTable(nameEntry.view, nameEntry.record) : new Map<string, string>();
+  const maxpEntry = entry("maxp");
+  const glyphCount = maxpEntry ? parseMaxpGlyphCount(maxpEntry.view, maxpEntry.record) : 0;
+  const cmapEntry = entry("cmap");
+  const ranges = cmapEntry ? parseCmapTable(cmapEntry.view, cmapEntry.record, glyphCount) : [];
   return {
     family: names.get("family") ?? "", subfamily: names.get("subfamily") ?? "",
     fullName: names.get("fullName") ?? "", postScriptName: names.get("postScriptName") ?? "",
     glyphCount, ranges,
   };
+}
+function readFace(view: DataView, directory: SfntDirectory): FaceData {
+  const tables = new Map<string, Uint8Array>();
+  for (const tag of ["name", "maxp", "cmap"]) {
+    const record = directory.tables.get(tag);
+    if (!record) continue;
+    const limit = MAX_TABLE_SLICE_BYTES[tag];
+    if (record.length > limit) throw new Error(`Malformed font table "${tag}": exceeds ${limit} byte scan limit`);
+    tables.set(tag, new Uint8Array(view.buffer, view.byteOffset + record.offset, record.length));
+  }
+  return parseFaceTables(tables);
 }
 
 export function formatFromExtension(filePath: string): FontFormat {

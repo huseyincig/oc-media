@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it } from "vitest";
+import { findPython3 } from "./python-probe";
 import {
   DEFAULT_PROTOCOL_VERSION, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, McpServer, PARSE_ERROR,
   imageResult, textResult, toolError,
@@ -161,6 +162,35 @@ describe("gimp-discovery", () => {
     });
     expect(legacy).toMatchObject({ version: "2.10.38", supported: false, pythonFuAvailable: false, source: "env" });
   });
+  it("parses localized GNU version lines and rejects empty or crash garbage", async () => {
+    expect(parseGimpVersion("GNU Görüntü İşleme Programı sürüm 3.2.8")).toMatchObject({ major: 3, minor: 2, patch: 8 });
+    expect(parseGimpVersion("GNU-Bildbearbeitungsprogramm Version 3.2.8")).toMatchObject({ major: 3, minor: 2, patch: 8 });
+    expect(parseGimpVersion("Görüntü İşleme Programı sürüm 3.2.8")).toMatchObject({ major: 3, minor: 2, patch: 8 });
+    expect(parseGimpVersion("")).toBeNull();
+    expect(parseGimpVersion("no version here")).toBeNull();
+    expect(parseGimpVersion("Segmentation fault (core dumped)")).toBeNull();
+    const cli = "C:\\Program Files\\GIMP 3\\bin\\gimp-console-3.2.exe";
+    const gui = "C:\\Program Files\\GIMP 3\\bin\\gimp-3.2.exe";
+    const lower = (value: string) => value.toLowerCase();
+    const baseOptions = {
+      platform: "win32" as const, skipRegistry: true,
+      env: { GIMP_BIN: cli, PATH: "", ProgramFiles: "C:\\Program Files" },
+      existsSync: (candidate: string) => [cli, gui].some((entry) => lower(entry) === lower(candidate)),
+    };
+    const detected = await detectGimp({
+      ...baseOptions,
+      probe: (_command, _args, options) => {
+        expect(options.env.LANG).toBe("C"); expect(options.env.LC_ALL).toBe("C"); expect(options.env.LANGUAGE).toBe("en");
+        return { status: 0, stdout: "GNU Görüntü İşleme Programı sürüm 3.2.8\n", stderr: "" };
+      },
+    });
+    expect(detected).toMatchObject({ version: "3.2.8", supported: true, source: "env" });
+    const crashed = await detectGimp({
+      ...baseOptions,
+      probe: () => ({ status: 1, stdout: "", stderr: "GNU Görüntü İşleme Programı sürüm 3.2.8\nSegmentation fault\n" }),
+    });
+    expect(crashed).toBeNull();
+  });
   it("pairs Windows CLI and GUI executables with versioned and plain fallbacks", () => {
     const dir = "C:\\Program Files\\GIMP 3\\bin";
     const cli30 = `${dir}\\gimp-console-3.0.exe`, gui30 = `${dir}\\gimp-3.0.exe`, guiPlain = `${dir}\\gimp.exe`;
@@ -191,6 +221,7 @@ describe("gimp-discovery", () => {
     });
     expect(calls).toHaveLength(1); expect(calls[0].args).toEqual(["--version"]);
     expect(calls[0].env.GITHUB_TOKEN).toBeUndefined(); expect(calls[0].env.MY_API_KEY).toBeUndefined();
+    expect(calls[0].env.LANG).toBe("C"); expect(calls[0].env.LC_ALL).toBe("C"); expect(calls[0].env.LANGUAGE).toBe("en");
     expect(calls[0].env.DBUS_SESSION_BUS_ADDRESS).toBe("disabled:");
 
     const winCli = "C:\\Program Files\\GIMP 3\\bin\\gimp-console-3.0.exe";
@@ -203,7 +234,7 @@ describe("gimp-discovery", () => {
       existsSync: (candidate) => [winCli, winGui].some((entry) => lower(entry) === lower(candidate)),
       probe: (_command, args, options) => {
         winCalls.push(args);
-        expect(options.env.LANG).toBeUndefined(); expect(options.env.LC_ALL).toBeUndefined();
+        expect(options.env.LANG).toBe("C"); expect(options.env.LC_ALL).toBe("C"); expect(options.env.LANGUAGE).toBe("en");
         expect(options.env.ACCESS_TOKEN).toBeUndefined(); expect(options.env.SECRET_KEY).toBeUndefined();
         return { status: 0, stdout: "GIMP 3.0.4\n", stderr: "" };
       },
@@ -247,12 +278,12 @@ describe("gimp-python-gen", () => {
     expect(script).not.toMatch(/\beval\s*\(/);
     expect(script).not.toMatch(/\bexec\s*\(/);
     expect(script).not.toMatch(/subprocess|os\.system|\bexecfile\s*\(/);
-    const probe = spawnSync("python3", ["--version"], { encoding: "utf8" });
-    if (probe.error || probe.status !== 0) { ctx.skip("python3 is not available on this host."); return; }
+    const python = findPython3();
+    if (!python) { ctx.skip("Python 3 is not available on this host."); return; }
     const root = makeTempDir();
     const scriptPath = path.join(root, "oc_gimp_job.py");
     writeFileSync(scriptPath, script, "utf8");
-    const compiled = spawnSync("python3", ["-m", "py_compile", scriptPath], { encoding: "utf8" });
+    const compiled = spawnSync(python, ["-m", "py_compile", scriptPath], { encoding: "utf8" });
     expect(compiled.status, compiled.stderr).toBe(0);
   });
 });

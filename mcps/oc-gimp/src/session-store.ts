@@ -7,10 +7,10 @@ import {
 import path from "node:path";
 import process from "node:process";
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
-import { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError } from "./session-paths.js";
+import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError } from "./session-paths.js";
 
 export type { RestoreResult, SaveResult } from "./types.js";
-export { WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
+export { WorkspacePathError, canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
 export type { ResolvedWorkspacePath, SafeOutputPathOptions } from "./session-paths.js";
 export interface SessionStoreOptions { sessionsDir?: string; now?: () => Date; }
 export interface CreateSessionOptions { title?: string; id?: string; initialBuffer?: Buffer | Uint8Array; sourcePath?: string; }
@@ -72,8 +72,10 @@ export class SessionStore {
       throw new Error("SessionStore requires a non-empty workspace root.");
     }
     mkdirSync(path.resolve(workspaceRoot), { recursive: true });
-    this.workspaceRoot = path.resolve(workspaceRoot);
-    this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-gimp/sessions").absolutePath;
+    this.workspaceRoot = canonicalizeWorkspaceRoot(workspaceRoot);
+    this.sessionsDir = canonicalizeWorkspaceRoot(
+      resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-gimp/sessions").absolutePath,
+    );
     this.now = options.now ?? (() => new Date());
     sweepStaleTempFiles(this.sessionsDir);
   }

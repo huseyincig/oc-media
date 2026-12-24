@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,13 +7,13 @@ import { deflateSync } from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   GERMAN_REQUIRED_CHARS, LATIN_EXT_REQUIRED_CHARS, NAMED_GLYPH_SETS, TURKISH_REQUIRED_CHARS,
-  checkGlyphCoverage, findFontFamily, parseFontBuffer,
+  checkGlyphCoverage, findFontFamily, parseFontBuffer, parseFontFile,
 } from "../src/fonts-cmap";
 import {
   PNG_SIGNATURE, PREVIEW_GUIDES_GROUP_ID, buildPreviewOverlaySvg, inspectPngBuffer,
 } from "../src/png-inspect";
 import {
-  SessionStore, WorkspacePathError, resolveWorkspacePath,
+  SessionStore, WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath,
 } from "../src/session-store";
 
 function utf16be(text: string): Buffer {
@@ -124,6 +124,18 @@ function buildTtf(chars: string, family = "Test Sans"): Buffer {
   return font;
 }
 
+function buildTtc(chars: string, family: string): Buffer {
+  const face = buildTtf(chars, family), faceOffset = 16, collection = Buffer.alloc(faceOffset + face.length);
+  collection.write("ttcf", 0, 4, "ascii");
+  collection.writeUInt32BE(0x00010000, 4); collection.writeUInt32BE(1, 8); collection.writeUInt32BE(faceOffset, 12);
+  face.copy(collection, faceOffset);
+  const tableCount = face.readUInt16BE(4);
+  for (let index = 0; index < tableCount; index += 1) {
+    const record = faceOffset + 12 + index * 16;
+    collection.writeUInt32BE(collection.readUInt32BE(record + 8) + faceOffset, record + 8);
+  }
+  return collection;
+}
 function crc32(data: Buffer): number {
   let crc = 0xffffffff;
   for (const byte of data) {
@@ -222,6 +234,23 @@ describe("fonts-cmap", () => {
     unsupported.writeUInt16BE(1, 4);
     expect(() => parseFontBuffer(unsupported, "/fonts/bad.ttf")).toThrow(/Unsupported sfnt scalar type/);
   });
+
+  it("parses sparse font files and TTC collections from capped table slices", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "oc-inkscape-font-"));
+    try {
+      const ttfPath = path.join(dir, "Sparse.ttf"), ttcPath = path.join(dir, "Collection.ttc");
+      const ttf = buildTtf(LATIN_EXT_REQUIRED_CHARS, "Sparse Sans"), ttc = buildTtc(GERMAN_REQUIRED_CHARS, "Collection Sans");
+      writeFileSync(ttfPath, ttf); writeFileSync(ttcPath, ttc);
+      const parsedTtf = parseFontFile(ttfPath);
+      expect(parsedTtf).toMatchObject({ family: "Sparse Sans", glyphCount: 4, sizeBytes: ttf.length, format: "truetype" });
+      expect(parsedTtf.ranges).toEqual(parseFontBuffer(ttf, ttfPath).ranges);
+      const parsedTtc = parseFontFile(ttcPath);
+      expect(parsedTtc).toMatchObject({ family: "Collection Sans", format: "collection", sizeBytes: ttc.length });
+      expect(parsedTtc.faces).toHaveLength(1);
+      expect(parsedTtc.faces[0].ranges).toEqual(parseFontBuffer(ttc, ttcPath).faces[0].ranges);
+      expect(checkGlyphCoverage(parsedTtf, "latin_ext").complete).toBe(true);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
 });
 
 describe("png-inspect", () => {
@@ -296,9 +325,9 @@ describe("session-store", () => {
   });
 
   it("resolves paths inside the workspace and blocks traversal", () => {
-    const root = makeWorkspace();
+    const root = makeWorkspace(), canonicalRoot = realpathSync(root);
     const resolved = resolveWorkspacePath(root, "designs/final logo.svg");
-    expect(resolved.absolutePath).toBe(path.join(root, "designs", "final logo.svg"));
+    expect(resolved.absolutePath).toBe(path.join(canonicalRoot, "designs", "final logo.svg"));
     expect(resolved.relativePath).toBe(path.join("designs", "final logo.svg"));
     expect(() => resolveWorkspacePath(root, "../outside.svg")).toThrow(WorkspacePathError);
     expect(() => resolveWorkspacePath(root, path.join(root, "..", "outside.svg"))).toThrow(WorkspacePathError);
@@ -308,14 +337,14 @@ describe("session-store", () => {
   });
 
   it("creates sessions with an immutable original.svg and persisted metadata", () => {
-    const root = makeWorkspace();
+    const root = makeWorkspace(), canonicalRoot = realpathSync(root);
     const store = new SessionStore(root, { now: () => new Date("2026-01-02T03:04:05.000Z") });
     const original = "<svg xmlns=\"http://www.w3.org/2000/svg\"><rect id=\"a\"/></svg>";
     const session = store.createSession({ id: "demo-1", title: "Demo", svg: original });
     expect(session).toMatchObject({
-      id: "demo-1", title: "Demo", workspaceRoot: root, snapshotCount: 0,
-      originalPath: path.join(root, ".oc-inkscape", "sessions", "demo-1", "original.svg"),
-      workingPath: path.join(root, ".oc-inkscape", "sessions", "demo-1", "working.svg"),
+      id: "demo-1", title: "Demo", workspaceRoot: canonicalRoot, snapshotCount: 0,
+      originalPath: path.join(canonicalRoot, ".oc-inkscape", "sessions", "demo-1", "original.svg"),
+      workingPath: path.join(canonicalRoot, ".oc-inkscape", "sessions", "demo-1", "working.svg"),
       createdAt: "2026-01-02T03:04:05.000Z",
     });
     expect(readFileSync(session.originalPath, "utf8")).toBe(original);
@@ -379,12 +408,12 @@ describe("session-store", () => {
   });
 
   it("saves atomically inside the workspace and blocks escapes", () => {
-    const root = makeWorkspace();
+    const root = makeWorkspace(), canonicalRoot = realpathSync(root);
     const store = new SessionStore(root);
     store.createSession({ id: "save-1", svg: "<svg>save v1</svg>" });
     const saved = store.save("save-1", "exports/final.svg");
     expect(saved.relativePath).toBe("exports/final.svg");
-    expect(saved.path).toBe(path.join(root, "exports", "final.svg"));
+    expect(saved.path).toBe(path.join(canonicalRoot, "exports", "final.svg"));
     expect(saved.sizeBytes).toBe(Buffer.byteLength("<svg>save v1</svg>", "utf8"));
     expect(readFileSync(saved.path, "utf8")).toBe("<svg>save v1</svg>");
     expect(readdirSync(path.join(root, "exports"))).toEqual(["final.svg"]);
@@ -400,5 +429,39 @@ describe("session-store", () => {
     expect(() => store.save("save-1", ".git/config")).toThrow(/\.git/i);
     mkdirSync(path.join(root, "folder"), { recursive: true });
     expect(() => store.save("save-1", "folder")).toThrow(/directory/);
+  });
+
+  it("canonicalizes symlinked workspace roots for sessions, saves, and exports", () => {
+    const base = makeWorkspace(), realRoot = path.join(base, "real-workspace"), linkedRoot = path.join(base, "linked-workspace");
+    mkdirSync(realRoot, { recursive: true });
+    let supported = true;
+    try { symlinkSync(realRoot, linkedRoot, process.platform === "win32" ? "junction" : "dir"); } catch { supported = false; }
+    if (!supported) return;
+    const canonicalRoot = realpathSync(realRoot);
+    const resolved = resolveWorkspacePath(linkedRoot, "nested/story.svg");
+    expect(resolved).toMatchObject({
+      absolutePath: path.join(canonicalRoot, "nested", "story.svg"), relativePath: path.join("nested", "story.svg"),
+    });
+    const absolute = resolveWorkspacePath(linkedRoot, path.join(linkedRoot, "nested", "story.svg"));
+    expect(absolute).toMatchObject({
+      absolutePath: path.join(canonicalRoot, "nested", "story.svg"), relativePath: path.join("nested", "story.svg"),
+    });
+    const directOutput = resolveSafeOutputPath(
+      linkedRoot, path.join(linkedRoot, ".oc-inkscape", "sessions"), "exports/direct.png",
+    );
+    expect(directOutput).toEqual({
+      absolutePath: path.join(canonicalRoot, "exports", "direct.png"), relativePath: path.join("exports", "direct.png"),
+    });
+    const store = new SessionStore(linkedRoot);
+    expect(store.workspaceRoot).toBe(canonicalRoot);
+    expect(store.sessionsDir).toBe(path.join(canonicalRoot, ".oc-inkscape", "sessions"));
+    const session = store.createSession({ id: "symlink-1", svg: "<svg>linked</svg>" });
+    expect(session.workspaceRoot).toBe(canonicalRoot);
+    const saved = store.save("symlink-1", "exports/story.svg");
+    expect(saved).toMatchObject({
+      relativePath: "exports/story.svg", path: path.join(canonicalRoot, "exports", "story.svg"),
+    });
+    expect(store.getSession("symlink-1").savedPath).toBe("exports/story.svg");
+    expect(readFileSync(path.join(canonicalRoot, "exports", "story.svg"), "utf8")).toBe("<svg>linked</svg>");
   });
 });

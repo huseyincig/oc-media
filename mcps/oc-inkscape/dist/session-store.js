@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
+import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 export { assertPortableOutputSegments, normalizeSegment, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 function validateSessionId(sessionId) {
     if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sessionId))
@@ -61,6 +61,7 @@ function sweepStaleTempFiles(rootDir) {
         }
     }
 }
+function toPosixRelative(relativePath) { return relativePath.split(path.sep).join("/"); }
 function slugify(value) {
     const slug = value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
     return slug || "session";
@@ -74,9 +75,11 @@ export class SessionStore {
     constructor(workspaceRoot, options = {}) {
         if (typeof workspaceRoot !== "string" || workspaceRoot.trim().length === 0)
             throw new Error("SessionStore requires a non-empty workspace root.");
-        mkdirSync(path.resolve(workspaceRoot), { recursive: true });
-        this.workspaceRoot = path.resolve(workspaceRoot);
-        this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-inkscape/sessions").absolutePath;
+        const requestedRoot = path.resolve(workspaceRoot);
+        mkdirSync(requestedRoot, { recursive: true });
+        this.workspaceRoot = canonicalizeWorkspaceRoot(requestedRoot);
+        const sessionsPath = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-inkscape/sessions").absolutePath;
+        this.sessionsDir = canonicalizeWorkspaceRoot(sessionsPath);
         this.now = options.now ?? (() => new Date());
         if (existsSync(this.sessionsDir))
             sweepStaleTempFiles(this.sessionsDir);
@@ -105,7 +108,7 @@ export class SessionStore {
             try {
                 const resolved = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, parsed.savedPath, { allowExisting: true });
                 if (resolved.absolutePath.toLowerCase().endsWith(".svg"))
-                    savedPath = parsed.savedPath;
+                    savedPath = toPosixRelative(resolved.relativePath);
             }
             catch {
                 savedPath = null;
@@ -289,7 +292,7 @@ export class SessionStore {
         const { absolutePath, relativePath } = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, chosenTarget, { overwrite: true });
         const content = readFileSync(session.workingPath, "utf8");
         atomicWriteFileSync(absolutePath, content);
-        const normalizedRelativePath = relativePath.split(path.sep).join("/");
+        const normalizedRelativePath = toPosixRelative(relativePath);
         session.savedPath = normalizedRelativePath;
         session.updatedAt = this.now().toISOString();
         this.persistSession(session);

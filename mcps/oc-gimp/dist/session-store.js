@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError } from "./session-paths.js";
-export { WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
+import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError } from "./session-paths.js";
+export { WorkspacePathError, canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function validateSessionId(sessionId) {
     if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId))
@@ -87,8 +87,8 @@ export class SessionStore {
             throw new Error("SessionStore requires a non-empty workspace root.");
         }
         mkdirSync(path.resolve(workspaceRoot), { recursive: true });
-        this.workspaceRoot = path.resolve(workspaceRoot);
-        this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-gimp/sessions").absolutePath;
+        this.workspaceRoot = canonicalizeWorkspaceRoot(workspaceRoot);
+        this.sessionsDir = canonicalizeWorkspaceRoot(resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-gimp/sessions").absolutePath);
         this.now = options.now ?? (() => new Date());
         sweepStaleTempFiles(this.sessionsDir);
     }

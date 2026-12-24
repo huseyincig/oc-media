@@ -23,6 +23,7 @@ import {
   type KritaCommandExecutor, type KritaCommandInvocation,
 } from "../src/krita-runner";
 import type { KritaBinary, KritaBridgeDiscovery, ToolDefinition } from "../src/types";
+import { findPython3 } from "./python-probe";
 
 const tempDirs: string[] = [];
 function makeTempDir(prefix = "oc-krita-core-"): string {
@@ -167,6 +168,18 @@ describe("krita-discovery", () => {
     expect(calls[0].env.GITHUB_TOKEN).toBeUndefined();
     expect(calls[0].env.MY_API_KEY).toBeUndefined();
     expect(calls[0].env.DBUS_SESSION_BUS_ADDRESS).toBe("disabled:");
+    expect(calls[0].env.QT_QPA_PLATFORM).toBe("offscreen");
+    const probeEnvs: NodeJS.ProcessEnv[] = [];
+    const probeWithEnv = (env: NodeJS.ProcessEnv, result: { status: number; stdout: string; stderr: string }) => detectKrita({
+      platform: "linux", env: { KRITA_BIN: "/opt/krita/bin/krita", ...env },
+      existsSync: (candidate) => candidate === "/opt/krita/bin/krita",
+      probe: (_command, _args, options) => { probeEnvs.push(options.env); return result; },
+    });
+    expect(await probeWithEnv({ DISPLAY: ":99" }, { status: 0, stdout: "krita 5.2.9\n", stderr: "" })).toMatchObject({ version: "5.2.9" });
+    expect(probeEnvs[0].QT_QPA_PLATFORM).toBeUndefined();
+    expect(await probeWithEnv({ QT_QPA_PLATFORM: "xcb" }, { status: 0, stdout: "krita 5.2.9\n", stderr: "" })).toMatchObject({ version: "5.2.9" });
+    expect(probeEnvs[1].QT_QPA_PLATFORM).toBe("xcb");
+    expect(await probeWithEnv({}, { status: 1, stdout: "", stderr: "krita 5.2.9\nFrom 6.5.0, xcb-cursor0 is needed" })).toBeNull();
     const legacy = await detectKrita({
       platform: "linux", env: { KRITA_BIN: "/opt/krita4/krita" },
       existsSync: (candidate) => candidate === "/opt/krita4/krita",
@@ -339,6 +352,21 @@ describe("krita-runner", () => {
     expect(seqResult.args).not.toContain("--export-pdf");
     expect(calls[calls.length - 1].env.DBUS_SESSION_BUS_ADDRESS).toBe("disabled:");
 
+    const headlessCalls: KritaCommandInvocation[] = [];
+    const captureEnv: KritaCommandExecutor = (invocation) => {
+      headlessCalls.push(invocation);
+      writeFileSync(invocation.args[invocation.args.indexOf("--export-filename") + 1], "ok");
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    await exportWithKritaCli(linuxBinary, inputPath, path.join(root, "case-headless-i.png"), {
+      env: { DISPLAY: "", WAYLAND_DISPLAY: "", QT_QPA_PLATFORM: "" }, executor: captureEnv,
+    });
+    expect(headlessCalls[0].env.QT_QPA_PLATFORM).toBe("offscreen");
+    await exportWithKritaCli(linuxBinary, inputPath, path.join(root, "case-display-j.png"), {
+      env: { DISPLAY: ":99", WAYLAND_DISPLAY: "", QT_QPA_PLATFORM: "" }, executor: captureEnv,
+    });
+    expect(headlessCalls[1].env.QT_QPA_PLATFORM).toBeFalsy();
+
     const pdfPath = path.join(root, "case-document-c.pdf");
     const pdfResult = await exportWithKritaCli(linuxBinary, inputPath, pdfPath, { executor: writer, exportPdf: true });
     expect(pdfResult).toMatchObject({ outputPath: pdfPath, format: "pdf", sequence: false, pdf: true });
@@ -403,12 +431,12 @@ describe("krita-runner", () => {
   });
   it("compiles the bundled PyKrita plugin without writing __pycache__ into the repo", (ctx) => {
     const pluginDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pykrita/oc_krita_bridge");
-    const files = ["__init__.py", "bridge_server.py", "ops.py"].map((name) => path.join(pluginDir, name));
-    const probe = spawnSync("python3", ["--version"], { encoding: "utf8" });
-    if (probe.error || probe.status !== 0) { ctx.skip("python3 is not available on this host."); return; }
+    const files = ["__init__.py", "bridge_server.py", "ops.py", "ops_extra.py", "ops_errors.py", "ops_svg.py"].map((name) => path.join(pluginDir, name));
+    const python = findPython3();
+    if (!python) { ctx.skip("Python 3 is not available on this host."); return; }
     const cacheDir = path.join(makeTempDir(), "pycache");
     mkdirSync(cacheDir, { recursive: true });
-    const compiled = spawnSync("python3", ["-B", "-m", "py_compile", ...files], {
+    const compiled = spawnSync(python, ["-B", "-m", "py_compile", ...files], {
       encoding: "utf8",
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPYCACHEPREFIX: cacheDir },
     });

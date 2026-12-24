@@ -1,29 +1,27 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync as fsExistsSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync, } from "node:fs";
-import { basename, dirname, join, posix, win32 } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { appendJsonArrayItems, deleteJsonProperty, findJsonProperty, insertJsonProperty, parseJsonc, scanJsonObject, setJsonPropertyValue, skipJsonTrivia, } from "./doctor-jsonc.js";
+import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
 export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita"];
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function pathApiFor(platform) {
-    return platform === "win32" ? win32 : posix;
-}
 /** Resolves the workspace repo root from the installed package root. */
 export function repoRootOf(packageRoot, platform = process.platform) {
-    return pathApiFor(platform).resolve(packageRoot, "..", "..");
+    return pathApiFor(platform, packageRoot).resolve(packageRoot, "..", "..");
 }
 /** Returns the forward-slash normalized default MCP entry script for a server. */
 export function defaultMcpCommand(packageRoot, server, platform = process.platform) {
-    return pathApiFor(platform)
+    return pathApiFor(platform, packageRoot)
         .resolve(repoRootOf(packageRoot, platform), "mcps", server, "dist", "index.js")
         .replace(/\\/g, "/");
 }
 /** Lists bundled MCP skill directories that exist on disk, normalized to forward slashes. */
 export function existingMcpSkillDirs(packageRoot, existsSync = fsExistsSync, platform = process.platform) {
-    const api = pathApiFor(platform);
+    const api = pathApiFor(platform, packageRoot);
     const dirs = [];
     for (const server of OPENCODE_MCP_SERVERS) {
         const dir = api.resolve(repoRootOf(packageRoot, platform), "mcps", server, "skills").replace(/\\/g, "/");
@@ -38,14 +36,19 @@ export function existingMcpSkillDirs(packageRoot, existsSync = fsExistsSync, pla
     return dirs;
 }
 function fileUrlFor(packageRoot, platform) {
-    if (platform === process.platform)
+    if (platform === process.platform) {
         return pathToFileURL(packageRoot).href.replace(/\\/g, "/");
+    }
     const normalized = packageRoot.replace(/\\/g, "/");
+    if (normalized.startsWith("//")) {
+        const [server = "", ...rest] = normalized.slice(2).split("/");
+        return `file://${[server, ...rest].map(encodeURIComponent).join("/")}`;
+    }
     const parts = normalized.split("/").map((part, i) => (/^[A-Za-z]:$/.test(part) || i === 0 ? part : encodeURIComponent(part)));
     return `file://${normalized.startsWith("/") ? "" : "/"}${parts.join("/")}`;
 }
 function defaultPluginEntry(packageRoot, platform, existsSync) {
-    const api = pathApiFor(platform);
+    const api = pathApiFor(platform, packageRoot);
     try {
         if (existsSync(api.join(repoRootOf(packageRoot, platform), "mcps"))) {
             return fileUrlFor(packageRoot, platform);
@@ -68,7 +71,7 @@ function hasOcMediaPlugin(entries, packageRoot) {
 }
 function skillKey(value, platform) {
     const normalized = value.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    return platform === "win32" ? normalized.toLowerCase() : normalized;
+    return platform === "win32" || isWindowsRootedPath(value) ? normalized.toLowerCase() : normalized;
 }
 function defaultServerEntry(server, packageRoot, platform) {
     return { type: "local", command: ["node", defaultMcpCommand(packageRoot, server, platform)] };

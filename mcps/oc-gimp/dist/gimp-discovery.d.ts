@@ -33,7 +33,7 @@ export interface DetectGimpOptions {
     timeoutMs?: number;
     log?: (message: string) => void;
 }
-/** Parse `gimp-console --version` output (GIMP 2.x and 3.x formats). */
+/** Parse `gimp-console --version` output (GIMP 2.x/3.x, localized GNU lines and exit-0 first-line fallback). */
 export declare function parseGimpVersion(output: string): GimpVersionParts | null;
 export declare function pairCliAndGuiExecutable(candidatePath: string, platform?: NodeJS.Platform, fileExists?: (candidatePath: string) => boolean): GimpExecutablePair | null;
 export declare function detectGimp(options?: DetectGimpOptions): Promise<GimpBinary | null>;

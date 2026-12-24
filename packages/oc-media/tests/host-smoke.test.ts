@@ -60,22 +60,28 @@ function parseSemver(
 }
 
 function collectWindowsRuneCliCandidates(): BinaryCandidate[] {
-  const appData = process.env.APPDATA?.trim();
-  if (!appData) return [];
   const results: Array<{ version: string; path: string }> = [];
-  for (const channelDir of ["rune-opencode.stable", "rune-opencode.dev", "rune-opencode"]) {
-    const cliRoot = join(appData, channelDir, "cli");
-    if (!existsSync(cliRoot)) continue;
-    let entries: string[];
-    try {
-      entries = readdirSync(cliRoot);
-    } catch {
-      continue;
+  const appData = process.env.APPDATA?.trim();
+  if (appData) {
+    for (const channelDir of ["rune-opencode.stable", "rune-opencode.dev", "rune-opencode"]) {
+      const cliRoot = join(appData, channelDir, "cli");
+      if (!existsSync(cliRoot)) continue;
+      let entries: string[];
+      try {
+        entries = readdirSync(cliRoot);
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const exe = join(cliRoot, entry, "opencode-cli.exe");
+        if (existsSync(exe)) results.push({ version: entry, path: exe });
+      }
     }
-    for (const entry of entries) {
-      const exe = join(cliRoot, entry, "opencode-cli.exe");
-      if (existsSync(exe)) results.push({ version: entry, path: exe });
-    }
+  }
+  const localAppData = process.env.LOCALAPPDATA?.trim();
+  if (localAppData) {
+    const localCli = join(localAppData, "Programs", "ai.opencode.desktop", "opencode-cli.exe");
+    if (existsSync(localCli)) results.push({ version: "0", path: localCli });
   }
   results.sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
   return results.map((item) => ({ command: item.path, shell: false }));

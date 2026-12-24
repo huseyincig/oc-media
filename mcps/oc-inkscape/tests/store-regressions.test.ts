@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -36,7 +36,7 @@ describe("session-store security and compatibility regressions", () => {
     expect(() => resolveWorkspacePath(root, "dir/link2/secret.svg")).toThrow(WorkspacePathError);
     expect(() => resolveWorkspacePath(root, "dir/dangling")).toThrow(WorkspacePathError);
     expect(() => resolveWorkspacePath(root, "dir/dangling/file.svg")).toThrow(WorkspacePathError);
-    expect(resolveWorkspacePath(root, "alias/ok.svg").absolutePath).toBe(path.join(root, "alias", "ok.svg"));
+    expect(resolveWorkspacePath(root, "alias/ok.svg").absolutePath).toBe(path.join(realpathSync(root), "alias", "ok.svg"));
   });
 
   it("rejects Windows ADS, 8.3 short names, trailing dots/spaces and normalized .git on output paths", () => {
@@ -67,6 +67,16 @@ describe("session-store security and compatibility regressions", () => {
       expect(statSync(session.originalPath).mode & 0o777).toBe(0o400);
       expect(statSync(snapshot.path).mode & 0o777).toBe(0o400);
     }
+  });
+
+  it("normalizes loaded savedPath to posix-relative form", () => {
+    const root = makeTempDir(), store = new SessionStore(root);
+    store.createSession({ id: "norm-1", svg: "<svg>v1</svg>" });
+    const metaPath = path.join(root, ".oc-inkscape", "sessions", "norm-1", "session.json");
+    const meta = JSON.parse(readFileSync(metaPath, "utf8"));
+    meta.savedPath = path.join("exports", "nested", "final.svg").split(path.sep).join("\\");
+    writeFileSync(metaPath, JSON.stringify(meta));
+    expect(store.getSession("norm-1").savedPath).toBe("exports/nested/final.svg");
   });
 
   it("does not mutate the active session from getSession or listSessions", () => {

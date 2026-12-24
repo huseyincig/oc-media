@@ -27,16 +27,20 @@ function setupApplyWorld(): {
   writeFileSync(bridge.kritaRcPath, "[python]\nenable_oc_krita_bridge=true\n");
   mkdirSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core"), { recursive: true });
   writeFileSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core", "SKILL.md"), "# HyperFrames\n");
-  for (const name of ["inkscape", "gimp", "krita", "node", "hyperframes", "apt-get"]) {
+  for (const name of ["inkscape", "gimp", "krita", "node", "hyperframes", "apt-get", "sudo"]) {
     writeFileSync(join(fx.binDir, name), "#!/bin/sh\n", { mode: 0o755 });
   }
+  const aptGet = join(fx.binDir, "apt-get");
+  const sudo = join(fx.binDir, "sudo");
   const calls: Array<{ file: string; args: string[]; cwd?: string }> = [];
   const reloads = { mcp: 0, skill: 0 };
   const exec = async (file: string, args: string[], options?: { cwd?: string }): Promise<DoctorExecResult> => {
     calls.push({ file, args: [...args], ...(options?.cwd ? { cwd: options.cwd } : {}) });
-    if (file === "apt-get" && args[0] === "install") {
-      writeFileSync(join(fx.binDir, "ffmpeg"), "#!/bin/sh\n", { mode: 0o755 });
-      writeFileSync(join(fx.binDir, "ffprobe"), "#!/bin/sh\n", { mode: 0o755 });
+    if (file === sudo && args.includes(aptGet)) {
+      if (args.includes("install")) {
+        writeFileSync(join(fx.binDir, "ffmpeg"), "#!/bin/sh\n", { mode: 0o755 });
+        writeFileSync(join(fx.binDir, "ffprobe"), "#!/bin/sh\n", { mode: 0o755 });
+      }
       return execResult(file, args, { stdout: "installed" });
     }
     if (args[0] === "--version") {
@@ -95,13 +99,25 @@ describe("oc_doctor_apply orchestration", () => {
     expect(result.after.items.find((item) => item.target === "opencode-config")?.status).toBe("ok");
     const configPath = join(fx.workspaceDir, ".opencode", "opencode.json");
     expect(fsExistsSync(configPath)).toBe(true);
-    expect(calls.some((call) => call.file === "apt-get" && call.args.join(" ") === "install -y ffmpeg")).toBe(true);
+    const fallbackApt = join(fx.binDir, "apt-get");
+    const fallbackSudo = join(fx.binDir, "sudo");
+    expect(
+      calls.some(
+        (call) =>
+          call.file === fallbackSudo &&
+          call.args.join(" ") === `-n ${fallbackApt} install -y ffmpeg`,
+      ),
+    ).toBe(true);
 
-    const installCalls = calls.filter((call) => call.file === "apt-get").length;
+    const installCalls = calls.filter(
+      (call) => call.file === fallbackSudo && call.args.includes(fallbackApt),
+    ).length;
     const again = await applyDoctor(deps, { confirm: true, targets: ["ffmpeg"] });
     expect(again.actions[0]?.status).toBe("already_ok");
     expect(again.ok).toBe(true);
-    expect(calls.filter((call) => call.file === "apt-get").length).toBe(installCalls);
+    expect(
+      calls.filter((call) => call.file === fallbackSudo && call.args.includes(fallbackApt)).length,
+    ).toBe(installCalls);
   });
 
   it("passes AbortSignal through and skips work when already aborted", async () => {
@@ -153,7 +169,7 @@ describe("oc_doctor_apply orchestration", () => {
     const pull = calls.filter((call) => call.file === "git" && call.args[0] !== "status");
     expect(pull.map((call) => `${call.file} ${call.args.join(" ")}`)).toEqual(["git pull --ff-only"]);
     const npmCommands = calls
-      .filter((call) => call.file === "npm")
+      .filter((call) => call.file === "npm" && call.args[0] !== "prefix")
       .map((call) => `${call.args.join(" ")} @ ${call.cwd}`);
     expect(npmCommands).toEqual([`install @ ${fx.root}`, `run build @ ${fx.root}`]);
   });

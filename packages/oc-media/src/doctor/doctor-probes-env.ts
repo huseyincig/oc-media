@@ -1,6 +1,6 @@
-import { posix, win32 } from "node:path";
 import { isEffortMode } from "../config.js";
 import { OPENCODE_MCP_SERVERS } from "./doctor-config-patch.js";
+import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { probeApps } from "./doctor-probes-apps.js";
 import { probeKritaBridge } from "./doctor-krita-bridge.js";
@@ -17,13 +17,11 @@ import type {
 
 export { inspectOpenCodeConfig, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
+export { probeHyperframes } from "./doctor-probes-apps.js";
 export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function pathApiFor(platform: NodeJS.Platform): typeof posix | typeof win32 {
-  return platform === "win32" ? win32 : posix;
 }
 
 export interface DoctorMcpEntry {
@@ -156,8 +154,8 @@ const BUILT_IN_ROLE_IDS = new Set([
 
 /** Validates `oc-media.json` files and surfaces loader-compatible warnings. */
 export function probeOcMediaConfig(deps: DoctorDeps): DoctorItem {
-  const api = pathApiFor(deps.platform);
   const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+  const api = pathApiFor(deps.platform, deps.homeDir, deps.workspaceDir, xdg);
   const globalDir = xdg ? api.join(xdg, "opencode") : api.join(deps.homeDir, ".config", "opencode");
   const candidates = [
     api.join(globalDir, "oc-media.json"),

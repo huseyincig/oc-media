@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { findFontFamily, parseFontBuffer } from "../src/fonts-cmap";
+import { findFontFamily, parseFontBuffer, parseFontFileFaces } from "../src/fonts-cmap";
 import { findInstalledFont } from "../src/tools-runtime";
 import type { FontFaceRecord } from "../src/types";
 
@@ -63,5 +66,42 @@ describe("font hardening", () => {
     expect(findFontFamily(fonts, 'Missing Face, "Brand Sans", sans-serif')?.family).toBe("Brand Sans");
     expect(findInstalledFont(fonts, "Missing, Arial, Brand Sans")?.family).toBe("Arial");
     expect(findInstalledFont(fonts, "Missing Face, Brand Sans Regular")?.fullName).toBe("Brand Sans Regular");
+  });
+  it("parses font files through targeted header/table slice reads", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "oc-krita-font-"));
+    try {
+      const buffer = makeFormat12Font(2, [[0x100, 0x10ffff, 1], [0x200, 0x200, 1], [0x300, 0x300, 1]]);
+      const file = path.join(dir, "bounded.ttf");
+      writeFileSync(file, buffer);
+      const fromFile = parseFontFileFaces(file);
+      expect(fromFile).toEqual([parseFontBuffer(buffer, file)]);
+      expect(fromFile[0].sizeBytes).toBe(buffer.length);
+      const padded = path.join(dir, "padded.ttf");
+      writeFileSync(padded, Buffer.concat([buffer, Buffer.alloc(1024 * 1024)]));
+      expect(parseFontFileFaces(padded)[0]).toMatchObject({ ranges: [{ start: 0x100, end: 0x100 }, { start: 0x200, end: 0x200 }] });
+      const truncated = path.join(dir, "truncated.ttf");
+      writeFileSync(truncated, Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00]));
+      expect(() => parseFontFileFaces(truncated)).toThrow(/truncated|Malformed/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("fails closed when SFNT name or cmap tables exceed their slice caps", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "oc-krita-font-cap-"));
+    try {
+      const cases: Array<[string, number]> = [["name", 4 * 1024 * 1024 + 1], ["cmap", 16 * 1024 * 1024 + 1]];
+      for (const [tag, length] of cases) {
+        const body = Buffer.alloc(length);
+        body.writeUInt16BE(0, 0); body.writeUInt16BE(0, 2);
+        if (tag === "name") body.writeUInt16BE(6, 4);
+        const buffer = tableDirectory([{ tag, body }]);
+        expect(() => parseFontBuffer(buffer, `/fonts/${tag}-oversize.ttf`)).toThrow(/exceeds the \d+-byte limit/);
+        const file = path.join(dir, `${tag}-oversize.ttf`);
+        writeFileSync(file, buffer);
+        expect(() => parseFontFileFaces(file)).toThrow(/exceeds the \d+-byte limit/);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -3,7 +3,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { buildKritaEnv } from "./krita-runner.js";
+import { applyHeadlessLinuxQtEnv, buildKritaEnv } from "./krita-runner.js";
 import {
   getEnv, isAbsoluteFor, resolveKritaRcPathCandidates, resolveKritaResourcePaths, resolveHome,
   safeExists, sanitizeEnvCandidate, stripQuotes, type KritaResourcePaths,
@@ -56,7 +56,7 @@ export function parseKritaVersion(output: string): KritaVersionParts | null {
   return null;
 }
 function sanitizeProbeEnv(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return buildKritaEnv(platform, env);
+  return applyHeadlessLinuxQtEnv(platform, buildKritaEnv(platform, env));
 }
 function defaultProbe(command: string, args: string[], options: KritaProbeCommandOptions): Promise<KritaProbeCommandResult> {
   return new Promise((resolve) => {

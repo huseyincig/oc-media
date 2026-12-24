@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { existsSync as fsExistsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { posix, win32 } from "node:path";
+import { win32 } from "node:path";
 import { writeFileAtomicSync } from "./doctor-config-patch.js";
+import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 export const KRITA_BRIDGE_PLUGIN_NAME = "oc_krita_bridge";
@@ -9,7 +10,6 @@ export const KRITA_BRIDGE_DESKTOP_FILE = "oc_krita_bridge.desktop";
 export const KRITA_BRIDGE_DISCOVERY_FILE = "oc_krita_bridge.json";
 export const KRITA_BRIDGE_RPC_PATH = "/v1/rpc";
 export const KRITA_BRIDGE_TOKEN_HEADER = "X-OC-Krita-Token";
-const pathApiFor = (platform) => platform === "win32" ? win32 : posix;
 function resolveHome(platform, env, homeDir) {
     return homeDir.trim() || (getEnvValue(env, "HOME") ?? (platform === "win32" ? getEnvValue(env, "USERPROFILE") : undefined))?.trim() || "";
 }
@@ -28,12 +28,14 @@ function resolveKritaRcCandidates(platform, env, homeDir) {
         }
         return out;
     }
+    const home = resolveHome(platform, env, homeDir);
+    const xdg = getEnvValue(env, "XDG_CONFIG_HOME")?.trim();
+    const api = pathApiFor(platform, home, xdg);
     if (platform === "darwin") {
-        return [posix.join(resolveHome(platform, env, homeDir), "Library", "Preferences", "kritarc")];
+        return [api.join(home, "Library", "Preferences", "kritarc")];
     }
-    const configHome = getEnvValue(env, "XDG_CONFIG_HOME")?.trim() ||
-        posix.join(resolveHome(platform, env, homeDir), ".config");
-    return [posix.join(configHome, "kritarc")];
+    const configHome = xdg || api.join(home, ".config");
+    return [api.join(configHome, "kritarc")];
 }
 /** Resolves Krita resource paths with parity to `mcps/oc-krita/src/krita-paths.ts`. */
 export function resolveKritaBridgePaths(platform, env, homeDir) {
@@ -54,31 +56,33 @@ export function resolveKritaBridgePaths(platform, env, homeDir) {
             discoveryPath: win.join(dataDir, KRITA_BRIDGE_DISCOVERY_FILE),
         };
     }
+    const home = resolveHome(platform, env, homeDir);
+    const xdgData = getEnvValue(env, "XDG_DATA_HOME")?.trim();
+    const api = pathApiFor(platform, home, xdgData);
     if (platform === "darwin") {
-        const dataDir = posix.join(resolveHome(platform, env, homeDir), "Library", "Application Support", "krita");
-        const pykritaDir = posix.join(dataDir, "pykrita");
+        const dataDir = api.join(home, "Library", "Application Support", "krita");
+        const pykritaDir = api.join(dataDir, "pykrita");
         return {
             dataDir,
             pykritaDir,
-            pluginDir: posix.join(pykritaDir, KRITA_BRIDGE_PLUGIN_NAME),
-            desktopFilePath: posix.join(pykritaDir, KRITA_BRIDGE_DESKTOP_FILE),
-            kritaRcPath: candidates[0] ?? posix.join(resolveHome(platform, env, homeDir), "Library", "Preferences", "kritarc"),
+            pluginDir: api.join(pykritaDir, KRITA_BRIDGE_PLUGIN_NAME),
+            desktopFilePath: api.join(pykritaDir, KRITA_BRIDGE_DESKTOP_FILE),
+            kritaRcPath: candidates[0] ?? api.join(home, "Library", "Preferences", "kritarc"),
             kritaRcCandidates: candidates,
-            discoveryPath: posix.join(dataDir, KRITA_BRIDGE_DISCOVERY_FILE),
+            discoveryPath: api.join(dataDir, KRITA_BRIDGE_DISCOVERY_FILE),
         };
     }
-    const dataHome = getEnvValue(env, "XDG_DATA_HOME")?.trim() ||
-        posix.join(resolveHome(platform, env, homeDir), ".local", "share");
-    const dataDir = posix.join(dataHome, "krita");
-    const pykritaDir = posix.join(dataDir, "pykrita");
+    const dataHome = xdgData || api.join(home, ".local", "share");
+    const dataDir = api.join(dataHome, "krita");
+    const pykritaDir = api.join(dataDir, "pykrita");
     return {
         dataDir,
         pykritaDir,
-        pluginDir: posix.join(pykritaDir, KRITA_BRIDGE_PLUGIN_NAME),
-        desktopFilePath: posix.join(pykritaDir, KRITA_BRIDGE_DESKTOP_FILE),
-        kritaRcPath: candidates[0] ?? posix.join(resolveHome(platform, env, homeDir), ".config", "kritarc"),
+        pluginDir: api.join(pykritaDir, KRITA_BRIDGE_PLUGIN_NAME),
+        desktopFilePath: api.join(pykritaDir, KRITA_BRIDGE_DESKTOP_FILE),
+        kritaRcPath: candidates[0] ?? api.join(home, ".config", "kritarc"),
         kritaRcCandidates: candidates,
-        discoveryPath: posix.join(dataDir, KRITA_BRIDGE_DISCOVERY_FILE),
+        discoveryPath: api.join(dataDir, KRITA_BRIDGE_DISCOVERY_FILE),
     };
 }
 function parseRcLines(content) {
@@ -134,7 +138,7 @@ export function setPluginEnabledInRc(content, enabled) {
 }
 /** Finds the bundled pykrita source relative to the plugin module (`packageRoot/../../mcps/oc-krita/pykrita`). */
 export function resolveBundledPykritaDir(packageRoot, _workspaceDir, platform = process.platform, existsSync = fsExistsSync) {
-    const api = pathApiFor(platform);
+    const api = pathApiFor(platform, packageRoot, _workspaceDir);
     const candidate = api.resolve(packageRoot, "..", "..", "mcps", "oc-krita", "pykrita");
     try {
         if (existsSync(api.join(candidate, KRITA_BRIDGE_DESKTOP_FILE)) &&
@@ -310,7 +314,7 @@ export async function probeKritaBridge(deps) {
     };
 }
 function assertSafePluginDir(pluginDir, platform) {
-    const api = pathApiFor(platform);
+    const api = pathApiFor(platform, pluginDir);
     const trimmed = pluginDir.replace(/[\\/]+$/, "");
     if (!trimmed || api.basename(trimmed) !== KRITA_BRIDGE_PLUGIN_NAME) {
         throw new Error(`Refusing to modify unexpected plugin directory: ${pluginDir}`);
@@ -348,7 +352,7 @@ export function installKritaBridge(deps) {
     if (!sourceDir) {
         throw new Error("Bundled Krita bridge source was not found under mcps/oc-krita/pykrita.");
     }
-    const api = pathApiFor(deps.platform);
+    const api = pathApiFor(deps.platform, paths.pykritaDir, sourceDir);
     const sourceDesktop = api.join(sourceDir, KRITA_BRIDGE_DESKTOP_FILE);
     const sourcePluginDir = api.join(sourceDir, KRITA_BRIDGE_PLUGIN_NAME);
     assertRegularSourceFile(sourceDesktop);

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -305,7 +305,7 @@ describe("oc-gimp MCP tools", () => {
     expect(new Set([png.outputPath, jpg.outputPath, webp.outputPath, layers.outputPath]).size).toBe(4);
 
     const saved = data(await callTool(server, "doc_save", { docId, path: "exports/final.xcf" }));
-    expect(saved).toMatchObject({ ok: true, relativePath: "exports/final.xcf", savedPath: path.join(workspaceRoot, "exports", "final.xcf") });
+    expect(saved).toMatchObject({ ok: true, relativePath: "exports/final.xcf", savedPath: path.join(realpathSync(workspaceRoot), "exports", "final.xcf") });
     expect(runtime.store.getSession(docId).savedPath).toBe("exports/final.xcf");
     expect(readFileSync(saved.savedPath).equals(readFileSync(created.workingPath))).toBe(true);
     const escapePath = `../${path.basename(workspaceRoot)}-escape.xcf`;

@@ -8,7 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import type { DocumentSession, SnapshotRecord } from "./types.js";
 import {
-  resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
+  canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
 } from "./workspace-paths.js";
 
 export {
@@ -58,6 +58,7 @@ function sweepStaleTempFiles(rootDir: string): void {
     }
   }
 }
+function toPosixRelative(relativePath: string): string { return relativePath.split(path.sep).join("/"); }
 function slugify(value: string): string {
   const slug = value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32);
   return slug || "session";
@@ -71,9 +72,11 @@ export class SessionStore {
   private activeSessionId: string | null = null;
   constructor(workspaceRoot: string, options: SessionStoreOptions = {}) {
     if (typeof workspaceRoot !== "string" || workspaceRoot.trim().length === 0) throw new Error("SessionStore requires a non-empty workspace root.");
-    mkdirSync(path.resolve(workspaceRoot), { recursive: true });
-    this.workspaceRoot = path.resolve(workspaceRoot);
-    this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-inkscape/sessions").absolutePath;
+    const requestedRoot = path.resolve(workspaceRoot);
+    mkdirSync(requestedRoot, { recursive: true });
+    this.workspaceRoot = canonicalizeWorkspaceRoot(requestedRoot);
+    const sessionsPath = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-inkscape/sessions").absolutePath;
+    this.sessionsDir = canonicalizeWorkspaceRoot(sessionsPath);
     this.now = options.now ?? (() => new Date());
     if (existsSync(this.sessionsDir)) sweepStaleTempFiles(this.sessionsDir);
   }
@@ -100,7 +103,7 @@ export class SessionStore {
     if (typeof parsed.savedPath === "string" && parsed.savedPath.trim()) {
       try {
         const resolved = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, parsed.savedPath, { allowExisting: true });
-        if (resolved.absolutePath.toLowerCase().endsWith(".svg")) savedPath = parsed.savedPath;
+        if (resolved.absolutePath.toLowerCase().endsWith(".svg")) savedPath = toPosixRelative(resolved.relativePath);
       } catch { savedPath = null; }
     }
     const nowIso = this.now().toISOString();
@@ -253,7 +256,7 @@ export class SessionStore {
     const { absolutePath, relativePath } = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, chosenTarget, { overwrite: true });
     const content = readFileSync(session.workingPath, "utf8");
     atomicWriteFileSync(absolutePath, content);
-    const normalizedRelativePath = relativePath.split(path.sep).join("/");
+    const normalizedRelativePath = toPosixRelative(relativePath);
     session.savedPath = normalizedRelativePath;
     session.updatedAt = this.now().toISOString();
     this.persistSession(session);

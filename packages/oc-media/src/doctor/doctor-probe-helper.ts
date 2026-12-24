@@ -1,4 +1,5 @@
-import { posix, win32 } from "node:path";
+import { win32 } from "node:path";
+import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { expandWindowsEnv, findOnPath, getEnvValue } from "./doctor-proc.js";
 import type { DoctorDeps, DoctorExecResult, DoctorItem } from "./doctor-types.js";
 
@@ -26,8 +27,16 @@ export function parseInkscapeVersion(output: string): VersionParts | undefined {
   return toParts(output.match(/Inkscape\s+(\d+)\.(\d+)(?:\.(\d+))?/i)) ?? parseVersionParts(output);
 }
 export function parseGimpVersion(output: string): VersionParts | undefined {
-  return toParts(output.match(/(?:GIMP|GNU Image Manipulation Program)\s+(?:version\s+)?(\d+)\.(\d+)(?:\.(\d+))?/i)) ??
-    parseVersionParts(output);
+  const clean = output.replace(/^\uFEFF/, "");
+  const localized = clean.match(
+    /(?:GIMP|GNU)[^\r\n]*?\b(?:version|sürüm|versión|versió|versione|versão|версия|wersja|versie)\b[\s:=-]*v?(\d+)\.(\d+)(?:\.(\d+))?/i,
+  );
+  if (localized) return toParts(localized);
+  const versionWord = clean.match(
+    /\b(?:version|sürüm|versión|versió|versione|versão|версия|wersja|versie)\b[\s:=-]*v?(\d+)\.(\d+)(?:\.(\d+))?/i,
+  );
+  const gnu = clean.match(/\bGNU\b[^\r\n]*?v?(\d+)\.(\d+)(?:\.(\d+))?/);
+  return toParts(versionWord) ?? toParts(gnu) ?? parseVersionParts(clean);
 }
 export function parseKritaVersion(output: string): VersionParts | undefined {
   return toParts(output.match(/(?:Krita[\s-]+(?:version\s*[:=-]?\s*)?|version\s*[:=-]?\s*)v?(\d+)\.(\d+)(?:\.(\d+))?/i)) ??
@@ -63,7 +72,7 @@ export function windowsLocations(deps: DoctorDeps): WindowsLocations {
   const appData = getEnvValue(env, "APPDATA")?.trim() || undefined;
   return {
     programFiles: getEnvValue(env, "ProgramFiles")?.trim() || getEnvValue(env, "ProgramW6432")?.trim() || "C:\\Program Files",
-    programFilesX86: getEnvValue(env, "ProgramFiles(x86)")?.trim() || getEnvValue(env, "ProgramW6432")?.trim() || "C:\\Program Files (x86)",
+    programFilesX86: getEnvValue(env, "ProgramFiles(x86)")?.trim() || "C:\\Program Files (x86)",
     ...(localAppData ? { localAppData } : {}),
     ...(appData ? { appData } : {}),
     ...(localAppData ? { winGetLinks: win32.join(localAppData, "Microsoft", "WinGet", "Links") } : {}),
@@ -78,12 +87,14 @@ export function extraPathDirs(deps: DoctorDeps): string[] {
       ...(loc.appData ? [win32.join(loc.appData, "npm")] : []),
     ];
   }
-  return ["/opt/homebrew/bin", "/usr/local/bin", posix.join(deps.homeDir, ".local", "bin")];
+  const api = pathApiFor(deps.platform, deps.homeDir);
+  return ["/opt/homebrew/bin", "/usr/local/bin", api.join(deps.homeDir, ".local", "bin")];
 }
 
 export function flatpakWrappers(deps: DoctorDeps, appId: string): string[] {
+  const api = pathApiFor(deps.platform, deps.homeDir);
   return [
-    posix.join(deps.homeDir, ".local", "share", "flatpak", "exports", "bin", appId),
+    api.join(deps.homeDir, ".local", "share", "flatpak", "exports", "bin", appId),
     `/var/lib/flatpak/exports/bin/${appId}`,
   ];
 }
@@ -154,6 +165,18 @@ export interface ProbeBinaryOptions {
   supported?: (version: VersionParts) => boolean;
 }
 
+function probeEnv(deps: DoctorDeps): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...deps.env, LANG: "C", LC_ALL: "C", LANGUAGE: "en" };
+  if (
+    deps.platform === "linux" &&
+    !getEnvValue(deps.env, "DISPLAY")?.trim() &&
+    !getEnvValue(deps.env, "WAYLAND_DISPLAY")?.trim()
+  ) {
+    env.QT_QPA_PLATFORM = "offscreen";
+  }
+  return env;
+}
+
 export async function probeBinary(
   deps: DoctorDeps,
   names: string[],
@@ -179,8 +202,10 @@ export async function probeBinary(
   const candidates = [...preferred, ...pathCandidates, ...knownPaths];
   const seen = new Set<string>();
   let fallback: BinaryProbe | undefined;
+  const execEnv = probeEnv(deps);
   for (const candidate of candidates) {
-    const key = deps.platform === "win32" ? candidate.toLowerCase() : candidate;
+    const windowsPath = deps.platform === "win32" || isWindowsRootedPath(candidate);
+    const key = windowsPath ? candidate.toLowerCase() : candidate;
     if (seen.has(key)) continue;
     seen.add(key);
     if (!names.includes(candidate)) {
@@ -195,15 +220,15 @@ export async function probeBinary(
     try {
       result = await deps.exec(candidate, ["--version"], {
         timeoutMs: 8_000,
-        env: deps.env,
+        env: execEnv,
         ...(deps.signal ? { signal: deps.signal } : {}),
       });
     } catch {
       continue;
     }
+    if (!result.ok || result.status !== 0) continue;
     const raw = `${result.stdout}\n${result.stderr}`.trim();
     const version = parser(raw);
-    if (!result.ok && !version) continue;
     const probe: BinaryProbe = { path: candidate, raw, ...(version ? { version } : {}) };
     if (!options.supported) return probe;
     if (version && options.supported(version)) return probe;

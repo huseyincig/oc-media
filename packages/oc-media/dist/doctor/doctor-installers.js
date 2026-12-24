@@ -1,7 +1,8 @@
-import { posix, win32 } from "node:path";
+import { mkdirSync } from "node:fs";
 import { applyOpenCodeConfigPatch } from "./doctor-config-patch.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
-import { planInstallTarget } from "./doctor-install-catalog.js";
+import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./doctor-install-catalog.js";
+import { pathApiFor } from "./doctor-path.js";
 import { selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
 import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
@@ -10,7 +11,7 @@ function isPermissionFailure(result) {
     const text = `${result.stderr}\n${result.stdout}\n${result.error ?? ""}`;
     return (result.errorCode === "EACCES" ||
         result.errorCode === "EPERM" ||
-        /permission denied|access is denied|requires elevation|must be run as root|operation not permitted/i.test(text));
+        /permission denied|access is denied|requires elevation|must be run as root|operation not permitted|password is required|terminal is required|no tty present|not allowed to execute|in the sudoers|\bEACCES\b|\bEPERM\b/i.test(text));
 }
 function classifyExecFailure(result) {
     if (result.aborted)
@@ -31,7 +32,7 @@ function failureDetail(result) {
 async function runCommandStep(deps, step, signal) {
     return deps.exec(step.file, step.args, {
         timeoutMs: step.timeoutMs,
-        env: deps.env,
+        env: step.env ? { ...deps.env, ...step.env } : deps.env,
         ...(step.cwd ? { cwd: step.cwd } : {}),
         ...(signal ? { signal } : {}),
     });
@@ -51,7 +52,7 @@ function step(file, args, timeoutMs, cwd) {
 }
 async function applyRepoUpdate(deps, signal) {
     const target = "repo-update";
-    const api = deps.platform === "win32" ? win32 : posix;
+    const api = pathApiFor(deps.platform, deps.packageRoot);
     const repoRoot = api.resolve(deps.packageRoot, "..", "..");
     const plan = await planInstallTarget(target, deps);
     let checkout = false;
@@ -140,7 +141,105 @@ function nodeGateFailure(before, target) {
     const version = node?.version ? `Node.js ${node.version}` : "Node.js";
     return failedAction(target, `${version} does not meet the HyperFrames requirement (Node.js >= 22.19).`, "node-too-old");
 }
-async function applyInstallTarget(deps, target, before, scope, signal) {
+function executableName(file) {
+    return file.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? file.toLowerCase();
+}
+function isFlatpakPlan(plan) {
+    return plan.steps.length > 0 && plan.steps.every((command) => executableName(command.file) === "flatpak");
+}
+async function runInstallPlan(deps, target, plan, signal, executedOnce) {
+    const flatpakPlan = isFlatpakPlan(plan);
+    let flatpakUser = false;
+    for (const command of plan.steps) {
+        if (signal?.aborted)
+            return { status: "aborted" };
+        if (command.onceKey && executedOnce.has(command.onceKey))
+            continue;
+        if (command.onceKey)
+            executedOnce.add(command.onceKey);
+        let activeCommand = command;
+        if (flatpakPlan &&
+            executableName(command.file) === "flatpak" &&
+            command.args[0] === "install" &&
+            flatpakUser &&
+            !command.args.includes("--user")) {
+            const args = [...command.args];
+            const flathubIndex = args.indexOf("flathub");
+            if (flathubIndex >= 0)
+                args.splice(flathubIndex, 0, "--user");
+            else
+                args.push("--user");
+            activeCommand = { ...command, args };
+        }
+        let result = await runCommandStep(deps, activeCommand, signal);
+        let fallbackPrefix;
+        if (!result.ok &&
+            target === "hyperframes" &&
+            deps.platform !== "win32" &&
+            command.file === "npm" &&
+            command.args[0] === "install" &&
+            command.args.includes("-g") &&
+            (classifyExecFailure(result) === "permission-denied" || result.errorCode === "EACCES")) {
+            const api = pathApiFor(deps.platform, deps.homeDir);
+            const prefix = api.join(deps.homeDir, ".local");
+            try {
+                mkdirSync(prefix, { recursive: true });
+            }
+            catch {
+                // Let npm report any remaining filesystem error.
+            }
+            fallbackPrefix = prefix;
+            activeCommand = {
+                ...command,
+                args: ["install", "-g", "--prefix", prefix, "hyperframes@latest"],
+            };
+            result = await runCommandStep(deps, activeCommand, signal);
+        }
+        if (!result.ok &&
+            !result.aborted &&
+            flatpakPlan &&
+            executableName(command.file) === "flatpak" &&
+            command.args[0] === "remote-add" &&
+            !command.args.includes("--user")) {
+            const repoUrl = command.args[command.args.length - 1] ?? FLATHUB_REPO_URL;
+            activeCommand = {
+                ...command,
+                args: ["remote-add", "--if-not-exists", "--user", "flathub", repoUrl],
+            };
+            result = await runCommandStep(deps, activeCommand, signal);
+            if (result.ok)
+                flatpakUser = true;
+        }
+        if (!result.ok) {
+            return {
+                status: "failed",
+                result,
+                command: activeCommand,
+                ...(fallbackPrefix !== undefined ? { fallbackPrefix } : {}),
+            };
+        }
+    }
+    return { status: "ok" };
+}
+function planFailureAction(target, outcome, planManualCommand) {
+    const { result, command, fallbackPrefix } = outcome;
+    let errorCode = classifyExecFailure(result);
+    if (errorCode !== "permission-denied" &&
+        errorCode !== "aborted" &&
+        errorCode !== "timeout" &&
+        executableName(command.file) === "sudo" &&
+        command.args[0] === "-n") {
+        errorCode = "permission-denied";
+    }
+    const manualCommand = fallbackPrefix !== undefined
+        ? `npm install -g --prefix ${fallbackPrefix} hyperframes@latest`
+        : planManualCommand;
+    const manual = errorCode === "permission-denied"
+        ? ` Permission was denied; run manually with elevation: ${manualCommand}`
+        : ` Manual command: ${manualCommand}`;
+    return failedAction(target, `Installer failed: ${failureDetail(result)}.${manual}`, errorCode, [command.file, ...command.args], result.status);
+}
+async function applyInstallTarget(deps, target, before, scope, signal, executedOnce) {
     if (target === "repo-update")
         return applyRepoUpdate(deps, signal);
     if (target === "opencode-config")
@@ -156,18 +255,30 @@ async function applyInstallTarget(deps, target, before, scope, signal) {
     if (plan.steps.length === 0) {
         return failedAction(target, `No installer is available for ${doctorTargetTitle(target)}. Manual action: ${plan.manualCommand}`, "not-found");
     }
-    for (const command of plan.steps) {
-        if (signal?.aborted) {
-            return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
+    let outcome = await runInstallPlan(deps, target, plan, signal, executedOnce);
+    if (outcome.status === "failed" &&
+        deps.platform === "linux" &&
+        isFlatpakPlan(plan) &&
+        !signal?.aborted) {
+        const fallback = await planNativeLinuxFallback(target, deps);
+        if (fallback && fallback.steps.length > 0) {
+            const fallbackOutcome = await runInstallPlan(deps, target, fallback, signal, executedOnce);
+            if (fallbackOutcome.status === "ok") {
+                outcome = fallbackOutcome;
+            }
+            else if (fallbackOutcome.status === "failed") {
+                return planFailureAction(target, fallbackOutcome, fallback.manualCommand);
+            }
+            else {
+                outcome = fallbackOutcome;
+            }
         }
-        const result = await runCommandStep(deps, command, signal);
-        if (!result.ok) {
-            const errorCode = classifyExecFailure(result);
-            const manual = errorCode === "permission-denied"
-                ? ` Permission was denied; run manually with elevation: ${plan.manualCommand}`
-                : ` Manual command: ${plan.manualCommand}`;
-            return failedAction(target, `Installer failed: ${failureDetail(result)}.${manual}`, errorCode, [command.file, ...command.args], result.status);
-        }
+    }
+    if (outcome.status === "aborted") {
+        return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
+    }
+    if (outcome.status === "failed") {
+        return planFailureAction(target, outcome, plan.manualCommand);
     }
     return {
         target,
@@ -219,6 +330,7 @@ export async function applyDoctor(deps, options) {
             selected.add(target);
     const requested = DOCTOR_TARGET_IDS.filter((target) => selected.has(target));
     const actions = [];
+    const executedOnce = new Set();
     for (const target of requested) {
         if (signal?.aborted) {
             actions.push({ target, status: "skipped", message: "Aborted before action.", errorCode: "aborted" });
@@ -230,7 +342,7 @@ export async function applyDoctor(deps, options) {
             continue;
         }
         try {
-            actions.push(await applyInstallTarget(activeDeps, target, before, scope, signal));
+            actions.push(await applyInstallTarget(activeDeps, target, before, scope, signal, executedOnce));
         }
         catch (error) {
             actions.push(failedAction(target, `Unexpected error: ${error instanceof Error ? error.message : String(error)}`, "unknown"));

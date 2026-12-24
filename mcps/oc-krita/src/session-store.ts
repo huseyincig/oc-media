@@ -4,13 +4,13 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import path from "node:path";
 import { atomicWriteBufferSync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
 import {
-  resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
+  canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
   type ResolvedWorkspacePath, type SafeOutputPathOptions,
 } from "./workspace-paths.js";
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
 export type { RestoreResult, SaveResult } from "./types.js";
 export {
-  resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
+  canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
   type ResolvedWorkspacePath, type SafeOutputPathOptions,
 } from "./workspace-paths.js";
 export interface SessionStoreOptions { sessionsDir?: string; now?: () => Date; }
@@ -37,9 +37,11 @@ export class SessionStore {
     if (typeof workspaceRoot !== "string" || workspaceRoot.trim().length === 0) {
       throw new Error("SessionStore requires a non-empty workspace root.");
     }
-    mkdirSync(path.resolve(workspaceRoot), { recursive: true });
-    this.workspaceRoot = path.resolve(workspaceRoot);
-    this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-krita/sessions").absolutePath;
+    const resolvedRoot = path.resolve(workspaceRoot);
+    mkdirSync(resolvedRoot, { recursive: true });
+    this.workspaceRoot = canonicalizeWorkspaceRoot(resolvedRoot);
+    const resolvedSessions = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-krita/sessions").absolutePath;
+    this.sessionsDir = canonicalizeWorkspaceRoot(resolvedSessions);
     this.now = options.now ?? (() => new Date());
     sweepOrphanedTempFiles(this.sessionsDir);
   }

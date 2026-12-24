@@ -1,6 +1,6 @@
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
 export type { RestoreResult, SaveResult } from "./types.js";
-export { WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
+export { WorkspacePathError, canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
 export type { ResolvedWorkspacePath, SafeOutputPathOptions } from "./session-paths.js";
 export interface SessionStoreOptions {
     sessionsDir?: string;

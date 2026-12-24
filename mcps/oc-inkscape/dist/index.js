@@ -27,11 +27,12 @@ export const SERVER_INSTRUCTIONS = [
 ].join("\n");
 /** Create the in-memory MCP server and runtime without touching stdio. */
 export function createOcInkscapeServer(options = {}) {
-    const workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-    const store = new SessionStore(workspaceRoot, {
+    const requestedWorkspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
+    const store = new SessionStore(requestedWorkspaceRoot, {
         ...(options.sessionsDir ? { sessionsDir: options.sessionsDir } : {}),
         ...(options.now ? { now: options.now } : {}),
     });
+    const workspaceRoot = store.workspaceRoot;
     let cached = options.binary ?? null;
     let pending = null;
     const executor = typeof options.runner === "function" ? options.runner : options.runner?.executor;

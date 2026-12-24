@@ -48,11 +48,12 @@ export interface OcInkscapeServer {
 
 /** Create the in-memory MCP server and runtime without touching stdio. */
 export function createOcInkscapeServer(options: OcInkscapeServerOptions = {}): OcInkscapeServer {
-  const workspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
-  const store = new SessionStore(workspaceRoot, {
+  const requestedWorkspaceRoot = path.resolve(options.workspaceRoot ?? process.cwd());
+  const store = new SessionStore(requestedWorkspaceRoot, {
     ...(options.sessionsDir ? { sessionsDir: options.sessionsDir } : {}),
     ...(options.now ? { now: options.now } : {}),
   });
+  const workspaceRoot = store.workspaceRoot;
   let cached: InkscapeInfo | null = options.binary ?? null;
   let pending: Promise<InkscapeInfo | null> | null = null;
   const executor = typeof options.runner === "function" ? options.runner : options.runner?.executor;

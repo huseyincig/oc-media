@@ -4,7 +4,7 @@ export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHype
 export declare function probeInkscape(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */
 export declare function probeGimp(deps: DoctorDeps): Promise<DoctorItem>;
-/** Probes Krita and accepts only 5.x. */
+/** Probes Krita and accepts 5.x and newer. */
 export declare function probeKrita(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes FFmpeg and ffprobe together; both are required. */
 export declare function probeFfmpeg(deps: DoctorDeps): Promise<DoctorItem>;

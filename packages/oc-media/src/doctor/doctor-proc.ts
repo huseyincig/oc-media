@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync as fsExistsSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { isWindowsRootedPath } from "./doctor-path.js";
 import type { DoctorExec, DoctorExecOptions, DoctorExecResult } from "./doctor-types.js";
 
 export const MAX_CAPTURE_CHARS = 4096;
@@ -88,7 +89,8 @@ function windowsExtensions(env: NodeJS.ProcessEnv): string[] {
 }
 function splitPathList(value: string | undefined, platform: NodeJS.Platform): string[] {
   if (!value) return [];
-  const delimiter = platform === "win32" ? ";" : ":";
+  const windowsPaths = platform === "win32" || isWindowsRootedPath(value);
+  const delimiter = windowsPaths ? ";" : ":";
   return value
     .split(delimiter)
     .map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"))
@@ -104,15 +106,18 @@ export function resolveCommandOnPathSync(
   const env = options.env ?? process.env;
   const exists = options.existsSync ?? fsExistsSync;
   if (/[\\/]/.test(command)) return exists(command) ? command : undefined;
-  const pathApi = platform === "win32" ? win32 : posix;
+  const rawPath = getEnvValue(env, "PATH");
+  const windowsPaths =
+    platform === "win32" || isWindowsRootedPath(command) || isWindowsRootedPath(rawPath);
   const names =
-    platform === "win32" && !/\.[A-Za-z0-9]+$/.test(command)
+    windowsPaths && !/\.[A-Za-z0-9]+$/.test(command)
       ? [...windowsExtensions(env).map((ext) => `${command}${ext}`), command]
       : [command];
-  const dirs = [...splitPathList(getEnvValue(env, "PATH"), platform), ...(options.extraDirs ?? [])];
+  const dirs = [...splitPathList(rawPath, windowsPaths ? "win32" : platform), ...(options.extraDirs ?? [])];
   for (const dir of dirs) {
+    const api = windowsPaths || isWindowsRootedPath(dir) ? win32 : posix;
     for (const name of names) {
-      const candidate = pathApi.join(dir, name);
+      const candidate = api.join(dir, name);
       try {
         if (exists(candidate)) return candidate;
       } catch {

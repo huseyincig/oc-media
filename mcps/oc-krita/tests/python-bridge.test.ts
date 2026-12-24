@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { findPython3 } from "./python-probe";
 
 const pluginDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pykrita/oc_krita_bridge");
 const tempDirs: string[] = [];
@@ -14,6 +15,7 @@ import glob, json, os, sys, tempfile, threading, time, types, urllib.error, urll
 
 PLUGIN = os.environ["OC_KRITA_PLUGIN_DIR"]
 sys.path.insert(0, PLUGIN)
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 SIGNAL_QUEUE, LOOP_ENABLED = [], [True]
 
 class FakeSignal:
@@ -110,7 +112,9 @@ class FakePainter:
         for i in range(int(steps) + 1):
             self._px(a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps, self.pen.color)
     def fillRect(self, rect, color):
-        fill = color if isinstance(color, FakeColor) else getattr(getattr(color, "value", color), "color", FakeColor())
+        if isinstance(color, FakeColor): fill = color
+        elif isinstance(color, FakeBrush) and isinstance(color.value, FakeColor): fill = color.value
+        else: fill = FakeColor()
         x0, y0 = int(rect.x), int(rect.y); x1, y1 = int(rect.x + rect.w), int(rect.y + rect.h)
         for y in range(max(0, y0), min(self.image.h, y1)):
             for x in range(max(0, x0), min(self.image.w, x1)): self._px(x, y, fill)
@@ -134,7 +138,7 @@ class QCoreApplication:
     def instance(cls): return cls.app if LOOP_ENABLED[0] else None
 
 qtcore = types.ModuleType("PyQt5.QtCore")
-qtcore.__dict__.update({"Qt": FakeQt, "QObject": QObject, "QCoreApplication": QCoreApplication, "pyqtSignal": pyqtSignal, "QByteArray": lambda value=b"": bytes(value), "QPointF": FakePoint})
+qtcore.__dict__.update({"Qt": FakeQt, "QObject": QObject, "QCoreApplication": QCoreApplication, "pyqtSignal": pyqtSignal, "QByteArray": lambda value=b"": bytes(value), "QPointF": FakePoint, "QRectF": FakeQRectF})
 qtgui = types.ModuleType("PyQt5.QtGui")
 qtgui.__dict__.update({"Qt": FakeQt, "QImage": FakeQImage, "QPainter": FakePainter, "QColor": FakeColor, "QPen": FakePen, "QBrush": FakeBrush, "QLinearGradient": FakeGradient, "QRadialGradient": FakeGradient, "QPointF": FakePoint, "QRectF": FakeQRectF, "QPolygonF": FakePolygon})
 pyqt5 = types.ModuleType("PyQt5"); pyqt5.QtCore = qtcore; pyqt5.QtGui = qtgui
@@ -359,17 +363,22 @@ sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1
 calls = []
 def handler(op, args, allowed_root): calls.append(op); return {"pong": True}
 bridge = bridge_server.BridgeServer(port_start=port, port_end=port, token="t" * 32, discovery_path=os.path.join(tempfile.mkdtemp(), "d.json"), handler=handler)
-bridge.start()
+def _forbid_getfqdn(*args): raise AssertionError("socket.getfqdn must not be called during bridge bind")
+orig_getfqdn = socket.getfqdn; socket.getfqdn = _forbid_getfqdn
+try:
+    bridge.start()
+finally:
+    socket.getfqdn = orig_getfqdn
 try:
     url = "http://127.0.0.1:%d/v1/rpc" % port
     body = json.dumps({"op": "ping", "args": {}}).encode()
     req = urllib.request.Request(url, data=body, method="POST", headers={"Content-Type": "application/json", "X-OC-Krita-Token": bridge.token, "Origin": "https://evil.example"})
-    try: urllib.request.urlopen(req, timeout=2); raise AssertionError("Origin request must be rejected")
+    try: OPENER.open(req, timeout=2); raise AssertionError("Origin request must be rejected")
     except urllib.error.HTTPError as exc:
         assert exc.code == 403 and json.loads(exc.read().decode())["code"] == "ORIGIN_NOT_ALLOWED"
     started = time.monotonic()
     req_timeout = urllib.request.Request(url, data=json.dumps({"op": "ping", "args": {}, "timeoutMs": 60}).encode(), method="POST", headers={"Content-Type": "application/json", "X-OC-Krita-Token": bridge.token})
-    response = json.loads(urllib.request.urlopen(req_timeout, timeout=2).read().decode())
+    response = json.loads(OPENER.open(req_timeout, timeout=2).read().decode())
     assert response["code"] == "BRIDGE_TIMEOUT" and time.monotonic() - started < 2.0 and not calls
     pump_signals(); assert not calls, "timed-out envelope must never execute late"
     box = {}
@@ -382,15 +391,45 @@ try:
     assert box.get("r", {}).get("ok") is True and calls == ["ping"], (box, calls)
 finally:
     bridge.stop()
+
+# 7. PyQt6 fallback when PyQt5 is absent (Krita 6.x on Ubuntu 26.04).
+class FakeQt6:
+    class ConnectionType: QueuedConnection = 3
+    class PenCapStyle: RoundCap = 1
+    class PenJoinStyle: RoundJoin = 2
+    class BrushStyle: NoBrush = 0
+    class PenStyle: NoPen = 1
+    class AspectRatioMode: KeepAspectRatio = 1
+    class TransformationMode: SmoothTransformation = 1
+qtcore6 = types.ModuleType("PyQt6.QtCore")
+qtcore6.__dict__.update({"Qt": FakeQt6, "QObject": QObject, "QCoreApplication": QCoreApplication, "pyqtSignal": pyqtSignal, "QByteArray": lambda value=b"": bytes(value), "QPointF": FakePoint, "QRectF": FakeQRectF})
+qtgui6 = types.ModuleType("PyQt6.QtGui")
+qtgui6.__dict__.update({"Qt": FakeQt6, "QImage": FakeQImage, "QPainter": FakePainter, "QColor": FakeColor, "QPen": FakePen, "QBrush": FakeBrush, "QLinearGradient": FakeGradient, "QRadialGradient": FakeGradient, "QPointF": FakePoint, "QRectF": FakeQRectF, "QPolygonF": FakePolygon})
+pyqt6 = types.ModuleType("PyQt6"); pyqt6.QtCore = qtcore6; pyqt6.QtGui = qtgui6
+for mod_name in [name for name in list(sys.modules) if name in ("PyQt5", "PyQt6", "ops", "ops_extra", "bridge_server") or name.startswith(("PyQt5.", "PyQt6."))]:
+    del sys.modules[mod_name]
+sys.modules["PyQt5"] = None
+sys.modules["PyQt6"] = pyqt6; sys.modules["PyQt6.QtCore"] = qtcore6; sys.modules["PyQt6.QtGui"] = qtgui6
+import ops as ops6, bridge_server as bridge6
+assert ops6._qt() == (qtcore6, qtgui6)
+assert ops6._qt_enum(FakeQt6, "PenCapStyle", "RoundCap") == 1
+assert bridge6.Qt is FakeQt6
+class FakeImage6:
+    def constBits(self): return FakeBits(b"\x01\x02\x03\x04")
+    def sizeInBytes(self): return 4
+assert ops6._image_raw(FakeImage6(), qtcore6) == b"\x01\x02\x03\x04"
+print("PYQT6_FALLBACK_OK")
 assert not glob.glob(os.path.join(PLUGIN, "__pycache__"))
 print("PYTHON_BRIDGE_BEHAVIOR_OK")
 `;
 
 describe("python bridge behavior", () => {
-  it("executes real ops/bridge_server against fake krita/PyQt5 stubs", () => {
+  it("executes real ops/bridge_server against fake krita/PyQt5 stubs", (ctx) => {
+    const python = findPython3();
+    if (!python) { ctx.skip("Python 3 is not available on this host."); return; }
     const temp = mkdtempSync(path.join(tmpdir(), "oc-krita-pyb-"));
     tempDirs.push(temp);
-    const result = spawnSync("python3", ["-B", "-"], {
+    const result = spawnSync(python, ["-B", "-"], {
       input: pythonScript,
       encoding: "utf8",
       timeout: 20000,
@@ -402,6 +441,7 @@ describe("python bridge behavior", () => {
     if (result.error) throw result.error;
     expect(result.status, result.stderr || result.stdout).toBe(0);
     expect(result.stdout).toContain("PYTHON_BRIDGE_BEHAVIOR_OK");
+    expect(result.stdout).toContain("PYQT6_FALLBACK_OK");
     expect(existsSync(path.join(pluginDir, "__pycache__"))).toBe(false);
   }, 25000);
 });

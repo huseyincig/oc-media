@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync,
 } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -289,14 +289,14 @@ describe("oc-inkscape MCP tools", () => {
     }
 
     const pathOp = data(await callTool(server, "doc_path_ops", { docId, op: "union", targetIds: ["path-a", "path-b"] }));
-    expect(pathOp).toMatchObject({ op: "union", verified: true, outputPath: path.join(workspaceRoot, ".oc-inkscape", "sessions", docId, "working.svg") });
+    expect(pathOp).toMatchObject({ op: "union", verified: true, outputPath: path.join(realpathSync(workspaceRoot), ".oc-inkscape", "sessions", docId, "working.svg") });
     expect(pathOp.sizeBytes).toBeGreaterThan(0);
     const actionCall = [...calls].reverse().find((call) => call.args.some((arg) => arg.startsWith("--actions=")));
     expect(actionCall?.args.find((arg) => arg.startsWith("--actions=")))
       .toBe("--actions=select-by-id:path-a,path-b;object-to-path;path-union");
 
     const saved = data(await callTool(server, "doc_save", { docId, path: "exports/final.svg" }));
-    expect(saved).toMatchObject({ ok: true, relativePath: "exports/final.svg", savedPath: path.join(workspaceRoot, "exports", "final.svg") });
+    expect(saved).toMatchObject({ ok: true, relativePath: "exports/final.svg", savedPath: path.join(realpathSync(workspaceRoot), "exports", "final.svg") });
     expect(existsSync(saved.savedPath)).toBe(true);
     const escapePath = `../${path.basename(workspaceRoot)}-escape.svg`;
     const blockedSave = await callTool(server, "doc_save", { docId, path: escapePath });

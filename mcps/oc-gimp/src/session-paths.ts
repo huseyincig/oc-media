@@ -67,14 +67,21 @@ function assertConfinedResolvedPath(root: string, absolutePath: string, targetPa
   }
 }
 
+/** Canonicalize a workspace root or storage directory; falls back to a normalized path when missing. */
+export function canonicalizeWorkspaceRoot(value: string): string {
+  return canonicalizePotential(value);
+}
+
 /** Resolve a user path inside `workspaceRoot`, blocking traversal and escaping symlinks. */
 export function resolveWorkspacePath(workspaceRoot: string, targetPath: string): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot);
+  const root = canonicalizePotential(workspaceRoot);
   if (typeof targetPath !== "string" || targetPath.includes("\0")) {
     throw new WorkspacePathError("Target path must be a string without NUL bytes.");
   }
   const normalizedInput = path.sep === "/" ? targetPath.replace(/\\/g, "/") : targetPath;
-  const absolutePath = path.resolve(root, normalizedInput), relativePath = path.relative(root, absolutePath);
+  const rawAbsolute = path.resolve(root, normalizedInput);
+  const absolutePath = path.isAbsolute(normalizedInput) ? canonicalizePotential(rawAbsolute) : rawAbsolute;
+  const relativePath = path.relative(root, absolutePath);
   if (relativePath === "" || !isInside(root, absolutePath)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
   assertConfinedResolvedPath(root, absolutePath, targetPath);
   return { absolutePath, relativePath: relativePath || path.basename(absolutePath) };
@@ -96,7 +103,7 @@ function assertOutputSegmentsSafe(relativePath: string, targetPath: string): voi
 export function resolveSafeOutputPath(
   workspaceRoot: string, sessionsDir: string, targetPath: string, options: SafeOutputPathOptions = {},
 ): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
+  const root = canonicalizePotential(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
   const absolute = resolved.absolutePath, base = path.basename(absolute);
   if (!base || base === "." || base === "..") throw new WorkspacePathError(`Invalid output path: ${targetPath}`);
   const realRoot = canonicalizePotential(root), canonicalTarget = path.join(canonicalizePotential(path.dirname(absolute)), base);
@@ -112,8 +119,7 @@ export function resolveSafeOutputPath(
     || canonicalTarget === realGit || isInside(realGit, canonicalTarget)) throw new WorkspacePathError(`Refusing to write inside .git: ${targetPath}`);
   if ((lowerSegments[0] === ".oc-gimp" && lowerSegments[1] === "sessions")
     || (logicalSegments[0] === ".oc-gimp" && logicalSegments[1] === "sessions")) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
-  const sessionsAbsolute = path.isAbsolute(sessionsDir) ? path.resolve(sessionsDir) : path.resolve(root, sessionsDir);
-  const realSessions = canonicalizePotential(sessionsAbsolute);
+  const realSessions = canonicalizePotential(path.isAbsolute(sessionsDir) ? sessionsDir : path.resolve(realRoot, sessionsDir));
   if (canonicalTarget === realSessions || isInside(realSessions, canonicalTarget)) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
   let existing: Stats | undefined;
   try { existing = lstatSync(absolute); } catch (error) {
