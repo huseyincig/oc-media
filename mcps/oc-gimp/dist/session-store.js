@@ -6,6 +6,7 @@ import process from "node:process";
 import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError } from "./session-paths.js";
 export { WorkspacePathError, canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const MAX_SNAPSHOTS = 20;
 function validateSessionId(sessionId) {
     if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId))
         throw new Error(`Invalid session id: ${String(sessionId)}`);
@@ -227,7 +228,41 @@ export class SessionStore {
         session.snapshots.push(record);
         session.snapshots.sort((a, b) => a.number - b.number);
         session.snapshotCount = session.snapshots.length;
+        this.pruneSnapshots(session);
         return record;
+    }
+    pruneSnapshots(session) {
+        while (session.snapshots.length > MAX_SNAPSHOTS) {
+            const oldest = session.snapshots.shift();
+            if (!oldest)
+                break;
+            try {
+                unlinkSync(path.join(session.snapshotsDir, path.basename(oldest.fileName)));
+            }
+            catch { /* best effort */ }
+        }
+        session.snapshotCount = session.snapshots.length;
+    }
+    discardSnapshot(session, snapshot) {
+        const index = session.snapshots.findIndex((item) => item.id === snapshot.id);
+        if (index >= 0)
+            session.snapshots.splice(index, 1);
+        session.snapshotCount = session.snapshots.length;
+        try {
+            unlinkSync(path.join(session.snapshotsDir, path.basename(snapshot.fileName)));
+        }
+        catch { /* best effort */ }
+    }
+    /** Delete one snapshot record and its file (used to discard unused pre-mutation snapshots). */
+    deleteSnapshot(sessionId, snapshotId) {
+        const session = this.getSession(sessionId);
+        const match = session.snapshots.find((snapshot) => snapshot.id === snapshotId);
+        if (!match)
+            return false;
+        this.discardSnapshot(session, match);
+        session.updatedAt = this.now().toISOString();
+        this.persistSession(session);
+        return true;
     }
     /** Snapshot the current working copy before external tooling mutates it. */
     snapshotWorkingCopy(sessionId, label = "snapshot") {
@@ -254,23 +289,29 @@ export class SessionStore {
             throw new WorkspacePathError(`Updated working file is not a regular file: ${tempPath}`);
         if (tempAbsolute === session.originalPath)
             throw new WorkspacePathError("Refusing to commit original.xcf as the working file.");
-        if (options.snapshot !== false)
-            this.createSnapshot(session, options.label ?? "pre-mutation");
+        const createdSnapshot = options.snapshot !== false ? this.createSnapshot(session, options.label ?? "pre-mutation") : undefined;
         try {
-            renameSync(tempAbsolute, session.workingPath);
+            try {
+                renameSync(tempAbsolute, session.workingPath);
+            }
+            catch (error) {
+                if (error.code !== "EXDEV")
+                    throw error;
+                atomicWriteBufferSync(session.workingPath, readFileSync(tempAbsolute));
+                try {
+                    unlinkSync(tempAbsolute);
+                }
+                catch { /* source may already be gone */ }
+            }
+            session.updatedAt = this.now().toISOString();
+            this.persistSession(session);
+            return session;
         }
         catch (error) {
-            if (error.code !== "EXDEV")
-                throw error;
-            atomicWriteBufferSync(session.workingPath, readFileSync(tempAbsolute));
-            try {
-                unlinkSync(tempAbsolute);
-            }
-            catch { /* source may already be gone */ }
+            if (createdSnapshot)
+                this.discardSnapshot(session, createdSnapshot);
+            throw error;
         }
-        session.updatedAt = this.now().toISOString();
-        this.persistSession(session);
-        return session;
     }
     /** Return snapshots for a session (or the active session when omitted). */
     listSnapshots(sessionId) {
@@ -305,8 +346,9 @@ export class SessionStore {
         const target = snapshots[snapshots.length - steps], targetPath = path.join(session.snapshotsDir, path.basename(target.fileName));
         if (!existsSync(targetPath))
             throw new Error(`Snapshot file missing: ${targetPath}`);
+        const targetContent = readFileSync(targetPath);
         const preRestoreSnapshot = this.createSnapshot(session, "pre-undo");
-        atomicWriteBufferSync(session.workingPath, readFileSync(targetPath));
+        atomicWriteBufferSync(session.workingPath, targetContent);
         session.updatedAt = this.now().toISOString();
         this.persistSession(session);
         return { session, restoredSnapshot: target, preRestoreSnapshot };
@@ -340,8 +382,9 @@ export class SessionStore {
         const snapshotPath = path.join(session.snapshotsDir, path.basename(snapshot.fileName));
         if (!existsSync(snapshotPath))
             throw new Error(`Snapshot file missing: ${snapshotPath}`);
+        const snapshotContent = readFileSync(snapshotPath);
         const preRestoreSnapshot = this.createSnapshot(session, "pre-restore");
-        atomicWriteBufferSync(session.workingPath, readFileSync(snapshotPath));
+        atomicWriteBufferSync(session.workingPath, snapshotContent);
         session.updatedAt = this.now().toISOString();
         this.persistSession(session);
         return { session, restoredSnapshot: snapshot, preRestoreSnapshot };

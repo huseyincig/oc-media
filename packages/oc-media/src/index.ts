@@ -8,11 +8,13 @@ import type { AgentEditorLike } from "./roles.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
 import type { SkillEditorLike } from "./skills.js";
 import {
+  createAfterExecuteHook,
   createBeforeExecuteHook,
   createContextHook,
   registerDelegationTool,
 } from "./delegation.js";
 import type { ToolEditorLike } from "./delegation.js";
+import { watchSessionLifecycle } from "./lifecycle.js";
 import { registerCommands } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
 import { OcMediaRpc } from "./rpc.js";
@@ -64,6 +66,7 @@ export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from 
 export type { BundledSkill, SkillEditorLike, SkillInfoLike } from "./skills.js";
 export {
   classifyAssetPath,
+  escapesRelativePath,
   listWorkspaceAssets,
   resolveWorkspacePath,
 } from "./workspace-assets.js";
@@ -71,6 +74,7 @@ export type { AssetKind, WorkspaceAsset } from "./workspace-assets.js";
 export {
   DELEGATE_TOOL_NAME,
   SUBAGENT_TOOL_NAME,
+  createAfterExecuteHook,
   createBeforeExecuteHook,
   createContextHook,
   findModelInfo,
@@ -78,6 +82,9 @@ export {
   resolveModelRefParts,
 } from "./delegation.js";
 export type {
+  AfterExecuteEventLike,
+  AfterExecuteHook,
+  AfterExecuteHookOptions,
   BeforeExecuteEventLike,
   BeforeExecuteHook,
   BeforeExecuteHookOptions,
@@ -134,6 +141,8 @@ export {
   applyOpenCodeConfigPatch,
   defaultMcpCommand,
   existingMcpSkillDirs,
+  isOcMediaPluginReference,
+  isUsableMcpEntry,
   parseJsonc,
   patchOpenCodeConfigText,
   repoRootOf,
@@ -238,21 +247,6 @@ interface RegistrationLike {
 }
 
 type RpcEmit = (name: string, data: Record<string, unknown>) => Promise<void>;
-
-const EXECUTION_EVENT_TYPES = [
-  "session.execution.started",
-  "session.execution.succeeded",
-  "session.execution.failed",
-  "session.execution.interrupted",
-] as const;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function textOf(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
 
 async function disposeReverse(handles: readonly RegistrationLike[]): Promise<void> {
   for (let index = handles.length - 1; index >= 0; index -= 1) {
@@ -387,12 +381,13 @@ export default Plugin.define({
           });
         }),
       );
+      const delegationOptions = { ctx, config, effortState, getModelCatalog };
       handles.push(await ctx.session.hook("context", createContextHook(config)));
       handles.push(
-        await ctx.tool.hook(
-          "execute.before",
-          createBeforeExecuteHook({ ctx, config, effortState, getModelCatalog }),
-        ),
+        await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)),
+      );
+      handles.push(
+        await ctx.tool.hook("execute.after", createAfterExecuteHook(delegationOptions)),
       );
 
       const handlers = createServerHandlers({
@@ -413,29 +408,11 @@ export default Plugin.define({
         await emit(name, data);
       };
 
-      streamDone = (async (): Promise<void> => {
-        try {
-          const stream = ctx.event.subscribe({
-            signal: controller.signal,
-            types: EXECUTION_EVENT_TYPES,
-          });
-          for await (const event of stream) {
-            if (controller.signal.aborted) break;
-            const data: unknown = (event as { data?: unknown }).data;
-            const sid = isRecord(data) ? textOf(data.sessionID) : "";
-            if (!sid) continue;
-            if (
-              event.type === "session.execution.succeeded" ||
-              event.type === "session.execution.failed" ||
-              event.type === "session.execution.interrupted"
-            ) {
-              await effortState.clearSession(sid);
-            }
-          }
-        } catch {
-          // Aborts and transport closure end the stream quietly.
-        }
-      })();
+      streamDone = watchSessionLifecycle(ctx, {
+        signal: controller.signal,
+        effortState,
+        emitState,
+      });
     } catch (error) {
       controller.abort();
       if (streamDone) await streamDone.catch(() => undefined);

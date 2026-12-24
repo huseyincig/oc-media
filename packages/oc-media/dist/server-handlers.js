@@ -1,6 +1,7 @@
+import { existsSync, statSync } from "node:fs";
 import { applyEffortMode } from "./commands.js";
 import { isEffortMode } from "./config.js";
-import { ASSET_KIND_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
+import { ASSET_FILTER_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
 import { isHttpUrl, resolveSessionWorkspaceRoot } from "./session-workspace.js";
 import { resolveDirectorVariant, roleSummaries } from "./server-state.js";
 import { listWorkspaceAssets, resolveWorkspacePath } from "./workspace-assets.js";
@@ -9,6 +10,18 @@ function isRecord(value) {
 }
 function textOf(value) {
     return typeof value === "string" ? value : "";
+}
+function previewFileError(filePath) {
+    try {
+        if (!existsSync(filePath))
+            return "Preview file does not exist.";
+        if (!statSync(filePath).isFile())
+            return "Preview path is not a file.";
+    }
+    catch {
+        return "Preview file could not be inspected.";
+    }
+    return undefined;
 }
 /**
  * Builds the RPC handler surface for the oc-media contract. Handlers are
@@ -50,8 +63,10 @@ export function createServerHandlers(options) {
         }
         const result = await applyEffortMode({ ctx: commandCtx, config, effortState, getModelCatalog }, sessionID, rawMode);
         await emitState(sessionID);
+        const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
         return {
             effortMode: result.effortMode,
+            ...(variant ? { resolvedDirectorVariant: variant } : {}),
             ...(result.appliedModel ? { appliedModel: result.appliedModel } : {}),
             ...(result.warning ? { warning: result.warning } : {}),
         };
@@ -61,7 +76,7 @@ export function createServerHandlers(options) {
         const sessionID = textOf(record.sessionID);
         const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
         const rawKind = textOf(record.kind);
-        const kind = ASSET_KIND_VALUES.includes(rawKind)
+        const kind = ASSET_FILTER_VALUES.includes(rawKind)
             ? rawKind
             : undefined;
         const rawLimit = record.limit;
@@ -107,6 +122,11 @@ export function createServerHandlers(options) {
                 error: "Path is outside the workspace.",
             };
         }
+        if (!isHttpUrl(normalizedPath)) {
+            const error = previewFileError(normalizedPath);
+            if (error)
+                return { ok: false, normalizedPath, error };
+        }
         let compareWithPath;
         if (rawCompare !== undefined && rawCompare.trim().length > 0) {
             compareWithPath = isHttpUrl(rawCompare)
@@ -118,6 +138,16 @@ export function createServerHandlers(options) {
                     normalizedPath,
                     error: "compareWith path is outside the workspace.",
                 };
+            }
+            if (!isHttpUrl(compareWithPath)) {
+                const error = previewFileError(compareWithPath);
+                if (error) {
+                    return {
+                        ok: false,
+                        normalizedPath,
+                        error: `compareWith: ${error}`,
+                    };
+                }
             }
         }
         effortState.addRecentPreview(sessionID, {

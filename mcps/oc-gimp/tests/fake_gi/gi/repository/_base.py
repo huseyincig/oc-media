@@ -54,6 +54,7 @@ CHANNEL_OPS = _enum("Gimp.ChannelOps", ["REPLACE", "ADD", "SUBTRACT", "INTERSECT
 IMAGE_TYPE = _enum("Gimp.ImageType", ["RGBA_IMAGE", "RGB_IMAGE", "GRAY_IMAGE"])
 IMAGE_BASE_TYPE = _enum("Gimp.ImageBaseType", ["RGB", "GRAY", "INDEXED"])
 LAYER_MODE = _enum("Gimp.LayerMode", ["NORMAL", "MULTIPLY", "SCREEN", "OVERLAY", "SOFTLIGHT", "LCH_LIGHTNESS", "LUMINANCE"])
+MERGE_TYPE = _enum("Gimp.MergeType", ["EXPAND_AS_NECESSARY", "CLIP_TO_IMAGE"])
 ADD_MASK_TYPE = _enum("Gimp.AddMaskType", ["WHITE", "BLACK", "ALPHA_TRANSFER", "COPY", "SELECTION"])
 MASK_APPLY_MODE = _enum("Gimp.MaskApplyMode", ["DISCARD", "APPLY"])
 GRADIENT_TYPE = _enum("Gimp.GradientType", ["LINEAR", "RADIAL"])

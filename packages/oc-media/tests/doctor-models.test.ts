@@ -350,6 +350,41 @@ describe("oc-media-models doctor target", () => {
     expect(existsSync(projectPath)).toBe(false);
   });
 
+  it("preserves existing user defaultEffort and variantsByEffort when filling missing models", async () => {
+    const { fx, projectPath } = makeModelsFixture({
+      existingProject: {
+        roles: {
+          copywriter: {
+            defaultEffort: "low",
+            variantsByEffort: { deep: "custom-high" },
+            instructions: "keep",
+          },
+          "art-director": { defaultEffort: "deep" },
+        },
+      },
+    });
+    const result = await applyDoctor(fx.deps, {
+      confirm: true,
+      targets: ["oc-media-models"],
+      scope: "project",
+    });
+    expect(result.actions[0]).toMatchObject({ target: "oc-media-models", status: "fixed" });
+    const written = JSON.parse(readFileSync(projectPath, "utf8")) as {
+      roles: Record<string, Record<string, unknown>>;
+    };
+    expect(written.roles.copywriter).toEqual({
+      model: preset.roles.copywriter!.model,
+      defaultEffort: "low",
+      variantsByEffort: { deep: "custom-high" },
+      instructions: "keep",
+    });
+    expect(written.roles["art-director"]?.model).toBe(preset.roles["art-director"]!.model);
+    expect(written.roles["art-director"]?.defaultEffort).toBe("deep");
+    expect(written.roles["art-director"]?.variantsByEffort).toEqual(
+      expectedVariants("art-director", ADVERTISED_VARIANTS),
+    );
+  });
+
   it("fails closed without overwriting invalid JSON or non-object target config", async () => {
     const invalid = '{"global": {"defaultEffort": "auto"}, "roles": {';
     const first = makeModelsFixture({ existingRawProject: invalid });

@@ -6,9 +6,23 @@
 // Reference assets arrive via picker, clipboard, asset drag or OS file drop.
 
 var ui = require("@opencode/ui");
+var helpers = require("./rpc-helpers.js");
+var mediaCache = require("./media-cache.js");
 
 /** @type {number[]} */
 var RATES = [0.5, 1, 1.5, 2];
+
+/**
+ * Resolve a memoized image handle: URLs via Images.Load, workspace files
+ * via Images.LoadWorkspace. Falls back to the shared cache for test hosts.
+ * @param {any} host
+ * @param {string} path
+ * @returns {any}
+ */
+function imageHandle(host, path) {
+  if (typeof host.imageFor === "function") return host.imageFor(path);
+  return mediaCache.imageFor(host.svc, path);
+}
 
 /** @param {any} host @param {string} text @param {any} [props] @returns {any} */
 function label(host, text, props) {
@@ -187,8 +201,7 @@ function audioControls(host, sessionId, path) {
 function mediaBody(host, sessionId, path) {
   var kind = host.classifyPath(path);
   if (kind === "image") {
-    var image = null;
-    try { image = host.svc("Images").LoadWorkspace(path); } catch (ignored) { image = null; }
+    var image = imageHandle(host, path);
     if (image) {
       return ui.image({
         key: "preview-image",
@@ -201,14 +214,23 @@ function mediaBody(host, sessionId, path) {
         radius: 8
       });
     }
-    return label(host, host.t("preview.unsupported") + " " + path, { size: 12 });
   }
   if (kind === "video") {
     var id = host.state.videoId && host.state.videoSrc === path ? host.state.videoId : null;
+    if (!id) {
+      return ui.video({
+        key: "preview-video-src",
+        src: path,
+        w: "full",
+        h: 300,
+        radius: 8,
+        controls: true,
+        playing: false,
+        muted: true
+      });
+    }
     return ui.col({ key: "preview-video-col", gap: 8 }, [
-      id
-        ? ui.video({ key: "preview-video", video: id, w: "full", h: 300, radius: 8, controls: true })
-        : ui.video({ key: "preview-video-src", src: path, w: "full", h: 300, radius: 8, controls: true, playing: false, muted: true }),
+      ui.video({ key: "preview-video", video: id, w: "full", h: 300, radius: 8, controls: true }),
       videoControls(host, path)
     ]);
   }
@@ -216,6 +238,64 @@ function mediaBody(host, sessionId, path) {
     return ui.col({ key: "preview-audio-col", gap: 8 }, [
       label(host, path, { size: 12, mono: true, selectable: true }),
       audioControls(host, sessionId, path)
+    ]);
+  }
+  if (kind === "web" || kind === "document" || kind === "image" || helpers.isUrlLike(path)) {
+    var isDoc = kind === "document";
+    var titleKey = isDoc ? "preview.documentCard" : kind === "image" ? "preview.unsupported" : "preview.webCard";
+    return ui.col({ key: "preview-file-card", gap: 8 }, [
+      ui.row({ key: "preview-file-head", gap: 8, align: "center" }, [
+        ui.icon(isDoc ? "file-document" : "globe", { key: "preview-file-icon", size: 18 }),
+        label(host, host.t(titleKey), {
+          key: "preview-file-title",
+          size: 13,
+          weight: "semibold"
+        })
+      ]),
+      label(host, host.t("preview.externalHint"), { key: "preview-file-hint", size: 12 }),
+      ui.row({ key: "preview-file-actions", gap: 6, wrap: true }, [
+        ui.button({
+          key: "preview-file-browser",
+          text: host.t("preview.openBrowser"),
+          icon: "globe",
+          size: "small",
+          variant: "primary",
+          onPress: async function () {
+            if (typeof host.requestOpen === "function") {
+              await host.requestOpen({ sessionId: sessionId, path: path, mode: "browser" });
+              return;
+            }
+            try {
+              var browser = host.svc("Browser");
+              if (browser && typeof browser.OpenAsync === "function") {
+                await browser.OpenAsync({ url: path, sessionId: sessionId });
+              } else if (browser && typeof browser.Open === "function") {
+                browser.Open(path, sessionId);
+              }
+            } catch (ignored) { /* browser pane unavailable */ }
+          }
+        }),
+        ui.button({
+          key: "preview-file-open",
+          text: host.t("preview.openFile"),
+          icon: "monitor",
+          size: "small",
+          variant: "ghost",
+          onPress: function () {
+            var opened = false;
+            try {
+              opened = typeof host.openLocalApp === "function"
+                ? Boolean(host.openLocalApp(path))
+                : Boolean(host.svc("System").OpenPath(path));
+            } catch (ignored) {
+              opened = false;
+            }
+            if (!opened && typeof host.toastError === "function") {
+              host.toastError(host.t("toast.previewFailed"), path);
+            }
+          }
+        })
+      ])
     ]);
   }
   return ui.col({ key: "preview-other-col", gap: 8 }, [

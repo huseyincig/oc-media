@@ -116,14 +116,18 @@ Never approximate ratios or non-uniformly scale a finished layout.
 Accepted aliases: `fb_ad` → `facebook_feed_ad`, `a4_portrait` / `a4_print` → `a4_print_300dpi`,
 `story` / `reels` → `ig_story_9x16`, `square` → `ig_square_1x1`.
 
-### 9:16 UI safe zones (mandatory)
+### Static 9:16 Story / Reels Cover Graphics (`1080x1920`) — UI safe zones (mandatory)
+
+This is the conservative full-frame UI clearance for static art and headlines. It is **not** the
+same standard as burned-in video captions (`ASS`/`SRT`), which use top 150px, bottom 260-320px,
+right 180-240px, and left >= 96px (see `oc-voiceover-captions` and `oc-ffmpeg-production`).
 
 | Zone | Pixels | Platform overlay |
 | --- | --- | --- |
 | Top | 250 | Profile avatar, account name, progress bar, close control |
 | Bottom | 380 | Reply bar, share/send controls, caption area, CTA overlays |
 | Right | 140 | Vertical action rail (like, comment, share, rotate) |
-| Left | 54 | Default safe margin |
+| Left | 54 | Default safe margin (72px in the practical working box for extra breathing room) |
 
 Place the hero visual, headline, proof/subhead, and CTA inside the remaining live area (practical
 working box roughly `x: 72..940`, `y: 270..1520`), and confirm with `doc_render_preview`. Keep the

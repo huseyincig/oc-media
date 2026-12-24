@@ -14,19 +14,32 @@ light for CPU or <=4 GB VRAM machines, and hand the finished audio and caption f
 
 Choose the smallest engine that meets the language, quality, and licensing needs. Prefer pure ONNX
 Runtime or cloud APIs over pulling in PyTorch; do not install multiple TTS stacks for one job. If
-the chosen engine is missing, propose one minimal `pip install` command and confirm before running
-it.
+the chosen engine is missing, propose one minimal isolated install command (`uv tool` / `pipx` / a
+dedicated managed venv) and confirm before running it.
 
 | Need | Engine | Weight / runtime | License / delivery note |
 | --- | --- | --- | --- |
-| Turkish local and expressive | `seslen-tts` (`pip install "seslen-tts[hepsi]"`) | ~330 MB pure ONNX Runtime, no PyTorch, 0 VRAM; 16 voices, 9 emotions, auto emotion, Turkish stress and question intonation | Code MIT; voice weights CC BY-SA 4.0 |
-| Turkish voice cloning / CLI | `pocket-tts-turkish` (`pip install pocket-tts-turkish`) | ~440 MB; `pocket-tts-turkish generate`; 1.5-2 s voice cloning, 5 emotions | CC-BY-4.0; include attribution |
+| Turkish local and expressive | `seslen-tts` (isolated install: `uv tool install "seslen-tts[hepsi]"`) | ~330 MB pure ONNX Runtime, no PyTorch, 0 VRAM; 16 voices, 9 emotions, auto emotion, Turkish stress and question intonation | Code MIT; voice weights CC BY-SA 4.0 |
+| Turkish voice cloning / CLI | `pocket-tts-turkish` (isolated install: `uv tool install pocket-tts-turkish`) | ~440 MB; `pocket-tts-turkish generate`; 1.5-2 s voice cloning, 5 emotions | CC-BY-4.0; include attribution |
 | Turkish commercial local 48 kHz option | `FreyaTTS-small` (`freyavoice/freya-tts-small`) | ~1.8 GB VRAM; 48 kHz output | Apache-2.0 |
-| English local studio-grade | `kokoro-onnx` (`pip install kokoro-onnx soundfile`) | ~300 MB pure ONNX, no PyTorch, 0 VRAM | Verify model card before final delivery |
-| German native + fast TR/EN draft + auto subtitles | `edge-tts` (`pip install edge-tts`) | 0 local model weight; supports `--write-media` and `--write-subtitles` in one call | Draft/internal preview only, not a commercial SLA |
+| English local studio-grade | `kokoro-onnx` + `soundfile` (isolated install: `uv tool install kokoro-onnx soundfile`) | ~300 MB pure ONNX, no PyTorch, 0 VRAM | Verify model card before final delivery |
+| German native + fast TR/EN draft + auto subtitles | `edge-tts` (isolated install: `uv tool install edge-tts`) | 0 local model weight; supports `--write-media` and `--write-subtitles` in one call | Draft/internal preview only, not a commercial SLA |
 | Commercial SLA final ad delivery | Microsoft Azure AI Speech | Cloud service; paid S0+ tier for formal commercial SLA (`WordBoundary` timestamps); free F0 tier (500K chars/month) for drafts/testing | Paid S0+ for SLA final delivery; F0 for draft/testing |
 | Commercial cloning / emotional direction | ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service | Commercial plan required for client delivery |
 | Local word-level subtitles (TR + DE + EN) | `faster-whisper` (install in an isolated `uv tool` / `pipx` / dedicated venv, never system or GIMP/Krita Python) | CTranslate2 CPU or <=4 GB GPU; `small`/`medium` with `compute_type="int8"`, `word_timestamps=True` | Works on client footage and TTS tracks |
+
+**Isolated environment policy** (matches `oc-local-image-prep`): never install `seslen-tts`,
+`pocket-tts-turkish`, `kokoro-onnx`, `edge-tts`, or `faster-whisper` into global system Python or
+into the embedded Python bundled with GIMP or Krita. Mixing packages into those interpreters can
+break the host applications and their MCP bridges. Use one of these isolated installers instead,
+only after user confirmation:
+
+```bash
+uv tool install edge-tts                 # or any engine package above
+# or
+pipx install edge-tts
+# or a dedicated managed venv (never the system or app-embedded Python)
+```
 
 `edge-tts` voice examples:
 
@@ -83,6 +96,12 @@ currency, and dates natural for the target language.
 Captions are part of the picture. Design them for muted phone viewing and update them in sync with
 each spoken phrase.
 
+**Burned-In Video Captions (`ASS`/`SRT` on `1080x1920`)** use a video-specific clearance standard:
+top ~150 px, bottom 260-320 px, right 180-240 px, and left >= 96 px. This clears the right action
+rail and lower caption band while keeping subtitles readable over motion. It is **distinct** from
+**Static 9:16 Story / Reels Cover Graphics** (`top 250 px, bottom 380 px, right 140 px, left 54 px`),
+which govern static art and headlines; do not merge the two standards.
+
 - **Format:** deliver UTF-8 `.srt` or `.ass`; write UTF-8 without a BOM so Turkish and German
   glyphs never garble in FFmpeg/libass.
 - **Density:** 2-4 words per beat, maximum 2 lines. Break at phrase boundaries, not inside words
@@ -90,9 +109,10 @@ each spoken phrase.
 - **Timing:** set starts and ends to spoken word boundaries; enforce a reading-speed ceiling of
   **<= 20 characters/second** (roughly 1.0 s minimum for 1-2 short words, scaling up for 3-4 word
   or long compound German/Turkish beats), leave a small gap between beats, and never end mid-word.
-- **Safe zones for 1080x1920:** keep captions clear of the top status bar (about 150 px), the
-  bottom caption and UI band (about 320 px), and the right-side social action rail (reserve about
-  180-240 px on the right). Use balanced horizontal margins and keep lines inset from every edge.
+- **Burned-in caption safe zones for 1080x1920:** keep captions clear of the top status bar
+  (~150 px), the bottom caption and UI band (260-320 px), and the right-side social action rail
+  (180-240 px on the right), with left >= 96 px. Use balanced horizontal margins and keep lines
+  inset from every edge.
 - **Typography:** high-contrast bold sans-serif with a solid outline or box. A white fill and dark
   outline with an accent color for the active word reads cleanly over changing footage.
 - **Karaoke / active-word highlight:** optional in `.ass` using `\k`/`\kf` timing per word; keep
@@ -205,7 +225,9 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 
 ## Quality checklist
 
-- Engine matches language, quality, hardware budget, and commercial license need.
+- Engine matches language, quality, hardware budget, and commercial license need; any Python
+  engine installed only in an isolated `uv tool` / `pipx` / managed venv, never system or
+  GIMP/Krita Python.
 - Script normalized for German/Turkish (or English) before synthesis; no raw symbols left for TTS.
 - Voiceover mastered to 48 kHz stereo AAC 192 kbps at -14 LUFS (-1.5 dBTP stem headroom, final container <= -1.0 dBTP) with ducked music.
 - Captions are UTF-8 without BOM, synced to word timings (<= 20 chars/s), max 2 lines, inside 9:16 safe zones.

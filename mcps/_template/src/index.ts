@@ -13,10 +13,11 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const SERVER_NAME = "@oc-media/mcp-template";
-const SERVER_VERSION = "0.1.0";
-const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
-const MAX_LINE_BYTES = 16 * 1024 * 1024;
+export const SERVER_NAME = "oc-template";
+export const SERVER_VERSION = "0.1.0";
+export const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
+export const MAX_LINE_BYTES = 16 * 1024 * 1024;
 
 const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
@@ -54,13 +55,21 @@ interface JsonRpcErrorResponse {
 type JsonRpcResponse = JsonRpcSuccessResponse | JsonRpcErrorResponse;
 type JsonObject = Record<string, unknown>;
 
-interface TextContent {
+export interface TextContent {
   type: "text";
   text: string;
 }
 
-interface ToolResult {
-  content: TextContent[];
+export interface ImageContent {
+  type: "image";
+  data: string;
+  mimeType: string;
+}
+
+export type ToolContent = TextContent | ImageContent;
+
+export interface ToolResult {
+  content: ToolContent[];
   isError?: boolean;
 }
 
@@ -216,18 +225,22 @@ function sendError(id: JsonRpcId, code: number, message: string, data?: unknown)
   send({ jsonrpc: "2.0", id, error });
 }
 
-function handleInitialize(params: unknown): unknown {
+export function handleInitialize(params: unknown): unknown {
   const requested =
     isObject(params) && typeof params.protocolVersion === "string" ? params.protocolVersion : undefined;
+  const protocolVersion =
+    requested && (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+      ? requested
+      : DEFAULT_PROTOCOL_VERSION;
   return {
-    protocolVersion: requested ?? DEFAULT_PROTOCOL_VERSION,
+    protocolVersion,
     capabilities: { tools: { listChanged: false } },
     serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
     instructions: "Template MCP server exposing `ping` and `describe_environment` example tools.",
   };
 }
 
-function handleToolsList(): unknown {
+export function handleToolsList(): unknown {
   return {
     tools: tools.map((tool) => ({
       name: tool.name,
@@ -325,7 +338,7 @@ async function dispatch(
   }
 }
 
-async function handleLine(line: string): Promise<void> {
+export async function handleLine(line: string): Promise<void> {
   if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
     sendError(null, INVALID_REQUEST, `Input line exceeds maximum size of 16 MiB (${MAX_LINE_BYTES} bytes).`);
     return;
@@ -404,6 +417,16 @@ async function shutdown(exitCode: number): Promise<void> {
   await drainBounded();
 }
 
+const FAST_METHODS = new Set(["ping", "tools/list"]);
+
+export function isFastMethodLine(line: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return isObject(parsed) && parsed.jsonrpc === "2.0" && typeof parsed.method === "string" && FAST_METHODS.has(parsed.method);
+  } catch { /* let handleLine produce the parse error */ }
+  return false;
+}
+
 function handleImmediateCancellation(line: string): boolean {
   try {
     const parsed: unknown = JSON.parse(line);
@@ -429,6 +452,7 @@ function startTransport(): void {
     const trimmed = line.trim();
     if (trimmed.length === 0) return;
     if (handleImmediateCancellation(trimmed)) return;
+    if (isFastMethodLine(trimmed)) { void handleLine(trimmed); return; }
     enqueue(trimmed);
   });
   input.on("close", () => { void shutdown(0); });

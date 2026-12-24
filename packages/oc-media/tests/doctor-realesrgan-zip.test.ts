@@ -1,5 +1,5 @@
 import {
-  existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync,
+  existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -71,6 +71,20 @@ describe("pure-Node Real-ESRGAN ZIP extraction", () => {
     expect(action.status).toBe("failed");
     expect(action.message).toMatch(/symlink/i);
     expect(existsSync(join(outside, "realesrgan-ncnn-vulkan"))).toBe(false);
+  });
+
+  it("replaces an existing install directory and removes the backup sibling", () => {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const destDir = realesrganInstallDir(fx.deps);
+    mkdirSync(destDir, { recursive: true });
+    writeFileSync(join(destDir, "old-file.txt"), "old");
+    const zip = buildTestZip(VALID_ENTRIES);
+    const action = extractAndInstallRealesrgan(fx.deps, zip, sha256Hex(zip));
+    expect(action).toMatchObject({ target: "realesrgan", status: "installed" });
+    expect(existsSync(join(destDir, "old-file.txt"))).toBe(false);
+    expect(readFileSync(join(destDir, "realesrgan-ncnn-vulkan"), "utf8")).toBe("#!/bin/sh\n");
+    const parentEntries = readdirSync(join(destDir, ".."));
+    expect(parentEntries.some((entry) => entry.includes(".oc-realesrgan-backup-"))).toBe(false);
   });
 
   it("rejects archives missing the binary or models param", () => {

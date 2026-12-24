@@ -23,6 +23,7 @@ export interface WriteWorkingCopyOptions {
     label?: string;
     snapshot?: boolean;
 }
+export declare const MAX_SNAPSHOTS = 20;
 /** Workspace-confined registry for KRA sessions, binary snapshots, undo/restore and safe saves. */
 export declare class SessionStore {
     readonly workspaceRoot: string;
@@ -46,6 +47,10 @@ export declare class SessionStore {
     /** Read immutable original KRA bytes (binary-safe). */
     readOriginalCopy(sessionId: string): Buffer;
     private createSnapshot;
+    private pruneSnapshots;
+    private discardSnapshot;
+    /** Delete one snapshot record and its file (used to discard unused pre-mutation snapshots). */
+    deleteSnapshot(sessionId: string, snapshotId: string): boolean;
     /** Snapshot the current working copy before external tooling mutates it. */
     snapshotWorkingCopy(sessionId: string, label?: string): SnapshotRecord;
     /** Atomically move updated KRA into `working.kra` with optional pre-mutation snapshot. */

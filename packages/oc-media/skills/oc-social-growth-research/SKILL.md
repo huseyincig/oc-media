@@ -76,7 +76,7 @@ Store client memory inside the **active workspace** (for example `brand/brand-ki
 `brand/brand-voice.md`), never in global user directories such as `~/.claude`. Keep one canonical
 copy per client so later formats do not drift.
 
-### `brand-kit.json` (visual and compliance constants)
+### `brand/brand-kit.json` (visual and compliance constants)
 
 ```json
 {
@@ -102,13 +102,33 @@ copy per client so later formats do not drift.
   "disclosures": ["<mandatory legal line or claim note>"],
   "visualConstants": {
     "imageryTreatment": "<crop, color grading, texture>",
-    "safeZones": "9:16 MarginL=96 / MarginR=180-240 / MarginV=260-320; 4:5 1080x1350; 16:9 1280x720",
+    "safeZones": {
+      "still_9x16": {
+        "canvas": "1080x1920",
+        "usage": "Static 9:16 Story / Reels Cover Graphics (art and headlines)",
+        "top": 250,
+        "bottom": 380,
+        "right": 140,
+        "left": 54
+      },
+      "video_captions_9x16": {
+        "canvas": "1080x1920",
+        "usage": "Burned-In Video Captions (ASS/SRT on 9:16 video)",
+        "top": 150,
+        "bottom": [260, 320],
+        "right": [180, 240],
+        "leftMin": 96
+      }
+    },
     "loudness": "-14 LUFS integrated, <= -1.0 dBTP final container"
   }
 }
 ```
 
-### `brand-voice.md` (verbal constants)
+`still_9x16` and `video_captions_9x16` are distinct standards: keep them separate when handing off
+static cover graphics versus burned-in captions.
+
+### `brand/brand-voice.md` (verbal constants)
 
 - **Formality:** exact register per market — German `Sie` or `du`, Turkish `siz` or `sen`; record
   where the client switches and never mix registers inside one asset.
@@ -125,8 +145,8 @@ change so downstream work can tell which constants were verified live.
 
 Pass downstream work a compact evidence packet rather than raw dumps:
 
-- Workspace-relative paths to `brand-kit.json` and `brand-voice.md`, plus the live source URLs and
-  capture date for each verified constant.
+- Workspace-relative paths to `brand/brand-kit.json` and `brand/brand-voice.md`, plus the live
+  source URLs and capture date for each verified constant.
 - Shortlisted outlier formats with their `views / median` multiple, duration, and structural notes
   (hook archetype, beat pace, CTA placement) — never copied scripts or footage.
 - Viewport screenshots of the client grid, cover slides, and any mandatory disclosures.
@@ -134,8 +154,11 @@ Pass downstream work a compact evidence packet rather than raw dumps:
 
 ## 3. Short-Form Reels and YouTube Shorts Architecture (9:16, 20-55 s)
 
-Target `1080x1920`, 30 or 60 fps, with captions inside 9:16 safe zones (clear of the top ~150 px,
-bottom ~320 px, and right action rail ~180-240 px).
+Target `1080x1920`, 30 or 60 fps. For **Burned-In Video Captions (`ASS`/`SRT` on `1080x1920`)**,
+clear the top ~150 px, bottom 260-320 px, right action rail ~180-240 px, and keep left >= 96 px.
+This video-caption standard is distinct from **Static 9:16 Story / Reels Cover Graphics**
+(`top 250 px, bottom 380 px, right 140 px, left 54 px`), which govern static art and headlines in
+`oc-gimp-typography-social` and `oc-inkscape-social-ads`; do not apply one standard to the other.
 
 ### Separate the two hooks
 
@@ -263,7 +286,8 @@ in the brand memory.
 
 - Hybrid discovery used where each surface is strongest (Desktop Browser for live visuals, `yt-dlp`
   for public metadata and auto-captions).
-- `brand-kit.json` and `brand-voice.md` written inside the active workspace with verified constants.
+- `brand/brand-kit.json` and `brand/brand-voice.md` written inside the active workspace with
+  verified constants, including separate `still_9x16` and `video_captions_9x16` safe zones.
 - Spoken and on-screen hooks are distinct, with the on-screen hook at <= 6 words.
 - Carousel covers, recap, and single CTA follow the 6-10 slide structure.
 - YouTube title + thumbnail pair is complementary and mobile-legible.

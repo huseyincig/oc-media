@@ -44,7 +44,7 @@ export interface BoundingBox {
     px: BoxRect;
     user: BoxRect;
 }
-export type InkscapeSource = "env" | "path" | "registry" | "standard";
+export type InkscapeSource = "env" | "path" | "registry" | "standard" | "flatpak";
 export interface InkscapeBinary {
     /** Console/CLI executable (`inkscape.com` on Windows when present). */
     cliPath: string;

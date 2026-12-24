@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
-import { OPENCODE_MCP_SERVERS, existingMcpSkillDirs, isUsableMcpEntry, parseJsonc, } from "./doctor-config-patch.js";
+import { OPENCODE_MCP_SERVERS, existingMcpSkillDirs, isOcMediaPluginReference, isUsableMcpEntry, parseJsonc, } from "./doctor-config-patch.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
@@ -100,17 +100,10 @@ export function selectOpenCodeConfigPath(deps, scope) {
     }
     return fallback;
 }
-function hasOcMediaPluginEntry(entries, packageRoot) {
-    const root = posix.normalize(packageRoot.replace(/\\/g, "/")).replace(/\/+$/, "");
+function hasOcMediaPluginEntry(entries, packageRoot, platform) {
     return entries.some((entry) => {
         const raw = isRecord(entry) ? entry.package : entry;
-        if (typeof raw !== "string")
-            return false;
-        const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-        return (normalized === "oc-media" ||
-            normalized === root ||
-            normalized.endsWith("/oc-media") ||
-            (raw.startsWith("file://") && normalized.toLowerCase() === root.toLowerCase()));
+        return isOcMediaPluginReference(raw, packageRoot, platform);
     });
 }
 function skillKey(value, platform) {
@@ -180,8 +173,9 @@ export function inspectOpenCodeConfig(deps, scope = "all") {
     const skillEntries = [];
     for (const record of records) {
         const plugins = record.data.plugins;
-        if (Array.isArray(plugins) && hasOcMediaPluginEntry(plugins, deps.packageRoot))
+        if (Array.isArray(plugins) && hasOcMediaPluginEntry(plugins, deps.packageRoot, deps.platform)) {
             pluginFound = true;
+        }
         if (Array.isArray(record.data.skills)) {
             for (const entry of record.data.skills)
                 if (typeof entry === "string")
@@ -193,7 +187,7 @@ export function inspectOpenCodeConfig(deps, scope = "all") {
         if (isRecord(mcp.servers)) {
             for (const server of OPENCODE_MCP_SERVERS) {
                 const entry = mcp.servers[server];
-                if (!isRecord(entry) || !isUsableMcpEntry(entry))
+                if (!isRecord(entry) || !isUsableMcpEntry(entry, deps.existsSync))
                     continue;
                 presentServers.add(server);
                 if (entry.enabled === true)

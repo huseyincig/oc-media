@@ -1,10 +1,11 @@
+import { existsSync, statSync } from "node:fs";
 import type { Plugin } from "@opencode/plugin";
 import { applyEffortMode } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
 import { isEffortMode } from "./config.js";
 import type { LoadedConfig, OcMediaConfig } from "./config.js";
 import type { EffortStateManager } from "./effort-state.js";
-import { ASSET_KIND_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
+import { ASSET_FILTER_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
 import { isHttpUrl, resolveSessionWorkspaceRoot } from "./session-workspace.js";
 import { resolveDirectorVariant, roleSummaries } from "./server-state.js";
 import type { ModelInfoLike } from "./variants.js";
@@ -30,6 +31,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function textOf(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function previewFileError(filePath: string): string | undefined {
+  try {
+    if (!existsSync(filePath)) return "Preview file does not exist.";
+    if (!statSync(filePath).isFile()) return "Preview path is not a file.";
+  } catch {
+    return "Preview file could not be inspected.";
+  }
+  return undefined;
 }
 
 /**
@@ -84,8 +95,16 @@ export function createServerHandlers(options: ServerHandlerOptions) {
       rawMode,
     );
     await emitState(sessionID);
+    const variant = await resolveDirectorVariant(
+      ctx,
+      config,
+      effortState,
+      getModelCatalog,
+      sessionID,
+    );
     return {
       effortMode: result.effortMode,
+      ...(variant ? { resolvedDirectorVariant: variant } : {}),
       ...(result.appliedModel ? { appliedModel: result.appliedModel } : {}),
       ...(result.warning ? { warning: result.warning } : {}),
     };
@@ -96,8 +115,10 @@ export function createServerHandlers(options: ServerHandlerOptions) {
     const sessionID = textOf(record.sessionID);
     const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
     const rawKind = textOf(record.kind);
-    const kind: AssetKind | undefined = (ASSET_KIND_VALUES as readonly string[]).includes(rawKind)
-      ? (rawKind as AssetKind)
+    const kind: AssetKind | "other" | undefined = (ASSET_FILTER_VALUES as readonly string[]).includes(
+      rawKind,
+    )
+      ? (rawKind as AssetKind | "other")
       : undefined;
     const rawLimit = record.limit;
     const limit =
@@ -145,6 +166,10 @@ export function createServerHandlers(options: ServerHandlerOptions) {
         error: "Path is outside the workspace.",
       };
     }
+    if (!isHttpUrl(normalizedPath)) {
+      const error = previewFileError(normalizedPath);
+      if (error) return { ok: false, normalizedPath, error };
+    }
     let compareWithPath: string | undefined;
     if (rawCompare !== undefined && rawCompare.trim().length > 0) {
       compareWithPath = isHttpUrl(rawCompare)
@@ -156,6 +181,16 @@ export function createServerHandlers(options: ServerHandlerOptions) {
           normalizedPath,
           error: "compareWith path is outside the workspace.",
         };
+      }
+      if (!isHttpUrl(compareWithPath)) {
+        const error = previewFileError(compareWithPath);
+        if (error) {
+          return {
+            ok: false,
+            normalizedPath,
+            error: `compareWith: ${error}`,
+          };
+        }
       }
     }
     effortState.addRecentPreview(sessionID, {

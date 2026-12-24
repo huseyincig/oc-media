@@ -278,7 +278,7 @@ describe("compiled dist artifacts", () => {
     expect(host.tools.has("oc_delegate")).toBe(true);
     expect(host.tools.has("oc_doctor")).toBe(true);
     expect(host.tools.has("oc_doctor_apply")).toBe(true);
-    expect(host.hooks).toEqual(["session:context", "tool:execute.before"]);
+    expect(host.hooks).toEqual(["session:context", "tool:execute.before", "tool:execute.after"]);
     expect(host.rpcId).toBe("oc-media");
 
     const handlers = host.rpcHandlers!;
@@ -307,6 +307,7 @@ describe("compiled dist artifacts", () => {
     await cleanup();
     expect(host.disposed).toEqual([
       "rpc.register",
+      "tool.hook:execute.after",
       "tool.hook:execute.before",
       "session.hook:context",
       "command.transform",

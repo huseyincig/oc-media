@@ -144,21 +144,56 @@ function normalizeCatalog(raw) {
     }
     return [];
 }
+const MODEL_CATALOG_TTL_MS = 5_000;
+const catalogCache = new WeakMap();
+function resolveCatalogLoader(ctx) {
+    if (!ctx || typeof ctx !== "object")
+        return undefined;
+    const model = ctx.model;
+    if (model && typeof model === "object") {
+        const candidate = model.list;
+        if (typeof candidate === "function")
+            return { owner: model, method: candidate };
+    }
+    const direct = ctx.list;
+    if (typeof direct === "function")
+        return { owner: ctx, method: direct };
+    return undefined;
+}
 /**
  * Loads the model catalog through `ctx.model.list()`, defensively handling an
  * array response, a `{ data }` envelope, and a record payload. Failures and
- * unexpected shapes resolve to an empty catalog instead of throwing.
+ * unexpected shapes resolve to an empty catalog instead of throwing. Results
+ * are cached per model/context instance for 5 seconds with in-flight
+ * deduplication so concurrent callers share one host round-trip.
  */
 export async function loadModelCatalog(ctx) {
+    const loader = resolveCatalogLoader(ctx);
+    if (!loader)
+        return [];
+    const now = Date.now();
+    const cached = catalogCache.get(loader.owner);
+    if (cached && cached.method === loader.method && cached.expiresAt > now) {
+        return cached.promise;
+    }
+    let rawPromise;
     try {
-        const candidate = ctx?.model?.list ?? ctx?.list;
-        if (typeof candidate !== "function")
-            return [];
-        const raw = await candidate.call(ctx?.model ?? ctx);
-        return normalizeCatalog(raw);
+        rawPromise = Promise.resolve(loader.method.call(loader.owner));
     }
     catch {
         return [];
     }
+    const entry = {
+        method: loader.method,
+        expiresAt: now + MODEL_CATALOG_TTL_MS,
+        promise: Promise.resolve([]),
+    };
+    entry.promise = rawPromise.then(normalizeCatalog).catch(() => {
+        if (catalogCache.get(loader.owner) === entry)
+            catalogCache.delete(loader.owner);
+        return [];
+    });
+    catalogCache.set(loader.owner, entry);
+    return entry.promise;
 }
 //# sourceMappingURL=variants.js.map

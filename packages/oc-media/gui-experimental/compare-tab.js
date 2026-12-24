@@ -4,6 +4,17 @@
 // (ui.splitPane with a pointer- and keyboard-resizable divider).
 
 var ui = require("@opencode/ui");
+var mediaCache = require("./media-cache.js");
+
+/**
+ * @param {any} host
+ * @param {string} path
+ * @returns {any}
+ */
+function imageHandle(host, path) {
+  if (typeof host.imageFor === "function") return host.imageFor(path);
+  return mediaCache.imageFor(host.svc, path);
+}
 
 /**
  * @param {any} host
@@ -18,8 +29,7 @@ function paneMedia(host, sessionId, slot, path) {
   }
   var kind = host.classifyPath(path);
   if (kind === "image") {
-    var image = null;
-    try { image = host.svc("Images").LoadWorkspace(path); } catch (ignored) { image = null; }
+    var image = imageHandle(host, path);
     if (image) {
       return ui.image({
         key: "compare-image-" + slot,
@@ -34,6 +44,7 @@ function paneMedia(host, sessionId, slot, path) {
     }
   }
   if (kind === "video") {
+    // Native src controls match the Preview fallback and support two panes.
     return ui.video({
       key: "compare-video-" + slot,
       src: path,

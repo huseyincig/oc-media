@@ -9,7 +9,7 @@
 import { createInterface } from "node:readline";
 import process from "node:process";
 export const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
-export const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2026-07-28"];
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 export const MAX_NDJSON_LINE_BYTES = 16 * 1024 * 1024;
 const BYPASS_QUEUE_METHODS = new Set(["ping", "tools/list", "initialize"]);
 export const PARSE_ERROR = -32700;

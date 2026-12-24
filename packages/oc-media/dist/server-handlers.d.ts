@@ -40,6 +40,7 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
     }>;
     setEffort: (input: unknown) => Promise<{
         effortMode: import("./config.js").EffortMode;
+        resolvedDirectorVariant?: string | undefined;
         appliedModel?: string | undefined;
         warning?: string | undefined;
     }>;

@@ -302,15 +302,12 @@ export async function applyOcMediaModels(deps, scope = "all") {
         const existing = isRecord(nextRoles[match.roleId])
             ? nextRoles[match.roleId]
             : {};
-        const nextRole = {
-            ...existing,
-            model: match.model,
-            defaultEffort: match.defaultEffort,
-        };
-        if (match.variantsByEffort)
+        const nextRole = { ...existing, model: match.model };
+        if (existing.defaultEffort === undefined)
+            nextRole.defaultEffort = match.defaultEffort;
+        if (existing.variantsByEffort === undefined && match.variantsByEffort) {
             nextRole.variantsByEffort = match.variantsByEffort;
-        else
-            delete nextRole.variantsByEffort;
+        }
         nextRoles[match.roleId] = nextRole;
         applied.push(match.roleId);
     }

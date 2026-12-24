@@ -111,7 +111,7 @@ describe("built-in defaults", () => {
     expect(config.global).toEqual({
       defaultEffort: "auto",
       directorId: "creative-director",
-      assetDirs: ["assets", "outputs", "exports", "deliverables", "."],
+      assetDirs: ["assets", "outputs", "exports", "deliverables", "brand"],
     });
     for (const [roleId, expected] of Object.entries(EXPECTED_ROLES)) {
       const role = config.roles[roleId];

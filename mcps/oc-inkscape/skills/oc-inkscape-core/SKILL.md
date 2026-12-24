@@ -59,10 +59,15 @@ Treat each stage as a gate. Do not skip visual review or rely on a command's exi
    covers the client's language with `inkscape_status { includeFonts: true, fontQuery: "<family>", glyphSet: "german" | "turkish" | "latin_ext" }`
    and `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`.
    See `../oc-inkscape-typography/SKILL.md`.
-5. Establish the safe margins and UI overlay zones for the target format: the default safe margin is
-   **54px (5% of a 1080px social canvas)**, with an optional 72-90px for extra visual breathing room;
-   9:16 Story/Reels reserves top 250px, bottom 380px, and right 140px. Call `doc_render_preview`
-   with `grid: true` (and `safeZone: true` for social formats) to confirm the empty canvas geometry.
+5. Establish the safe margins and UI overlay zones for the target format: the default safe-margin
+   overlay is **5% of each axis** (`safeMarginRatio: 0.05` in `doc_render_preview` — for example
+   54px on a 1080px axis), with preset-specific `safeMarginPx` values such as `facebook_feed_ad`
+   60px, `youtube_thumb` 64px, and `hd_16x9` 96px; use 72-90px on 1080px social canvases for extra
+   visual breathing room. `ig_story_9x16` uses dedicated **Static 9:16 Story / Reels Cover
+   Graphics** UI clearance (top 250px, bottom 380px, right 140px, left 54px) instead of a uniform
+   margin; burned-in video captions use a different clearance (see `oc-voiceover-captions`). Call
+   `doc_render_preview` with `grid: true` (and `safeZone: true` for social formats) to confirm the
+   empty canvas geometry.
 
 ### Stage 2 — Grid & Value Block-In
 

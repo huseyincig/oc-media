@@ -61,6 +61,9 @@ function createMediaActions(deps) {
             try { embeds.Close(id); } catch (ignored) { /* already closed */ }
             return true;
           }
+          if (state.embedId) {
+            try { embeds.Close(state.embedId); } catch (ignored) { /* already closed */ }
+          }
           state.embedId = id;
           state.embedUrl = target;
           state.tab = "preview";
@@ -81,8 +84,10 @@ function createMediaActions(deps) {
    */
   async function requestOpen(request) {
     var requestedSid = String(request.sessionId || state.sessionId || "");
-    ensureSession(requestedSid, request.directory, request.serverId);
-    var sid = state.sessionId || requestedSid;
+    // Background MCP calls for another session must not switch the panel.
+    var background = Boolean(request.background);
+    if (!background) ensureSession(requestedSid, request.directory, request.serverId);
+    var sid = background ? requestedSid : (state.sessionId || requestedSid);
     var path = String(request.path || "");
     var mode = String(request.mode || "studio");
     var compareWith = request.compareWith ? String(request.compareWith) : "";
@@ -90,6 +95,7 @@ function createMediaActions(deps) {
     var browserUrl = mode === "browser" && isUrl;
     var normalized = path;
     var normalizedCompare = compareWith;
+    var rpcFailed = false;
     try {
       var data = await rpc.requestPreview({
         sessionID: sid,
@@ -97,16 +103,18 @@ function createMediaActions(deps) {
         mode: mode,
         compareWith: compareWith || undefined
       });
-      if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
+      if (!background && state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
       if (data && data.ok === false) {
         // Non-URL paths must never fall back to a raw path the server rejected:
         // a URL needs no workspace normalization, so only URLs may continue.
         if (!isUrl) {
-          toastError(
-            t("toast.previewFailed"),
-            String(data.error || t("toast.previewFailed"))
-          );
-          return { ok: false, normalizedPath: path };
+          if (!background) {
+            toastError(
+              t("toast.previewFailed"),
+              String(data.error || t("toast.previewFailed"))
+            );
+          }
+          return { ok: false, normalizedPath: path, ...(background ? { background: true } : {}) };
         }
       } else if (data) {
         if (data.normalizedPath && (!browserUrl || helpers.isUrlLike(data.normalizedPath))) {
@@ -115,8 +123,19 @@ function createMediaActions(deps) {
         if (data.compareWithPath) normalizedCompare = String(data.compareWithPath);
       }
     } catch (err) {
-      if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
-      if (!browserUrl) toastInfo(t("toast.serverUnavailableLocal"), helpers.errorText(err));
+      rpcFailed = true;
+      if (!background && state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
+      if (!background && !browserUrl) {
+        toastInfo(t("toast.serverUnavailableLocal"), helpers.errorText(err, t));
+      }
+    }
+    if (background) {
+      return {
+        ok: !rpcFailed,
+        background: true,
+        normalizedPath: normalized,
+        compareWithPath: normalizedCompare
+      };
     }
 
     if (mode === "browser") {

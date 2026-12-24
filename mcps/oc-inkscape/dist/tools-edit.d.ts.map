@@ -1,1 +1,1 @@
-{"version":3,"file":"tools-edit.d.ts","sources":["../src/tools-edit.ts"],"names":[],"mappings":"AAEA,OAAO,KAAK,EAAgG,cAAc,EAAc,MAAM,YAAY,CAAC;AAQ3J,OAAO,KAAK,EAAE,iBAAiB,EAAE,MAAM,gBAAgB,CAAC;AA8GxD,qFAAqF;AACrF,wBAAgB,eAAe,CAAC,OAAO,EAAE,iBAAiB,GAAG,cAAc,EAAE,CA4I5E"}
+{"version":3,"file":"tools-edit.d.ts","sources":["../src/tools-edit.ts"],"names":[],"mappings":"AAEA,OAAO,KAAK,EAAgG,cAAc,EAAc,MAAM,YAAY,CAAC;AAQ3J,OAAO,KAAK,EAAE,iBAAiB,EAAE,MAAM,gBAAgB,CAAC;AA8GxD,qFAAqF;AACrF,wBAAgB,eAAe,CAAC,OAAO,EAAE,iBAAiB,GAAG,cAAc,EAAE,CA6I5E"}

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDoctorDeps } from "../src/doctor/doctor-types.js";
@@ -65,6 +65,8 @@ export function makeRepoFixture(overrides: Partial<DoctorDeps> = {}): RepoFixtur
   }
   for (const name of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
     mkdirSync(join(root, "mcps", name, "skills"), { recursive: true });
+    mkdirSync(join(root, "mcps", name, "dist"), { recursive: true });
+    writeFileSync(join(root, "mcps", name, "dist", "index.js"), "// fixture\n");
   }
   const platform = overrides.platform ?? "linux";
   const env = overrides.env ?? { HOME: homeDir, PATH: binDir };

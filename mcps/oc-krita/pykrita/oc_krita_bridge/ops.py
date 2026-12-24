@@ -225,10 +225,41 @@ def _image_raw(image, core):
         except Exception: pass
     try: return bytes(ptr)
     except Exception: return memoryview(ptr)[:size].tobytes()
+def _node_pixel_bytes(node, rect):
+    try:
+        raw = _call(node, "pixelData", rect[0], rect[1], rect[2], rect[3], default=b"")
+        return bytes(raw) if raw else b""
+    except Exception:
+        return b""
+def _rect_value(rect, name, default=0):
+    value = getattr(rect, name, default) if rect is not None else default
+    if callable(value):
+        try: value = value()
+        except Exception: value = default
+    try: return _int_round(value)
+    except Exception: return default
 def _canvas_image(doc, node):
-    _require_rgba_u8(doc); core, gui = _qt(); width, height = int(doc.width()), int(doc.height()); raw = _call(node, "pixelData", 0, 0, width, height, default=b""); raw = bytes(raw) if raw else b""; fmt = _qt_enum(gui.QImage, "Format", "Format_ARGB32")
-    if len(raw) >= width * height * 4: return core, gui, gui.QImage(raw, width, height, fmt).copy()
-    image = gui.QImage(width, height, fmt); image.fill(gui.QColor(0, 0, 0, 0)); return core, gui, image
+    _require_rgba_u8(doc); core, gui = _qt(); width, height = int(doc.width()), int(doc.height()); fmt = _qt_enum(gui.QImage, "Format", "Format_ARGB32"); expected = width * height * 4
+    raw = _node_pixel_bytes(node, (0, 0, width, height))
+    if len(raw) >= expected: return core, gui, gui.QImage(raw[:expected], width, height, fmt).copy()
+    bounds = _call(node, "bounds", default=None)
+    if bounds is None: raise OpError("Layer pixel buffer is shorter than the canvas and layer bounds are unavailable.", "OP_FAILED")
+    if isinstance(bounds, dict): bx, by, bw, bh = int(bounds.get("x", 0)), int(bounds.get("y", 0)), int(bounds.get("width", 0)), int(bounds.get("height", 0))
+    elif isinstance(bounds, (list, tuple)) and len(bounds) >= 4: bx, by, bw, bh = int(bounds[0]), int(bounds[1]), int(bounds[2]), int(bounds[3])
+    else: bx, by, bw, bh = _rect_value(bounds, "x"), _rect_value(bounds, "y"), _rect_value(bounds, "width"), _rect_value(bounds, "height")
+    if bw <= 0 or bh <= 0: raise OpError("Layer pixel buffer is corrupted or has empty bounds.", "OP_FAILED")
+    region = b""
+    for rect in ((bx, by, bw, bh), (0, 0, bw, bh)):
+        candidate = _node_pixel_bytes(node, rect)
+        if len(candidate) >= bw * bh * 4: region = candidate[:bw * bh * 4]; break
+    if len(region) < bw * bh * 4: raise OpError("Layer pixel buffer is corrupted or shorter than layer bounds.", "OP_FAILED")
+    canvas = bytearray(width * height * 4); src_x = max(0, -bx); src_y = max(0, -by); dst_x = max(0, bx); dst_y = max(0, by)
+    copy_w = min(bw - src_x, width - dst_x); copy_h = min(bh - src_y, height - dst_y)
+    if copy_w > 0 and copy_h > 0:
+        for row in range(copy_h):
+            src = ((src_y + row) * bw + src_x) * 4; dst = ((dst_y + row) * width + dst_x) * 4
+            canvas[dst:dst + copy_w * 4] = region[src:src + copy_w * 4]
+    return core, gui, gui.QImage(bytes(canvas), width, height, fmt).copy()
 def _commit_image(doc, node, image):
     _require_rgba_u8(doc); core, _gui = _qt(); raw = _image_raw(image, core); setter = getattr(node, "setPixelData", None)
     if not callable(setter): raise OpError("Krita node cannot receive pixel data.", "OP_FAILED")
@@ -297,18 +328,18 @@ def _paint_stroke(args, erase=False):
     finally: painter.end()
     _finish_pixel_edit(doc, node, core, gui, image, before_raw); return {"op": "erase_stroke" if erase else "paint_stroke", "layer": str(node.name()), "points": len(points), "color": color, "size": size}
 def _paint_shape(args):
-    doc = _active_document(args); node = _layer_from_args(args, doc); _core, gui, image = _canvas_image(doc, node); shape = str(_arg(args, "shape", "kind", default="rect")).lower(); fill = _arg(args, "fill", "fillColor", "color"); stroke = _arg(args, "stroke", "strokeColor", "borderColor"); width = max(1.0, _float_arg(args, ("strokeWidth", "lineWidth", "width"), 4.0)); painter = gui.QPainter(image)
+    doc = _active_document(args); node = _layer_from_args(args, doc); core, gui, image = _canvas_image(doc, node); before_raw = _image_raw(image, core); shape = str(_arg(args, "shape", "kind", default="rect")).lower(); fill = _arg(args, "fill", "fillColor", "color"); stroke = _arg(args, "stroke", "strokeColor", "borderColor"); width = max(1.0, _float_arg(args, ("strokeWidth", "lineWidth", "width"), 4.0)); painter = gui.QPainter(image)
     try:
-        painter.setBrush(gui.QBrush(gui.QColor(str(fill))) if fill else _qt_enum(_core.Qt, "BrushStyle", "NoBrush")); painter.setPen(gui.QPen(gui.QColor(str(stroke)), width) if stroke else _qt_enum(_core.Qt, "PenStyle", "NoPen")); points = _parse_points(args) if _arg(args, "points") is not None else []
+        painter.setBrush(gui.QBrush(gui.QColor(str(fill))) if fill else _qt_enum(core.Qt, "BrushStyle", "NoBrush")); painter.setPen(gui.QPen(gui.QColor(str(stroke)), width) if stroke else _qt_enum(core.Qt, "PenStyle", "NoPen")); points = _parse_points(args) if _arg(args, "points") is not None else []
         if shape in ("rect", "rectangle", "ellipse", "circle"):
-            if len(points) >= 2: x0, y0 = points[0][0], points[0][1]; x1, y1 = points[1][0], points[1][1]; rect = _core.QRectF(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
-            else: rect = _core.QRectF(_float_arg(args, ("x", "left"), 0.0), _float_arg(args, ("y", "top"), 0.0), _float_arg(args, ("width", "w"), 100.0), _float_arg(args, ("height", "h"), 100.0))
+            if len(points) >= 2: x0, y0 = points[0][0], points[0][1]; x1, y1 = points[1][0], points[1][1]; rect = core.QRectF(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
+            else: rect = core.QRectF(_float_arg(args, ("x", "left"), 0.0), _float_arg(args, ("y", "top"), 0.0), _float_arg(args, ("width", "w"), 100.0), _float_arg(args, ("height", "h"), 100.0))
             painter.drawEllipse(rect) if shape in ("ellipse", "circle") else painter.drawRect(rect)
-        elif shape == "line" and len(points) >= 2: painter.drawLine(_core.QPointF(points[0][0], points[0][1]), _core.QPointF(points[1][0], points[1][1]))
-        elif shape in ("polygon", "polyline", "path") and points: polygon = gui.QPolygonF([_core.QPointF(p[0], p[1]) for p in points]); painter.drawPolygon(polygon) if shape == "polygon" else painter.drawPolyline(polygon)
+        elif shape == "line" and len(points) >= 2: painter.drawLine(core.QPointF(points[0][0], points[0][1]), core.QPointF(points[1][0], points[1][1]))
+        elif shape in ("polygon", "polyline", "path") and points: polygon = gui.QPolygonF([core.QPointF(p[0], p[1]) for p in points]); painter.drawPolygon(polygon) if shape == "polygon" else painter.drawPolyline(polygon)
         else: raise OpError("Unsupported shape: " + shape, "INVALID_ARGUMENT")
     finally: painter.end()
-    _commit_image(doc, node, image); return {"op": "paint_shape", "shape": shape, "layer": str(node.name())}
+    _finish_pixel_edit(doc, node, core, gui, image, before_raw); return {"op": "paint_shape", "shape": shape, "layer": str(node.name())}
 def _fill_image(args, gradient=False):
     doc = _active_document(args); node = _layer_from_args(args, doc); core, gui, image = _canvas_image(doc, node); before_raw = _image_raw(image, core); painter = gui.QPainter(image); result = None
     try:
@@ -325,7 +356,7 @@ def _fill_image(args, gradient=False):
     finally: painter.end()
     _finish_pixel_edit(doc, node, core, gui, image, before_raw); return result
 def _clear_layer(args):
-    doc = _active_document(args); node = _layer_from_args(args, doc); _core, gui, image = _canvas_image(doc, node); image.fill(gui.QColor(0, 0, 0, 0)); _commit_image(doc, node, image); return {"op": "clear_layer", "layer": str(node.name())}
+    doc = _active_document(args); node = _layer_from_args(args, doc); core, gui, image = _canvas_image(doc, node); before_raw = _image_raw(image, core); image.fill(gui.QColor(0, 0, 0, 0)); _finish_pixel_edit(doc, node, core, gui, image, before_raw); return {"op": "clear_layer", "layer": str(node.name())}
 def _set_selection(args):
     doc = _active_document(args); selection = _call(doc, "selection")
     if selection is None: raise OpError("Krita selection API is unavailable.", "SELECTION_UNAVAILABLE")

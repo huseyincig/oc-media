@@ -21,6 +21,7 @@ export interface CreateSessionOptions { title?: string; svg: string; id?: string
 export interface WriteWorkingCopyOptions { label?: string; snapshot?: boolean; }
 export interface SaveResult { path: string; relativePath: string; sizeBytes: number; session: DocumentSession; }
 export interface RestoreResult { session: DocumentSession; restoredSnapshot: SnapshotRecord; preRestoreSnapshot: SnapshotRecord; }
+export const MAX_SNAPSHOTS = 20;
 
 function validateSessionId(sessionId: string): string {
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sessionId)) throw new Error(`Invalid session id: ${String(sessionId)}`);
@@ -174,17 +175,47 @@ export class SessionStore {
     session.snapshots.push(record);
     session.snapshots.sort((a, b) => a.number - b.number);
     session.snapshotCount = session.snapshots.length;
+    this.pruneSnapshots(session);
     return record;
+  }
+  private pruneSnapshots(session: DocumentSession): void {
+    while (session.snapshots.length > MAX_SNAPSHOTS) {
+      const oldest = session.snapshots.shift();
+      if (!oldest) break;
+      try { unlinkSync(path.join(session.snapshotsDir, path.basename(oldest.fileName))); } catch { /* best effort */ }
+    }
+    session.snapshotCount = session.snapshots.length;
+  }
+  private discardSnapshot(session: DocumentSession, snapshot: SnapshotRecord): void {
+    const index = session.snapshots.findIndex((item) => item.id === snapshot.id);
+    if (index >= 0) session.snapshots.splice(index, 1);
+    session.snapshotCount = session.snapshots.length;
+    try { unlinkSync(path.join(session.snapshotsDir, path.basename(snapshot.fileName))); } catch { /* best effort */ }
+  }
+  /** Delete one snapshot record and its file (used to discard unused pre-mutation snapshots). */
+  deleteSnapshot(sessionId: string, snapshotId: string): boolean {
+    const session = this.getSession(sessionId);
+    const match = session.snapshots.find((snapshot) => snapshot.id === snapshotId);
+    if (!match) return false;
+    this.discardSnapshot(session, match);
+    session.updatedAt = this.now().toISOString();
+    this.persistSession(session);
+    return true;
   }
   /** Snapshot the current working copy, then atomically write new SVG content. */
   writeWorkingCopy(sessionId: string, svg: string, options: WriteWorkingCopyOptions = {}): DocumentSession {
     if (typeof svg !== "string") throw new Error("writeWorkingCopy requires SVG content as a string.");
     const session = this.getSession(sessionId);
-    if (options.snapshot !== false) this.createSnapshot(session, options.label ?? "pre-mutation");
-    atomicWriteFileSync(session.workingPath, svg);
-    session.updatedAt = this.now().toISOString();
-    this.persistSession(session);
-    return session;
+    const snapshot = options.snapshot !== false ? this.createSnapshot(session, options.label ?? "pre-mutation") : undefined;
+    try {
+      atomicWriteFileSync(session.workingPath, svg);
+      session.updatedAt = this.now().toISOString();
+      this.persistSession(session);
+      return session;
+    } catch (error) {
+      if (snapshot) this.discardSnapshot(session, snapshot);
+      throw error;
+    }
   }
   /** Return snapshots for a session (or the active session when omitted). */
   listSnapshots(sessionId?: string): SnapshotRecord[] {
@@ -208,9 +239,9 @@ export class SessionStore {
     const session = this.getSession(sessionId), snapshots = [...session.snapshots].sort((a, b) => a.number - b.number);
     if (snapshots.length === 0) throw new Error("No snapshots available to undo.");
     if (steps > snapshots.length) throw new Error(`Cannot undo ${steps} step(s): only ${snapshots.length} snapshot(s) available.`);
-    const target = snapshots[snapshots.length - steps];
+    const target = snapshots[snapshots.length - steps], targetContent = readFileSync(target.path, "utf8");
     const preRestoreSnapshot = this.createSnapshot(session, "pre-undo");
-    atomicWriteFileSync(session.workingPath, readFileSync(target.path, "utf8"));
+    atomicWriteFileSync(session.workingPath, targetContent);
     session.updatedAt = this.now().toISOString();
     this.persistSession(session);
     return { session, restoredSnapshot: target, preRestoreSnapshot };
@@ -237,8 +268,9 @@ export class SessionStore {
     const session = this.getSession(sessionId), snapshot = this.findSnapshot(session, snapshotId);
     const snapshotPath = path.join(session.snapshotsDir, path.basename(snapshot.fileName));
     if (!existsSync(snapshotPath)) throw new Error(`Snapshot file missing: ${snapshotPath}`);
+    const snapshotContent = readFileSync(snapshotPath, "utf8");
     const preRestoreSnapshot = this.createSnapshot(session, "pre-restore");
-    atomicWriteFileSync(session.workingPath, readFileSync(snapshotPath, "utf8"));
+    atomicWriteFileSync(session.workingPath, snapshotContent);
     session.updatedAt = this.now().toISOString();
     this.persistSession(session);
     return { session, restoredSnapshot: snapshot, preRestoreSnapshot };

@@ -8,7 +8,7 @@
  */
 import type { JsonObject, JsonRpcId, ToolDefinition, ToolResult } from "./types.js";
 export declare const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
-export declare const SUPPORTED_PROTOCOL_VERSIONS: readonly ["2024-11-05", "2025-03-26", "2025-06-18", "2026-07-28"];
+export declare const SUPPORTED_PROTOCOL_VERSIONS: readonly ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 export declare const MAX_NDJSON_LINE_BYTES: number;
 export declare const PARSE_ERROR = -32700;
 export declare const INVALID_REQUEST = -32600;

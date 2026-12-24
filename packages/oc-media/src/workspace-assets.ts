@@ -190,10 +190,12 @@ function containedWorkspaceTarget(
   return isRealPathContained(rootReal, resolved) ? resolved : undefined;
 }
 
-function escapesRelativePath(relativePath: string): boolean {
+/** Returns true when the relative path escapes the workspace root. */
+export function escapesRelativePath(relativePath: string): boolean {
   return (
     relativePath === ".." ||
     relativePath.startsWith("../") ||
+    relativePath.startsWith("..\\") ||
     isAbsolute(relativePath)
   );
 }
@@ -290,7 +292,7 @@ function canonicalDirKey(dirPath: string): string {
 export function listWorkspaceAssets(
   workspaceDir: string,
   assetDirs: readonly string[],
-  kind?: AssetKind | "all" | null,
+  kind?: AssetKind | "all" | "other" | null,
   limit?: number,
 ): WorkspaceAsset[] {
   const root = resolveWorkspacePath(workspaceDir, ".");
@@ -326,7 +328,10 @@ export function listWorkspaceAssets(
       if (!entry.isFile()) continue;
       const assetKind = classifyAssetPath(entry.name);
       if (assetKind === undefined) continue;
-      if (kind && kind !== "all" && assetKind !== kind) continue;
+      if (kind && kind !== "all") {
+        const matches = kind === "other" ? assetKind === "document" || assetKind === "web" : assetKind === kind;
+        if (!matches) continue;
+      }
       if (!isRealPathContained(rootReal, absolute)) continue;
       let sizeBytes = 0;
       let modifiedAt: string | undefined;

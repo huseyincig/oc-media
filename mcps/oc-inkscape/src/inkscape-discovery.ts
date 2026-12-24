@@ -290,6 +290,14 @@ function collectCandidates(
       ? ["/Applications/Inkscape.app/Contents/MacOS/inkscape", "/opt/homebrew/bin/inkscape", "/usr/local/bin/inkscape"]
       : ["/usr/bin/inkscape", "/usr/local/bin/inkscape", "/snap/bin/inkscape"];
     for (const candidatePath of standard) if (safeExists(fileExists, candidatePath)) add(candidatePath, "standard");
+    if (platform === "linux") {
+      const home = getEnv(env, "HOME");
+      const flatpakWrappers = [
+        ...(home && isAbsoluteFor("linux", home) ? [posix.join(home, ".local", "share", "flatpak", "exports", "bin", "org.inkscape.Inkscape")] : []),
+        "/var/lib/flatpak/exports/bin/org.inkscape.Inkscape",
+      ];
+      for (const candidatePath of flatpakWrappers) if (safeExists(fileExists, candidatePath)) add(candidatePath, "flatpak");
+    }
   }
   return candidates;
 }

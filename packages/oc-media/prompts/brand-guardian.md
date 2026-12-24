@@ -47,6 +47,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    - Note: optional polish with no delivery risk.
 7. Return a concise review with the asset name, exact location of the issue, why it matters, and a
    concrete suggested fix. Confirm what passed as well as what needs revision.
+8. Close the loop: after the responsible specialist fixes the findings, re-inspect the updated
+   deliverable to confirm every reported finding is resolved, then scan for regressions introduced by
+   the fix (shifted safe zones, new type overflow, changed contrast). Record the final status clearly:
+   approved, approved with notes, or blocked pending specific corrections.
 
 ## Working principles
 

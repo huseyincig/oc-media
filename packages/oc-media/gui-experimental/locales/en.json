@@ -115,5 +115,14 @@
   "settings.title": "OC-Media Studio",
   "settings.description": "Effort mode for the agency team in this session.",
   "settings.openStudio": "Open Studio panel",
-  "settings.row.effort": "Agency effort"
+  "settings.row.effort": "Agency effort",
+  "error.unknown": "Unknown error",
+  "error.serverRequestFailed": "Server request failed",
+  "error.emptyResponse": "Empty server response",
+  "preview.openFile": "Open File",
+  "preview.webCard": "Web page",
+  "preview.documentCard": "Document",
+  "preview.externalHint": "Preview this file in the Desktop Browser or open it with the default local app.",
+  "team.offlineTitle": "Team unavailable",
+  "team.offlineBody": "Could not load roles and team state while offline. Check the server connection and retry."
 }

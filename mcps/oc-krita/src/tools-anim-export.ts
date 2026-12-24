@@ -1,8 +1,8 @@
 /** Animation timeline, frame-sequence and verified preview/export MCP tools for oc-krita. */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 import type {
-  JsonObject, KritaAnimationOpKind, KritaBinary, KritaExportFormat, KritaExportProfile, ToolDefinition, ToolResult,
+  DocumentSession, JsonObject, KritaAnimationOpKind, KritaBinary, KritaExportFormat, KritaExportProfile, ToolDefinition, ToolResult,
 } from "./types.js";
 import { extractKraMergedPreview } from "./kra-inspect.js";
 import { errorMessage, imageResult, isObject, textResult } from "./mcp-stdio.js";
@@ -29,8 +29,9 @@ const EXPORT_PROFILES: Record<KritaExportProfile, { format: KritaExportFormat; d
   layers_png: { format: "png" }, animation_frames_png: { format: "png" },
 };
 const CLI_EXPORT_FORMATS = new Set(["png", "jpg", "jpeg", "webp", "pdf", "tiff", "psd"]);
-const MAX_DIMENSION = 16384, MAX_FRAME = 10000;
+const MAX_DIMENSION = 16384, MAX_FRAME = 10000, MAX_PREVIEW_FILES = 40;
 const IMAGE_EXT_RE = /^\.(?:png|jpe?g|webp|tiff?)$/i;
+interface SequenceFrame { outputPath: string; path: string; relativePath: string; sizeBytes: number; width?: number; height?: number }
 let previewSequence = 0;
 
 function ensureDir(dirPath: string): string { mkdirSync(dirPath, { recursive: true }); return dirPath; }
@@ -127,6 +128,41 @@ async function runCliExport(runtime: OcKritaRuntime, binary: KritaBinary, inputP
 function framePayload(docId: string, op: KritaAnimationOpKind, data: JsonObject, extra: Record<string, unknown> = {}): ToolResult {
   return jsonResult({ ok: true, docId, action: "doc_animation_ops", op, ...data, ...extra });
 }
+function escapeRegExp(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function sequencePatternRegex(pattern: string): RegExp {
+  const token = "\u0000";
+  const source = pattern.replace(/\{[^}]*\}/g, token).replace(/%[0-9]*d/gi, token)
+    .split(token).map(escapeRegExp).join("\\d+");
+  if (!source.includes("\\d+")) {
+    const ext = path.extname(pattern), stem = ext ? pattern.slice(0, -ext.length) : pattern, prefix = stem.replace(/\d+$/, "");
+    if (prefix !== stem) return new RegExp(`^${escapeRegExp(prefix)}\\d+${escapeRegExp(ext)}$`, "i");
+  }
+  return new RegExp(`^${source}$`, "i");
+}
+function scanFrameSequence(directory: string, pattern: string): string[] {
+  const regex = sequencePatternRegex(pattern);
+  try { return readdirSync(directory).filter((name) => regex.test(name)).sort().map((name) => path.join(directory, name)); }
+  catch { return []; }
+}
+function collectSequenceFrames(runtime: OcKritaRuntime, directory: string, pattern: string, fallbackPath: string): SequenceFrame[] {
+  const discovered = scanFrameSequence(directory, pattern);
+  const paths = discovered.length > 0 ? discovered : [fallbackPath];
+  return paths.map((filePath) => {
+    const relativeInput = path.relative(runtime.workspaceRoot, filePath) || path.basename(filePath);
+    const safe = safeOutput(runtime, relativeInput, true), verified = verifyOutput(safe.absolutePath, "png");
+    return { outputPath: safe.absolutePath, path: safe.absolutePath, relativePath: toPosix(safe.relativePath), ...verified };
+  });
+}
+function prunePreviews(dirPath: string, currentPath?: string): void {
+  let entries: Dirent[];
+  try { entries = readdirSync(dirPath, { withFileTypes: true }); } catch { return; }
+  const items = entries.filter((entry) => entry.isFile() && /\.png$/i.test(entry.name)).map((entry) => {
+    const full = path.join(dirPath, entry.name);
+    try { return { full, name: entry.name, mtime: statSync(full).mtimeMs }; } catch { return null; }
+  }).filter((item): item is { full: string; name: string; mtime: number } => item !== null);
+  items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : a.name.localeCompare(b.name)));
+  for (const item of items.slice(MAX_PREVIEW_FILES)) { try { unlinkSync(item.full); } catch { /* best effort retention cleanup */ } }
+}
 
 /** Build the two animation and render/export tools bound to one runtime. */
 export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[] {
@@ -153,13 +189,21 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
         const safeTarget = safeOutput(runtime, targetPath, true);
         ensureDir(path.dirname(safeTarget.absolutePath));
         const result = await runCliExport(runtime, binary, session.workingPath, safeTarget.absolutePath, { exportSequence: true, format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
-        const verified = verifyOutput(safeTarget.absolutePath, "png");
-        return framePayload(docId, animationOp, { outputPath: safeTarget.absolutePath, relativePath: toPosix(safeTarget.relativePath), ...verified, exportSequence: result.sequence, cliArgs: result.args }, { mode: "krita-cli", outputDir: plan.directory, pattern: plan.pattern, workingPath: session.workingPath, verified: true, frames: [{ frame: startFrame ?? 0, path: safeTarget.absolutePath, relativePath: toPosix(safeTarget.relativePath), ...verified }], count: 1 });
+        const frames = collectSequenceFrames(runtime, plan.directory, plan.pattern, safeTarget.absolutePath);
+        const primary = frames.find((frame) => frame.outputPath === safeTarget.absolutePath) ?? frames[0];
+        const frameList = frames.map((frame, index) => ({ frame: (startFrame ?? 0) + index, ...frame }));
+        return framePayload(docId, animationOp, { outputPath: primary.outputPath, relativePath: primary.relativePath, sizeBytes: primary.sizeBytes, ...(primary.width !== undefined ? { width: primary.width } : {}), ...(primary.height !== undefined ? { height: primary.height } : {}), exportSequence: result.sequence, cliArgs: result.args }, { mode: "krita-cli", outputDir: plan.directory, pattern: plan.pattern, workingPath: session.workingPath, verified: true, frames: frameList, count: frameList.length, outputs: frameList, files: frameList.map((frame) => frame.outputPath), relativePaths: frameList.map((frame) => frame.relativePath) });
       }
       const { client } = await requireRunningBridge(runtime, context?.signal), mutating = MUTATING_ANIMATION_OPS.has(animationOp);
       const snapshot = mutating ? runtime.store.snapshotWorkingCopy(docId, argString(args, "label") ?? `doc_animation_ops:${animationOp}`) : undefined;
-      const data = await callBridgeChecked(runtime, client, "doc_animation_ops", { ...args, document: session.workingPath, op: animationOp }, context?.signal);
-      const updated = mutating ? await persistBridgeWorkingCopy(runtime, client, session, context?.signal) : session;
+      let data: JsonObject, updated: DocumentSession;
+      try {
+        data = await callBridgeChecked(runtime, client, "doc_animation_ops", { ...args, document: session.workingPath, op: animationOp }, context?.signal);
+        updated = mutating ? await persistBridgeWorkingCopy(runtime, client, session, context?.signal) : session;
+      } catch (error) {
+        if (snapshot) runtime.store.deleteSnapshot(docId, snapshot.id);
+        throw error;
+      }
       return framePayload(docId, animationOp, data, { ...(snapshot ? { snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot) } : {}), workingPath: updated.workingPath, snapshotCount: updated.snapshotCount });
     } };
 
@@ -214,6 +258,7 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
           } catch (error) { bridgeWarning = bridgeWarning ?? `Local preview transform failed: ${errorMessage(error)}`; }
         }
         const inspection = inspectPngFile(safe.absolutePath);
+        prunePreviews(path.join(runtime.workspaceRoot, ".oc-krita", "previews"), safe.absolutePath);
         const metadata = { ok: true, docId, action: "doc_render_export", mode: "preview", format: "png", outputPath: safe.absolutePath, relativePath: toPosix(safe.relativePath), source, transformed, transform: transformResult ?? null, ...inspection, inspection, mimeType: "image/png", maxDimension: maxDimension ?? null, region: region ?? null, ...(quality !== undefined ? { quality } : {}), ...(bridgeWarning ? { bridgeWarning } : {}) };
         const text = JSON.stringify(metadata, null, 2);
         if (argBool(args, "inlineImage") === false) return textResult(text);
@@ -233,13 +278,14 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
         const safeTarget = safeOutput(runtime, targetPath, true);
         ensureDir(path.dirname(safeTarget.absolutePath));
         const result = await runCliExport(runtime, binary, session.workingPath, safeTarget.absolutePath, { exportSequence: true, format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
-        const verified = verifyOutput(safeTarget.absolutePath, "png"), relativePath = toPosix(safeTarget.relativePath);
-        const frame = { outputPath: safeTarget.absolutePath, path: safeTarget.absolutePath, relativePath, ...verified };
+        const frames = collectSequenceFrames(runtime, plan.directory, plan.pattern, safeTarget.absolutePath);
+        const primary = frames.find((frame) => frame.outputPath === safeTarget.absolutePath) ?? frames[0];
+        const frameList = frames.map((frame, index) => ({ frame: (argNumber(args, "startFrame") ?? 0) + index, ...frame }));
         return jsonResult({
           ok: true, docId, action: "doc_render_export", mode: "export", format: "png", profile: "animation_frames_png",
-          outputDir: plan.directory, pattern: plan.pattern, ...frame, source: "krita-cli",
+          outputDir: plan.directory, pattern: plan.pattern, ...primary, source: "krita-cli",
           exportSequence: result.sequence, cliArgs: result.args, verified: true,
-          frames: [frame], count: 1, outputs: [frame], files: [safeTarget.absolutePath], relativePaths: [relativePath],
+          frames: frameList, count: frameList.length, outputs: frameList, files: frameList.map((frame) => frame.outputPath), relativePaths: frameList.map((frame) => frame.relativePath),
         });
       }
       if (profileArg === "layers_png") {

@@ -239,10 +239,19 @@ export function createEditTools(runtime) {
             const { client } = await requireRunningBridge(runtime, context?.signal), snapshot = runtime.store.snapshotWorkingCopy(docId, label);
             let current = runtime.store.getSession(docId);
             const results = [];
-            for (const op of normalized) {
-                const data = await callBridgeChecked(runtime, client, "doc_layer_ops", { ...op, document: current.workingPath }, context?.signal);
-                current = await persistBridgeWorkingCopy(runtime, client, current, context?.signal);
-                results.push({ op: op.op, ...data });
+            let mutated = false;
+            try {
+                for (const op of normalized) {
+                    const data = await callBridgeChecked(runtime, client, "doc_layer_ops", { ...op, document: current.workingPath }, context?.signal);
+                    current = await persistBridgeWorkingCopy(runtime, client, current, context?.signal);
+                    mutated = true;
+                    results.push({ op: op.op, ...data });
+                }
+            }
+            catch (error) {
+                if (!mutated)
+                    runtime.store.deleteSnapshot(docId, snapshot.id);
+                throw error;
             }
             return jsonResult({ ok: true, docId, action: "doc_layer_ops", ...(normalized.length === 1 ? { op: normalized[0].op } : {}), applied: results.length, opCount: normalized.length, results, snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot), workingPath: current.workingPath, snapshotCount: current.snapshotCount });
         } };
@@ -254,16 +263,25 @@ export function createEditTools(runtime) {
             ops.forEach((op, index) => validatePaintParams(op, ops.length > 1 ? `ops[${index}] ` : ""));
             const label = argString(args, "label") ?? `doc_paint_ops:${ops.length === 1 ? String(ops[0].op) : "batch"}`;
             const { client } = await requireRunningBridge(runtime, context?.signal);
-            let current = runtime.store.getSession(docId), snapshot;
+            let current = runtime.store.getSession(docId), snapshot, mutated = false;
             const results = [];
-            for (const op of ops) {
-                const mutating = op.op !== "list_brush_presets";
-                if (mutating && !snapshot)
-                    snapshot = runtime.store.snapshotWorkingCopy(docId, label);
-                const data = await callBridgeChecked(runtime, client, "doc_paint_ops", { ...op, document: current.workingPath }, context?.signal);
-                if (mutating)
-                    current = await persistBridgeWorkingCopy(runtime, client, current, context?.signal);
-                results.push({ op: op.op, ...data });
+            try {
+                for (const op of ops) {
+                    const mutating = op.op !== "list_brush_presets";
+                    if (mutating && !snapshot)
+                        snapshot = runtime.store.snapshotWorkingCopy(docId, label);
+                    const data = await callBridgeChecked(runtime, client, "doc_paint_ops", { ...op, document: current.workingPath }, context?.signal);
+                    if (mutating) {
+                        current = await persistBridgeWorkingCopy(runtime, client, current, context?.signal);
+                        mutated = true;
+                    }
+                    results.push({ op: op.op, ...data });
+                }
+            }
+            catch (error) {
+                if (snapshot && !mutated)
+                    runtime.store.deleteSnapshot(docId, snapshot.id);
+                throw error;
             }
             return jsonResult({ ok: true, docId, action: "doc_paint_ops", ...(ops.length === 1 ? { op: ops[0].op } : {}), applied: results.length, opCount: ops.length, results, snapshotId: snapshot?.id ?? null, snapshot: snapshot ? describeSnapshot(snapshot) : null, workingPath: current.workingPath, snapshotCount: current.snapshotCount });
         } };
@@ -297,8 +315,15 @@ export function createEditTools(runtime) {
             const cleanText = text.normalize("NFC"), families = extractSvgFamilies(clean), fontCheck = buildVectorFontCheck(runtime, families, cleanText, glyphSet);
             const { client } = await requireRunningBridge(runtime, context?.signal), session = runtime.store.getSession(docId);
             const snapshot = runtime.store.snapshotWorkingCopy(docId, argString(args, "label") ?? "doc_vector_text");
-            const data = await callBridgeChecked(runtime, client, "doc_vector_text", { document: session.workingPath, op: "addShapesFromSvg", ...(layerName ? { layer: layerName } : {}), svg: clean, ...(glyphSet ? { glyphSet } : {}) }, context?.signal);
-            const updated = await persistBridgeWorkingCopy(runtime, client, session, context?.signal);
+            let data, updated;
+            try {
+                data = await callBridgeChecked(runtime, client, "doc_vector_text", { document: session.workingPath, op: "addShapesFromSvg", ...(layerName ? { layer: layerName } : {}), svg: clean, ...(glyphSet ? { glyphSet } : {}) }, context?.signal);
+                updated = await persistBridgeWorkingCopy(runtime, client, session, context?.signal);
+            }
+            catch (error) {
+                runtime.store.deleteSnapshot(docId, snapshot.id);
+                throw error;
+            }
             return jsonResult({ ok: true, docId, action: "doc_vector_text", op: "addShapesFromSvg", ...(layerName ? { layerName } : {}), svgLength: clean.length, normalized: true, ...(typeof data.shapeCount === "number" ? { shapeCount: data.shapeCount } : {}), result: data, fontCheck, snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot), workingPath: updated.workingPath, snapshotCount: updated.snapshotCount });
         } };
     const filterColor = { name: "doc_filter_color", description: "Apply allowlisted color/filter ops (levels, curves, HSV, color balance, blur, unsharp mask, sharpen, desaturate, invert, explicit color-space conversion) or list_filters. Snapshots before mutation; nonDestructive defaults true for filter layer/mask workflows.",
@@ -338,8 +363,15 @@ export function createEditTools(runtime) {
             params.nonDestructive = argBool(args, "nonDestructive") ?? op !== "convert_color_space";
             const label = argString(args, "label") ?? `doc_filter_color:${op}`, { client } = await requireRunningBridge(runtime, context?.signal);
             const snapshot = runtime.store.snapshotWorkingCopy(docId, label);
-            const data = await callBridgeChecked(runtime, client, "doc_filter_color", { ...params, op, document: session.workingPath }, context?.signal);
-            const updated = await persistBridgeWorkingCopy(runtime, client, session, context?.signal);
+            let data, updated;
+            try {
+                data = await callBridgeChecked(runtime, client, "doc_filter_color", { ...params, op, document: session.workingPath }, context?.signal);
+                updated = await persistBridgeWorkingCopy(runtime, client, session, context?.signal);
+            }
+            catch (error) {
+                runtime.store.deleteSnapshot(docId, snapshot.id);
+                throw error;
+            }
             return jsonResult({ ok: true, docId, action: "doc_filter_color", op, nonDestructive: params.nonDestructive, ...data, snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot), workingPath: updated.workingPath, snapshotCount: updated.snapshotCount });
         } };
     return [layerOps, paintOps, vectorText, filterColor];

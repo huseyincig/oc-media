@@ -44,12 +44,12 @@ describe("MCP stdio hardening", () => {
     await waitFor(() => started);
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "ping" })}\n`);
     input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/list" })}\n`);
-    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "initialize", params: { protocolVersion: "2026-07-28" } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 4, method: "initialize", params: { protocolVersion: "2025-11-25" } })}\n`);
     await waitFor(() => lines.length >= 3);
     const early = new Map(lines.map((line) => { const item = JSON.parse(line) as { id: number }; return [item.id, item]; }));
     expect(early.get(2)).toMatchObject({ id: 2, result: {} });
     expect(early.get(3)).toMatchObject({ id: 3, result: { tools: [expect.objectContaining({ name: "slow" })] } });
-    expect(early.get(4)).toMatchObject({ id: 4, result: { protocolVersion: "2026-07-28" } });
+    expect(early.get(4)).toMatchObject({ id: 4, result: { protocolVersion: "2025-11-25" } });
     expect(early.has(1)).toBe(false);
     release();
     input.end();
@@ -130,6 +130,8 @@ describe("MCP stdio hardening", () => {
       .toMatchObject({ id: 41, result: { protocolVersion: DEFAULT_PROTOCOL_VERSION } });
     expect(await server.handleMessage({ jsonrpc: "2.0", id: 42, method: "initialize", params: { protocolVersion: "2025-03-26" } }))
       .toMatchObject({ id: 42, result: { protocolVersion: "2025-03-26" } });
+    expect(await server.handleMessage({ jsonrpc: "2.0", id: 43, method: "initialize", params: { protocolVersion: "2026-07-28" } }))
+      .toMatchObject({ id: 43, result: { protocolVersion: DEFAULT_PROTOCOL_VERSION } });
   });
 });
 

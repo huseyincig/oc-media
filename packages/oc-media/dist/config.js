@@ -8,7 +8,7 @@ export const DEFAULT_ASSET_DIRS = [
     "outputs",
     "exports",
     "deliverables",
-    ".",
+    "brand",
 ];
 const EFFORT_TIERS = ["low", "balanced", "deep"];
 const ROLE_MODES = ["subagent", "primary", "all"];

@@ -12,6 +12,9 @@ export const PREVIEW_MODE_VALUES = ["preview", "compare", "browser", "studio"] a
 /** Asset kinds accepted by `listAssets`. */
 export const ASSET_KIND_VALUES = ["image", "video", "audio", "web", "document"] as const;
 
+/** Asset kinds accepted as filters by `listAssets`. */
+export const ASSET_FILTER_VALUES = [...ASSET_KIND_VALUES, "other"] as const;
+
 const effortModeSchema = {
   type: "string",
   enum: [...EFFORT_MODE_VALUES],
@@ -90,6 +93,7 @@ export interface SetEffortInput {
 /** Output for the `setEffort` method. */
 export interface SetEffortOutput {
   effortMode: string;
+  resolvedDirectorVariant?: string;
   appliedModel?: string;
   warning?: string;
 }
@@ -201,6 +205,7 @@ export const OcMediaRpc = Rpc.define({
         type: "object",
         properties: {
           effortMode: effortModeSchema,
+          resolvedDirectorVariant: stringSchema,
           appliedModel: stringSchema,
           warning: stringSchema,
         },
@@ -213,7 +218,7 @@ export const OcMediaRpc = Rpc.define({
         type: "object",
         properties: {
           sessionID: stringSchema,
-          kind: { type: "string", enum: [...ASSET_KIND_VALUES] },
+          kind: { type: "string", enum: [...ASSET_FILTER_VALUES] },
           limit: { type: "integer", minimum: 0, maximum: 100 },
         },
         additionalProperties: false,

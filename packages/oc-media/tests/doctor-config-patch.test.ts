@@ -143,6 +143,7 @@ describe("JSONC parsing and comment-preserving patching", () => {
     expect(parsed.mcp.servers["oc-krita"]).toEqual({
       type: "local",
       command: ["node", join(root, "mcps", "oc-krita", "dist", "index.js").replace(/\\/g, "/")],
+      protocol: "legacy",
     });
     expect(parsed.skills).toContain("C:\\custom\\skills");
     for (const server of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
@@ -196,6 +197,8 @@ describe("JSONC parsing and comment-preserving patching", () => {
     const { root, packageRoot } = makeRepoFixture();
     const homeDir = makeTempDir("oc-doctor-home-");
     const workspaceDir = makeTempDir("oc-doctor-ws-");
+    const entryScript = join(workspaceDir, "mcp-entry.js");
+    writeFileSync(entryScript, "// entry\n", "utf8");
     writeJsonc(
       join(workspaceDir, ".opencode", "opencode.json"),
       JSON.stringify(
@@ -205,7 +208,7 @@ describe("JSONC parsing and comment-preserving patching", () => {
             servers: {
               "oc-inkscape": {
                 type: "local",
-                command: ["node", "x"],
+                command: ["node", entryScript],
                 enabled: true,
               },
             },

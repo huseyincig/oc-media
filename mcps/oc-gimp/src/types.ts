@@ -31,6 +31,8 @@ export interface GimpBinary {
   supported: boolean;
   pythonFuAvailable?: boolean;
   rawVersion: string;
+  /** Probed Flatpak run prefix (for example ["run", "--command=gimp-console-3.2", "org.gimp.GIMP"]). */
+  flatpakPrefix?: string[];
 }
 export type GimpInfo = GimpBinary;
 
@@ -143,10 +145,10 @@ export const GIMP_CANVAS_PRESETS: Record<Exclude<CanvasPresetName, "custom">, Ca
     name: "ig_story_9x16", label: "Instagram Story / Reels 9:16", width: 1080, height: 1920, dpi: 144, safeMarginPx: 54,
     storySafeZone: { top: 250, bottom: 380, right: 140, left: 54 },
   },
-  facebook_feed_ad: { name: "facebook_feed_ad", label: "Facebook Feed Ad", width: 1200, height: 628, dpi: 144, safeMarginPx: 48 },
-  youtube_thumb: { name: "youtube_thumb", label: "YouTube Thumbnail 16:9", width: 1280, height: 720, dpi: 144, safeMarginPx: 48 },
+  facebook_feed_ad: { name: "facebook_feed_ad", label: "Facebook Feed Ad", width: 1200, height: 628, dpi: 144, safeMarginPx: 60 },
+  youtube_thumb: { name: "youtube_thumb", label: "YouTube Thumbnail 16:9", width: 1280, height: 720, dpi: 144, safeMarginPx: 64 },
   a4_print_300dpi: { name: "a4_print_300dpi", label: "A4 Print 300 DPI", width: 2480, height: 3508, dpi: 300, safeMarginPx: 118 },
-  hd_16x9: { name: "hd_16x9", label: "Full HD 16:9", width: 1920, height: 1080, dpi: 144, safeMarginPx: 64 },
+  hd_16x9: { name: "hd_16x9", label: "Full HD 16:9", width: 1920, height: 1080, dpi: 144, safeMarginPx: 96 },
 };
 
 export const PRESET_ALIASES: Record<string, Exclude<CanvasPresetName, "custom">> = {

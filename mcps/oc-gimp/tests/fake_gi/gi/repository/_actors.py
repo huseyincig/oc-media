@@ -227,6 +227,8 @@ class Image:
             layer_w = _env_int("FAKE_LAYER_W", self.width)
             layer_h = _env_int("FAKE_LAYER_H", self.height)
             self.layers.append(Layer(self, "base", layer_w, layer_h, (offset_x, offset_y)))
+            if os.environ.get("FAKE_EXTRA_LAYER") == "1":
+                self.layers.append(Layer(self, "overlay", layer_w, layer_h, (offset_x, offset_y), with_filter=False))
 
     @staticmethod
     def new(width, height, base_type=None):
@@ -275,6 +277,10 @@ class Image:
 
     def flatten(self):
         _log("image_flatten")
+        return self.layers[0] if self.layers else None
+
+    def merge_visible_layers(self, merge_type):
+        _log("image_merge_visible_layers", merge_type=str(merge_type))
         return self.layers[0] if self.layers else None
 
     def duplicate(self):

@@ -57,7 +57,9 @@ export declare function formatModelRef(providerID: string, modelID: string, vari
 /**
  * Loads the model catalog through `ctx.model.list()`, defensively handling an
  * array response, a `{ data }` envelope, and a record payload. Failures and
- * unexpected shapes resolve to an empty catalog instead of throwing.
+ * unexpected shapes resolve to an empty catalog instead of throwing. Results
+ * are cached per model/context instance for 5 seconds with in-flight
+ * deduplication so concurrent callers share one host round-trip.
  */
 export declare function loadModelCatalog(ctx: ModelCatalogContextLike | null | undefined): Promise<ModelInfoLike[]>;
 //# sourceMappingURL=variants.d.ts.map

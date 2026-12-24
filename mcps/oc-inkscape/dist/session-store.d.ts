@@ -25,6 +25,7 @@ export interface RestoreResult {
     restoredSnapshot: SnapshotRecord;
     preRestoreSnapshot: SnapshotRecord;
 }
+export declare const MAX_SNAPSHOTS = 20;
 /** Workspace-confined registry for SVG sessions, snapshots, undo/restore and safe saves. */
 export declare class SessionStore {
     readonly workspaceRoot: string;
@@ -47,6 +48,10 @@ export declare class SessionStore {
     /** Read the current working SVG text. */
     readWorkingCopy(sessionId: string): string;
     private createSnapshot;
+    private pruneSnapshots;
+    private discardSnapshot;
+    /** Delete one snapshot record and its file (used to discard unused pre-mutation snapshots). */
+    deleteSnapshot(sessionId: string, snapshotId: string): boolean;
     /** Snapshot the current working copy, then atomically write new SVG content. */
     writeWorkingCopy(sessionId: string, svg: string, options?: WriteWorkingCopyOptions): DocumentSession;
     /** Return snapshots for a session (or the active session when omitted). */

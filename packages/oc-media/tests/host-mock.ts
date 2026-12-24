@@ -12,6 +12,7 @@ export interface HostMock {
   tools: Map<string, unknown>;
   commands: Map<string, unknown>;
   hooks: string[];
+  toolHookCallbacks: Map<string, (event: unknown) => Promise<void> | void>;
   disposed: string[];
   emitted: Array<[string, unknown]>;
   switchCalls: unknown[];
@@ -42,6 +43,7 @@ export function makeHostMock(tempDirs: string[]): HostMock {
   const tools = new Map<string, unknown>();
   const commands = new Map<string, unknown>();
   const hooks: string[] = [];
+  const toolHookCallbacks = new Map<string, (event: unknown) => Promise<void> | void>();
   const disposed: string[] = [];
   const emitted: HostMock["emitted"] = [];
   const switchCalls: unknown[] = [];
@@ -55,6 +57,7 @@ export function makeHostMock(tempDirs: string[]): HostMock {
     tools,
     commands,
     hooks,
+    toolHookCallbacks,
     disposed,
     emitted,
     switchCalls,
@@ -106,8 +109,11 @@ export function makeHostMock(tempDirs: string[]): HostMock {
         return reg("tool.transform");
       },
       reload: async () => undefined,
-      hook: async (name: string) => {
+      hook: async (name: string, callback?: unknown) => {
         hooks.push(`tool:${name}`);
+        if (typeof callback === "function") {
+          toolHookCallbacks.set(name, callback as (event: unknown) => Promise<void> | void);
+        }
         return reg(`tool.hook:${name}`);
       },
     },

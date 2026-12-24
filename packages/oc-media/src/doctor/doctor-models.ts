@@ -395,13 +395,11 @@ export async function applyOcMediaModels(
     const existing = isRecord(nextRoles[match.roleId])
       ? (nextRoles[match.roleId] as Record<string, unknown>)
       : {};
-    const nextRole: Record<string, unknown> = {
-      ...existing,
-      model: match.model,
-      defaultEffort: match.defaultEffort,
-    };
-    if (match.variantsByEffort) nextRole.variantsByEffort = match.variantsByEffort;
-    else delete nextRole.variantsByEffort;
+    const nextRole: Record<string, unknown> = { ...existing, model: match.model };
+    if (existing.defaultEffort === undefined) nextRole.defaultEffort = match.defaultEffort;
+    if (existing.variantsByEffort === undefined && match.variantsByEffort) {
+      nextRole.variantsByEffort = match.variantsByEffort;
+    }
     nextRoles[match.roleId] = nextRole;
     applied.push(match.roleId);
   }

@@ -9,10 +9,12 @@ var ui = require("@opencode/ui");
 var helpers = require("./rpc-helpers.js");
 var studioHost = require("./studio-host.js");
 var studioPanel = require("./studio-panel.js");
+var tasks = require("./studio-task.js");
 
 module.exports = plugin.defineWindow(function (ctx) {
   var host = studioHost.createHost(ctx);
   var state = host.state;
+  var disposed = false;
 
   /** @returns {any} routed session summary, or null on a draft/home route */
   function routedSession() {
@@ -36,7 +38,7 @@ module.exports = plugin.defineWindow(function (ctx) {
     if (!sessionId) return;
     var directory = routed && routed.directory ? String(routed.directory) : "";
     var serverId = routed && routed.serverId ? String(routed.serverId) : "";
-    task.spawn(function () {
+    tasks.spawn(function () {
       return host.refresh(sessionId, directory, serverId);
     });
   }
@@ -53,7 +55,7 @@ module.exports = plugin.defineWindow(function (ctx) {
     var srv = routed && routed.serverId ? String(routed.serverId) : "";
     if (id) {
       host.ensureSession(id, dir, srv);
-      task.spawn(function () {
+      tasks.spawn(function () {
         return host.refresh(id, dir, srv);
       });
     }
@@ -121,7 +123,7 @@ module.exports = plugin.defineWindow(function (ctx) {
       var serverId = routed && routed.serverId ? String(routed.serverId) : "";
       if (sessionId) {
         host.ensureSession(sessionId, directory, serverId);
-        task.spawn(function () {
+        tasks.spawn(function () {
           return host.refresh(sessionId, directory, serverId);
         });
       }
@@ -156,7 +158,7 @@ module.exports = plugin.defineWindow(function (ctx) {
           icon: active ? "check" : "brain",
           detail: active ? host.t("pill.effort", { mode: host.t("effort." + mode) }) : undefined,
           run: function () {
-            task.spawn(function () {
+            tasks.spawn(function () {
               return host.setEffortMode(sessionId, mode);
             });
           }
@@ -347,15 +349,21 @@ module.exports = plugin.defineWindow(function (ctx) {
       var path = String(input.path || "").trim();
       if (!path) throw new Error("oc_media_preview: path is required");
       var mode = input.mode === "compare" || input.mode === "browser" ? String(input.mode) : "studio";
-      var sessionId =
-        (context && (context.targetSessionId || context.sessionId)) || routedSessionId();
+      var targetSession =
+        context && (context.targetSessionId || context.sessionId)
+          ? String(context.targetSessionId || context.sessionId)
+          : "";
+      var routed = routedSessionId();
+      var sessionId = targetSession || routed;
+      var background = Boolean(targetSession && routed && targetSession !== routed);
       var directory = context && context.directory ? String(context.directory) : undefined;
       var result = await host.requestOpen({
         sessionId: sessionId,
         directory: directory,
         path: path,
         mode: mode,
-        compareWith: input.compareWith ? String(input.compareWith) : undefined
+        compareWith: input.compareWith ? String(input.compareWith) : undefined,
+        background: background
       });
       var textKey =
         mode === "browser"
@@ -379,11 +387,16 @@ module.exports = plugin.defineWindow(function (ctx) {
     var serverId = session && session.serverId ? String(session.serverId) : "";
     if (sessionId) {
       host.ensureSession(sessionId, directory, serverId);
-      task.spawn(function () {
+      tasks.spawn(function () {
         return host.refresh(sessionId, directory, serverId);
       });
     } else {
-      host.cleanupMedia();
+      if (typeof host.clearSession === "function") {
+        host.clearSession();
+      } else {
+        state.sessionId = "";
+        if (typeof host.cleanupMedia === "function") host.cleanupMedia();
+      }
       host.fire();
     }
   });
@@ -427,12 +440,48 @@ module.exports = plugin.defineWindow(function (ctx) {
     });
   } catch (ignored) { /* locale chrome is host-redrawn anyway */ }
 
-  // Release every media handle (video, audio, embed, clipboard image) as
-  // the half goes away for quit, reload, disable or window close.
+  // Debounced live asset refresh on workspace file changes; cancel on dispose.
+  /** @type {any} */
+  var fileChangedConnection = null;
+  var assetRefresh = tasks.debounce(0.3, function () {
+    if (disposed) return;
+    var sid = state.sessionId;
+    if (!sid) return;
+    tasks.spawn(function () { return host.refreshAssets(sid); });
+  });
+  try {
+    var workspace = host.svc("Workspace");
+    if (workspace && workspace.FileChanged && typeof workspace.FileChanged.Connect === "function") {
+      fileChangedConnection = workspace.FileChanged.Connect(function () {
+        assetRefresh.trigger();
+      });
+    }
+  } catch (ignored) { /* Workspace service unavailable */ }
+
+  // Release media handles and subscriptions as the half goes away.
+  /** @type {any} */
+  var initialRefreshHandle = null;
   ctx.Disposing.Connect(function () {
+    disposed = true;
+    if (fileChangedConnection && typeof fileChangedConnection.Disconnect === "function") {
+      try { fileChangedConnection.Disconnect(); } catch (ignored) { /* disconnected */ }
+    }
+    fileChangedConnection = null;
+    assetRefresh.cancel();
+    if (initialRefreshHandle) {
+      tasks.cancel(initialRefreshHandle);
+      initialRefreshHandle = null;
+    }
     host.dispose();
   });
 
-  // Initial load for the session this window opens on.
-  refreshRouted();
+  // Defer initial load so startup RPC registration races recover via retry.
+  initialRefreshHandle = tasks.defer(function () {
+    initialRefreshHandle = null;
+    if (disposed) return;
+    var server = null;
+    try { server = host.svc("Server"); } catch (ignored) { server = null; }
+    if (server && typeof server.IsLive === "function" && !server.IsLive()) return;
+    refreshRouted();
+  });
 });

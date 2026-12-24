@@ -16,6 +16,8 @@ export declare const ASSET_EXTENSIONS: Readonly<Record<string, AssetKind>>;
 export declare const SKIP_DIRS: ReadonlySet<string>;
 /** Default and maximum number of assets returned by a workspace listing. */
 export declare const MAX_ASSET_LIST_LIMIT = 100;
+/** Returns true when the relative path escapes the workspace root. */
+export declare function escapesRelativePath(relativePath: string): boolean;
 /** Returns true when the normalized target lies inside the workspace. */
 export declare function isPathInsideWorkspace(workspaceDir: string, targetPath: string): boolean;
 /**
@@ -38,5 +40,5 @@ export declare const classifyAsset: typeof classifyAssetPath;
  * modification time (newest first, then path ascending) before limiting to at
  * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default).
  */
-export declare function listWorkspaceAssets(workspaceDir: string, assetDirs: readonly string[], kind?: AssetKind | "all" | null, limit?: number): WorkspaceAsset[];
+export declare function listWorkspaceAssets(workspaceDir: string, assetDirs: readonly string[], kind?: AssetKind | "all" | "other" | null, limit?: number): WorkspaceAsset[];
 //# sourceMappingURL=workspace-assets.d.ts.map

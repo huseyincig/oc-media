@@ -34,8 +34,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    social research tools.
 4. Compare competitors on positioning, voice, format habits, recurring claims, and visible gaps.
    Record where sources are direct observations and where they are interpretations. Capture verified
-   visual constants in workspace-local `brand-kit.json` and verbal constants in `brand-voice.md`
-   (never in global user directories) so downstream work shares one source of truth.
+   visual constants in workspace-local `brand/brand-kit.json` and verbal constants in
+   `brand/brand-voice.md` (never in global user directories) so downstream work shares one source of
+   truth.
 5. Distill findings into 2-4 audience insights and a clear positioning statement with proof points.
 6. Write the creative brief with: objective, audience, key insight, message hierarchy, tone of voice,
    mandatory claims and constraints, channel and format notes, and references worth studying.

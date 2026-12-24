@@ -117,8 +117,10 @@ master, then `doc_export` to a separate output path with the appropriate deliver
 - **XCF master** (`doc_save`): editable layers, masks, TextLayers, NDE filter stacks, and
   selection state. It is the single source of truth for revision and must remain untouched by
   flatten-and-ship shortcuts.
-- **Export** (`doc_export`): a derived, flattened deliverable (`png`, `jpg`, `webp`, `tiff`, `pdf`)
-  or a set of layer PNGs (`layers_png`) written to a distinct output path.
+- **Export** (`doc_export`): a derived deliverable (`png`, `jpg`, `webp`, `tiff`, `pdf`, `xcf`) or a
+  set of layer PNGs (`layers_png`) written to a distinct output path. `flatten` defaults to `false`,
+  so PNG, WebP, and TIFF exports preserve full alpha; `flatten: true` composites against white and
+  discards transparency.
 - Never run `flatten`, `merge_filters`, `apply_mask`, or destructive sharpening on the master. Do
   that work on a duplicate or export copy, then verify the exported files match the approved
   preview. Keep `doc_history` snapshots as rollback checkpoints.

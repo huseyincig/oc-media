@@ -1,6 +1,6 @@
 ---
 name: oc-krita-illustration-painting
-description: Paint illustrated artwork in Krita 5.x through the oc-krita MCP server using sketch to inking, Multiply/Colorize flat colors, Alpha-Inherited shading inside Group Layers, programmatic strokes/shapes/fills plus interactive Krita brush presets across pixel/smudge/chalk/ink/watercolor engines, non-destructive filter layers for glow and grading, and mirror-view and silhouette QA via preview renders.
+description: Paint illustrated artwork in Krita 5.x through the oc-krita MCP server using sketch to inking, Multiply flat colors on dedicated paint layers, Alpha-Inherited shading inside Group Layers, programmatic strokes/shapes/fills plus interactive Krita brush presets across pixel/smudge/chalk/ink/watercolor engines, non-destructive filter layers for glow and grading, and mirror-view and silhouette QA via preview renders.
 ---
 
 # Krita Illustration & Painting
@@ -57,19 +57,22 @@ driven by stylus pressure rather than uniform-width strokes.
 - Inspect at 100% preview zoom for gaps, overshoots, and stray pressure spikes; fix on `05-lineart`
   with `erase_stroke` rather than flattening the lineart.
 
-## 3. Flat Colors (Multiply / Colorize workflow)
+## 3. Flat Colors (Multiply workflow)
 
 Krita's Flat Coloring workflow separates lineart from color so flats stay clean and editable:
 
-1. Paint solid, unshaded color regions on `03-flats` **below** `05-lineart`. Use
-   `doc_paint_ops { op: "flood_fill" }` on an `alphaLocked: true` flats layer, or a hard-edged
-   `paint_stroke`; enable `set_selection` for bounded fills and
-   `clear_selection` afterwards.
-2. **Multiply method:** duplicate or place the lineart over a white-backed color pass and set its
+1. Create a dedicated paint layer for flats **below** `05-lineart` with
+   `doc_layer_ops { op: "add_paint_layer" }` named `03-flats` (use `reorder_layer` if it was created
+   above the ink layer). `doc_layer_ops` has no `colorize` op; color flats are built by filling or
+   painting on a real paint layer.
+2. Paint solid, unshaded color regions on `03-flats`. Use `doc_paint_ops { op: "flood_fill" }` on an
+   `alphaLocked: true` flats layer, or a hard-edged `paint_stroke`; enable `set_selection` for bounded
+   fills and `clear_selection` afterwards. Block color flats cleanly inside the lineart boundaries,
+   then refine tight corners with smaller bounded fills or hard strokes so color does not bleed past
+   the ink.
+3. **Multiply method:** duplicate or place the lineart over a white-backed color pass and set its
    blend mode to `Multiply` via `doc_layer_ops { op: "set_layer_props" }`. White becomes transparent
    while dark ink darkens the flat colors beneath, which keeps color changes independent of lineart.
-3. **Colorize method:** add a `Colorize` layer below the ink lineart to tint grayscale/neutral values
-   in one pass while preserving the line drawing above; refine local color on `03-flats`.
 4. Verify with `doc_inspect` that `03-flats`, `04-shading`, and `05-lineart` are in paint order, and
    check preview crops for unfilled white gaps, color bleed, and halos along lineart edges.
 
@@ -158,7 +161,7 @@ Keep atmospheric effects non-destructive on `07-effects`:
 
 - Programmatic `doc_paint_ops` strokes/shapes/fills verified in preview; `set_brush` presets used
   for interactive GUI brush-engine passes where needed.
-- `03-flats` clean under `05-lineart`; Multiply/Colorize separation intact.
+- Dedicated `03-flats` paint layer clean under `05-lineart`; Multiply separation intact.
 - `04-shading` children have `inheritAlpha: true` and consistent light direction.
 - Glow and grading live on `07-effects` as filter layers/masks; `.kra` master never flattened.
 - Mirror balance and silhouette verified via preview; no unreviewed export shipped.

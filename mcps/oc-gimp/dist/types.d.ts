@@ -47,6 +47,8 @@ export interface GimpBinary {
     supported: boolean;
     pythonFuAvailable?: boolean;
     rawVersion: string;
+    /** Probed Flatpak run prefix (for example ["run", "--command=gimp-console-3.2", "org.gimp.GIMP"]). */
+    flatpakPrefix?: string[];
 }
 export type GimpInfo = GimpBinary;
 export type NamedGlyphSet = "german" | "turkish" | "latin_ext";

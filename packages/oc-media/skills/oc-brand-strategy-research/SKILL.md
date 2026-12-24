@@ -47,8 +47,8 @@ personal data about individuals.
 
 For social and short-form discovery, pair the OpenCode Desktop Browser (`tools.browser.*`) for live
 sites, ads, and grids with `yt-dlp` for public channel metadata and auto-captions; store verified
-visual constants in workspace-local `brand-kit.json` and verbal constants in `brand-voice.md` as
-described in `oc-social-growth-research`.
+visual constants in workspace-local `brand/brand-kit.json` and verbal constants in
+`brand/brand-voice.md` as described in `oc-social-growth-research`.
 
 ## 4. Build audience insight
 
@@ -73,6 +73,12 @@ Keep the brief short enough to be read before starting work. Include:
 5. **Tone and identity notes:** voice attributes and visual constants to preserve.
 6. **Constraints:** mandatory claims, required disclosures, deadlines, formats, and ratios.
 7. **References:** specific examples worth studying and what to take from each.
+8. **Brand memory inputs and artifacts:** cite the workspace-local `brand/brand-kit.json`
+   (palette, typography, logo rules, disclosures, separate `still_9x16` and
+   `video_captions_9x16` safe zones) and `brand/brand-voice.md` (register, proof points,
+   vocabulary, banned clichés, approved sample lines) as explicit inputs to the brief. Write any
+   newly verified constants back to those exact paths so downstream skills and prompts share one
+   canonical handoff chain.
 
 ## 6. Check evidence hygiene
 
@@ -83,7 +89,8 @@ Keep the brief short enough to be read before starting work. Include:
 
 ## Quality checklist
 
-- Brief is self-contained for someone who did not do the research.
+- Brief is self-contained for someone who did not do the research and cites `brand/brand-kit.json`
+  and `brand/brand-voice.md` as its brand memory inputs and artifacts.
 - Competitive notes highlight differentiation opportunities, not just a list of names.
 - Insights connect to specific creative implications.
 - Facts, interpretations, and recommendations are clearly separated.

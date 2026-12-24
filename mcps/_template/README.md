@@ -37,10 +37,40 @@ only through the `isMainModule()` guard, so importing the module has no side eff
 4. Replace `skills/example-tool/` with a directory named for your tool and write a focused
    `SKILL.md` with `name` and `description` frontmatter, prerequisites, workflow, and error guidance.
 5. Describe the tool's capabilities, limits, and security considerations in the module `README.md`.
-6. Register the server in Windows `opencode.json` under `mcp.servers` (see `../README.md` for V2
-   examples, the `--global` CLI flag and the Code Mode `"codemode": false` note).
+6. Register the server in Windows `opencode.json` under `mcp.servers` using the OpenCode V2
+   snippet below (see `../README.md` for additional V2 examples and the `--global` CLI flag).
 7. Reload OpenCode Desktop, confirm the `<server>_<tool>` entries are available, and run a small
    end-to-end check against a non-destructive operation.
+
+## OpenCode V2 registration example
+
+In `~/.config/opencode/opencode.json` (or `.opencode/opencode.json` inside the workspace), register
+the built module under `mcp.servers`. Replace the placeholder path with the real installed entry:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "<module-name>": {
+        "type": "local",
+        "command": ["node", "C:/path/to/oc-media/mcps/<module-name>/dist/index.js"],
+        "protocol": "legacy",
+        "codemode": false
+      }
+    }
+  },
+  "skills": ["C:/path/to/oc-media/mcps/<module-name>/skills"]
+}
+```
+
+- `"type": "local"` starts the stdio server from `command`; OpenCode prefixes tools as
+  `<module-name>_<tool>`.
+- `"protocol": "legacy"` skips OpenCode V2's default `"auto"` discovery probe for classic MCP
+  servers.
+- `"codemode": false` is optional: include it when you want the server's tools exposed directly
+  instead of through Code Mode's `execute`/`search()`.
+- Register only modules you trust and actually use; see `../README.md` for permissions and safe
+  operation notes.
 
 ## Conventions
 

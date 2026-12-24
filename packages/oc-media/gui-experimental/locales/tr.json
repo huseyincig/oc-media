@@ -115,5 +115,14 @@
   "settings.title": "OC-Media Studio",
   "settings.description": "Bu oturumdaki ajans ekibi için efor modu.",
   "settings.openStudio": "Stüdyo panelini aç",
-  "settings.row.effort": "Ajans eforu"
+  "settings.row.effort": "Ajans eforu",
+  "error.unknown": "Bilinmeyen hata",
+  "error.serverRequestFailed": "Sunucu isteği başarısız oldu",
+  "error.emptyResponse": "Sunucudan boş yanıt geldi",
+  "preview.openFile": "Dosyayı aç",
+  "preview.webCard": "Web sayfası",
+  "preview.documentCard": "Belge",
+  "preview.externalHint": "Bu dosyayı Masaüstü Tarayıcı'da önizleyin veya varsayılan yerel uygulamayla açın.",
+  "team.offlineTitle": "Ekip kullanılamıyor",
+  "team.offlineBody": "Çevrimdışıyken roller ve ekip durumu yüklenemedi. Sunucu bağlantısını denetleyip tekrar deneyin."
 }

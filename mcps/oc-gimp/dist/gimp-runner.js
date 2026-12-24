@@ -159,6 +159,8 @@ function defaultExecutor(inv) {
 }
 export function buildGimpBatchArgs(binary) {
     if (binary.source === "flatpak") {
+        if (binary.flatpakPrefix && binary.flatpakPrefix.length > 0)
+            return [...binary.flatpakPrefix, ...BATCH_ARGS];
         const major = binary.versionParts?.major ?? 3, minor = binary.versionParts?.minor ?? 0;
         return ["run", `--command=gimp-console-${major}.${minor}`, "org.gimp.GIMP", ...BATCH_ARGS];
     }

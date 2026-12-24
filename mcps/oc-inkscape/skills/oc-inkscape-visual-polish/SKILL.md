@@ -140,8 +140,10 @@ Execute this checklist on **every** `doc_render_preview` pass and record concret
    text (roughly >= 24px bold or >= 32px regular). Check numerical contrast, not just visual
    impression; remember the Windows 1.4.x auto-dark backdrop on near-white previews.
 4. **Breathing room** — check negative space around the focal point and text blocks, plus required
-   platform safe zones: default 54px (5% of 1080px social canvases, optionally 72-90px for extra
-   breathing room) and 9:16 UI overlay zones of top 250px, bottom 380px, right 140px (see
+   platform safe zones: default 5% of each axis (54px on 1080px social canvases, with preset-specific
+   overrides such as `facebook_feed_ad` 60px, `youtube_thumb` 64px, `hd_16x9` 96px; optionally
+   72-90px for extra breathing room) and Static 9:16 Story / Reels Cover Graphics UI overlay zones
+   of top 250px, bottom 380px, right 140px, left 54px (see
    `../oc-inkscape-social-ads/SKILL.md`). Confirm guide groups are set to `display: none` before export.
 5. **Clipping / overlap** — inspect filter regions, `<clipPath>` and `<mask>` edges, text overflow,
    off-canvas objects, and unintended overlaps between layers. Use region zoom on every edge.

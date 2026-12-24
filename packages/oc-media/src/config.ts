@@ -92,7 +92,7 @@ export const DEFAULT_ASSET_DIRS: readonly string[] = [
   "outputs",
   "exports",
   "deliverables",
-  ".",
+  "brand",
 ];
 
 const EFFORT_TIERS: readonly string[] = ["low", "balanced", "deep"];

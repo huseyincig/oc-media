@@ -206,9 +206,15 @@ def _export_image(image, file_path, fmt, options=None):
         raise RuntimeError("Unable to duplicate image for export: " + fmt)
     try:
         _check_dims(int(dup.get_width()), int(dup.get_height()), "Export image")
-        _safe(lambda: Gimp.context_set_background(_gegl_color("#ffffff")), None)
-        flat = _safe(lambda: dup.flatten(), None)
-        drawable = flat if flat is not None else _safe(lambda: dup.get_active_layer(), None)
+        flatten_requested = fmt in ("jpg", "pdf") or bool(opts.get("flatten", False))
+        if flatten_requested:
+            _safe(lambda: Gimp.context_set_background(_gegl_color("#ffffff")), None)
+            flat = _safe(lambda: dup.flatten(), None)
+            drawable = flat if flat is not None else _safe(lambda: dup.get_active_layer(), None)
+        else:
+            layers = _seq(_safe(lambda: dup.get_layers(), None))
+            merged = _safe(lambda: dup.merge_visible_layers(Gimp.MergeType.CLIP_TO_IMAGE), None) if len(layers) > 1 else None
+            drawable = merged if merged is not None else _safe(lambda: dup.get_active_layer(), None)
         if drawable is None:
             layers = _seq(_safe(lambda: dup.get_layers(), None))
             if layers:

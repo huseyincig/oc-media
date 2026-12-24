@@ -3,6 +3,7 @@ import { posix, win32 } from "node:path";
 import {
   OPENCODE_MCP_SERVERS,
   existingMcpSkillDirs,
+  isOcMediaPluginReference,
   isUsableMcpEntry,
   parseJsonc,
 } from "./doctor-config-patch.js";
@@ -124,18 +125,14 @@ export function selectOpenCodeConfigPath(deps: DoctorDeps, scope: DoctorScope): 
   return fallback;
 }
 
-function hasOcMediaPluginEntry(entries: unknown[], packageRoot: string): boolean {
-  const root = posix.normalize(packageRoot.replace(/\\/g, "/")).replace(/\/+$/, "");
+function hasOcMediaPluginEntry(
+  entries: unknown[],
+  packageRoot: string,
+  platform: NodeJS.Platform,
+): boolean {
   return entries.some((entry) => {
     const raw = isRecord(entry) ? entry.package : entry;
-    if (typeof raw !== "string") return false;
-    const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-    return (
-      normalized === "oc-media" ||
-      normalized === root ||
-      normalized.endsWith("/oc-media") ||
-      (raw.startsWith("file://") && normalized.toLowerCase() === root.toLowerCase())
-    );
+    return isOcMediaPluginReference(raw, packageRoot, platform);
   });
 }
 
@@ -202,7 +199,9 @@ export function inspectOpenCodeConfig(
   const skillEntries: string[] = [];
   for (const record of records) {
     const plugins = record.data.plugins;
-    if (Array.isArray(plugins) && hasOcMediaPluginEntry(plugins, deps.packageRoot)) pluginFound = true;
+    if (Array.isArray(plugins) && hasOcMediaPluginEntry(plugins, deps.packageRoot, deps.platform)) {
+      pluginFound = true;
+    }
     if (Array.isArray(record.data.skills)) {
       for (const entry of record.data.skills) if (typeof entry === "string") skillEntries.push(entry);
     }
@@ -211,7 +210,7 @@ export function inspectOpenCodeConfig(
     if (isRecord(mcp.servers)) {
       for (const server of OPENCODE_MCP_SERVERS) {
         const entry = mcp.servers[server];
-        if (!isRecord(entry) || !isUsableMcpEntry(entry)) continue;
+        if (!isRecord(entry) || !isUsableMcpEntry(entry, deps.existsSync)) continue;
         presentServers.add(server);
         if (entry.enabled === true) legacyEnabled.push({ server, file: record.path });
         if (entry.disabled === true) disabledServers.add(server);

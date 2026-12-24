@@ -1,17 +1,17 @@
 import { isEffortTier } from "./config.js";
-import type {
-  EffortMode,
-  EffortTier,
-  LoadedConfig,
-  OcMediaConfig,
-  RoleConfig,
-} from "./config.js";
-import {
-  formatModelRef,
-  parseModelRef,
-  resolveVariantForModel,
-} from "./variants.js";
+import type { EffortMode, EffortTier, LoadedConfig, OcMediaConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
+import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
+import {
+  effectiveTierForDelegate,
+  loadCatalogSafe,
+  readSessionState,
+  resolveDelegatedModelRef,
+  resolveTargetBase,
+} from "./delegation-models.js";
+
+export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
+export type { ModelRefParts } from "./delegation-models.js";
 
 /** Tool name registered by this module and hidden from non-director agents. */
 export const DELEGATE_TOOL_NAME = "oc_delegate";
@@ -77,6 +77,21 @@ export interface BeforeExecuteEventLike {
   sessionID: string;
   agent?: string;
   input: unknown;
+  id?: string;
+  callID?: string;
+}
+
+/** Structural view of the tool `execute.after` hook event. */
+export interface AfterExecuteEventLike {
+  tool: string;
+  sessionID: string;
+  agent?: string;
+  input?: unknown;
+  id?: string;
+  callID?: string;
+  status?: "completed" | "error";
+  result?: unknown;
+  error?: unknown;
 }
 
 /** Session context hook callback shape. */
@@ -84,6 +99,9 @@ export type ContextHook = (event: ContextHookEventLike) => void;
 
 /** Tool `execute.before` hook callback shape. */
 export type BeforeExecuteHook = (event: BeforeExecuteEventLike) => Promise<void>;
+
+/** Tool `execute.after` hook callback shape. */
+export type AfterExecuteHook = (event: AfterExecuteEventLike) => Promise<void>;
 
 /** Minimal host surface needed to resolve agent and session models. */
 export interface DelegationContextLike {
@@ -104,6 +122,7 @@ export interface DelegationEffortStateLike {
   getExplicitEffort?(sessionID: string): Promise<EffortMode | string | undefined>;
   addWorker?(sessionID: string, workerID: string): unknown;
   trackWorker?(sessionID: string, workerID: string): unknown;
+  removeWorker?(sessionID: string, workerID: string): unknown;
 }
 
 /** Options accepted by {@link createBeforeExecuteHook}. */
@@ -114,10 +133,12 @@ export interface BeforeExecuteHookOptions {
   getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
 }
 
-/** A resolved base model reference without any variant suffix. */
-export interface ModelRefParts {
-  providerID: string;
-  modelID: string;
+/** Options accepted by {@link createAfterExecuteHook}. */
+export interface AfterExecuteHookOptions {
+  effortState: DelegationEffortStateLike;
+  ctx?: DelegationContextLike;
+  config?: OcMediaConfig | LoadedConfig;
+  getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
 }
 
 type ConfigLike = OcMediaConfig | LoadedConfig;
@@ -141,189 +162,6 @@ function unwrapConfig(config: ConfigLike | undefined): OcMediaConfig | undefined
 
 function directorIdOf(config: OcMediaConfig | undefined): string {
   return config?.global?.directorId?.trim() ? config.global.directorId.trim() : "creative-director";
-}
-
-/**
- * Extracts provider and model ids from a model reference given either as a
- * `provider/model#variant` string or as a host-style model object. The
- * variant is intentionally dropped here: callers re-derive a catalog-verified
- * variant for the effective effort tier.
- */
-export function resolveModelRefParts(value: unknown): ModelRefParts | undefined {
-  if (typeof value === "string") {
-    const parsed = parseModelRef(value);
-    return parsed ? { providerID: parsed.providerID, modelID: parsed.modelID } : undefined;
-  }
-  if (!isRecord(value)) return undefined;
-  const modelID = stringValue(value.id) ?? stringValue(value.modelID);
-  if (!modelID) return undefined;
-  return { providerID: stringValue(value.providerID) ?? "", modelID };
-}
-
-/**
- * Finds the catalog entry for a base model reference, matching on provider
- * first and falling back to a model-id-only match only when exactly one
- * catalog entry carries that model id. Ambiguous or missing matches return
- * undefined so callers never silently switch providers.
- */
-export function findModelInfo(
-  catalog: readonly ModelInfoLike[],
-  base: ModelRefParts,
-): ModelInfoLike | undefined {
-  const matchesId = (entry: ModelInfoLike): boolean =>
-    (entry.id ?? entry.modelID) === base.modelID;
-  const matches = catalog.filter(matchesId);
-  const wantedProvider = base.providerID.trim().toLowerCase();
-  if (wantedProvider.length > 0) {
-    const exact = matches.find(
-      (entry) => (entry.providerID ?? "").trim().toLowerCase() === wantedProvider,
-    );
-    if (exact) return exact;
-  }
-  return matches.length === 1 ? matches[0] : undefined;
-}
-
-async function loadCatalogSafe(
-  getModelCatalog: BeforeExecuteHookOptions["getModelCatalog"],
-): Promise<ModelInfoLike[]> {
-  if (typeof getModelCatalog !== "function") return [];
-  try {
-    const catalog = await getModelCatalog();
-    if (!Array.isArray(catalog)) return [];
-    return catalog.filter((entry) => isRecord(entry));
-  } catch {
-    return [];
-  }
-}
-
-interface SessionModeState {
-  mode?: string;
-  explicit?: string;
-}
-
-async function readSessionState(
-  effortState: DelegationEffortStateLike,
-  sessionID: string,
-): Promise<SessionModeState> {
-  try {
-    let mode: string | undefined;
-    if (typeof effortState.getEffort === "function") {
-      mode = await effortState.getEffort(sessionID);
-    } else if (typeof effortState.getMode === "function") {
-      mode = effortState.getMode(sessionID);
-    } else if (typeof effortState.getEffortSync === "function") {
-      mode = effortState.getEffortSync(sessionID);
-    }
-    let explicit: string | undefined;
-    if (typeof effortState.getExplicitEffort === "function") {
-      explicit = await effortState.getExplicitEffort(sessionID);
-    } else if (typeof effortState.getExplicitEffortSync === "function") {
-      explicit = effortState.getExplicitEffortSync(sessionID);
-    } else {
-      // Legacy doubles without explicit-lock accessors keep the old behavior.
-      explicit = mode;
-    }
-    return { mode, explicit };
-  } catch {
-    return {};
-  }
-}
-
-function recordWorker(
-  effortState: DelegationEffortStateLike,
-  sessionID: string,
-  workerID: string,
-): void {
-  try {
-    if (typeof effortState.addWorker === "function") {
-      effortState.addWorker(sessionID, workerID);
-    } else if (typeof effortState.trackWorker === "function") {
-      effortState.trackWorker(sessionID, workerID);
-    }
-  } catch {
-    // Worker tracking is observability only; it must never block delegation.
-  }
-}
-
-function unwrapInfoModel(result: unknown): unknown {
-  if (!isRecord(result)) return undefined;
-  const data = isRecord(result.data) ? result.data : result;
-  return data.model;
-}
-
-async function agentModelParts(
-  ctx: DelegationContextLike,
-  agent: string,
-): Promise<ModelRefParts | undefined> {
-  const getter = ctx.agent?.get;
-  if (typeof getter !== "function" || agent.length === 0) return undefined;
-  try {
-    let result: unknown = await getter.call(ctx.agent, { agentID: agent });
-    if (result === undefined || result === null) {
-      // Tolerate host doubles that accept a bare agent id instead of the
-      // documented `{ agentID }` input object.
-      result = await getter.call(ctx.agent, agent);
-    }
-    return resolveModelRefParts(unwrapInfoModel(result));
-  } catch {
-    return undefined;
-  }
-}
-
-async function sessionModelParts(
-  ctx: DelegationContextLike,
-  sessionID: string,
-): Promise<ModelRefParts | undefined> {
-  const getter = ctx.session?.get;
-  if (typeof getter !== "function" || sessionID.length === 0) return undefined;
-  try {
-    const result: unknown = await getter.call(ctx.session, { sessionID });
-    return resolveModelRefParts(unwrapInfoModel(result));
-  } catch {
-    return undefined;
-  }
-}
-
-async function resolveTargetBase(
-  ctx: DelegationContextLike,
-  config: OcMediaConfig | undefined,
-  agent: string,
-  sessionID: string,
-): Promise<ModelRefParts | undefined> {
-  const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
-  const configured = resolveModelRefParts(role?.model ?? undefined);
-  if (configured) return configured;
-  const fromAgent = await agentModelParts(ctx, agent);
-  if (fromAgent) return fromAgent;
-  return sessionModelParts(ctx, sessionID);
-}
-
-function effectiveTierForDelegate(
-  sessionLock: string | undefined,
-  inputEffort: unknown,
-  role: RoleConfig | undefined,
-  fallbackMode?: string,
-): EffortTier {
-  if (isEffortTier(sessionLock)) return sessionLock;
-  if (isEffortTier(inputEffort)) return inputEffort;
-  if (role && isEffortTier(role.defaultEffort)) return role.defaultEffort;
-  if (isEffortTier(fallbackMode)) return fallbackMode;
-  return "balanced";
-}
-
-function resolveDelegatedModelRef(
-  base: ModelRefParts,
-  catalog: readonly ModelInfoLike[],
-  tier: EffortTier,
-  variantsByEffort?: RoleConfig["variantsByEffort"],
-): string | undefined {
-  const info = findModelInfo(catalog, base);
-  const catalogProvider =
-    typeof info?.providerID === "string" ? info.providerID.trim() : "";
-  const providerID = catalogProvider.length > 0 ? catalogProvider : base.providerID.trim();
-  if (providerID.length === 0) return undefined;
-  const variant = resolveVariantForModel(info, tier, variantsByEffort);
-  return formatModelRef(providerID, base.modelID, variant);
 }
 
 /**
@@ -399,6 +237,8 @@ export function createContextHook(config?: ConfigLike): ContextHook {
  * Creates the tool `execute.before` hook implementing effort-aware
  * delegation:
  *
+ * - Only the configured director agent may trigger delegation hooks; calls
+ *   with another explicit `agent` are rejected.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
  *   whose `#variant` is verified against the live model catalog. The
  *   effective tier is an explicit session lock first, then the caller's
@@ -414,10 +254,17 @@ export function createBeforeExecuteHook(
   options: BeforeExecuteHookOptions,
 ): BeforeExecuteHook {
   const config = unwrapConfig(options.config);
+  const directorId = directorIdOf(config);
   const { ctx, effortState, getModelCatalog } = options;
   return async (event: BeforeExecuteEventLike): Promise<void> => {
     if (!event || typeof event !== "object") return;
     if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME) return;
+    const callerAgent = typeof event.agent === "string" ? event.agent.trim() : "";
+    if (callerAgent.length > 0 && callerAgent !== directorId) {
+      throw new Error(
+        `${event.tool} is restricted to the configured director agent "${directorId}" (got "${callerAgent}").`,
+      );
+    }
     if (!isRecord(event.input)) return;
     const input = event.input;
     const sessionID = typeof event.sessionID === "string" ? event.sessionID : "";
@@ -453,7 +300,7 @@ export function createBeforeExecuteHook(
         ...(resolvedModelRef ? { model: resolvedModelRef } : {}),
         ...(childSessionID ? { sessionID: childSessionID } : {}),
       };
-      recordWorker(effortState, sessionID, childSessionID ?? agent);
+      trackDelegatedWorker(effortState, event, agent, childSessionID);
       return;
     }
 
@@ -475,6 +322,21 @@ export function createBeforeExecuteHook(
       role?.variantsByEffort,
     );
     if (resolvedModelRef) input.model = resolvedModelRef;
-    recordWorker(effortState, sessionID, stringValue(input.sessionID) ?? (agent || "subagent"));
+    trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID));
+  };
+}
+
+/**
+ * Creates the tool `execute.after` hook that removes the active worker
+ * recorded for a completed or failed delegated call.
+ */
+export function createAfterExecuteHook(
+  options: AfterExecuteHookOptions,
+): AfterExecuteHook {
+  const { effortState } = options;
+  return async (event: AfterExecuteEventLike): Promise<void> => {
+    if (!event || typeof event !== "object") return;
+    if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME) return;
+    releaseDelegatedWorker(effortState, event);
   };
 }

@@ -213,7 +213,7 @@ describe("effort state and setEffort validation regressions", () => {
     expect(store.size).toBe(0);
   });
 
-  it("evicts effort, preview, and worker state on terminal session events", async () => {
+  it("keeps effort lock across terminal execution events and clears on session.deleted", async () => {
     const host = makeHostMock(tempDirs);
     const queue: Array<{ type: string; data?: unknown }> = [];
     const waiters: Array<() => void> = [];
@@ -255,18 +255,31 @@ describe("effort state and setEffort validation regressions", () => {
       queue.push({ type: "session.execution.succeeded", data: { sessionID: "s1" } });
       notify();
       const deadline = Date.now() + 2_000;
-      let after = await handlers.getState({ sessionID: "s1" });
       while (
-        (after.effortMode !== "auto" ||
-          (after.recentPreviews as unknown[]).length > 0) &&
+        !host.emitted.some(([name]) => name === "state.updated") &&
         Date.now() < deadline
       ) {
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
-        after = await handlers.getState({ sessionID: "s1" });
       }
-      expect(after.effortMode).toBe("auto");
-      expect(after.recentPreviews).toEqual([]);
-      expect(after.activeWorkers).toEqual([]);
+      const afterTurn = await handlers.getState({ sessionID: "s1" });
+      expect(afterTurn.effortMode).toBe("deep");
+      expect((afterTurn.recentPreviews as unknown[]).length).toBe(1);
+      expect(afterTurn.activeWorkers).toEqual([]);
+      expect(host.emitted.some(([name]) => name === "state.updated")).toBe(true);
+
+      queue.push({ type: "session.deleted", data: { sessionID: "s1" } });
+      notify();
+      let afterDelete = await handlers.getState({ sessionID: "s1" });
+      while (
+        (afterDelete.effortMode !== "auto" ||
+          (afterDelete.recentPreviews as unknown[]).length > 0) &&
+        Date.now() < deadline
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        afterDelete = await handlers.getState({ sessionID: "s1" });
+      }
+      expect(afterDelete.effortMode).toBe("auto");
+      expect(afterDelete.recentPreviews).toEqual([]);
     } finally {
       await cleanup?.();
     }

@@ -8,6 +8,44 @@
 
 var RPC_ID = "oc-media";
 
+/** @param {any} value @returns {boolean} */
+function mentionsRpcUnavailable(value) {
+  if (!value) return false;
+  if (typeof value === "string") return /rpc[._\s-]?unavailable/i.test(value);
+  if (typeof value !== "object") return false;
+  return (
+    mentionsRpcUnavailable(value.error) ||
+    mentionsRpcUnavailable(value.message) ||
+    mentionsRpcUnavailable(value.code)
+  );
+}
+
+/** @param {any} response @returns {boolean} */
+function responseIsRpcUnavailable(response) {
+  if (!response || typeof response !== "object") return false;
+  if (mentionsRpcUnavailable(response.error) || mentionsRpcUnavailable(response.text)) return true;
+  var body = response.json;
+  if (typeof body === "string") return mentionsRpcUnavailable(body);
+  return Boolean(body && typeof body === "object" && mentionsRpcUnavailable(body));
+}
+
+/** @param {string} message @param {any} response @returns {Error} */
+function serverError(message, response) {
+  /** @type {any} */
+  var err = new Error(message);
+  var status = response && typeof response.status === "number" ? response.status : 0;
+  err.status = status;
+  err.rpcUnavailable = responseIsRpcUnavailable(response);
+  err.transient =
+    status === 0 ||
+    status === 404 ||
+    status === 408 ||
+    status === 429 ||
+    status >= 500 ||
+    err.rpcUnavailable;
+  return /** @type {Error} */ (err);
+}
+
 // The four effort modes the server orchestration understands.
 /** @type {string[]} */
 var EFFORT_MODES = ["auto", "low", "balanced", "deep"];
@@ -73,12 +111,7 @@ var RPC_RESULT_KEYS = {
   error: 1
 };
 
-/**
- * Classify a workspace path by extension: "image" | "video" | "audio" |
- * "web" | "document" | "other".
- * @param {string} path
- * @returns {string}
- */
+/** Classify a path by extension. @param {string} path @returns {string} */
 function classifyPath(path) {
   if (!path) return "other";
   var clean = String(path).split(/[?#]/)[0];
@@ -93,53 +126,38 @@ function classifyPath(path) {
   return "other";
 }
 
-/**
- * @param {any} value
- * @returns {string}
- */
-function errorText(value) {
-  if (!value) return "Unknown error";
+/** @param {any} value @param {(key: string) => string} [translate] @returns {string} */
+function errorText(value, translate) {
+  var fallback = translate ? translate("error.unknown") : "Unknown error";
+  if (!value) return fallback;
   if (typeof value === "string") return value;
   if (value.message) return String(value.message);
   try {
     return String(value);
   } catch (ignored) {
-    return "Unknown error";
+    return fallback;
   }
 }
 
-/**
- * @param {string} path
- * @returns {string}
- */
+/** @param {string} path @returns {string} */
 function baseName(path) {
   var parts = String(path || "").split(/[\\/]/);
   return parts.length ? parts[parts.length - 1] : String(path || "");
 }
 
-/**
- * @param {string} path
- * @returns {boolean}
- */
+/** @param {string} path @returns {boolean} */
 function isUrlLike(path) {
   return /^https?:\/\//i.test(String(path || ""));
 }
 
-/**
- * Best-known path from a server asset row (string row or object row).
- * @param {any} asset
- * @returns {string}
- */
+/** Path from a server asset row (string row or object row). @param {any} asset @returns {string} */
 function assetPathOf(asset) {
   if (typeof asset === "string") return asset;
   if (!asset || typeof asset !== "object") return "";
   return String(asset.path || asset.file || asset.relativePath || asset.name || "");
 }
 
-/**
- * @param {any} asset
- * @returns {string}
- */
+/** @param {any} asset @returns {string} */
 function assetKindOf(asset) {
   var path = assetPathOf(asset);
   var declared = "";
@@ -150,23 +168,14 @@ function assetKindOf(asset) {
   return classifyPath(path);
 }
 
-/**
- * @param {any} asset
- * @returns {string}
- */
+/** @param {any} asset @returns {string} */
 function assetLabelOf(asset) {
   if (asset && typeof asset === "object" && asset.label) return String(asset.label);
   if (asset && typeof asset === "object" && asset.title) return String(asset.title);
   return baseName(assetPathOf(asset));
 }
 
-/**
- * Unwrap the HTTP RPC `{ output: ... }` envelope when present, leaving a
- * direct payload untouched. Repeats for nested envelopes but stops the moment
- * a top-level result key is already present on the outer object.
- * @param {any} body
- * @returns {any}
- */
+/** Unwrap the HTTP RPC `{ output: ... }` envelope when present. @param {any} body @returns {any} */
 function unwrapEnvelope(body) {
   var current = body;
   for (var depth = 0; depth < 4; depth += 1) {
@@ -183,35 +192,29 @@ function unwrapEnvelope(body) {
   return current;
 }
 
-/**
- * Extract a structured error message from a failed ServerResponse.
- * @param {any} response
- * @returns {string}
- */
-function responseErrorText(response) {
+/** Extract a structured error message. @param {any} response @param {(key: string) => string} [translate] @returns {string} */
+function responseErrorText(response, translate) {
   var body = response && response.json;
   if (body && typeof body === "object") {
-    if (body.message) return errorText(body.message);
-    if (body.error) return errorText(body.error);
+    if (body.message) return errorText(body.message, translate);
+    if (body.error) return errorText(body.error, translate);
   }
   if (typeof body === "string" && body) return body;
   if (response && typeof response.error === "string" && response.error) return response.error;
   if (response && typeof response.text === "string" && response.text) return response.text;
-  return "Server request failed";
+  return translate ? translate("error.serverRequestFailed") : "Server request failed";
 }
 
-/**
- * Unwrap a ServerResponse<T> from Server.RpcAsync into T, throwing on failure.
- * @template T
- * @param {any} response
- * @returns {T}
- */
-function unwrapResponse(response) {
+/** @template T @param {any} response @param {(key: string) => string} [translate] @returns {T} */
+function unwrapResponse(response, translate) {
   if (!response || typeof response !== "object") {
-    throw new Error("Empty server response");
+    throw serverError(
+      translate ? translate("error.emptyResponse") : "Empty server response",
+      null
+    );
   }
   if (!response.ok) {
-    throw new Error(responseErrorText(response));
+    throw serverError(responseErrorText(response, translate), response);
   }
   if (response.json !== undefined && response.json !== null) {
     return /** @type {T} */ (unwrapEnvelope(response.json));
@@ -278,9 +281,21 @@ function resolveRpcOptions(svc, state, sessionID) {
  *   requestPreview({ sessionID, path, mode, compareWith? })
  * @param {any} server ServerService from ctx.GetService("Server")
  * @param {(sessionID?: string) => { directory?: string; server?: string } | undefined} [getOptions]
+ * @param {(key: string) => string} [translate]
  * @returns {any}
  */
-function createRpc(server, getOptions) {
+function createRpc(server, getOptions, translate) {
+  /**
+   * @param {string} method
+   * @param {any} input
+   * @param {any} options
+   * @returns {Promise<any>}
+   */
+  function invoke(method, input, options) {
+    if (options) return Promise.resolve(server.RpcAsync(RPC_ID, method, input, options));
+    return Promise.resolve(server.RpcAsync(RPC_ID, method, input));
+  }
+
   /**
    * @param {string} method
    * @param {any} input
@@ -289,10 +304,33 @@ function createRpc(server, getOptions) {
    */
   function call(method, input, sessionID) {
     var options = typeof getOptions === "function" ? getOptions(sessionID) : undefined;
-    var req = options && (options.directory || options.server)
-      ? server.RpcAsync(RPC_ID, method, input, options)
-      : server.RpcAsync(RPC_ID, method, input);
-    return req.then(unwrapResponse);
+    var reqOptions = options && (options.directory || options.server) ? options : undefined;
+    var first;
+    try {
+      first = invoke(method, input, reqOptions);
+    } catch (err) {
+      first = Promise.reject(err);
+    }
+    /** @returns {any} */
+    function retryOptionsFor() {
+      return reqOptions && reqOptions.server ? { server: reqOptions.server } : undefined;
+    }
+    return first.then(function (response) {
+      if (reqOptions && reqOptions.directory && response && response.ok === false && responseIsRpcUnavailable(response)) {
+        // Globally registered server plugins bind to another directory; Server
+        // already routes to the active session's server, so retry without it.
+        return invoke(method, input, retryOptionsFor());
+      }
+      return response;
+    }, function (err) {
+      var message = String(err && err.message ? err.message : err || "");
+      if (reqOptions && reqOptions.directory && /rpc[._\s-]?unavailable/i.test(message)) {
+        return invoke(method, input, retryOptionsFor());
+      }
+      throw err;
+    }).then(function (response) {
+      return unwrapResponse(response, translate);
+    });
   }
   return {
     /**

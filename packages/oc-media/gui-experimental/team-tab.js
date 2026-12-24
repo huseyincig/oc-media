@@ -120,7 +120,28 @@ function renderTeam(view, host, sessionId) {
   var roleRows = [];
   /** @type {any[]} */
   var customRows = [];
-  if (!serverRoles.length) {
+  var rolesUnavailable = !serverRoles.length && Boolean(state.error);
+  if (rolesUnavailable) {
+    roleRows.push(ui.col({ key: "team-offline-card", gap: 8, pad: 10 }, [
+      ui.row({ key: "team-offline-head", gap: 8, align: "center" }, [
+        ui.icon("warning", { key: "team-offline-icon", size: 16 }),
+        ui.text(host.t("team.offlineTitle"), { key: "team-offline-title", size: 13, weight: "semibold" })
+      ]),
+      ui.text(host.t("team.offlineBody"), { key: "team-offline-body", size: 12 }),
+      ui.text(state.error, { key: "team-offline-detail", size: 12 }),
+      ui.button({
+        key: "team-offline-retry",
+        text: host.t("status.retry"),
+        icon: "refresh",
+        size: "small",
+        variant: "ghost",
+        loading: Boolean(state.loading),
+        onPress: async function () {
+          await host.refresh(sessionId);
+        }
+      })
+    ]));
+  } else if (!serverRoles.length) {
     CANONICAL_ROLE_IDS.forEach(function (id, index) {
       var key = helpers.ROLE_I18N_KEYS[id];
       roleRows.push(ui.row({ key: "role-fallback-" + id, gap: 8, align: "center" }, [
@@ -255,7 +276,7 @@ function renderTeam(view, host, sessionId) {
           ui.row({ key: "team-recent-row", gap: 6, wrap: true }, recentRows)
         ])
       : null,
-    state.error
+    state.error && !rolesUnavailable
       ? ui.text(state.error, { key: "team-error", size: 12 })
       : null
   ]);

@@ -7,6 +7,7 @@
 
 var helpers = require("./rpc-helpers.js");
 var mediaActionsModule = require("./media-actions.js");
+var mediaCache = require("./media-cache.js");
 var refreshModule = require("./studio-refresh.js");
 var EFFORT_MODES = helpers.EFFORT_MODES;
 var classifyPath = helpers.classifyPath;
@@ -21,7 +22,9 @@ function createHost(ctx) {
   var state = helpers.createInitialState();
   var rpc = helpers.createRpc(ctx.GetService("Server"), function (sid) {
     return helpers.resolveRpcOptions(svc, state, sid);
-  });
+  }, t);
+  /** @type {any} */
+  var refresher = null;
   var editors = {
     search: ctx.CreateEditor(""),
     path: ctx.CreateEditor(""),
@@ -74,7 +77,29 @@ function createHost(ctx) {
     }
   }
 
-  /** Release video, stop audio, close embed, free clipboard image. */
+  /** Release the clipboard image handle, if one is stored. */
+  function releaseClipboardImage() {
+    if (state.clipboardImage && state.clipboardImage.image) {
+      try { svc("Images").Release(state.clipboardImage.image); } catch (ignored) { /* freed */ }
+    }
+    state.clipboardImage = null;
+  }
+
+  /** Release every memoized preview, compare and thumbnail image handle. */
+  function releaseImages() {
+    mediaCache.release(svc);
+  }
+
+  /**
+   * Memoized Images handle for an http(s) URL or workspace-relative path.
+   * @param {string} path
+   * @returns {any}
+   */
+  function imageFor(path) {
+    return mediaCache.imageFor(svc, path);
+  }
+
+  /** Release video, stop audio, close embed, free clipboard and cached images. */
   function cleanupMedia() {
     releaseVideo();
     try { svc("Audio").Stop(); } catch (ignored) { /* nothing playing */ }
@@ -85,15 +110,45 @@ function createHost(ctx) {
       state.embedId = null;
       state.embedUrl = "";
     }
-    if (state.clipboardImage && state.clipboardImage.image) {
-      try { svc("Images").Release(state.clipboardImage.image); } catch (ignored) { /* freed */ }
-      state.clipboardImage = null;
-    }
+    releaseClipboardImage();
+    releaseImages();
+  }
+
+  /** Reset every per-session field so stale data never leaks between sessions. */
+  function resetSessionState() {
+    cleanupMedia();
+    state.sessionId = "";
+    state.sessionDirectory = "";
+    state.sessionServer = "";
+    state.effortMode = "auto";
+    state.appliedModel = "";
+    state.directorId = "";
+    state.resolvedDirectorVariant = "";
+    state.configPaths = null;
+    state.roles = [];
+    state.customRoles = [];
+    state.activeWorkers = [];
+    state.recentPreviews = [];
+    state.assets = [];
+    state.workspaceRoot = "";
+    state.previewPath = "";
+    state.compareA = "";
+    state.compareB = "";
+    state.compareSplit = 0;
+    state.audioPlaying = false;
+    state.audioPath = "";
+    state.loading = false;
+    state.assetsLoading = false;
+    state.error = "";
+    state.refreshedAt = 0;
+    editors.path.SetText("");
+    editors.compareA.SetText("");
+    editors.compareB.SetText("");
   }
 
   /**
-   * Switching sessions drops per-session media handles so a video from the
-   * previous session never plays into the new one.
+   * Switching sessions drops all per-session state and media handles so a
+   * deliverable from the previous session never leaks into the new one.
    * @param {string} sessionId
    * @param {string} [directory]
    * @param {string} [serverId]
@@ -101,22 +156,19 @@ function createHost(ctx) {
   function ensureSession(sessionId, directory, serverId) {
     var next = String(sessionId || "");
     if (next && next !== state.sessionId) {
-      cleanupMedia();
+      if (refresher) refresher.reset();
+      resetSessionState();
       state.sessionId = next;
-      state.sessionDirectory = "";
-      state.sessionServer = "";
-      state.loading = false;
-      state.assetsLoading = false;
-      state.previewPath = "";
-      state.compareA = "";
-      state.compareB = "";
-      editors.path.SetText("");
-      editors.compareA.SetText("");
-      editors.compareB.SetText("");
-      state.error = "";
     }
     if (directory) state.sessionDirectory = String(directory);
     if (serverId) state.sessionServer = String(serverId);
+  }
+
+  /** Clear the routed session and every per-session field (draft/home route). */
+  function clearSession() {
+    if (refresher) refresher.reset();
+    resetSessionState();
+    state.sessionId = "";
   }
 
   /**
@@ -158,7 +210,7 @@ function createHost(ctx) {
     fire();
   }
 
-  var refresher = refreshModule.createRefreshController({
+  refresher = refreshModule.createRefreshController({
     state: state,
     rpc: rpc,
     svc: svc,
@@ -194,7 +246,7 @@ function createHost(ctx) {
       else toastInfo(t("effort.changed", { mode: t("effort." + mode) }));
     } catch (err) {
       if (state.sessionId !== sid) return;
-      toastError(t("toast.effortFailed"), errorText(err));
+      toastError(t("toast.effortFailed"), errorText(err, t));
     }
   }
 
@@ -238,6 +290,7 @@ function createHost(ctx) {
         toastInfo(t("preview.clipboardEmpty"));
         return;
       }
+      releaseClipboardImage();
       state.clipboardImage = result;
       state.previewPath = "";
       state.tab = "preview";
@@ -246,7 +299,7 @@ function createHost(ctx) {
       try { svc("Layout").OpenPanel("studio"); } catch (ignored) { /* already open */ }
     } catch (err) {
       if (state.sessionId !== sid) return;
-      toastError(t("preview.clipboardEmpty"), errorText(err));
+      toastError(t("preview.clipboardEmpty"), errorText(err, t));
     }
   }
 
@@ -267,7 +320,7 @@ function createHost(ctx) {
       await svc("Audio").PlayFileAsync(target);
     } catch (err) {
       if (state.sessionId === sid && state.audioPath === target) {
-        toastError(t("preview.audioStop"), errorText(err));
+        toastError(t("preview.audioStop"), errorText(err, t));
       }
     } finally {
       if (state.sessionId === sid && state.audioPath === target) {
@@ -307,7 +360,7 @@ function createHost(ctx) {
       if (picked && picked.length) await importReference(sid, picked[0]);
     } catch (err) {
       if (state.sessionId !== sid) return;
-      toastError(t("toast.previewFailed"), errorText(err));
+      toastError(t("toast.previewFailed"), errorText(err, t));
     }
   }
 
@@ -347,7 +400,11 @@ function createHost(ctx) {
     toastInfo: toastInfo,
     cleanupMedia: cleanupMedia,
     releaseVideo: releaseVideo,
+    releaseClipboardImage: releaseClipboardImage,
+    releaseImages: releaseImages,
+    imageFor: imageFor,
     ensureSession: ensureSession,
+    clearSession: clearSession,
     ensureVideo: ensureVideo,
     setPreviewPath: setPreviewPath,
     refresh: refresh,
@@ -363,6 +420,7 @@ function createHost(ctx) {
     revealInExplorer: revealInExplorer,
     classifyPath: classifyPath,
     dispose: function () {
+      if (refresher) refresher.dispose();
       cleanupMedia();
     }
   };

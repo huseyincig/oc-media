@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   formatModelRef,
   getAvailableVariantIds,
@@ -185,5 +185,50 @@ describe("loadModelCatalog", () => {
     await expect(loadModelCatalog({})).resolves.toEqual([]);
     await expect(loadModelCatalog(undefined)).resolves.toEqual([]);
     await expect(loadModelCatalog({ model: { list: async () => null } })).resolves.toEqual([]);
+  });
+
+  it("caches results for 5 seconds with in-flight deduplication per model instance", async () => {
+    let calls = 0;
+    let resolveList: ((value: unknown) => void) | undefined;
+    const model = {
+      list: () => {
+        calls += 1;
+        return new Promise((resolve) => {
+          resolveList = resolve;
+        });
+      },
+    };
+    const first = loadModelCatalog({ model });
+    const second = loadModelCatalog({ model });
+    expect(calls).toBe(1);
+    resolveList?.([{ id: "cached" }]);
+    await expect(first).resolves.toEqual([{ id: "cached" }]);
+    await expect(second).resolves.toEqual([{ id: "cached" }]);
+    await expect(loadModelCatalog({ model })).resolves.toEqual([{ id: "cached" }]);
+    expect(calls).toBe(1);
+
+    const freshModel = { list: async () => [{ id: "fresh" }] };
+    await expect(loadModelCatalog({ model: freshModel })).resolves.toEqual([{ id: "fresh" }]);
+    expect(calls).toBe(1);
+
+    const failing = { list: async () => { throw new Error("boom"); } };
+    await expect(loadModelCatalog({ model: failing })).resolves.toEqual([]);
+    await expect(loadModelCatalog({ model: failing })).resolves.toEqual([]);
+  });
+
+  it("refreshes the catalog cache after its TTL expires", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+      let calls = 0;
+      const model = { list: async () => [{ id: `v${++calls}` }] };
+      await expect(loadModelCatalog({ model })).resolves.toEqual([{ id: "v1" }]);
+      await expect(loadModelCatalog({ model })).resolves.toEqual([{ id: "v1" }]);
+      vi.advanceTimersByTime(5_001);
+      await expect(loadModelCatalog({ model })).resolves.toEqual([{ id: "v2" }]);
+      expect(calls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

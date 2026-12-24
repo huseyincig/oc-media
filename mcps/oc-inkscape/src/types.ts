@@ -41,7 +41,7 @@ export interface BoxRect { x: number; y: number; width: number; height: number; 
 /** A bounding box reported in both CSS px and viewBox user coordinates. */
 export interface BoundingBox { px: BoxRect; user: BoxRect; }
 
-export type InkscapeSource = "env" | "path" | "registry" | "standard";
+export type InkscapeSource = "env" | "path" | "registry" | "standard" | "flatpak";
 
 export interface InkscapeBinary {
   /** Console/CLI executable (`inkscape.com` on Windows when present). */

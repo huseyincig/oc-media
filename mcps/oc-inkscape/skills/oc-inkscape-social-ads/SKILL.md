@@ -19,22 +19,30 @@ English; all on-canvas copy is written in the client's target language.
 Create each canvas with `doc_create` using exact pixel dimensions and a matching `viewBox`. Do not
 approximate ratios or resize a finished layout by non-uniform scaling.
 
-The preset default safe margin is **54px (5% of 1080px social canvases)**; use **72-90px** when the
-layout needs extra visual breathing room (and match the platform notes below).
+The default safe margin is **5% of each axis** (54px on 1080px social canvases), with
+preset-specific overrides such as `facebook_feed_ad` 60px, `youtube_thumb` 64px, and `hd_16x9` 96px;
+use **72-90px** when the layout needs extra visual breathing room (and match the platform notes
+below).
 
 | Format | Canvas (`width x height`) | Ratio | Safe-zone notes |
 | --- | --- | --- | --- |
 | Instagram Feed (portrait) | `1080x1350` | 4:5 | Default 54px safe margin; use 72-90px for extra visual breathing room and avoid edge-cropped text |
 | Square Feed | `1080x1080` | 1:1 | Default 54px safe margin; use 72-90px for extra visual breathing room; safe for feed and profile grid |
-| Instagram Story / Reels | `1080x1920` | 9:16 | **Top 250px**, **bottom 380px**, **right 140px** are UI overlay zones (54px default safe margin elsewhere) |
+| Instagram Story / Reels | `1080x1920` | 9:16 | **Static Story / Reels Cover Graphics:** top 250px, bottom 380px, right 140px, left 54px |
 | Facebook Feed Ad | `1200x628` | 1.91:1 | Keep 60-80px margin; reserve room for platform ad copy below/aside |
 | YouTube Thumbnail | `1280x720` | 16:9 | Keep 64px margin; keep the focal point away from the bottom-right duration stamp |
 
-**9:16 UI overlay safe zone (mandatory):**
+**Static 9:16 Story / Reels Cover Graphics (`1080x1920`) — UI overlay safe zone (mandatory):**
+
+This is the conservative full-frame UI clearance for static art and headlines. It is **not** the
+same standard as burned-in video captions (`ASS`/`SRT`), which use top 150px, bottom 260-320px,
+right 180-240px, and left >= 96px (see `oc-voiceover-captions` and `oc-ffmpeg-production`).
 
 - **Top 250px:** profile avatar, account name, progress bar, and close control.
 - **Bottom 380px:** reply bar, share/send controls, caption area, and CTA overlays.
 - **Right 140px:** vertical action rail (like, comment, share, rotate).
+- **Left 54px:** default safe margin (72px used in the practical working box below for extra
+  breathing room).
 - Place the hero visual, headline, proof/subhead, and CTA pill inside the remaining live area
   (`x: 72..940`, `y: 270..1520` as a practical working box), and confirm with `doc_render_preview`
   using `safeZone: true`.
@@ -119,8 +127,8 @@ Adapt by recomposing, never by stretching:
 - Derive each format from a shared master system (same palette, type scale, grid rhythm, `<defs>`
   motifs, and semantic layer names), then reposition and re-wrap for the new ratio.
 - Keep uniform scaling only. Never apply non-uniform `scale()` to type, logos, or circular motifs.
-- Re-run the safe-zone check per format: a 4:5 layout moved to 9:16 must respect the 250/380/140px
-  overlay zones, not simply center vertically.
+- Re-run the safe-zone check per format: a 4:5 layout moved to 9:16 must respect the 250/380/140/54px
+  static-story overlay zones, not simply center vertically.
 - For carousels and campaign sets, compare rendered previews side by side to check visual unity
   and consistent CTA/logo placement.
 
@@ -150,8 +158,9 @@ transparent layers:
 ## Pre-delivery checklist
 
 - Exact preset dimensions and `viewBox`; correct ratio with no non-uniform scaling.
-- Default 54px (5%) safe margin or 72-90px breathing room; 9:16 top 250px / bottom 380px /
-  right 140px overlay zones clear of essential elements.
+- Default 5% per-axis safe margin, preset-specific margin, or 72-90px breathing room; for static 9:16
+  Story / Reels Cover Graphics, top 250px / bottom 380px / right 140px / left 54px overlay zones
+  clear of essential elements (distinct from burned-in video caption clearance).
 - Hero -> headline -> proof -> CTA hierarchy survives the 3-second mobile scan.
 - 60-30-10 color balance; contrast >= 4.5:1 body and >= 3:1 large text.
 - Minimum mobile font sizes met; multilingual glyphs and long compounds verified.

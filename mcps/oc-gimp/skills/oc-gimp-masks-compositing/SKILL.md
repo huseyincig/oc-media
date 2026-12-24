@@ -31,8 +31,13 @@ so every decision remains reversible (GIMP Layer Masks tutorial).
 | `levels_mask` | Tighten or open mask contrast (mask density control) |
 | `apply_mask` | **Destructive:** bake the mask into layer alpha; snapshot first, use only on a copy |
 | `remove_mask` | Discard the mask and restore full layer opacity; snapshot first |
-| `knockout_color` | Remove a uniform background color via `gegl:color-to-alpha` |
+| `knockout_color` | Remove a uniform background color via `gegl:color-to-alpha`; defaults `merge: true` (baked onto the layer), pass `merge: false` to keep a non-destructive GEGL filter |
 | `luminosity_lights` / `luminosity_midtones` / `luminosity_darks` | Derive tonal-range masks from the image's luminance |
+
+**`maskType` contract:** `doc_mask_ops` strictly validates `maskType` against
+`white | black | alpha | selection | grayscale_copy` for `add_mask`. Use only those values; the
+luminosity ops (`luminosity_lights`, `luminosity_midtones`, `luminosity_darks`) are separate op
+kinds, not `maskType` strings.
 
 **Mask initialization choices:**
 
@@ -82,7 +87,9 @@ For products on white or uniform studio backgrounds, prefer a mask over pixel er
 1. `duplicate_layer` the source; keep the original hidden below as a recovery plate.
 2. Try `doc_mask_ops { op: "knockout_color" }` (`gegl:color-to-alpha`) to turn the uniform
    background transparent while preserving soft semi-transparent edge pixels. Tune the threshold
-   rather than forcing a binary cut.
+   rather than forcing a binary cut. `knockout_color` defaults `merge: true`, which bakes the
+   filter onto the layer; pass `merge: false` to keep it as a non-destructive GEGL `DrawableFilter`
+   that can be inspected or removed later via `doc_filter_ops`.
 3. For complex or non-uniform backgrounds, build a selection with `doc_selection_ops`
    (`select_by_color`, `select_contiguous`, `select_rect`/`select_ellipse` for rough limits), then
    `grow`/`shrink`/`feather` and `mask_from_selection`.
@@ -92,6 +99,9 @@ For products on white or uniform studio backgrounds, prefer a mask over pixel er
    heavy `sharpen` to the selection edge — it creates bright/dark outlines.
 5. Inspect at **100% region zoom** in `doc_render_preview` against both the final background and a
    contrasting test backdrop; check for white mattes, dark fringes, and jagged stairs.
+6. Export the cutout with `doc_export` and `flatten: false`: PNG, WebP, and TIFF preserve full
+   alpha. `flatten: true` composites against white and discards transparency, so keep it off for
+   transparent deliverables and never flatten the XCF master.
 
 ## Multi-layer compositing
 

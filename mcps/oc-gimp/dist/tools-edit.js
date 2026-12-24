@@ -16,6 +16,7 @@ const MASK_OP_KINDS = [
     "add_mask", "apply_mask", "remove_mask", "invert_mask", "feather_mask", "levels_mask", "knockout_color",
     "luminosity_lights", "luminosity_midtones", "luminosity_darks",
 ];
+const MASK_TYPES = ["white", "black", "alpha", "selection", "grayscale_copy"];
 const SELECTION_OP_KINDS = [
     "select_rect", "select_ellipse", "select_by_color", "select_contiguous", "select_all", "select_none", "invert",
     "grow", "shrink", "feather", "sharpen", "clear_selection", "fill_selection", "mask_from_selection",
@@ -128,18 +129,25 @@ async function executeMutation(runtime, docId, action, params, label, context) {
     const binary = await requireGimpBinary(runtime), session = runtime.store.getSession(docId);
     const snapshot = runtime.store.snapshotWorkingCopy(docId, label);
     const tempPath = path.join(session.sessionDir, `.${action}-${process.pid}-${Date.now()}-${++mutationSequence}.xcf`);
-    copyFileSync(session.workingPath, tempPath);
+    let committed = false;
     try {
-        chmodSync(tempPath, 0o600);
-    }
-    catch { /* best effort on Windows */ }
-    try {
+        copyFileSync(session.workingPath, tempPath);
+        try {
+            chmodSync(tempPath, 0o600);
+        }
+        catch { /* best effort on Windows */ }
         const options = runtime.runOptions ? runtime.runOptions(context?.signal) : (context?.signal ? { signal: context.signal } : {});
         const result = await runGimpJob(binary, { action, workingXcfPath: tempPath, params }, options);
         if (!result.ok)
             throw new Error(result.error ?? `GIMP ${action} failed.`);
         const updated = runtime.store.commitWorkingFile(docId, tempPath, { snapshot: false });
+        committed = true;
         return { snapshot, updated, data: result.data ?? {} };
+    }
+    catch (error) {
+        if (!committed)
+            runtime.store.deleteSnapshot(docId, snapshot.id);
+        throw error;
     }
     finally {
         try {
@@ -193,12 +201,18 @@ export function createEditTools(runtime) {
     const maskOps = {
         name: "doc_mask_ops",
         description: "Add, invert, feather, levels-adjust, apply or remove layer masks; create luminosity masks or knockout a uniform background color.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: MASK_OP_KINDS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, maskType: { type: "string" }, color: { type: "string" }, threshold: { type: "number" }, feather: { type: "number" }, levels: { type: "object" }, label: { type: "string" } }, required: ["docId", "op"] },
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: MASK_OP_KINDS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, maskType: { type: "string", enum: MASK_TYPES }, color: { type: "string" }, threshold: { type: "number" }, feather: { type: "number" }, levels: { type: "object" }, label: { type: "string" } }, required: ["docId", "op"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), op = requireOp(reqString(args, "op"), MASK_OP_KINDS, "mask operation");
             const params = paramRecord(args);
             params.op = op;
             params.kind = op;
+            if (args.maskType !== undefined && args.maskType !== null) {
+                const normalized = typeof args.maskType === "string" ? args.maskType.trim().toLowerCase() : "";
+                if (!MASK_TYPES.includes(normalized))
+                    throw new Error(`Unsupported maskType: ${String(args.maskType)}. Allowed: ${MASK_TYPES.join(", ")}.`);
+                params.maskType = normalized;
+            }
             fillMissing(params, args.levels);
             if (op === "knockout_color" && params.transparencyThreshold === undefined && params.threshold !== undefined)
                 params.transparencyThreshold = params.threshold;

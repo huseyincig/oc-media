@@ -157,9 +157,11 @@ function containedWorkspaceTarget(workspaceDir, resolved) {
     const rootReal = realpathOrUndefined(workspaceDir);
     return isRealPathContained(rootReal, resolved) ? resolved : undefined;
 }
-function escapesRelativePath(relativePath) {
+/** Returns true when the relative path escapes the workspace root. */
+export function escapesRelativePath(relativePath) {
     return (relativePath === ".." ||
         relativePath.startsWith("../") ||
+        relativePath.startsWith("..\\") ||
         isAbsolute(relativePath));
 }
 /** Returns true when the normalized target lies inside the workspace. */
@@ -284,8 +286,11 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
             const assetKind = classifyAssetPath(entry.name);
             if (assetKind === undefined)
                 continue;
-            if (kind && kind !== "all" && assetKind !== kind)
-                continue;
+            if (kind && kind !== "all") {
+                const matches = kind === "other" ? assetKind === "document" || assetKind === "web" : assetKind === kind;
+                if (!matches)
+                    continue;
+            }
             if (!isRealPathContained(rootReal, absolute))
                 continue;
             let sizeBytes = 0;

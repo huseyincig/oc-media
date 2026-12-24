@@ -5,6 +5,17 @@
 // Preview / Compare A / Compare B / Browser actions.
 
 var ui = require("@opencode/ui");
+var mediaCache = require("./media-cache.js");
+
+/**
+ * @param {any} host
+ * @param {string} path
+ * @returns {any}
+ */
+function imageHandle(host, path) {
+  if (typeof host.imageFor === "function") return host.imageFor(path);
+  return mediaCache.imageFor(host.svc, path);
+}
 
 /**
  * @param {string} kind
@@ -52,7 +63,7 @@ function assetRow(host, sessionId, asset) {
   var state = host.state;
   var thumb = null;
   if (asset.kind === "image") {
-    try { thumb = host.svc("Images").LoadWorkspace(asset.path); } catch (ignored) { thumb = null; }
+    try { thumb = imageHandle(host, asset.path); } catch (ignored) { thumb = null; }
   }
   var leading = thumb
     ? ui.image({ key: "asset-thumb", image: thumb, label: asset.label, fit: "cover", w: 40, h: 40, radius: 6 })

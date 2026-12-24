@@ -6,6 +6,8 @@ export declare const EFFORT_TIER_VALUES: readonly ["low", "balanced", "deep"];
 export declare const PREVIEW_MODE_VALUES: readonly ["preview", "compare", "browser", "studio"];
 /** Asset kinds accepted by `listAssets`. */
 export declare const ASSET_KIND_VALUES: readonly ["image", "video", "audio", "web", "document"];
+/** Asset kinds accepted as filters by `listAssets`. */
+export declare const ASSET_FILTER_VALUES: readonly ["image", "video", "audio", "web", "document", "other"];
 /** Input for the `getState` method. */
 export interface GetStateInput {
     sessionID: string;
@@ -32,6 +34,7 @@ export interface SetEffortInput {
 /** Output for the `setEffort` method. */
 export interface SetEffortOutput {
     effortMode: string;
+    resolvedDirectorVariant?: string;
     appliedModel?: string;
     warning?: string;
 }
@@ -229,6 +232,9 @@ export declare const OcMediaRpc: {
                         readonly type: "string";
                         readonly enum: readonly ["auto", "low", "balanced", "deep"];
                     };
+                    resolvedDirectorVariant: {
+                        readonly type: "string";
+                    };
                     appliedModel: {
                         readonly type: "string";
                     };
@@ -249,7 +255,7 @@ export declare const OcMediaRpc: {
                     };
                     readonly kind: {
                         readonly type: "string";
-                        readonly enum: readonly ["image", "video", "audio", "web", "document"];
+                        readonly enum: readonly ["image", "video", "audio", "web", "document", "other"];
                     };
                     readonly limit: {
                         readonly type: "integer";

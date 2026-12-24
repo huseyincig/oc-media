@@ -1,5 +1,5 @@
 /** Preview rendering and verified export MCP tools for oc-gimp with safe output confinement, overwrite guards and PNG dimension checks. */
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, statSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { MAX_DIM } from "./types.js";
@@ -17,7 +17,7 @@ const PROFILES = {
     layers_png: { format: "png" },
 };
 const EXPORT_FORMATS = ["png", "jpg", "jpeg", "webp", "tiff", "pdf", "xcf"];
-const MAX_PIXELS = 64_000_000;
+const MAX_PIXELS = 64_000_000, MAX_PREVIEW_FILES = 40;
 let previewSequence = 0;
 function argString(args, key) { return typeof args[key] === "string" ? args[key] : undefined; }
 function reqString(args, key) {
@@ -170,6 +170,31 @@ function scanLayerFiles(outPath) {
         return [];
     }
 }
+function prunePreviews(dirPath, currentPath) {
+    let entries;
+    try {
+        entries = readdirSync(dirPath, { withFileTypes: true });
+    }
+    catch {
+        return;
+    }
+    const items = entries.filter((entry) => entry.isFile() && /\.png$/i.test(entry.name)).map((entry) => {
+        const full = path.join(dirPath, entry.name);
+        try {
+            return { full, name: entry.name, mtime: statSync(full).mtimeMs };
+        }
+        catch {
+            return null;
+        }
+    }).filter((item) => item !== null);
+    items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : a.name.localeCompare(b.name)));
+    for (const item of items.slice(MAX_PREVIEW_FILES)) {
+        try {
+            unlinkSync(item.full);
+        }
+        catch { /* best effort retention cleanup */ }
+    }
+}
 /** Build preview and export tools bound to one runtime. */
 export function createExportTools(runtime) {
     const renderPreview = {
@@ -209,6 +234,7 @@ export function createExportTools(runtime) {
             if (!result.ok)
                 throw new Error(result.error ?? "GIMP render_preview failed.");
             const inspection = inspectPngFile(previewPath);
+            prunePreviews(path.join(runtime.workspaceRoot, ".oc-gimp", "previews"), previewPath);
             const metadata = {
                 docId, previewPath, relativePath: toPosix(path.relative(runtime.workspaceRoot, previewPath)), ...inspection,
                 layer: layer ?? null, region: region ?? null, maxDimension, grid, safeZone: typeof safeZone === "string" ? safeZone : safeZone === true,

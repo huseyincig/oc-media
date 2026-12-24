@@ -325,6 +325,18 @@ ops.dispatch_op("doc_paint_ops", {"op": "flood_fill", "layer": "Background", "co
 assert node._pixels[3::4] == bytes([128] * 16) and node._pixels[1] == 255
 doc, node = make_doc(4, 4, bytes(64)); node.set_pixel_result = False
 expect_error("OP_FAILED", lambda: ops.dispatch_op("doc_paint_ops", {"op": "paint_stroke", "layer": "Background", "points": [[0, 0], [1, 0]], "color": "#ffffff", "size": 1}))
+doc, node = make_doc(4, 4, bytes(64)); doc._sel = Selection(); doc._sel._x = doc._sel._y = 0; doc._sel._w = doc._sel._h = 4; doc._sel._pixels = bytes([255, 255, 0, 0] * 4)
+ops.dispatch_op("doc_paint_ops", {"op": "paint_shape", "layer": "Background", "shape": "line", "points": [[0, 0], [3, 0]], "stroke": "#ff0000", "strokeWidth": 1})
+assert node._pixels[0:4] == bytes([0, 0, 255, 255]) and node._pixels[8:16] == bytes(8)
+doc, node = make_doc(4, 4, bytes([10, 20, 30, 128] * 16)); doc._sel = Selection(); doc._sel._x = doc._sel._y = 0; doc._sel._w = doc._sel._h = 4; doc._sel._pixels = bytes([255, 255, 0, 0] * 4); node.setAlphaLocked(True)
+ops.dispatch_op("doc_paint_ops", {"op": "clear_layer", "layer": "Background"})
+assert node._pixels[0:4] == bytes([0, 0, 0, 128]) and node._pixels[4:8] == bytes([0, 0, 0, 128]) and node._pixels[8:12] == bytes([10, 20, 30, 128]) and node._pixels[3::4] == bytes([128] * 16)
+doc, node = make_doc(4, 4, bytes([10, 20, 30, 128] * 16)); node.setAlphaLocked(True)
+ops.dispatch_op("doc_paint_ops", {"op": "paint_shape", "layer": "Background", "shape": "line", "points": [[0, 0], [3, 0]], "stroke": "#ff0000", "strokeWidth": 1})
+assert node._pixels[3::4] == bytes([128] * 16) and node._pixels[2] == 255
+doc, node = make_doc(4, 4); node._pixels = bytearray([1, 2, 3, 4] * 4); node.bounds = lambda: types.SimpleNamespace(x=lambda: 1, y=lambda: 1, width=lambda: 2, height=lambda: 2)
+core, gui, image = ops._canvas_image(doc, node); raw = ops._image_raw(image, core); assert len(raw) == 64 and raw[0:4] == bytes(4) and raw[((1 * 4) + 1) * 4:((1 * 4) + 1) * 4 + 4] == bytes([1, 2, 3, 4]) and raw[((2 * 4) + 2) * 4:((2 * 4) + 2) * 4 + 4] == bytes([1, 2, 3, 4])
+node._pixels = bytearray(8); expect_error("OP_FAILED", lambda: ops._canvas_image(doc, node))
 
 # 4. 04-shading group layer + fontFamiliesReferenced extraction + doc_save non-empty + duplicate attach.
 doc, _ = make_doc(4, 4)

@@ -1,5 +1,7 @@
 import type { EffortMode, EffortTier, LoadedConfig, OcMediaConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
+export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
+export type { ModelRefParts } from "./delegation-models.js";
 /** Tool name registered by this module and hidden from non-director agents. */
 export declare const DELEGATE_TOOL_NAME = "oc_delegate";
 /** Built-in host tool that `oc_delegate` is rewritten to before execution. */
@@ -73,11 +75,27 @@ export interface BeforeExecuteEventLike {
     sessionID: string;
     agent?: string;
     input: unknown;
+    id?: string;
+    callID?: string;
+}
+/** Structural view of the tool `execute.after` hook event. */
+export interface AfterExecuteEventLike {
+    tool: string;
+    sessionID: string;
+    agent?: string;
+    input?: unknown;
+    id?: string;
+    callID?: string;
+    status?: "completed" | "error";
+    result?: unknown;
+    error?: unknown;
 }
 /** Session context hook callback shape. */
 export type ContextHook = (event: ContextHookEventLike) => void;
 /** Tool `execute.before` hook callback shape. */
 export type BeforeExecuteHook = (event: BeforeExecuteEventLike) => Promise<void>;
+/** Tool `execute.after` hook callback shape. */
+export type AfterExecuteHook = (event: AfterExecuteEventLike) => Promise<void>;
 /** Minimal host surface needed to resolve agent and session models. */
 export interface DelegationContextLike {
     agent?: {
@@ -98,6 +116,7 @@ export interface DelegationEffortStateLike {
     getExplicitEffort?(sessionID: string): Promise<EffortMode | string | undefined>;
     addWorker?(sessionID: string, workerID: string): unknown;
     trackWorker?(sessionID: string, workerID: string): unknown;
+    removeWorker?(sessionID: string, workerID: string): unknown;
 }
 /** Options accepted by {@link createBeforeExecuteHook}. */
 export interface BeforeExecuteHookOptions {
@@ -106,26 +125,14 @@ export interface BeforeExecuteHookOptions {
     effortState: DelegationEffortStateLike;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
 }
-/** A resolved base model reference without any variant suffix. */
-export interface ModelRefParts {
-    providerID: string;
-    modelID: string;
+/** Options accepted by {@link createAfterExecuteHook}. */
+export interface AfterExecuteHookOptions {
+    effortState: DelegationEffortStateLike;
+    ctx?: DelegationContextLike;
+    config?: OcMediaConfig | LoadedConfig;
+    getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
 }
 type ConfigLike = OcMediaConfig | LoadedConfig;
-/**
- * Extracts provider and model ids from a model reference given either as a
- * `provider/model#variant` string or as a host-style model object. The
- * variant is intentionally dropped here: callers re-derive a catalog-verified
- * variant for the effective effort tier.
- */
-export declare function resolveModelRefParts(value: unknown): ModelRefParts | undefined;
-/**
- * Finds the catalog entry for a base model reference, matching on provider
- * first and falling back to a model-id-only match only when exactly one
- * catalog entry carries that model id. Ambiguous or missing matches return
- * undefined so callers never silently switch providers.
- */
-export declare function findModelInfo(catalog: readonly ModelInfoLike[], base: ModelRefParts): ModelInfoLike | undefined;
 /**
  * Registers the fallback `oc_delegate` tool. The tool is excluded from Code
  * Mode (`codemode: false`) because delegation is rewritten by the
@@ -146,6 +153,8 @@ export declare function createContextHook(config?: ConfigLike): ContextHook;
  * Creates the tool `execute.before` hook implementing effort-aware
  * delegation:
  *
+ * - Only the configured director agent may trigger delegation hooks; calls
+ *   with another explicit `agent` are rejected.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
  *   whose `#variant` is verified against the live model catalog. The
  *   effective tier is an explicit session lock first, then the caller's
@@ -158,5 +167,9 @@ export declare function createContextHook(config?: ConfigLike): ContextHook;
  *   provider ID is available.
  */
 export declare function createBeforeExecuteHook(options: BeforeExecuteHookOptions): BeforeExecuteHook;
-export {};
+/**
+ * Creates the tool `execute.after` hook that removes the active worker
+ * recorded for a completed or failed delegated call.
+ */
+export declare function createAfterExecuteHook(options: AfterExecuteHookOptions): AfterExecuteHook;
 //# sourceMappingURL=delegation.d.ts.map

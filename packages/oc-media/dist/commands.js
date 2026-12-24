@@ -27,6 +27,18 @@ export const OC_EFFORT_COMMANDS = [
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+const pendingEffortModes = new Map();
+function serializePerSession(sessionID, task) {
+    const previous = pendingEffortModes.get(sessionID) ?? Promise.resolve();
+    const run = previous.then(task);
+    const settled = run.then(() => undefined, () => undefined);
+    pendingEffortModes.set(sessionID, settled);
+    void settled.then(() => {
+        if (pendingEffortModes.get(sessionID) === settled)
+            pendingEffortModes.delete(sessionID);
+    });
+    return run;
+}
 function errorMessage(error) {
     const message = error instanceof Error ? error.message : String(error);
     return message.split(/\r?\n/)[0]?.slice(0, 200) ?? message;
@@ -76,6 +88,9 @@ export async function applyEffortMode(options, sessionID, mode) {
     if (!isEffortMode(mode)) {
         throw new TypeError(`Invalid effort mode: ${String(mode)}`);
     }
+    return serializePerSession(sessionID, () => applyEffortModeSerialized(options, sessionID, mode));
+}
+async function applyEffortModeSerialized(options, sessionID, mode) {
     await writeEffort(options.effortState, sessionID, mode);
     if (mode === "auto")
         return { effortMode: mode };

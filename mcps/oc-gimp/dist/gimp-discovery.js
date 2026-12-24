@@ -465,6 +465,7 @@ export async function detectGimp(options = {}) {
             versionParts: { major: parts.major, minor: parts.minor, patch: parts.patch, raw: parts.raw },
             platform, source: candidate.source, supported: parts.major >= 3,
             pythonFuAvailable: parts.major >= 3, rawVersion: raw,
+            ...(candidate.prefix ? { flatpakPrefix: [...candidate.prefix] } : {}),
         };
         if (binary.supported)
             return binary;

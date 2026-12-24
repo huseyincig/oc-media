@@ -31,6 +31,7 @@ export declare class EffortStateManager {
     private readonly storage;
     private readonly defaultMode;
     private readonly modes;
+    private readonly generations;
     private readonly workers;
     private readonly previews;
     constructor(storage?: StorageLike | null, defaultMode?: EffortMode);
@@ -47,6 +48,8 @@ export declare class EffortStateManager {
      * undefined when the session has no user-set value, so the configured
      * default mode remains only a fallback instead of an explicit lock.
      */
+    private generationOf;
+    private bumpGeneration;
     getExplicitEffort(sessionID: string): Promise<EffortMode | undefined>;
     /**
      * Resolves the stored mode from cache or storage. Invalid stored values

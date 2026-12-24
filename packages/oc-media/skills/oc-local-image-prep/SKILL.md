@@ -64,8 +64,9 @@ realesrgan-ncnn-vulkan -i assets/raw/artwork.png -o assets/work/artwork_up.png \
 | `-s` | Scale factor (default 4); reduce when 4x overshoots the target canvas |
 
 If Vulkan is unavailable or the GPU throws an OOM error even at `-t 128`, retry with `-t 128` on a
-smaller input crop, or fall back to Lanczos scaling in GIMP 3 (see Section 3). Keep the upscaled
-intermediate in `assets/work/` so the original `assets/raw/` file remains untouched.
+smaller input crop, or fall back to GIMP 3 high-quality interpolation (`LoHalo` or `NoHalo` in the
+Scale Image dialog; see Section 3). Keep the upscaled intermediate in `assets/work/` so the original
+`assets/raw/` file remains untouched.
 
 ### Step 3: Remove background SECOND with `rembg`
 
@@ -130,8 +131,9 @@ If `realesrgan-ncnn-vulkan` or `rembg` is missing or fails:
 
 1. Run `/oc-doctor` or `oc_doctor` and offer the single batch install/fix (`oc_doctor_apply`).
 2. If the user declines or the tool remains unavailable, fall back cleanly to **GIMP 3 (`oc-gimp`)**
-   for manual foreground-select / path masks and edge feathering, plus **Lanczos scaling** for
-   enlargement (set Interpolation: LoHalo or NoHalo / Lanczos in the Scale Image dialog).
+   for manual foreground-select / path masks and edge feathering, plus high-quality interpolation
+   for enlargement: in GIMP 3's Scale Image dialog choose **LoHalo** or **NoHalo** interpolation
+   (do not conflate these with Lanczos; Lanczos is not a GIMP 3 interpolation option here).
 3. State clearly which fallback was used and that edge quality may be lower than the preferred
    pipeline; never claim the neural upscaler or segmentation model ran.
 
@@ -147,4 +149,5 @@ If `realesrgan-ncnn-vulkan` or `rembg` is missing or fails:
   `assets/raw/` preserved.
 - `rembg` installed only in an isolated environment (`uv tool`, `pipx`, or managed venv), never in
   system or app-embedded Python.
-- Missing tools reported via `oc_doctor` or cleanly fallen back to GIMP masks and Lanczos scaling.
+- Missing tools reported via `oc_doctor` or cleanly fallen back to GIMP masks and GIMP 3 LoHalo /
+  NoHalo interpolation.

@@ -19,6 +19,7 @@ export class EffortStateManager {
     storage;
     defaultMode;
     modes = new Map();
+    generations = new Map();
     workers = new Map();
     previews = new Map();
     constructor(storage, defaultMode = "auto") {
@@ -46,20 +47,33 @@ export class EffortStateManager {
      * undefined when the session has no user-set value, so the configured
      * default mode remains only a fallback instead of an explicit lock.
      */
+    generationOf(sessionID) {
+        return this.generations.get(sessionID) ?? 0;
+    }
+    bumpGeneration(sessionID) {
+        this.generations.set(sessionID, this.generationOf(sessionID) + 1);
+    }
     async getExplicitEffort(sessionID) {
         const cached = this.modes.get(sessionID);
         if (cached !== undefined)
             return cached;
-        if (this.storage) {
-            try {
-                const stored = await this.storage.get(effortStorageKey(sessionID));
-                if (isEffortMode(stored)) {
-                    this.modes.set(sessionID, stored);
-                    return stored;
-                }
+        if (!this.storage)
+            return undefined;
+        const generation = this.generationOf(sessionID);
+        try {
+            const stored = await this.storage.get(effortStorageKey(sessionID));
+            if (this.generationOf(sessionID) !== generation) {
+                return this.modes.get(sessionID);
             }
-            catch {
-                // Storage is best-effort; a missing lock means no explicit mode.
+            if (isEffortMode(stored)) {
+                this.modes.set(sessionID, stored);
+                return stored;
+            }
+        }
+        catch {
+            // Storage is best-effort; a missing lock means no explicit mode.
+            if (this.generationOf(sessionID) !== generation) {
+                return this.modes.get(sessionID);
             }
         }
         return undefined;
@@ -83,6 +97,7 @@ export class EffortStateManager {
             throw new TypeError(`Invalid effort mode: ${String(mode)}`);
         }
         this.modes.set(sessionID, mode);
+        this.bumpGeneration(sessionID);
         return mode;
     }
     /**
@@ -204,6 +219,7 @@ export class EffortStateManager {
     /** Forgets all in-memory and stored state for a session. */
     async clearSession(sessionID) {
         requireSessionID(sessionID, "clearSession");
+        this.bumpGeneration(sessionID);
         this.modes.delete(sessionID);
         this.workers.delete(sessionID);
         this.previews.delete(sessionID);

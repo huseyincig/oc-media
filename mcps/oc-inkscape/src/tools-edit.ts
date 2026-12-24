@@ -189,7 +189,8 @@ export function createEditTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
       const targets = stringArray(args, "targetIds") ?? (argString(args, "targetId") ? [argString(args, "targetId") as string] : []);
       const session = runtime.store.writeWorkingCopy(docId, runtime.store.readWorkingCopy(docId), { label: argString(args, "label") ?? `doc_path_ops:${op}` });
       const snapshotId = session.snapshots[session.snapshots.length - 1]?.id ?? null;
-      const result = await runPathOps(binary, session.workingPath, op, targets, runtime.runOptions(context?.signal));
+      const result = await runPathOps(binary, session.workingPath, op, targets, runtime.runOptions(context?.signal))
+        .catch((error: unknown) => { if (snapshotId) runtime.store.deleteSnapshot(docId, snapshotId); throw error; });
       return jsonResult({ docId, ...result, changed: result.changed, snapshotId, verified: result.verified !== false, sizeBytes: statSync(result.outputPath).size, workingPath: session.workingPath });
     },
   };

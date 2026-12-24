@@ -1,4 +1,5 @@
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
+export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 export declare const OPENCODE_MCP_SERVERS: readonly ["oc-inkscape", "oc-gimp", "oc-krita"];
 export type OpenCodeMcpServerName = (typeof OPENCODE_MCP_SERVERS)[number];
 export interface PatchOpenCodeOptions {
@@ -24,7 +25,7 @@ export declare function defaultMcpCommand(packageRoot: string, server: OpenCodeM
 /** Lists bundled MCP skill directories that exist on disk, normalized to forward slashes. */
 export declare function existingMcpSkillDirs(packageRoot: string, existsSync?: (candidatePath: string) => boolean, platform?: NodeJS.Platform): string[];
 /** True when an MCP server entry has a non-empty type plus a usable command or URL. */
-export declare function isUsableMcpEntry(entry: unknown): boolean;
+export declare function isUsableMcpEntry(entry: unknown, existsSync?: (candidatePath: string) => boolean): boolean;
 /**
  * Patches top-level `plugins`, `mcp.servers`, and `skills` spans in place,
  * preserving comments, existing keys, user-customized commands, and

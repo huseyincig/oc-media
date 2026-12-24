@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync as fsExistsSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync, } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { appendJsonArrayItems, deleteJsonProperty, findJsonProperty, insertJsonProperty, parseJsonc, scanJsonObject, setJsonPropertyValue, skipJsonTrivia, } from "./doctor-jsonc.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
+import { fileUrlFor, isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
+export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita"];
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -35,18 +36,6 @@ export function existingMcpSkillDirs(packageRoot, existsSync = fsExistsSync, pla
     }
     return dirs;
 }
-function fileUrlFor(packageRoot, platform) {
-    if (platform === process.platform) {
-        return pathToFileURL(packageRoot).href.replace(/\\/g, "/");
-    }
-    const normalized = packageRoot.replace(/\\/g, "/");
-    if (normalized.startsWith("//")) {
-        const [server = "", ...rest] = normalized.slice(2).split("/");
-        return `file://${[server, ...rest].map(encodeURIComponent).join("/")}`;
-    }
-    const parts = normalized.split("/").map((part, i) => (/^[A-Za-z]:$/.test(part) || i === 0 ? part : encodeURIComponent(part)));
-    return `file://${normalized.startsWith("/") ? "" : "/"}${parts.join("/")}`;
-}
 function defaultPluginEntry(packageRoot, platform, existsSync) {
     const api = pathApiFor(platform, packageRoot);
     try {
@@ -59,14 +48,10 @@ function defaultPluginEntry(packageRoot, platform, existsSync) {
     }
     return "oc-media";
 }
-function hasOcMediaPlugin(entries, packageRoot) {
-    const normalizedRoot = packageRoot.replace(/\\/g, "/").replace(/\/+$/, "");
+function hasOcMediaPlugin(entries, packageRoot, platform) {
     return entries.some((entry) => {
         const raw = isRecord(entry) ? entry.package : entry;
-        if (typeof raw !== "string")
-            return false;
-        const normalized = raw.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-        return normalized === "oc-media" || normalized === normalizedRoot || normalized.endsWith("/oc-media");
+        return isOcMediaPluginReference(raw, packageRoot, platform);
     });
 }
 function skillKey(value, platform) {
@@ -74,7 +59,11 @@ function skillKey(value, platform) {
     return platform === "win32" || isWindowsRootedPath(value) ? normalized.toLowerCase() : normalized;
 }
 function defaultServerEntry(server, packageRoot, platform) {
-    return { type: "local", command: ["node", defaultMcpCommand(packageRoot, server, platform)] };
+    return {
+        type: "local",
+        command: ["node", defaultMcpCommand(packageRoot, server, platform)],
+        protocol: "legacy",
+    };
 }
 function scanRoot(text) {
     return scanJsonObject(text, skipJsonTrivia(text, 0));
@@ -110,23 +99,41 @@ function readEntryState(text, server) {
         return undefined;
     }
 }
-function commandIsUsable(value) {
-    if (Array.isArray(value))
-        return value.length > 0;
+function commandIsUsable(value, existsSync) {
+    if (Array.isArray(value)) {
+        if (value.length === 0)
+            return false;
+        const command0 = typeof value[0] === "string" ? value[0].trim() : "";
+        if (existsSync && command0.length > 0) {
+            const executable = command0.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+            if (executable === "node" || executable === "node.exe") {
+                const entrypoint = value[1];
+                if (typeof entrypoint !== "string" || entrypoint.trim().length === 0)
+                    return false;
+                try {
+                    return existsSync(entrypoint);
+                }
+                catch {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
     return typeof value === "string" && value.trim().length > 0;
 }
 /** True when an MCP server entry has a non-empty type plus a usable command or URL. */
-export function isUsableMcpEntry(entry) {
+export function isUsableMcpEntry(entry, existsSync) {
     if (!isRecord(entry))
         return false;
     if (typeof entry.type !== "string" || entry.type.trim().length === 0)
         return false;
     const urlUsable = typeof entry.url === "string" && entry.url.trim().length > 0;
     if (entry.type === "local")
-        return commandIsUsable(entry.command);
+        return commandIsUsable(entry.command, existsSync);
     if (entry.type === "remote")
         return urlUsable;
-    return commandIsUsable(entry.command) || urlUsable;
+    return commandIsUsable(entry.command, existsSync) || urlUsable;
 }
 function patchOurServerEntry(initialText, server, packageRoot, platform, warnings) {
     let text = initialText;
@@ -196,7 +203,7 @@ export function patchOpenCodeConfigText(input, options) {
     else if (!Array.isArray(initial.plugins)) {
         warnings.push('Skipping "plugins": existing value is not an array.');
     }
-    else if (!hasOcMediaPlugin(initial.plugins, options.packageRoot)) {
+    else if (!hasOcMediaPlugin(initial.plugins, options.packageRoot, platform)) {
         text = upsertTopLevelArray(text, "plugins", [pluginEntry], warnings);
     }
     // 2. skills: union with existing MCP skill directories on disk.

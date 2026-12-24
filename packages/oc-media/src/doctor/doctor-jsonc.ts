@@ -344,7 +344,11 @@ export function appendJsonArrayItems(
   const last = lastSignificantIndex(text, open + 1, close);
   const hasOnlyTrivia = last < open + 1 && skipJsonTrivia(text, open + 1) >= close;
   if (hasOnlyTrivia) {
-    return `${text.slice(0, open + 1)}${eol}${itemIndent}${rendered}${eol}${propIndent}${text.slice(close)}`;
+    const inside = text.slice(open + 1, close);
+    if (inside.trim().length === 0) {
+      return `${text.slice(0, open + 1)}${eol}${itemIndent}${rendered}${eol}${propIndent}${text.slice(close)}`;
+    }
+    return `${text.slice(0, close)}${eol}${itemIndent}${rendered}${eol}${propIndent}${text.slice(close)}`;
   }
   const comma = last >= 0 && text[last] !== "," ? "," : "";
   return `${text.slice(0, close)}${comma}${eol}${itemIndent}${rendered}${eol}${propIndent}${text.slice(close)}`;

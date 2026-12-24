@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
@@ -356,6 +356,7 @@ function extractEntries(
       archiveFailure("invalid-archive", "Downloaded Real-ESRGAN archive is missing models/realesrgan-x4plus.param.");
     }
     assertNoSymlinkAncestors(resolvedDest);
+    let replacesExisting = false;
     try {
       const existing = lstatSync(resolvedDest);
       if (existing.isSymbolicLink()) {
@@ -364,12 +365,36 @@ function extractEntries(
       if (!existing.isDirectory()) {
         archiveFailure("invalid-archive", `Install destination is not a directory: ${resolvedDest}.`);
       }
+      replacesExisting = true;
     } catch (error) {
       if (error instanceof RealesrganArchiveError) throw error;
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
-    rmSync(resolvedDest, { recursive: true, force: true });
-    renameSync(stageDir, resolvedDest);
+    let backupDir: string | undefined;
+    if (replacesExisting) {
+      backupDir = `${resolvedDest}.oc-realesrgan-backup-${process.pid}-${randomBytes(6).toString("hex")}`;
+      renameSync(resolvedDest, backupDir);
+    }
+    try {
+      renameSync(stageDir, resolvedDest);
+    } catch (error) {
+      if (backupDir !== undefined) {
+        try {
+          renameSync(backupDir, resolvedDest);
+          backupDir = undefined;
+        } catch {
+          // Keep the backup for manual recovery if restoration fails.
+        }
+      }
+      throw error;
+    }
+    if (backupDir !== undefined) {
+      try {
+        rmSync(backupDir, { recursive: true, force: true });
+      } catch {
+        // Removing the old install is best-effort after the swap succeeds.
+      }
+    }
   } finally {
     try { rmSync(stageDir, { recursive: true, force: true }); } catch { /* cleanup best effort */ }
   }

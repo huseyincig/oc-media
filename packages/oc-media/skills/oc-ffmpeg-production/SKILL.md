@@ -28,7 +28,7 @@ delivery path via `ffmpeg -framerate <fps> -i frame_%04d.png ...`.
 
 | Placement | Ratio | Resolution | Frame rate | Notes |
 | --- | --- | --- | --- | --- |
-| Instagram Reels / Stories | 9:16 | 1080x1920 | 30 or 60 fps | Keep bottom ~320 px and top ~150 px free of essential text for UI controls |
+| Instagram Reels / Stories | 9:16 | 1080x1920 | 30 or 60 fps | For burned-in video captions, clear top ~150 px, bottom 260-320 px, right 180-240 px, left >= 96 px; static cover graphics use the separate 250/380/140/54 px static standard |
 | Instagram Feed | 4:5 | 1080x1350 | 30 fps | Higher feed occupancy than 1:1; check lower caption overlay area |
 | Square feed | 1:1 | 1080x1080 | 30 fps | Center key subject; consistent across feeds |
 | YouTube / Landscape | 16:9 | 1920x1080 | 30 or 60 fps | Standard player and presentation ratio |
@@ -133,10 +133,12 @@ ffmpeg -i master.mp4 -vf "ass='C\:/path/subs.ass'" \
   -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart captioned.mp4
 ```
 
-- For 1080x1920 Reels/Stories, place captions above the bottom UI band (`MarginV` around 260-320 px),
-  reserve at least ~96 px on the left, ~180-240 px on the right to clear the social action rail,
-  and ~150 px at the top, keeping lines short enough to avoid wrapping into controls. For ASS files
-  prepared via `oc-voiceover-captions`, preserve the ASS safe-zone skeleton verbatim.
+- **Burned-In Video Captions (`ASS`/`SRT` on `1080x1920`):** place captions above the bottom UI band
+  (`MarginV` around 260-320 px), reserve at least 96 px on the left and 180-240 px on the right to
+  clear the social action rail, and ~150 px at the top, keeping lines short enough to avoid wrapping
+  into controls. Do not use the static cover-graphics clearance (top 250 px, bottom 380 px, right
+  140 px, left 54 px) for burned-in captions; those are separate standards. For ASS files prepared
+  via `oc-voiceover-captions`, preserve the ASS safe-zone skeleton verbatim.
 - If libass reports font substitution or missing glyphs, specify an installed font with full
   coverage, save the file as UTF-8 without a conflicting legacy codepage declaration, and re-check
   an extracted frame containing `İ`, `ğ`, `ß`, `ẞ`, `„`, and `€`.
@@ -187,5 +189,6 @@ visible in a new session; re-run `ffmpeg -version` and `ffprobe -version` to con
 - `libx264` / `yuv420p` / `+faststart` and AAC 192k 48 kHz stereo verified by `ffprobe`.
 - CRF 18 master preserved; CRF 23 used for social delivery.
 - Voiceover intelligible over ducked music; -14 LUFS / -1 dBTP verified.
-- UTF-8 subtitles use a verified font, safe margins, and correctly escaped Windows paths.
+- UTF-8 burned-in captions use a verified font, the video-caption safe zones (150 / 260-320 /
+  180-240 / >= 96 px), and correctly escaped Windows paths.
 - Extracted frames visually inspected for glyphs, safe zones, and clean start/end frames.
