@@ -55,18 +55,20 @@ export function resolveModelRefParts(value) {
 }
 /**
  * Finds the catalog entry for a base model reference, matching on provider
- * first and falling back to a unique model-id match.
+ * first and falling back to a model-id-only match only when exactly one
+ * catalog entry carries that model id. Ambiguous or missing matches return
+ * undefined so callers never silently switch providers.
  */
 export function findModelInfo(catalog, base) {
     const matchesId = (entry) => (entry.id ?? entry.modelID) === base.modelID;
+    const matches = catalog.filter(matchesId);
     const wantedProvider = base.providerID.trim().toLowerCase();
     if (wantedProvider.length > 0) {
-        const exact = catalog.find((entry) => matchesId(entry) &&
-            (entry.providerID ?? "").trim().toLowerCase() === wantedProvider);
+        const exact = matches.find((entry) => (entry.providerID ?? "").trim().toLowerCase() === wantedProvider);
         if (exact)
             return exact;
     }
-    return catalog.find(matchesId);
+    return matches.length === 1 ? matches[0] : undefined;
 }
 async function loadCatalogSafe(getModelCatalog) {
     if (typeof getModelCatalog !== "function")
@@ -259,9 +261,11 @@ export function createContextHook(config) {
  *   effective tier is an explicit session lock first, then the caller's
  *   `effort`, then the target role's `defaultEffort`, then the configured
  *   fallback default (fallback `balanced`).
- * - Direct `subagent` calls that omit `model` in a session with a non-`auto`
- *   effective mode get the tier's catalog-verified model injected. Model
- *   references are only emitted when a provider ID is available.
+ * - Direct `subagent` calls that omit `model` get the catalog-verified model
+ *   for an explicit per-session tier lock injected. The configured global
+ *   default effort is only a fallback for delegated calls, never a hard lock
+ *   overriding role defaults. Model references are only emitted when a
+ *   provider ID is available.
  */
 export function createBeforeExecuteHook(options) {
     const config = unwrapConfig(options.config);
@@ -307,7 +311,7 @@ export function createBeforeExecuteHook(options) {
         if (isRecord(existingModel))
             return;
         const sessionState = await readSessionState(effortState, sessionID);
-        if (!isEffortTier(sessionState.mode))
+        if (!isEffortTier(sessionState.explicit))
             return;
         const agent = stringValue(input.agent) ?? "";
         const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
@@ -315,7 +319,7 @@ export function createBeforeExecuteHook(options) {
         if (!base)
             return;
         const catalog = await loadCatalogSafe(getModelCatalog);
-        const resolvedModelRef = resolveDelegatedModelRef(base, catalog, sessionState.mode, role?.variantsByEffort);
+        const resolvedModelRef = resolveDelegatedModelRef(base, catalog, sessionState.explicit, role?.variantsByEffort);
         if (resolvedModelRef)
             input.model = resolvedModelRef;
         recordWorker(effortState, sessionID, stringValue(input.sessionID) ?? (agent || "subagent"));

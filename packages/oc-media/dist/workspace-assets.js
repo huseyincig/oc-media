@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { canonicalizeWithExistingParents, isCanonicalPathInside, realpathOrUndefined, } from "./path-containment.js";
 /** Extension (without dot, lowercase) to asset kind mapping. */
 export const ASSET_EXTENSIONS = {
     png: "image",
@@ -146,6 +147,21 @@ function isInside(candidate, workspace) {
     }
     return true;
 }
+function isRealPathContained(rootReal, candidatePath) {
+    if (rootReal === undefined)
+        return true;
+    const candidateReal = canonicalizeWithExistingParents(candidatePath);
+    return candidateReal !== undefined && isCanonicalPathInside(rootReal, candidateReal);
+}
+function containedWorkspaceTarget(workspaceDir, resolved) {
+    const rootReal = realpathOrUndefined(workspaceDir);
+    return isRealPathContained(rootReal, resolved) ? resolved : undefined;
+}
+function escapesRelativePath(relativePath) {
+    return (relativePath === ".." ||
+        relativePath.startsWith("../") ||
+        isAbsolute(relativePath));
+}
 /** Returns true when the normalized target lies inside the workspace. */
 export function isPathInsideWorkspace(workspaceDir, targetPath) {
     return resolveWorkspacePath(workspaceDir, targetPath) !== undefined;
@@ -154,7 +170,8 @@ export function isPathInsideWorkspace(workspaceDir, targetPath) {
  * Resolves a target path against a workspace directory in a Windows-safe way.
  * Drive letters, backslashes, and spaces are handled, `.`/`..` segments are
  * normalized lexically, and any target escaping the workspace (including a
- * different drive) is rejected by returning `undefined`.
+ * different drive or a symlink pointing outside the canonical workspace root)
+ * is rejected by returning `undefined`.
  */
 export function resolveWorkspacePath(workspaceDir, targetPath) {
     if (typeof workspaceDir !== "string" || workspaceDir.trim().length === 0)
@@ -164,7 +181,7 @@ export function resolveWorkspacePath(workspaceDir, targetPath) {
     const workspace = parsePath(workspaceDir);
     const trimmedTarget = targetPath.trim();
     if (trimmedTarget.length === 0 || trimmedTarget === ".") {
-        return formatPath(workspace);
+        return containedWorkspaceTarget(workspaceDir, formatPath(workspace));
     }
     if (/^[A-Za-z]:[^/\\]/.test(trimmedTarget))
         return undefined;
@@ -180,7 +197,9 @@ export function resolveWorkspacePath(workspaceDir, targetPath) {
         }
         if (!candidate.absolute)
             candidate.absolute = true;
-        return isInside(candidate, workspace) ? formatPath(candidate) : undefined;
+        if (!isInside(candidate, workspace))
+            return undefined;
+        return containedWorkspaceTarget(workspaceDir, formatPath(candidate));
     }
     const floor = workspace.segments.length;
     const stack = [...workspace.segments];
@@ -195,7 +214,7 @@ export function resolveWorkspacePath(workspaceDir, targetPath) {
         }
         stack.push(part);
     }
-    return formatPath({ ...workspace, segments: stack });
+    return containedWorkspaceTarget(workspaceDir, formatPath({ ...workspace, segments: stack }));
 }
 /** Classifies a file path by extension, or returns `undefined` when unknown. */
 export function classifyAssetPath(filePath) {
@@ -228,6 +247,7 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
     const root = resolveWorkspacePath(workspaceDir, ".");
     if (root === undefined)
         return [];
+    const rootReal = realpathOrUndefined(root) ?? realpathOrUndefined(workspaceDir);
     const requested = limit === undefined || !Number.isFinite(limit) ? MAX_ASSET_LIST_LIMIT : Math.floor(limit);
     const effectiveLimit = Math.max(0, Math.min(MAX_ASSET_LIST_LIMIT, requested));
     if (effectiveLimit === 0)
@@ -266,6 +286,8 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
                 continue;
             if (kind && kind !== "all" && assetKind !== kind)
                 continue;
+            if (!isRealPathContained(rootReal, absolute))
+                continue;
             let sizeBytes = 0;
             let modifiedAt;
             try {
@@ -277,7 +299,7 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
                 continue;
             }
             const relativePath = relative(root, absolute).split(sep).join("/");
-            if (relativePath.startsWith(".."))
+            if (escapesRelativePath(relativePath))
                 continue;
             found.set(absolute, {
                 path: relativePath,
@@ -294,9 +316,15 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
         const resolved = resolveWorkspacePath(workspaceDir, dir);
         if (resolved === undefined)
             continue;
+        const dirReal = canonicalizeWithExistingParents(resolved);
+        if (rootReal !== undefined &&
+            (dirReal === undefined || !isCanonicalPathInside(rootReal, dirReal))) {
+            continue;
+        }
         const relativeDir = relative(root, resolved).split(sep).join("/");
+        if (escapesRelativePath(relativeDir))
+            continue;
         if (relativeDir.length > 0 &&
-            !relativeDir.startsWith("..") &&
             relativeDir
                 .split("/")
                 .some((segment) => segment.length > 0 && SKIP_DIRS.has(segment.toLowerCase()))) {

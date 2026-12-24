@@ -175,12 +175,13 @@ Register the package directory in a project's `.opencode/opencode.json` or globa
 }
 ```
 
-OpenCode V2 watches configured local plugin directories (`dist/` and `gui-experimental/`) live.
+OpenCode V2 watches `gui-experimental/` live, while the server plugin loads compiled `dist/`
+artifacts: after editing server-side TypeScript sources under `src/`, run `npm run build
+--workspace=packages/oc-media` and reload or restart the OpenCode server. After editing
+`prompts/*.md`, `skills/oc-*/SKILL.md`, or `oc-media.json`, reload or restart the server.
 Run `opencode plugin list` to confirm `oc-media` is registered, and approve/enable the GUI part in
 OpenCode Desktop **Settings › Extensions › Plugins** if prompted so the **OC-Media Studio** panel
-and `oc_media_preview` tool become available in sessions. After editing server-side TypeScript
-sources, run `npm run build`; after editing `prompts/*.md`, `skills/oc-*/SKILL.md`, or
-`oc-media.json`, reload or restart the server.
+and `oc_media_preview` tool become available in sessions.
 
 Once published, `"plugins": ["oc-media"]` loads the package by name. See the
 [root README](../../README.md) for installation steps.

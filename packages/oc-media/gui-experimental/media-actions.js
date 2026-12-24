@@ -99,9 +99,15 @@ function createMediaActions(deps) {
       });
       if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
       if (data && data.ok === false) {
-        // A URL opened in the Browser pane needs no workspace normalization;
-        // older servers may still reject it, so keep the direct URL path.
-        if (!browserUrl) throw new Error(data.error || t("toast.previewFailed"));
+        // Non-URL paths must never fall back to a raw path the server rejected:
+        // a URL needs no workspace normalization, so only URLs may continue.
+        if (!isUrl) {
+          toastError(
+            t("toast.previewFailed"),
+            String(data.error || t("toast.previewFailed"))
+          );
+          return { ok: false, normalizedPath: path };
+        }
       } else if (data) {
         if (data.normalizedPath && (!browserUrl || helpers.isUrlLike(data.normalizedPath))) {
           normalized = String(data.normalizedPath);

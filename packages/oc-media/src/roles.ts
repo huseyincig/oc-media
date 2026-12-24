@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { resolve } from "node:path";
 import type {
   LoadedConfig,
   OcMediaConfig,
@@ -7,6 +7,13 @@ import type {
   RoleMode,
   RolePermission,
 } from "./config.js";
+import {
+  canonicalizeWithExistingParents,
+  isAbsolutePromptFile,
+  isCanonicalPathInside,
+  isLexicallyInside,
+  realpathOrUndefined,
+} from "./path-containment.js";
 import { parseModelRef } from "./variants.js";
 
 /** Structural view of a host agent record edited by a transform. */
@@ -104,15 +111,20 @@ function resolvePromptFile(
   options: LoadRolePromptsOptions,
 ): string | undefined {
   const promptFile = role.promptFile?.trim();
-  if (!promptFile) return undefined;
+  if (!promptFile || isAbsolutePromptFile(promptFile)) return undefined;
   const unified = promptFile.replace(/\\/g, "/");
-  const isWindowsAbsolute = /^[A-Za-z]:\//.test(unified) || unified.startsWith("//");
-  if (isAbsolute(promptFile) || isWindowsAbsolute) return promptFile;
-  const workspaceCandidate = join(options.workspaceDir, unified);
-  if (existsSync(workspaceCandidate)) return workspaceCandidate;
-  const packageCandidate = join(options.packageRoot, unified);
-  if (existsSync(packageCandidate)) return packageCandidate;
-  return workspaceCandidate;
+  for (const rootDir of [options.workspaceDir, options.packageRoot]) {
+    if (typeof rootDir !== "string" || rootDir.trim().length === 0) continue;
+    const root = resolve(rootDir);
+    const candidate = resolve(root, unified);
+    if (!isLexicallyInside(root, candidate)) continue;
+    const candidateReal = realpathOrUndefined(candidate);
+    if (candidateReal === undefined) continue;
+    const rootReal = realpathOrUndefined(root) ?? canonicalizeWithExistingParents(root);
+    if (!rootReal || !isCanonicalPathInside(rootReal, candidateReal)) continue;
+    return candidate;
+  }
+  return undefined;
 }
 
 function readPromptFile(path: string): string | undefined {

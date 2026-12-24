@@ -95,6 +95,57 @@ function pane(host, sessionId, slot, path) {
  */
 function renderCompare(view, host, sessionId) {
   var state = host.state;
+
+  /**
+   * Route compare path submissions through the server-backed open request so
+   * paths are normalized and confined to the session workspace.
+   * @param {string} slot "A" or "B"
+   * @param {string} rawText
+   * @returns {Promise<void>}
+   */
+  async function submitComparePath(slot, rawText) {
+    var text = String(rawText || "").trim();
+    if (!text) {
+      if (slot === "A") {
+        state.compareA = "";
+        host.editors.compareA.SetText("");
+      } else {
+        state.compareB = "";
+        host.editors.compareB.SetText("");
+      }
+      host.fire();
+      return;
+    }
+    if (slot === "A") {
+      var currentB = state.compareB || host.editors.compareB.Text() || "";
+      await host.requestOpen({
+        sessionId: sessionId,
+        path: text,
+        mode: "compare",
+        ...(currentB ? { compareWith: currentB } : {})
+      });
+      return;
+    }
+    var currentA = state.compareA || host.editors.compareA.Text() || "";
+    if (currentA) {
+      await host.requestOpen({
+        sessionId: sessionId,
+        path: currentA,
+        mode: "compare",
+        compareWith: text
+      });
+      return;
+    }
+    var result = await host.requestOpen({ sessionId: sessionId, path: text, mode: "compare" });
+    if (result && result.ok) {
+      state.compareA = "";
+      state.compareB = String(result.normalizedPath || "");
+      host.editors.compareA.SetText("");
+      host.editors.compareB.SetText(state.compareB);
+      host.fire();
+    }
+  }
+
   var children = [
     ui.text(host.t("compare.title"), { key: "compare-heading", size: 15, weight: "semibold" }),
     ui.row({ key: "compare-editors", gap: 6, wrap: true }, [
@@ -104,10 +155,9 @@ function renderCompare(view, host, sessionId) {
         grow: 1,
         placeholder: host.t("compare.a") + " — " + host.t("compare.pathPlaceholder"),
         clearable: Boolean(host.editors.compareA.Text()),
-        onSubmit: function (event) {
+        onSubmit: async function (event) {
           var text = (event && event.text) || host.editors.compareA.Text();
-          state.compareA = String(text || "");
-          host.fire();
+          await submitComparePath("A", text);
         }
       }),
       ui.field({
@@ -116,10 +166,9 @@ function renderCompare(view, host, sessionId) {
         grow: 1,
         placeholder: host.t("compare.b") + " — " + host.t("compare.pathPlaceholder"),
         clearable: Boolean(host.editors.compareB.Text()),
-        onSubmit: function (event) {
+        onSubmit: async function (event) {
           var text = (event && event.text) || host.editors.compareB.Text();
-          state.compareB = String(text || "");
-          host.fire();
+          await submitComparePath("B", text);
         }
       })
     ]),
@@ -129,9 +178,8 @@ function renderCompare(view, host, sessionId) {
         text: host.t("compare.a") + " " + host.t("compare.set"),
         size: "small",
         variant: "ghost",
-        onPress: function () {
-          state.compareA = host.editors.compareA.Text();
-          host.fire();
+        onPress: async function () {
+          await submitComparePath("A", host.editors.compareA.Text());
         }
       }),
       ui.button({
@@ -139,9 +187,8 @@ function renderCompare(view, host, sessionId) {
         text: host.t("compare.b") + " " + host.t("compare.set"),
         size: "small",
         variant: "ghost",
-        onPress: function () {
-          state.compareB = host.editors.compareB.Text();
-          host.fire();
+        onPress: async function () {
+          await submitComparePath("B", host.editors.compareB.Text());
         }
       }),
       ui.button({

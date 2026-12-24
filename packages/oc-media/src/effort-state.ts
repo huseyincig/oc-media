@@ -29,6 +29,13 @@ export function effortStorageKey(sessionID: string): string {
   return `effort:${sessionID}`;
 }
 
+function requireSessionID(sessionID: string, operation: string): string {
+  if (typeof sessionID !== "string" || sessionID.trim().length === 0) {
+    throw new TypeError(`${operation} requires a non-empty sessionID.`);
+  }
+  return sessionID;
+}
+
 /**
  * Per-session effort state backed by host storage, with a synchronous cache,
  * active-worker tracking, and a bounded recent-preview history.
@@ -103,6 +110,7 @@ export class EffortStateManager {
 
   /** Primes the synchronous cache without touching storage. */
   setEffortSync(sessionID: string, mode: EffortMode): EffortMode {
+    requireSessionID(sessionID, "setEffortSync");
     if (!isEffortMode(mode)) {
       throw new TypeError(`Invalid effort mode: ${String(mode)}`);
     }
@@ -155,6 +163,7 @@ export class EffortStateManager {
 
   /** Marks a worker (for example a delegated subagent session) as active. */
   addWorker(sessionID: string, workerID: string): string[] {
+    requireSessionID(sessionID, "addWorker");
     if (!workerID) return this.getActiveWorkers(sessionID);
     let set = this.workers.get(sessionID);
     if (!set) {
@@ -172,6 +181,7 @@ export class EffortStateManager {
 
   /** Removes a worker; empty sessions are dropped from the map. */
   removeWorker(sessionID: string, workerID: string): string[] {
+    requireSessionID(sessionID, "removeWorker");
     const set = this.workers.get(sessionID);
     if (set) {
       set.delete(workerID);
@@ -196,6 +206,7 @@ export class EffortStateManager {
 
   /** Clears all active workers for a session. */
   clearWorkers(sessionID: string): void {
+    requireSessionID(sessionID, "clearWorkers");
     this.workers.delete(sessionID);
   }
 
@@ -204,6 +215,7 @@ export class EffortStateManager {
    * path/mode/compareWith and keeping at most {@link MAX_RECENT_PREVIEWS}.
    */
   addRecentPreview(sessionID: string, preview: RecentPreviewInput): RecentPreview[] {
+    requireSessionID(sessionID, "addRecentPreview");
     const record = normalizePreview(preview);
     if (!record) return this.getRecentPreviews(sessionID);
     const existing = this.previews.get(sessionID) ?? [];
@@ -227,11 +239,13 @@ export class EffortStateManager {
 
   /** Clears the recent-preview history for a session. */
   clearRecentPreviews(sessionID: string): void {
+    requireSessionID(sessionID, "clearRecentPreviews");
     this.previews.delete(sessionID);
   }
 
   /** Forgets all in-memory and stored state for a session. */
   async clearSession(sessionID: string): Promise<void> {
+    requireSessionID(sessionID, "clearSession");
     this.modes.delete(sessionID);
     this.workers.delete(sessionID);
     this.previews.delete(sessionID);

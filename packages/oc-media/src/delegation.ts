@@ -160,7 +160,9 @@ export function resolveModelRefParts(value: unknown): ModelRefParts | undefined 
 
 /**
  * Finds the catalog entry for a base model reference, matching on provider
- * first and falling back to a unique model-id match.
+ * first and falling back to a model-id-only match only when exactly one
+ * catalog entry carries that model id. Ambiguous or missing matches return
+ * undefined so callers never silently switch providers.
  */
 export function findModelInfo(
   catalog: readonly ModelInfoLike[],
@@ -168,16 +170,15 @@ export function findModelInfo(
 ): ModelInfoLike | undefined {
   const matchesId = (entry: ModelInfoLike): boolean =>
     (entry.id ?? entry.modelID) === base.modelID;
+  const matches = catalog.filter(matchesId);
   const wantedProvider = base.providerID.trim().toLowerCase();
   if (wantedProvider.length > 0) {
-    const exact = catalog.find(
-      (entry) =>
-        matchesId(entry) &&
-        (entry.providerID ?? "").trim().toLowerCase() === wantedProvider,
+    const exact = matches.find(
+      (entry) => (entry.providerID ?? "").trim().toLowerCase() === wantedProvider,
     );
     if (exact) return exact;
   }
-  return catalog.find(matchesId);
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 async function loadCatalogSafe(
@@ -398,9 +399,11 @@ export function createContextHook(config?: ConfigLike): ContextHook {
  *   effective tier is an explicit session lock first, then the caller's
  *   `effort`, then the target role's `defaultEffort`, then the configured
  *   fallback default (fallback `balanced`).
- * - Direct `subagent` calls that omit `model` in a session with a non-`auto`
- *   effective mode get the tier's catalog-verified model injected. Model
- *   references are only emitted when a provider ID is available.
+ * - Direct `subagent` calls that omit `model` get the catalog-verified model
+ *   for an explicit per-session tier lock injected. The configured global
+ *   default effort is only a fallback for delegated calls, never a hard lock
+ *   overriding role defaults. Model references are only emitted when a
+ *   provider ID is available.
  */
 export function createBeforeExecuteHook(
   options: BeforeExecuteHookOptions,
@@ -454,7 +457,7 @@ export function createBeforeExecuteHook(
     if (typeof existingModel === "string" && existingModel.trim().length > 0) return;
     if (isRecord(existingModel)) return;
     const sessionState = await readSessionState(effortState, sessionID);
-    if (!isEffortTier(sessionState.mode)) return;
+    if (!isEffortTier(sessionState.explicit)) return;
     const agent = stringValue(input.agent) ?? "";
     const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
     const base = await resolveTargetBase(ctx, config, agent, sessionID);
@@ -463,7 +466,7 @@ export function createBeforeExecuteHook(
     const resolvedModelRef = resolveDelegatedModelRef(
       base,
       catalog,
-      sessionState.mode,
+      sessionState.explicit,
       role?.variantsByEffort,
     );
     if (resolvedModelRef) input.model = resolvedModelRef;

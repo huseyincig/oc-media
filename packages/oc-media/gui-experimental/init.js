@@ -70,16 +70,24 @@ module.exports = plugin.defineWindow(function (ctx) {
         previewPath: state.previewPath,
         compareA: state.compareA,
         compareB: state.compareB,
+        compareSplit: state.compareSplit,
         assetKind: state.assetKind
       };
     },
     function (saved) {
       if (!saved || typeof saved !== "object") return;
       if (saved.tab) state.tab = String(saved.tab);
-      if (saved.previewPath) state.previewPath = String(saved.previewPath);
+      if (saved.previewPath) {
+        var restoredPreview = String(saved.previewPath);
+        host.setPreviewPath(restoredPreview);
+        if (state.previewPath !== restoredPreview) state.previewPath = restoredPreview;
+      }
       if (saved.compareA) state.compareA = String(saved.compareA);
       if (saved.compareB) state.compareB = String(saved.compareB);
       if (saved.assetKind) state.assetKind = String(saved.assetKind);
+      if (typeof saved.compareSplit === "number" && Number.isFinite(saved.compareSplit)) {
+        state.compareSplit = saved.compareSplit;
+      }
       host.editors.path.SetText(state.previewPath);
       host.editors.compareA.SetText(state.compareA);
       host.editors.compareB.SetText(state.compareB);

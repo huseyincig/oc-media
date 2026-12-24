@@ -121,7 +121,9 @@ type ConfigLike = OcMediaConfig | LoadedConfig;
 export declare function resolveModelRefParts(value: unknown): ModelRefParts | undefined;
 /**
  * Finds the catalog entry for a base model reference, matching on provider
- * first and falling back to a unique model-id match.
+ * first and falling back to a model-id-only match only when exactly one
+ * catalog entry carries that model id. Ambiguous or missing matches return
+ * undefined so callers never silently switch providers.
  */
 export declare function findModelInfo(catalog: readonly ModelInfoLike[], base: ModelRefParts): ModelInfoLike | undefined;
 /**
@@ -148,9 +150,11 @@ export declare function createContextHook(config?: ConfigLike): ContextHook;
  *   effective tier is an explicit session lock first, then the caller's
  *   `effort`, then the target role's `defaultEffort`, then the configured
  *   fallback default (fallback `balanced`).
- * - Direct `subagent` calls that omit `model` in a session with a non-`auto`
- *   effective mode get the tier's catalog-verified model injected. Model
- *   references are only emitted when a provider ID is available.
+ * - Direct `subagent` calls that omit `model` get the catalog-verified model
+ *   for an explicit per-session tier lock injected. The configured global
+ *   default effort is only a fallback for delegated calls, never a hard lock
+ *   overriding role defaults. Model references are only emitted when a
+ *   provider ID is available.
  */
 export declare function createBeforeExecuteHook(options: BeforeExecuteHookOptions): BeforeExecuteHook;
 export {};

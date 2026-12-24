@@ -242,7 +242,10 @@ function resolveRpcOptions(svc, state, sessionID) {
     var sessions = svc("Sessions");
     if (sessions) {
       if (sid && typeof sessions.Get === "function") session = sessions.Get(sid);
-      if (!session && typeof sessions.Routed === "function") session = sessions.Routed();
+      if (!session && typeof sessions.Routed === "function") {
+        var routed = sessions.Routed();
+        if (routed && (!sid || String(routed.id || "") === sid)) session = routed;
+      }
     }
   } catch (ignored) { /* fall back to cached session metadata */ }
 

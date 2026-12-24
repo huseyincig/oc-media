@@ -159,7 +159,12 @@ function renderTeam(view, host, sessionId) {
   /** @type {any[]} */
   var recentRows = [];
   var recent = Array.isArray(state.recentPreviews) ? state.recentPreviews : [];
-  recent.slice(0, 8).forEach(function (/** @type {string} */ path, /** @type {number} */ index) {
+  recent.slice(0, 8).forEach(function (/** @type {any} */ entry, /** @type {number} */ index) {
+    var item = typeof entry === "string" ? { path: entry } : (entry || {});
+    var path = String(item.path || "");
+    if (!path) return;
+    var mode = item.mode ? String(item.mode) : "studio";
+    var compareWith = item.compareWith ? String(item.compareWith) : undefined;
     recentRows.push(ui.button({
       key: "recent-" + index,
       text: path,
@@ -168,7 +173,12 @@ function renderTeam(view, host, sessionId) {
       variant: "ghost",
       label: host.t("team.recentPreviews") + ": " + path,
       onPress: async function () {
-        await host.requestOpen({ sessionId: sessionId, path: path, mode: "studio" });
+        await host.requestOpen({
+          sessionId: sessionId,
+          path: path,
+          mode: mode,
+          ...(compareWith ? { compareWith: compareWith } : {})
+        });
       }
     }));
   });

@@ -106,7 +106,9 @@ artifacts are tracked in git so a fresh checkout can be loaded directly.
    }
    ```
 
-   OpenCode V2 watches configured local plugin directories live (`dist/` and `gui-experimental/`).
+   OpenCode V2 watches the `gui-experimental/` GUI surface live, while the server plugin loads
+   compiled `dist/` artifacts: after editing `packages/oc-media/src/`, run
+   `npm run build --workspace=packages/oc-media` and reload or restart the OpenCode server.
    You can verify registration with `opencode plugin list`, which lists `oc-media` as a `local`
    plugin pointing at `packages/oc-media`.
 
@@ -124,8 +126,11 @@ artifacts are tracked in git so a fresh checkout can be loaded directly.
 
    Set `OPENCODE_BIN` if your OpenCode V2 CLI is not on `PATH` or in the default Windows Rune
    Desktop location (`%APPDATA%\rune-opencode.stable\cli\*\opencode-cli.exe`). After editing
-   server-side `prompts/*.md`, `skills/oc-*/SKILL.md`, or `oc-media.json`, reload or restart the
-   OpenCode server so updated instructions or settings take effect.
+   server-side TypeScript sources under `packages/oc-media/src/`, run
+   `npm run build --workspace=packages/oc-media` and reload or restart the OpenCode server. After
+   editing `packages/oc-media/prompts/*.md`, `packages/oc-media/skills/oc-*/SKILL.md`, or
+   `oc-media.json`, reload or restart the OpenCode server so updated instructions or settings take
+   effect.
 
    See `mcps/README.md` for Windows `opencode.json` registration examples, including optional local
    tool modules.

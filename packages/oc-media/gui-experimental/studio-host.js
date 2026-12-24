@@ -7,11 +7,9 @@
 
 var helpers = require("./rpc-helpers.js");
 var mediaActionsModule = require("./media-actions.js");
+var refreshModule = require("./studio-refresh.js");
 var EFFORT_MODES = helpers.EFFORT_MODES;
 var classifyPath = helpers.classifyPath;
-var assetPathOf = helpers.assetPathOf;
-var assetKindOf = helpers.assetKindOf;
-var assetLabelOf = helpers.assetLabelOf;
 var errorText = helpers.errorText;
 
 /**
@@ -30,15 +28,7 @@ function createHost(ctx) {
     compareA: ctx.CreateEditor(""),
     compareB: ctx.CreateEditor("")
   };
-  /** @type {Record<string, number>} */
-  var SERVER_ASSET_KINDS = { image: 1, video: 1, audio: 1, web: 1, document: 1 };
-  var refreshRunning = false;
-  var refreshQueued = false;
-  var refreshPromise = Promise.resolve();
-  var assetsRunning = false;
-  var assetsQueued = false;
-  var assetsRequested = 0;
-  var assetsPromise = Promise.resolve();
+
 
   /** @param {string} name @returns {any} */
   function svc(name) {
@@ -168,140 +158,16 @@ function createHost(ctx) {
     fire();
   }
 
-  /**
-   * One coalesced refresh pass. Any call made while this loop is running
-   * marks the dirty flag so the latest session/filter reloads next.
-   * @returns {Promise<void>}
-   */
-  async function runRefresh() {
-    try {
-      while (refreshQueued) {
-        refreshQueued = false;
-        var sid = state.sessionId;
-        state.loading = true;
-        state.error = "";
-        fire();
-        try {
-          var data = await rpc.getState(sid);
-          if (state.sessionId !== sid) continue;
-          if (data && typeof data === "object") {
-            if (data.effortMode) state.effortMode = String(data.effortMode);
-            if (data.appliedModel) state.appliedModel = String(data.appliedModel);
-            if (data.directorId) state.directorId = String(data.directorId);
-            if (data.resolvedDirectorVariant) {
-              state.resolvedDirectorVariant = String(data.resolvedDirectorVariant);
-            }
-            if (data.configPaths) state.configPaths = data.configPaths;
-            state.roles = helpers.normalizeRoles(data.roles, t);
-            state.customRoles = state.roles.filter(function (/** @type {any} */ r) { return r.custom; });
-            state.activeWorkers = helpers.normalizeWorkers(data.activeWorkers);
-            if (Array.isArray(data.recentPreviews)) {
-              state.recentPreviews = data.recentPreviews.map(function (/** @type {any} */ p) {
-                return typeof p === "string" ? p : assetPathOf(p);
-              }).filter(Boolean);
-            }
-            state.refreshedAt = svc("System").Now();
-          }
-          await refreshAssets(sid);
-        } catch (err) {
-          if (state.sessionId === sid) state.error = errorText(err);
-        } finally {
-          if (state.sessionId === sid) {
-            state.loading = false;
-            fire();
-          }
-        }
-      }
-    } finally {
-      refreshRunning = false;
-    }
-  }
-
-  /**
-   * Load getState + assets for a session. Safe to call repeatedly; calls
-   * made while a refresh is in flight coalesce into a follow-up pass.
-   * @param {string} sessionId
-   * @param {string} [directory]
-   * @param {string} [serverId]
-   * @returns {Promise<void>}
-   */
-  function refresh(sessionId, directory, serverId) {
-    ensureSession(sessionId, directory, serverId);
-    if (!state.sessionId) return Promise.resolve();
-    refreshQueued = true;
-    if (!refreshRunning) {
-      refreshRunning = true;
-      refreshPromise = runRefresh();
-    }
-    return refreshPromise;
-  }
-
-  /**
-   * One coalesced assets pass, guarded by session and request generation so
-   * an older response never overwrites a newer session or filter result.
-   * @returns {Promise<void>}
-   */
-  async function runRefreshAssets() {
-    try {
-      while (assetsQueued) {
-        assetsQueued = false;
-        var sid = state.sessionId;
-        var seq = assetsRequested;
-        state.assetsLoading = true;
-        fire();
-        try {
-          /** @type {any} */
-          var input = { sessionID: sid, limit: 100 };
-          if (SERVER_ASSET_KINDS[state.assetKind]) input.kind = state.assetKind;
-          var data = await rpc.listAssets(input);
-          if (state.sessionId !== sid || seq !== assetsRequested) continue;
-          if (data && typeof data === "object") {
-            if (data.workspaceRoot) state.workspaceRoot = String(data.workspaceRoot);
-            var rows = Array.isArray(data.assets) ? data.assets : [];
-            state.assets = rows.map(function (/** @type {any} */ asset) {
-              var r = asset && typeof asset === "object" ? asset : {};
-              return {
-                path: assetPathOf(asset),
-                kind: assetKindOf(asset),
-                label: assetLabelOf(asset),
-                absolutePath: typeof r.absolutePath === "string" ? r.absolutePath : "",
-                sizeBytes: typeof r.sizeBytes === "number" ? r.sizeBytes : 0,
-                modifiedAt: typeof r.modifiedAt === "string" ? r.modifiedAt : "",
-                raw: asset
-              };
-            }).filter(function (/** @type {any} */ a) { return a.path; });
-          }
-        } catch (err) {
-          if (state.sessionId === sid && seq === assetsRequested) {
-            state.error = errorText(err);
-          }
-        } finally {
-          if (state.sessionId === sid && seq === assetsRequested) {
-            state.assetsLoading = false;
-            fire();
-          }
-        }
-      }
-    } finally {
-      assetsRunning = false;
-    }
-  }
-
-  /**
-   * @param {string} sessionId
-   * @returns {Promise<void>}
-   */
-  function refreshAssets(sessionId) {
-    ensureSession(sessionId);
-    if (!state.sessionId) return Promise.resolve();
-    assetsQueued = true;
-    assetsRequested += 1;
-    if (!assetsRunning) {
-      assetsRunning = true;
-      assetsPromise = runRefreshAssets();
-    }
-    return assetsPromise;
-  }
+  var refresher = refreshModule.createRefreshController({
+    state: state,
+    rpc: rpc,
+    svc: svc,
+    t: t,
+    fire: fire,
+    ensureSession: ensureSession
+  });
+  var refresh = refresher.refresh;
+  var refreshAssets = refresher.refreshAssets;
 
   /**
    * @param {string} sessionId
@@ -317,7 +183,12 @@ function createHost(ctx) {
       if (state.sessionId !== sid) return;
       if (data && data.effortMode) state.effortMode = String(data.effortMode);
       else state.effortMode = mode;
-      if (data && data.appliedModel) state.appliedModel = String(data.appliedModel);
+      state.appliedModel = data && data.appliedModel ? String(data.appliedModel) : "";
+      if (mode === "auto") {
+        state.resolvedDirectorVariant = "";
+      } else if (data && data.resolvedDirectorVariant) {
+        state.resolvedDirectorVariant = String(data.resolvedDirectorVariant);
+      }
       fire();
       if (data && data.warning) toastInfo(t("effort.warning"), String(data.warning));
       else toastInfo(t("effort.changed", { mode: t("effort." + mode) }));

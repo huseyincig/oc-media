@@ -1,17 +1,16 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { isEffortMode, isEffortTier, loadConfig } from "./config.js";
+import { loadConfig } from "./config.js";
 import { EffortStateManager } from "./effort-state.js";
 import { loadRolePrompts, registerRoles } from "./roles.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
-import { createBeforeExecuteHook, createContextHook, findModelInfo, registerDelegationTool, resolveModelRefParts, } from "./delegation.js";
-import { applyEffortMode, registerCommands } from "./commands.js";
+import { createBeforeExecuteHook, createContextHook, registerDelegationTool, } from "./delegation.js";
+import { registerCommands } from "./commands.js";
 import { OcMediaRpc } from "./rpc.js";
-import { ASSET_KIND_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
-import { loadModelCatalog, resolveVariantForModel } from "./variants.js";
-import { listWorkspaceAssets, resolveWorkspacePath } from "./workspace-assets.js";
-import { isHttpUrl, resolveSessionWorkspaceRoot } from "./session-workspace.js";
+import { createServerHandlers } from "./server-handlers.js";
+import { resolveDirectorVariant } from "./server-state.js";
+import { loadModelCatalog } from "./variants.js";
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, } from "./config.js";
 export { formatModelRef, getAvailableVariantIds, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
@@ -48,72 +47,6 @@ function packageRootOf() {
     // Works for both `src/index.ts` (tests) and `dist/index.js` (built hosts):
     // the package root is always the parent of the containing directory.
     return join(dirname(fileURLToPath(import.meta.url)), "..");
-}
-async function sessionModelParts(ctx, sessionID) {
-    try {
-        const raw = await ctx.session.get({ sessionID });
-        if (!isRecord(raw))
-            return undefined;
-        const info = isRecord(raw.data) ? raw.data : raw;
-        return resolveModelRefParts(info.model);
-    }
-    catch {
-        return undefined;
-    }
-}
-async function agentModelParts(ctx, agentID) {
-    try {
-        const raw = await ctx.agent.get({ agentID });
-        if (!isRecord(raw))
-            return undefined;
-        const info = isRecord(raw.data) ? raw.data : raw;
-        return resolveModelRefParts(info.model);
-    }
-    catch {
-        return undefined;
-    }
-}
-async function resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID) {
-    try {
-        const director = config.roles[config.global.directorId];
-        const locked = await effortState.getExplicitEffort(sessionID);
-        const fallback = effortState.getDefaultMode();
-        const tier = isEffortTier(locked)
-            ? locked
-            : isEffortTier(director?.defaultEffort)
-                ? director.defaultEffort
-                : isEffortTier(fallback)
-                    ? fallback
-                    : "balanced";
-        let base = resolveModelRefParts(director?.model ?? undefined);
-        if (!base)
-            base = await sessionModelParts(ctx, sessionID);
-        if (!base)
-            base = await agentModelParts(ctx, config.global.directorId);
-        if (!base)
-            return undefined;
-        const catalog = await getModelCatalog();
-        return resolveVariantForModel(findModelInfo(catalog, base), tier, director?.variantsByEffort);
-    }
-    catch {
-        return undefined;
-    }
-}
-function roleSummaries(config) {
-    return Object.entries(config.roles).map(([id, role]) => ({
-        id,
-        name: role.name?.trim() ? role.name.trim() : id,
-        mode: role.mode ?? "subagent",
-        description: role.description ?? "",
-        ...(typeof role.model === "string" && role.model.trim().length > 0
-            ? { model: role.model }
-            : {}),
-        defaultEffort: role.defaultEffort ?? "auto",
-        disabled: role.disabled ?? false,
-        promptFile: role.promptFile ?? "",
-        defaultSkills: [...(role.defaultSkills ?? [])],
-        variantsByEffort: { ...(role.variantsByEffort ?? {}) },
-    }));
 }
 /**
  * The oc-media server plugin: registers the six agency roles, bundled
@@ -170,6 +103,16 @@ export default Plugin.define({
                     // RPC emission is best-effort; state itself is already persisted.
                 }
             };
+            const emitPreview = async (data) => {
+                if (!rpcEmit)
+                    return;
+                try {
+                    await rpcEmit("preview.requested", data);
+                }
+                catch {
+                    // Preview recording already succeeded; emission is best-effort.
+                }
+            };
             handles.push(await ctx.agent.transform((editor) => {
                 // The host editor uses branded ids; the structural editor type from
                 // roles.ts is the injection seam used for those branded strings.
@@ -192,134 +135,16 @@ export default Plugin.define({
             }));
             handles.push(await ctx.session.hook("context", createContextHook(config)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook({ ctx, config, effortState, getModelCatalog })));
-            const handlers = {
-                getState: async (input) => {
-                    const sessionID = isRecord(input) ? textOf(input.sessionID) : "";
-                    const effortMode = await effortState.getEffort(sessionID);
-                    const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
-                    return {
-                        effortMode,
-                        ...(variant ? { resolvedDirectorVariant: variant } : {}),
-                        directorId: config.global.directorId,
-                        configPaths: {
-                            global: loaded.configPaths.global,
-                            ...(loaded.configPaths.project
-                                ? { project: loaded.configPaths.project }
-                                : {}),
-                            loaded: [...loaded.configPaths.loaded],
-                        },
-                        roles: roleSummaries(config),
-                        activeWorkers: effortState.getActiveWorkers(sessionID),
-                        recentPreviews: effortState.getRecentPreviews(sessionID).map((preview) => ({
-                            path: preview.path,
-                            ...(preview.mode ? { mode: preview.mode } : {}),
-                            ...(preview.compareWith ? { compareWith: preview.compareWith } : {}),
-                            requestedAt: preview.requestedAt,
-                        })),
-                    };
-                },
-                setEffort: async (input) => {
-                    const record = isRecord(input) ? input : {};
-                    const sessionID = textOf(record.sessionID);
-                    const rawMode = textOf(record.mode);
-                    const mode = isEffortMode(rawMode) ? rawMode : "auto";
-                    const result = await applyEffortMode({ ctx: commandCtx, config, effortState, getModelCatalog }, sessionID, mode);
-                    await emitState(sessionID);
-                    return {
-                        effortMode: result.effortMode,
-                        ...(result.appliedModel ? { appliedModel: result.appliedModel } : {}),
-                        ...(result.warning ? { warning: result.warning } : {}),
-                    };
-                },
-                listAssets: async (input) => {
-                    const record = isRecord(input) ? input : {};
-                    const sessionID = textOf(record.sessionID);
-                    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
-                    const rawKind = textOf(record.kind);
-                    const kind = ASSET_KIND_VALUES.includes(rawKind)
-                        ? rawKind
-                        : undefined;
-                    const rawLimit = record.limit;
-                    const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
-                        ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
-                        : 100;
-                    const assets = listWorkspaceAssets(sessionWorkspace, config.global.assetDirs, kind, limit);
-                    return {
-                        workspaceRoot: sessionWorkspace,
-                        assets: assets.map((asset) => ({
-                            path: asset.path,
-                            absolutePath: asset.absolutePath,
-                            kind: asset.kind,
-                            sizeBytes: asset.sizeBytes,
-                            ...(asset.modifiedAt ? { modifiedAt: asset.modifiedAt } : {}),
-                        })),
-                    };
-                },
-                requestPreview: async (input) => {
-                    const record = isRecord(input) ? input : {};
-                    const sessionID = textOf(record.sessionID);
-                    const rawPath = textOf(record.path);
-                    const rawMode = textOf(record.mode);
-                    const mode = PREVIEW_MODE_VALUES.includes(rawMode)
-                        ? rawMode
-                        : undefined;
-                    if (!mode) {
-                        return {
-                            ok: false,
-                            normalizedPath: rawPath,
-                            error: "Unsupported preview mode.",
-                        };
-                    }
-                    const rawCompare = typeof record.compareWith === "string" ? record.compareWith : undefined;
-                    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
-                    const normalizedPath = isHttpUrl(rawPath)
-                        ? rawPath
-                        : resolveWorkspacePath(sessionWorkspace, rawPath);
-                    if (normalizedPath === undefined) {
-                        return {
-                            ok: false,
-                            normalizedPath: rawPath,
-                            error: "Path is outside the workspace.",
-                        };
-                    }
-                    let compareWithPath;
-                    if (rawCompare !== undefined && rawCompare.trim().length > 0) {
-                        compareWithPath = isHttpUrl(rawCompare)
-                            ? rawCompare
-                            : resolveWorkspacePath(sessionWorkspace, rawCompare);
-                        if (compareWithPath === undefined) {
-                            return {
-                                ok: false,
-                                normalizedPath,
-                                error: "compareWith path is outside the workspace.",
-                            };
-                        }
-                    }
-                    effortState.addRecentPreview(sessionID, {
-                        path: normalizedPath,
-                        mode,
-                        ...(compareWithPath ? { compareWith: compareWithPath } : {}),
-                    });
-                    if (rpcEmit) {
-                        try {
-                            await rpcEmit("preview.requested", {
-                                sessionID,
-                                path: normalizedPath,
-                                mode,
-                                ...(compareWithPath ? { compareWith: compareWithPath } : {}),
-                            });
-                        }
-                        catch {
-                            // Preview recording already succeeded; emission is best-effort.
-                        }
-                    }
-                    return {
-                        ok: true,
-                        normalizedPath,
-                        ...(compareWithPath ? { compareWithPath } : {}),
-                    };
-                },
-            };
+            const handlers = createServerHandlers({
+                ctx,
+                config,
+                loaded,
+                effortState,
+                getModelCatalog,
+                workspaceDir,
+                emitState,
+                emitPreview,
+            });
             const rpcRegistration = await ctx.rpc.register(OcMediaRpc, handlers);
             handles.push(rpcRegistration);
             const emit = rpcRegistration.events.emit;
@@ -342,7 +167,7 @@ export default Plugin.define({
                         if (event.type === "session.execution.succeeded" ||
                             event.type === "session.execution.failed" ||
                             event.type === "session.execution.interrupted") {
-                            effortState.clearWorkers(sid);
+                            await effortState.clearSession(sid);
                         }
                     }
                 }

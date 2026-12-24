@@ -1,12 +1,20 @@
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Plugin } from "@opencode/plugin";
-import type { ModelInfoLike } from "../src/variants.js";
+import { makeHostMock } from "./host-mock.js";
 
 const execFileAsync = promisify(execFile);
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,12 +42,21 @@ interface ResolvedOpencodeV2 {
   candidate: BinaryCandidate;
   version: string;
   major: number;
+  minor: number;
+  patch: number;
 }
 
-function parseSemver(output: string): { version: string; major: number } | undefined {
+function parseSemver(
+  output: string,
+): { version: string; major: number; minor: number; patch: number } | undefined {
   const match = output.match(/(\d+)\.(\d+)\.(\d+)/);
   if (!match) return undefined;
-  return { version: match[0], major: Number(match[1]) };
+  return {
+    version: match[0],
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
 }
 
 function collectWindowsRuneCliCandidates(): BinaryCandidate[] {
@@ -113,8 +130,17 @@ async function resolveOpencodeV2(): Promise<ResolvedOpencodeV2 | undefined> {
         const result = await runOpencode(candidate, ["--version"], 10_000);
         if (result.code !== 0) continue;
         const parsed = parseSemver(result.output);
-        if (parsed && parsed.major >= 2) {
-          return { candidate, version: parsed.version, major: parsed.major };
+        if (
+          parsed &&
+          (parsed.major > 2 || (parsed.major === 2 && parsed.minor >= 6))
+        ) {
+          return {
+            candidate,
+            version: parsed.version,
+            major: parsed.major,
+            minor: parsed.minor,
+            patch: parsed.patch,
+          };
         }
       }
       return undefined;
@@ -131,7 +157,7 @@ async function waitForListeningUrl(child: ReturnType<typeof spawn>, timeoutMs: n
     }, timeoutMs);
     const onData = (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
-      const match = buffer.match(/http:\/\/127\.0\.0\.1:\d+/);
+      const match = buffer.match(/http:\/\/(?:127\.0\.0\.1|localhost):\d+/);
       if (match) {
         clearTimeout(timer);
         resolveUrl(match[0]);
@@ -151,146 +177,60 @@ async function stopChildProcess(child: ReturnType<typeof spawn>): Promise<void> 
   const exited = new Promise<void>((done) => {
     child.once("exit", () => done());
   });
-  child.kill();
+  if (process.platform === "win32" && child.pid !== undefined) {
+    try {
+      await execFileAsync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        timeout: 5_000,
+      });
+    } catch {
+      // Fall through to child.kill when taskkill is unavailable or already gone.
+    }
+  }
+  if (child.exitCode === null && !child.killed) child.kill();
   await Promise.race([exited, new Promise<void>((done) => setTimeout(done, 3_000))]);
 }
 
-function modelWith(variants: string[]): ModelInfoLike {
-  return {
-    providerID: "openai",
-    id: "gpt-test",
-    modelID: "gpt-test",
-    variants: variants.map((id) => ({ id })),
-  };
+function containsPluginId(value: unknown, id: string): boolean {
+  if (Array.isArray(value)) return value.some((entry) => containsPluginId(entry, id));
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  if (record.id === id) return true;
+  return Object.values(record).some((entry) => containsPluginId(entry, id));
 }
 
-interface HostMock {
-  ctx: Plugin.Context;
-  workspaceDir: string;
-  agents: Map<string, unknown>;
-  skills: Map<string, unknown>;
-  tools: Map<string, unknown>;
-  commands: Map<string, unknown>;
-  hooks: string[];
-  disposed: string[];
-  emitted: Array<[string, unknown]>;
-  switchCalls: unknown[];
-  rpcId: string | undefined;
-  rpcHandlers: Record<string, (input: unknown) => Promise<Record<string, unknown>>> | undefined;
+function stripSourceMapComment(text: string): string {
+  return text.replace(/^\/\/# sourceMappingURL=.*$/gm, "").trimEnd();
 }
 
-function makeHostMock(): HostMock {
-  const workspaceDir = mkdtempSync(join(tmpdir(), "oc-media-host-"));
-  tempDirs.push(workspaceDir);
-  mkdirSync(join(workspaceDir, "assets"), { recursive: true });
-  writeFileSync(join(workspaceDir, "assets", "pic.png"), "png", "utf8");
-  const agents = new Map<string, unknown>();
-  const skills = new Map<string, unknown>();
-  const tools = new Map<string, unknown>();
-  const commands = new Map<string, unknown>();
-  const hooks: string[] = [];
-  const disposed: string[] = [];
-  const emitted: HostMock["emitted"] = [];
-  const switchCalls: unknown[] = [];
-  const mock: HostMock = {
-    ctx: undefined as never,
-    workspaceDir,
-    agents,
-    skills,
-    tools,
-    commands,
-    hooks,
-    disposed,
-    emitted,
-    switchCalls,
-    rpcId: undefined,
-    rpcHandlers: undefined,
-  };
-  const reg = (label: string) => ({ dispose: async () => { disposed.push(label); } });
-  const storage = new Map<string, unknown>();
-  const ctx = {
-    location: { directory: workspaceDir },
-    options: {},
-    storage: {
-      get: async (key: string) => storage.get(key),
-      set: async (key: string, value: unknown) => { storage.set(key, value); },
-      remove: async (key: string) => { storage.delete(key); },
-      scan: async () => ({ entries: [] }),
-    },
-    agent: {
-      transform: async (cb: (editor: unknown) => void) => {
-        cb({
-          get: (id: string) => agents.get(id),
-          update: (id: string, update: (agent: Record<string, unknown>) => void) => {
-            const agent = (agents.get(id) as Record<string, unknown>) ?? { id, name: id, mode: "primary", hidden: false, permissions: [] };
-            update(agent);
-            agents.set(id, agent);
-          },
-        });
-        return reg("agent.transform");
-      },
-      get: async (input: { agentID: string }) => ({ data: agents.get(input.agentID) }),
-      reload: async () => undefined,
-    },
-    skill: {
-      transform: async (cb: (editor: unknown) => void) => {
-        cb({ get: (id: string) => skills.get(id), add: (skill: Record<string, unknown>) => skills.set(String(skill.id), skill) });
-        return reg("skill.transform");
-      },
-      reload: async () => undefined,
-    },
-    tool: {
-      transform: async (cb: (editor: unknown) => void) => {
-        cb({ get: (id: string) => tools.get(id), add: (tool: { name: string }) => tools.set(tool.name, tool) });
-        return reg("tool.transform");
-      },
-      reload: async () => undefined,
-      hook: async (name: string) => {
-        hooks.push(`tool:${name}`);
-        return reg(`tool.hook:${name}`);
-      },
-    },
-    command: {
-      transform: async (cb: (editor: unknown) => void) => {
-        cb({ add: (def: { name: string }) => commands.set(def.name, def) });
-        return reg("command.transform");
-      },
-      reload: async () => undefined,
-    },
-    session: {
-      hook: async (name: string) => {
-        hooks.push(`session:${name}`);
-        return reg(`session.hook:${name}`);
-      },
-      get: async () => ({ model: { providerID: "openai", id: "gpt-test" } }),
-      switchModel: async (input: unknown) => { switchCalls.push(input); },
-    },
-    model: { list: async () => [modelWith(["low", "medium", "high", "xhigh"])] },
-    rpc: {
-      register: async (def: { id: string }, handlers: HostMock["rpcHandlers"]) => {
-        mock.rpcId = def.id;
-        mock.rpcHandlers = handlers;
-        return {
-          ...reg("rpc.register"),
-          events: { emit: async (name: string, data: unknown) => { emitted.push([name, data]); } },
-        };
-      },
-    },
-    event: {
-      subscribe: (options?: { signal?: AbortSignal }) => ({
-        [Symbol.asyncIterator]: async function* () {
-          await new Promise<void>((resolve) => {
-            options?.signal?.addEventListener("abort", () => resolve(), { once: true });
-          });
-        },
-      }),
-    },
-  };
-  mock.ctx = ctx as unknown as Plugin.Context;
-  return mock;
+async function assertDistMatchesSrc(): Promise<void> {
+  const outDir = mkdtempSync(join(tmpdir(), "oc-media-dist-"));
+  tempDirs.push(outDir);
+  const tscPath = join(packageRoot, "..", "..", "node_modules", "typescript", "lib", "tsc.js");
+  await execFileAsync(
+    process.execPath,
+    [tscPath, "-p", join(packageRoot, "tsconfig.build.json"), "--outDir", outDir],
+    { cwd: packageRoot, timeout: 30_000, maxBuffer: 2_000_000 },
+  );
+  const distDir = join(packageRoot, "dist");
+  const emitted = readdirSync(outDir)
+    .filter((name) => name.endsWith(".js") || name.endsWith(".d.ts"))
+    .sort();
+  const shipped = readdirSync(distDir)
+    .filter((name) => name.endsWith(".js") || name.endsWith(".d.ts"))
+    .sort();
+  expect(shipped).toEqual(emitted);
+  for (const name of emitted) {
+    const fresh = stripSourceMapComment(readFileSync(join(outDir, name), "utf8"));
+    const current = stripSourceMapComment(readFileSync(join(distDir, name), "utf8"));
+    expect(current, `${name} is stale; run npm run build`).toBe(fresh);
+  }
 }
 
 describe("compiled dist artifacts", () => {
+  it("keeps dist artifacts fresh with src", async () => {
+    await assertDistMatchesSrc();
+  }, 30_000);
+
   it("loads dist/index.js default plugin and named exports cleanly", async () => {
     expect(existsSync(distIndexPath), "dist/index.js is missing; run the build first").toBe(true);
     expect(existsSync(distRpcPath), "dist/rpc.js is missing; run the build first").toBe(true);
@@ -318,7 +258,7 @@ describe("compiled dist artifacts", () => {
       id: string;
       setup: (ctx: Plugin.Context) => Promise<(() => Promise<void>) | void>;
     };
-    const host = makeHostMock();
+    const host = makeHostMock(tempDirs);
     const cleanup = await pluginDefault.setup(host.ctx);
     expect(host.agents.size).toBe(6);
     expect(host.skills.size).toBe(6);
@@ -364,20 +304,20 @@ describe("compiled dist artifacts", () => {
 });
 
 describe("locally installed opencode V2 binary", () => {
-  it("reports a semantic version >= 2.0.0 via --version", async (ctx) => {
+  it("reports a semantic version >= 2.6.0 via --version", async (ctx) => {
     const resolved = await resolveOpencodeV2();
     if (!resolved) {
-      ctx.skip("OpenCode V2 CLI (>= 2.0.0) not found; set OPENCODE_BIN to run host smoke tests.");
+      ctx.skip("OpenCode V2 CLI (>= 2.6.0) not found; set OPENCODE_BIN to run host smoke tests.");
       return;
     }
     expect(resolved.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(resolved.major).toBeGreaterThanOrEqual(2);
+    expect(resolved.major > 2 || (resolved.major === 2 && resolved.minor >= 6)).toBe(true);
   }, 30_000);
 
   it("loads oc-media from a project-local V2 opencode.json on opencode serve", async (ctx) => {
     const resolved = await resolveOpencodeV2();
     if (!resolved) {
-      ctx.skip("OpenCode V2 CLI (>= 2.0.0) not found; set OPENCODE_BIN to run host smoke tests.");
+      ctx.skip("OpenCode V2 CLI (>= 2.6.0) not found; set OPENCODE_BIN to run host smoke tests.");
       return;
     }
     const rootDir = mkdtempSync(join(tmpdir(), "oc-media-v2-host-"));
@@ -429,8 +369,13 @@ describe("locally installed opencode V2 binary", () => {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const res = await fetch(`${baseUrl}/api/plugin`, { headers });
         if (res.ok) {
-          const text = await res.text();
-          if (text.includes('"id":"oc-media"')) {
+          let body: unknown;
+          try {
+            body = await res.json();
+          } catch {
+            body = undefined;
+          }
+          if (containsPluginId(body, "oc-media")) {
             loaded = true;
             break;
           }

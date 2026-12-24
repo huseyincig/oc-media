@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
+import { isSafePromptFile } from "./path-containment.js";
 /** Built-in asset directories searched for workspace media. */
 export const DEFAULT_ASSET_DIRS = [
     "assets",
@@ -164,7 +165,7 @@ function sanitizePermissions(value, warnings, label) {
     return undefined;
 }
 /** Sanitizes one role layer onto the current merged role. */
-function sanitizeRole(raw, current, warnings, roleId) {
+function sanitizeRole(raw, current, warnings, roleId, projectPromptRoots) {
     const next = { ...current };
     if (!isRecord(raw)) {
         warnings.push(`Ignoring role "${roleId}" because it is not an object.`);
@@ -206,8 +207,15 @@ function sanitizeRole(raw, current, warnings, roleId) {
         next.variantsByEffort = variants;
     }
     const promptFile = nonEmptyString(raw.promptFile);
-    if (promptFile !== undefined)
-        next.promptFile = promptFile;
+    if (promptFile !== undefined) {
+        if (projectPromptRoots &&
+            !isSafePromptFile(promptFile, projectPromptRoots.workspaceDir, projectPromptRoots.packageRoot)) {
+            warnings.push(`Ignoring promptFile for role "${roleId}" because it escapes the workspace or package root.`);
+        }
+        else {
+            next.promptFile = promptFile;
+        }
+    }
     if (Array.isArray(raw.defaultSkills)) {
         next.defaultSkills = raw.defaultSkills.filter((skill) => typeof skill === "string" && skill.trim().length > 0);
     }
@@ -223,7 +231,7 @@ function sanitizeRole(raw, current, warnings, roleId) {
     return next;
 }
 /** Applies one parsed JSON layer (global then roles) onto the draft config. */
-function applyLayer(raw, config, warnings, source) {
+function applyLayer(raw, config, warnings, source, projectPromptRoots) {
     if (!isRecord(raw)) {
         if (raw !== undefined)
             warnings.push(`Ignoring config in ${source} because it is not an object.`);
@@ -252,7 +260,7 @@ function applyLayer(raw, config, warnings, source) {
                 defaultSkills: [],
                 disabled: false,
             };
-            config.roles[roleId] = sanitizeRole(rawRole, current, warnings, roleId);
+            config.roles[roleId] = sanitizeRole(rawRole, current, warnings, roleId, projectPromptRoots);
         }
     }
 }
@@ -307,11 +315,12 @@ export function loadConfig(options) {
         : existsSync(rootProject)
             ? rootProject
             : undefined;
+    const packageRoot = options.packageRoot || workspaceDir;
     if (projectPath !== undefined) {
         const layer = readJsonLayer(projectPath, warnings);
         if (layer !== undefined) {
             loaded.push(projectPath);
-            applyLayer(layer, config, warnings, projectPath);
+            applyLayer(layer, config, warnings, projectPath, { workspaceDir, packageRoot });
         }
     }
     const pluginLayer = unwrapPluginOptions(options.pluginOptions);

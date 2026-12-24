@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
+import { isSafePromptFile } from "./path-containment.js";
 
 /** Reasoning effort tiers understood by agency roles. */
 export type EffortTier = "low" | "balanced" | "deep";
@@ -280,12 +281,18 @@ function sanitizePermissions(
   return undefined;
 }
 
+interface PromptFileRoots {
+  workspaceDir: string;
+  packageRoot: string;
+}
+
 /** Sanitizes one role layer onto the current merged role. */
 function sanitizeRole(
   raw: unknown,
   current: RoleConfig,
   warnings: string[],
   roleId: string,
+  projectPromptRoots?: PromptFileRoots,
 ): RoleConfig {
   const next: RoleConfig = { ...current };
   if (!isRecord(raw)) {
@@ -321,7 +328,18 @@ function sanitizeRole(
     next.variantsByEffort = variants;
   }
   const promptFile = nonEmptyString(raw.promptFile);
-  if (promptFile !== undefined) next.promptFile = promptFile;
+  if (promptFile !== undefined) {
+    if (
+      projectPromptRoots &&
+      !isSafePromptFile(promptFile, projectPromptRoots.workspaceDir, projectPromptRoots.packageRoot)
+    ) {
+      warnings.push(
+        `Ignoring promptFile for role "${roleId}" because it escapes the workspace or package root.`,
+      );
+    } else {
+      next.promptFile = promptFile;
+    }
+  }
   if (Array.isArray(raw.defaultSkills)) {
     next.defaultSkills = raw.defaultSkills.filter(
       (skill): skill is string => typeof skill === "string" && skill.trim().length > 0,
@@ -342,6 +360,7 @@ function applyLayer(
   config: OcMediaConfig,
   warnings: string[],
   source: string,
+  projectPromptRoots?: PromptFileRoots,
 ): void {
   if (!isRecord(raw)) {
     if (raw !== undefined) warnings.push(`Ignoring config in ${source} because it is not an object.`);
@@ -370,7 +389,13 @@ function applyLayer(
         defaultSkills: [],
         disabled: false,
       };
-      config.roles[roleId] = sanitizeRole(rawRole, current, warnings, roleId);
+      config.roles[roleId] = sanitizeRole(
+        rawRole,
+        current,
+        warnings,
+        roleId,
+        projectPromptRoots,
+      );
     }
   }
 }
@@ -428,11 +453,12 @@ export function loadConfig(options: LoadConfigOptions): LoadedConfig {
     : existsSync(rootProject)
       ? rootProject
       : undefined;
+  const packageRoot = options.packageRoot || workspaceDir;
   if (projectPath !== undefined) {
     const layer = readJsonLayer(projectPath, warnings);
     if (layer !== undefined) {
       loaded.push(projectPath);
-      applyLayer(layer, config, warnings, projectPath);
+      applyLayer(layer, config, warnings, projectPath, { workspaceDir, packageRoot });
     }
   }
 

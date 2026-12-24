@@ -22,7 +22,8 @@ export declare function isPathInsideWorkspace(workspaceDir: string, targetPath: 
  * Resolves a target path against a workspace directory in a Windows-safe way.
  * Drive letters, backslashes, and spaces are handled, `.`/`..` segments are
  * normalized lexically, and any target escaping the workspace (including a
- * different drive) is rejected by returning `undefined`.
+ * different drive or a symlink pointing outside the canonical workspace root)
+ * is rejected by returning `undefined`.
  */
 export declare function resolveWorkspacePath(workspaceDir: string, targetPath: string): string | undefined;
 /** Classifies a file path by extension, or returns `undefined` when unknown. */
