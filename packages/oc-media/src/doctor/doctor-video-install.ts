@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync,
-  statSync, symlinkSync, unlinkSync,
+  accessSync, chmodSync, closeSync, constants, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync,
+  realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
@@ -17,7 +17,7 @@ import {
   MAKEMYCLIP_MIN_NODE_MAJOR, MAX_WHISPER_CPP_DOWNLOAD_BYTES, MAX_WHISPER_MODEL_DOWNLOAD_BYTES,
   WHISPER_CPP_RELEASE_TAG, WHISPER_MODEL_OVERRIDE_MIN_BYTES, WHISPER_SMALL_MODEL_BYTES,
   WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL,
-  findBundledMakeMyClipSkillsDir, inspectWhisperModelFile, probeNodeVersion, scenedetectVenvDir,
+  findBundledMakeMyClipSkillsDir, inspectWhisperModelFile, managedNpmPrefixDir, probeNodeVersion, scenedetectVenvDir,
   whisperCppReleaseSha256, whisperCppReleaseUrl, whisperInstallDir, whisperModelPath,
 } from "./doctor-video-tools.js";
 
@@ -26,16 +26,24 @@ const WHISPER_MODEL_HOSTS = new Set([
   "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
   "cas-bridge.xethub.hf.co", "cas-server.xethub.hf.co",
 ]);
+const WHISPER_MODEL_HOST_SUFFIXES = [".xethub.hf.co", ".cdn.hf.co", ".huggingface.co"];
 function isAllowedWhisperArchiveHost(host: string): boolean {
   return WHISPER_ARCHIVE_HOSTS.has(host.toLowerCase());
 }
 function isAllowedWhisperModelHost(host: string): boolean {
   const h = host.toLowerCase();
-  return WHISPER_MODEL_HOSTS.has(h) || (h.endsWith(".xethub.hf.co") && h.length > ".xethub.hf.co".length);
+  return WHISPER_MODEL_HOSTS.has(h) ||
+    WHISPER_MODEL_HOST_SUFFIXES.some((suffix) => h.endsWith(suffix) && h.length > suffix.length);
 }
 function basePathApi(platform: NodeJS.Platform, base: string): typeof posix | typeof win32 {
   if (platform === "win32") return isWindowsRootedPath(base) ? win32 : posix;
   return pathApiFor(platform, base);
+}
+function probeEnv(deps: DoctorDeps): NodeJS.ProcessEnv {
+  return { ...deps.env, LANG: "C", LC_ALL: "C", LANGUAGE: "en" };
+}
+function pathExists(deps: DoctorDeps, candidate: string): boolean {
+  try { return deps.existsSync(candidate); } catch { return false; }
 }
 function failure(
   target: DoctorTargetId, message: string, errorCode: DoctorErrorCode, command?: string[], exitCode?: number | null,
@@ -89,6 +97,27 @@ export async function planScenedetectInstall(deps: DoctorDeps): Promise<{ steps:
   };
 }
 
+function isWritableOrMissingParent(candidate: string, parent: string): boolean {
+  try { accessSync(candidate, constants.W_OK); return true; } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+  }
+  try { accessSync(parent, constants.W_OK); return true; } catch { return false; }
+}
+async function npmGlobalPrefixWritable(deps: DoctorDeps): Promise<boolean> {
+  if (deps.platform === "win32" || deps.signal?.aborted) return true;
+  let prefix: string | undefined;
+  try {
+    const result = await deps.exec("npm", ["prefix", "-g"], {
+      timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    if (result.ok && result.status === 0) prefix = result.stdout.trim().split(/\r?\n/)[0]?.trim();
+  } catch { /* npm prefix lookup is best effort */ }
+  if (!prefix || isWindowsRootedPath(prefix)) return true;
+  const api = pathApiFor(deps.platform, prefix);
+  return isWritableOrMissingParent(api.join(prefix, "bin"), prefix) &&
+    isWritableOrMissingParent(api.join(prefix, "lib", "node_modules"), prefix);
+}
+
 /** Verifies Node.js >= 24 and plans the global MakeMyClip Editor CLI install. */
 export async function planMakeMyClipInstall(deps: DoctorDeps): Promise<{ steps: DoctorInstallStep[]; manualCommand: string }> {
   const node = await probeNodeVersion(deps);
@@ -100,10 +129,13 @@ export async function planMakeMyClipInstall(deps: DoctorDeps): Promise<{ steps: 
       manualCommand: `MakeMyClip Editor requires Node.js ${MAKEMYCLIP_MIN_NODE_MAJOR} or newer (detected ${detected}). Upgrade Node.js from https://nodejs.org and run: npm install -g @makemyclip/editor@latest`,
     };
   }
-  const steps: DoctorInstallStep[] = [
-    { file: "npm", args: ["install", "-g", "@makemyclip/editor@latest"], timeoutMs: 600_000 },
-  ];
-  return { steps, manualCommand: "npm install -g @makemyclip/editor@latest" };
+  const managedPrefix = managedNpmPrefixDir(deps);
+  const fallbackPrefix = deps.platform !== "win32" && !(await npmGlobalPrefixWritable(deps));
+  const args = fallbackPrefix
+    ? ["install", "-g", "--prefix", managedPrefix, "@makemyclip/editor@latest"]
+    : ["install", "-g", "@makemyclip/editor@latest"];
+  const steps: DoctorInstallStep[] = [{ file: "npm", args, timeoutMs: 600_000 }];
+  return { steps, manualCommand: `npm ${args.join(" ")}` };
 }
 
 /** Plans the upstream MakeMyClip skill install, or reports bundled package skills already ready. */
@@ -113,8 +145,8 @@ export async function planMakeMyClipSkillsInstall(deps: DoctorDeps): Promise<{ s
     return { steps: [], manualCommand: `Bundled @makemyclip/editor/skills is already ready at ${bundled}.` };
   }
   return {
-    steps: [{ file: "npx", args: ["--yes", "skills", "add", "MakeMyClip/editor"], timeoutMs: 600_000, cwd: tmpdir() }],
-    manualCommand: "npx --yes skills add MakeMyClip/editor",
+    steps: [{ file: "npx", args: ["--yes", "skills", "add", "MakeMyClip/editor", "--global", "--agent", "opencode", "--yes"], timeoutMs: 600_000, cwd: tmpdir() }],
+    manualCommand: "npx --yes skills add MakeMyClip/editor --global --agent opencode --yes",
   };
 }
 
@@ -180,6 +212,41 @@ function linkWhisperCli(deps: DoctorDeps, binaryPath: string, destDir: string): 
   } catch { /* Symlink creation is best effort; the managed binary remains usable directly. */ }
 }
 
+/** Best-effort links the managed npm `clip` binary into `~/.local/bin` on POSIX. */
+export function linkManagedMakeMyClip(deps: DoctorDeps): void {
+  if (deps.platform === "win32") return;
+  const managedPrefix = managedNpmPrefixDir(deps);
+  const managedApi = basePathApi(deps.platform, managedPrefix);
+  const sourcePath = managedApi.join(managedPrefix, "bin", "clip");
+  if (!pathExists(deps, sourcePath)) return;
+  const homeApi = basePathApi(deps.platform, deps.homeDir);
+  const linkDir = homeApi.join(deps.homeDir, ".local", "bin");
+  const linkPath = homeApi.join(linkDir, "clip");
+  let realDest = resolve(managedPrefix);
+  try { realDest = realpathSync(managedPrefix); } catch { /* synthetic calls may not create prefix */ }
+  try {
+    mkdirSync(linkDir, { recursive: true });
+    try {
+      const existing = lstatSync(linkPath);
+      if (!existing.isSymbolicLink()) return;
+      let existingTarget: string;
+      try { existingTarget = realpathSync(linkPath); } catch { return; }
+      const rel = relative(realDest, existingTarget);
+      if (!(rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)))) return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+    }
+    const target = resolve(sourcePath);
+    const tempLink = homeApi.join(linkDir, `.clip-${randomBytes(6).toString("hex")}.tmp`);
+    try {
+      symlinkSync(target, tempLink);
+      renameSync(tempLink, linkPath);
+    } catch {
+      try { unlinkSync(tempLink); } catch { /* ignore */ }
+    }
+  } catch { /* Symlink creation is best effort; the managed CLI remains usable directly. */ }
+}
+
 function replaceDirAtomically(stageDir: string, destDir: string, backupPrefix: string): void {
   const resolvedDest = resolve(destDir);
   let replacesExisting = false;
@@ -227,7 +294,24 @@ function installWhisperZip(deps: DoctorDeps, archive: Buffer, destDir: string, m
   return { target: "whisper-cpp", status: "installed", message: `Installed Whisper.cpp (whisper-cli) to ${destDir}.` };
 }
 
-function installWhisperTar(
+function unwrapSingleTopLevelDir(stageDir: string, platform: NodeJS.Platform): string {
+  const api = basePathApi(platform, stageDir);
+  const exe = platform === "win32" ? "whisper-cli.exe" : "whisper-cli";
+  try {
+    const direct = lstatSync(api.join(stageDir, exe));
+    if (direct.isFile() && !direct.isSymbolicLink()) return stageDir;
+  } catch { /* no direct binary at stage root */ }
+  let entries: string[];
+  try { entries = readdirSync(stageDir); } catch { return stageDir; }
+  if (entries.length !== 1) return stageDir;
+  const child = api.join(stageDir, entries[0]!);
+  try {
+    const stat = lstatSync(child);
+    return stat.isDirectory() && !stat.isSymbolicLink() ? child : stageDir;
+  } catch { return stageDir; }
+}
+
+export function installWhisperTar(
   deps: DoctorDeps, archive: Buffer, destDir: string, manual: string, activeSignal: AbortSignal | undefined,
 ): DoctorApplyAction {
   const api = basePathApi(deps.platform, destDir);
@@ -240,13 +324,13 @@ function installWhisperTar(
     chmodSync(stageDir, 0o700);
     extractSafeTarGz(archive, stageDir);
     if (activeSignal?.aborted) return failure("whisper-cpp", "Whisper.cpp installation aborted.", "aborted");
-    const binaryPath = locateWhisperBinary(stageDir, deps.platform);
+    const extractedRoot = unwrapSingleTopLevelDir(stageDir, deps.platform);
+    const binaryPath = locateWhisperBinary(extractedRoot, deps.platform);
     if (!binaryPath) {
       return failure("whisper-cpp", `Downloaded Whisper.cpp archive is missing whisper-cli. ${manual}`, "command-failed");
     }
-    const binaryRelative = relative(stageDir, binaryPath);
-    replaceDirAtomically(stageDir, destDir, ".oc-whisper-backup-");
-    stageDir = undefined;
+    const binaryRelative = relative(extractedRoot, binaryPath);
+    replaceDirAtomically(extractedRoot, destDir, ".oc-whisper-backup-");
     const finalBinary = basePathApi(deps.platform, destDir).join(destDir, binaryRelative);
     linkWhisperCli(deps, finalBinary, destDir);
     return { target: "whisper-cpp", status: "installed", message: `Installed Whisper.cpp (whisper-cli) to ${destDir}.` };

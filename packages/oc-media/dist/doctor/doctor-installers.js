@@ -7,7 +7,7 @@ import { pathApiFor } from "./doctor-path.js";
 import { applyOcMediaModels } from "./doctor-models.js";
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
-import { applyWhisperCppInstall, applyWhisperModelInstall } from "./doctor-video-install.js";
+import { applyWhisperCppInstall, applyWhisperModelInstall, linkManagedMakeMyClip } from "./doctor-video-install.js";
 import { DOCTOR_ALL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
 export { planInstallTarget } from "./doctor-install-catalog.js";
 function isPermissionFailure(result) {
@@ -319,6 +319,8 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
     if (outcome.status === "failed") {
         return planFailureAction(target, outcome, plan.manualCommand);
     }
+    if (target === "makemyclip")
+        linkManagedMakeMyClip(deps);
     return {
         target,
         status: "installed",

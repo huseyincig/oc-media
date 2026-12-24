@@ -39,6 +39,8 @@ export declare function whisperInstallDir(deps: DoctorDeps): string;
 export declare function whisperModelDir(deps: DoctorDeps): string;
 /** Returns the central shared path for the Whisper.cpp multilingual small model. */
 export declare function whisperModelPath(deps: DoctorDeps): string;
+/** Returns the managed npm global prefix for user-local CLI installs. */
+export declare function managedNpmPrefixDir(deps: DoctorDeps): string;
 /** Probes PySceneDetect, preferring SCENEDETECT_BIN, its isolated venv, then PATH. */
 export declare function probeScenedetect(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes the Node.js binary used for the MakeMyClip Node.js >= 24 gate. */

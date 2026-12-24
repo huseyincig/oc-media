@@ -217,7 +217,7 @@ describe("video tool install planning", () => {
     });
     const skillFx = makeRepoFixture({ platform: "linux" });
     expect((await planMakeMyClipSkillsInstall(skillFx.deps)).steps[0]).toMatchObject({
-      file: "npx", args: ["--yes", "skills", "add", "MakeMyClip/editor"], cwd: tmpdir(),
+      file: "npx", args: ["--yes", "skills", "add", "MakeMyClip/editor", "--global", "--agent", "opencode", "--yes"], cwd: tmpdir(),
     });
     const bundledFx = makeRepoFixture({ platform: "linux" });
     const globalRoot = join(bundledFx.root, "global-node-modules");

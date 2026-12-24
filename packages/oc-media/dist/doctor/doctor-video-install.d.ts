@@ -15,6 +15,9 @@ export declare function planMakeMyClipSkillsInstall(deps: DoctorDeps): Promise<{
     steps: DoctorInstallStep[];
     manualCommand: string;
 }>;
+/** Best-effort links the managed npm `clip` binary into `~/.local/bin` on POSIX. */
+export declare function linkManagedMakeMyClip(deps: DoctorDeps): void;
+export declare function installWhisperTar(deps: DoctorDeps, archive: Buffer, destDir: string, manual: string, activeSignal: AbortSignal | undefined): DoctorApplyAction;
 /** Installs Whisper.cpp: Homebrew on macOS, pinned official archives on Linux/Windows. */
 export declare function applyWhisperCppInstall(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction>;
 /** Downloads, SHA-256 verifies, and atomically installs ggml-small.bin into the central cache. */

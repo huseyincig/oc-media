@@ -1,5 +1,5 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, posix } from "node:path";
 import { gunzipSync } from "node:zlib";
 
 export const MAX_TAR_ENTRIES = 512;
@@ -14,6 +14,7 @@ export class TarArchiveError extends Error {
 
 interface PendingPax {
   path?: string;
+  linkpath?: string;
   size?: number;
 }
 
@@ -74,6 +75,7 @@ function parsePaxRecords(data: Buffer): PendingPax {
       const key = body.slice(0, equals);
       const value = body.slice(equals + 1);
       if (key === "path") pending.path = value;
+      if (key === "linkpath") pending.linkpath = value;
       if (key === "size") {
         if (!/^\d+$/.test(value)) throw new TarArchiveError("PAX size is invalid.");
         const size = Number(value);
@@ -98,6 +100,21 @@ function validateTarPath(raw: string): string[] {
   return segments;
 }
 
+function validateSymlinkTarget(segments: string[], rawTarget: string): string {
+  if (!rawTarget || rawTarget.includes("\0")) {
+    throw new TarArchiveError("Rejected tar symlink with an invalid target.");
+  }
+  if (rawTarget.includes("\\") || rawTarget.startsWith("/") || /^[A-Za-z]:/.test(rawTarget)) {
+    throw new TarArchiveError(`Rejected absolute or unsafe tar symlink target "${rawTarget}".`);
+  }
+  const parent = posix.dirname(segments.join("/"));
+  const resolved = posix.normalize(posix.join(parent === "." ? "" : parent, rawTarget));
+  if (resolved === ".." || resolved.startsWith("../") || resolved.startsWith("/")) {
+    throw new TarArchiveError(`Rejected escaping tar symlink "${segments.join("/")}" -> "${rawTarget}".`);
+  }
+  return rawTarget;
+}
+
 /** Safely extracts a gzip-compressed USTAR/PAX tar archive into an existing staging directory. */
 export function extractSafeTarGz(archive: Buffer, stageDir: string): void {
   let tar: Buffer;
@@ -111,6 +128,7 @@ export function extractSafeTarGz(archive: Buffer, stageDir: string): void {
   let writtenBytes = 0;
   let pending: PendingPax = {};
   const seen = new Set<string>();
+  const symlinks: Array<{ segments: string[]; target: string }> = [];
   while (offset + 512 <= tar.length) {
     const block = tar.subarray(offset, offset + 512);
     if (isZeroBlock(block)) break;
@@ -141,13 +159,13 @@ export function extractSafeTarGz(archive: Buffer, stageDir: string): void {
       offset = dataStart + Math.ceil(headerSize / 512) * 512;
       continue;
     }
-    if (type === "1" || type === "2") {
-      throw new TarArchiveError(`Rejected tar ${type === "1" ? "hardlink" : "symlink"} entry.`);
+    if (type === "1") {
+      throw new TarArchiveError("Rejected tar hardlink entry.");
     }
     if (type === "3" || type === "4" || type === "6") {
       throw new TarArchiveError("Rejected tar device or FIFO entry.");
     }
-    if (type !== "0" && type !== "5") {
+    if (type !== "0" && type !== "2" && type !== "5") {
       throw new TarArchiveError(`Rejected unsupported tar entry type "${type}".`);
     }
     entryCount += 1;
@@ -161,7 +179,10 @@ export function extractSafeTarGz(archive: Buffer, stageDir: string): void {
     const normalized = segments.join("/");
     if (seen.has(normalized)) throw new TarArchiveError(`Rejected duplicate tar entry "${normalized}".`);
     seen.add(normalized);
-    if (type === "0") {
+    if (type === "2") {
+      const rawTarget = pending.linkpath ?? readHeaderString(block, 157, 100);
+      symlinks.push({ segments, target: validateSymlinkTarget(segments, rawTarget) });
+    } else if (type === "0") {
       writtenBytes += entrySize;
       if (writtenBytes > MAX_TAR_BYTES) throw new TarArchiveError("Tar archive exceeds the uncompressed byte limit.");
       const target = join(stageDir, ...segments);
@@ -172,5 +193,16 @@ export function extractSafeTarGz(archive: Buffer, stageDir: string): void {
     }
     pending = {};
     offset = dataStart + Math.ceil(entrySize / 512) * 512;
+  }
+  symlinks.sort((a, b) => b.segments.length - a.segments.length);
+  for (const link of symlinks) {
+    const linkPath = join(stageDir, ...link.segments);
+    try {
+      mkdirSync(dirname(linkPath), { recursive: true, mode: 0o755 });
+      symlinkSync(link.target, linkPath);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new TarArchiveError(`Unable to create tar symlink "${link.segments.join("/")}": ${detail}`);
+    }
   }
 }

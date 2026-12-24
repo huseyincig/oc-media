@@ -315,6 +315,24 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
         ? await findWindowsPython(deps)
         : await findTool(deps, ["python3", "python", "py"], knownToolPaths(deps, "python"));
     if (python) {
+        if (deps.platform !== "win32") {
+            let missingEnsurepip = false;
+            try {
+                const probe = await deps.exec(python, ["-c", "import ensurepip"], {
+                    timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+                });
+                const text = `${probe.stderr}\n${probe.stdout}\n${probe.error ?? ""}`;
+                if (/ModuleNotFoundError|No module named ['"]?ensurepip\b/i.test(text))
+                    missingEnsurepip = true;
+            }
+            catch { /* fall back to the venv plan when the probe cannot run */ }
+            if (missingEnsurepip) {
+                return {
+                    steps: [],
+                    manualCommand: `Python at ${python} is missing ensurepip (python3-venv). Install uv with "curl -LsSf https://astral.sh/uv/install.sh | sh" or run "sudo apt-get install -y python3-venv pipx", then re-run oc_doctor_apply.`,
+                };
+            }
+        }
         const venvApi = basePathApi(deps.platform, venvDir);
         const venvPython = deps.platform === "win32" ? venvApi.join(venvDir, "Scripts", "python.exe") : venvApi.join(venvDir, "bin", "python");
         const pyLauncher = deps.platform === "win32" && /(?:^|[\\/])py\.exe$/i.test(python);

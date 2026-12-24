@@ -103,6 +103,14 @@ export function whisperModelPath(deps) {
     const dir = whisperModelDir(deps);
     return basePathApi(deps.platform, dir).join(dir, "ggml-small.bin");
 }
+/** Returns the managed npm global prefix for user-local CLI installs. */
+export function managedNpmPrefixDir(deps) {
+    if (deps.platform === "win32") {
+        const base = windowsLocalAppData(deps);
+        return basePathApi("win32", base).join(base, "oc-media", "npm");
+    }
+    return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-media", "npm");
+}
 /** Probes PySceneDetect, preferring SCENEDETECT_BIN, its isolated venv, then PATH. */
 export async function probeScenedetect(deps) {
     const venvDir = scenedetectVenvDir(deps);
@@ -166,15 +174,21 @@ async function npmGlobalPrefixClipCandidates(deps) {
     return [api.join(prefix, "bin", "clip"), api.join(prefix, "clip")];
 }
 function clipKnownPaths(deps) {
+    const managed = managedNpmPrefixDir(deps);
+    const managedApi = basePathApi(deps.platform, managed);
     if (deps.platform === "win32") {
         const npmDir = basePathApi("win32", windowsAppData(deps)).join(windowsAppData(deps), "npm");
-        return [win32.join(npmDir, "clip.cmd"), win32.join(npmDir, "clip")];
+        return [
+            win32.join(npmDir, "clip.cmd"), win32.join(npmDir, "clip"),
+            managedApi.join(managed, "bin", "clip"), managedApi.join(managed, "bin", "clip.cmd"),
+        ];
     }
     const api = basePathApi(deps.platform, deps.homeDir);
     return [
         "/usr/local/bin/clip", "/opt/homebrew/bin/clip",
         api.join(deps.homeDir, ".local", "bin", "clip"),
         api.join(deps.homeDir, ".npm-global", "bin", "clip"),
+        managedApi.join(managed, "bin", "clip"),
         api.join(api.dirname(process.execPath), "clip"),
     ];
 }
@@ -372,6 +386,8 @@ export async function probeWhisperModel(deps) {
 }
 async function npmGlobalNodeModulesRoots(deps) {
     const roots = [];
+    const managed = managedNpmPrefixDir(deps);
+    const managedApi = basePathApi(deps.platform, managed);
     if (!deps.signal?.aborted) {
         for (const args of [["root", "-g"], ["prefix", "-g"]]) {
             try {
@@ -396,11 +412,11 @@ async function npmGlobalNodeModulesRoots(deps) {
     if (deps.platform === "win32") {
         const appData = windowsAppData(deps);
         const localAppData = windowsLocalAppData(deps);
-        roots.push(basePathApi("win32", appData).join(appData, "npm", "node_modules"), basePathApi("win32", localAppData).join(localAppData, "npm", "node_modules"));
+        roots.push(basePathApi("win32", appData).join(appData, "npm", "node_modules"), basePathApi("win32", localAppData).join(localAppData, "npm", "node_modules"), managedApi.join(managed, "lib", "node_modules"), managedApi.join(managed, "node_modules"));
     }
     else {
         const api = basePathApi(deps.platform, deps.homeDir);
-        roots.push("/usr/local/lib/node_modules", "/usr/lib/node_modules", "/opt/homebrew/lib/node_modules", api.join(deps.homeDir, ".npm-global", "lib", "node_modules"), api.join(deps.homeDir, ".local", "lib", "node_modules"));
+        roots.push("/usr/local/lib/node_modules", "/usr/lib/node_modules", "/opt/homebrew/lib/node_modules", api.join(deps.homeDir, ".npm-global", "lib", "node_modules"), api.join(deps.homeDir, ".local", "lib", "node_modules"), managedApi.join(managed, "lib", "node_modules"));
     }
     return roots;
 }
@@ -446,7 +462,7 @@ export async function probeMakeMyClipSkills(deps) {
             matches.push(candidate);
     }
     if (matches.length === 0) {
-        return missingItem("makemyclip-skills", "makemyclip-skills", title, "MakeMyClip upstream skill (editor/SKILL.md) was not found.", "Install the MakeMyClip upstream skill with oc_doctor_apply (npx --yes skills add MakeMyClip/editor).");
+        return missingItem("makemyclip-skills", "makemyclip-skills", title, "MakeMyClip upstream skill (editor/SKILL.md) was not found.", "Install the MakeMyClip upstream skill with oc_doctor_apply (npx --yes skills add MakeMyClip/editor --global --agent opencode --yes).");
     }
     return {
         id: "makemyclip-skills", target: "makemyclip-skills", title, status: "ok", fixable: false,
