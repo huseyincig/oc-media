@@ -1,7 +1,6 @@
 import type { DocumentSession, SnapshotRecord } from "./types.js";
-export declare class WorkspacePathError extends Error {
-    constructor(message: string);
-}
+export { assertPortableOutputSegments, normalizeSegment, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
+export type { SafeOutputPathOptions } from "./workspace-paths.js";
 export interface SessionStoreOptions {
     sessionsDir?: string;
     now?: () => Date;
@@ -21,25 +20,11 @@ export interface SaveResult {
     sizeBytes: number;
     session: DocumentSession;
 }
-export interface SafeOutputPathOptions {
-    overwrite?: boolean;
-    allowExisting?: boolean;
-}
 export interface RestoreResult {
     session: DocumentSession;
     restoredSnapshot: SnapshotRecord;
     preRestoreSnapshot: SnapshotRecord;
 }
-/** Resolve a user path inside `workspaceRoot`, blocking traversal and escaping symlinks. */
-export declare function resolveWorkspacePath(workspaceRoot: string, targetPath: string): {
-    absolutePath: string;
-    relativePath: string;
-};
-/** Canonicalize real parent+basename, rejecting internal git/session paths, symlink targets and unapproved overwrites. */
-export declare function resolveSafeOutputPath(workspaceRoot: string, sessionsDir: string, targetPath: string, options?: SafeOutputPathOptions): {
-    absolutePath: string;
-    relativePath: string;
-};
 /** Workspace-confined registry for SVG sessions, snapshots, undo/restore and safe saves. */
 export declare class SessionStore {
     readonly workspaceRoot: string;
@@ -55,7 +40,7 @@ export declare class SessionStore {
     createSession(title: string, svg: string, options?: {
         id?: string;
     }): DocumentSession;
-    /** Load a session by id (and remember it as the active convenience session). */
+    /** Load a session by id without changing the convenience active session. */
     getSession(sessionId: string): DocumentSession;
     /** List all persisted sessions in deterministic id order. */
     listSessions(): DocumentSession[];

@@ -1,5 +1,5 @@
 /** Zero-dependency, namespace-aware, XXE-safe SVG XML engine with sanitized AST parsing, serialization, style helpers and defs pruning. */
-import { FORBIDDEN_ELEMENTS, assertSafeAttribute, assertSafeComment, assertSafeStyleValue, assertSafeSvgMarkup, assertValidXmlChars, decodeEntities, escapeAttr, escapeText, isStyleTag, localName, } from "./svg-xml-sanitize.js";
+import { FORBIDDEN_ELEMENTS, assertSafeAttribute, assertSafeComment, assertSafeStyleValue, assertSafeSvgMarkup, assertValidXmlChars, decodeEntities, escapeAttr, escapeText, isStyleTag, localName, stripSafeDoctype, } from "./svg-xml-sanitize.js";
 export { assertSafeAttribute, assertSafeStyleValue, assertSafeSvgMarkup } from "./svg-xml-sanitize.js";
 const TEXT_TAGS = new Set(["text", "tspan", "textpath", "style", "title", "desc", "metadata"]);
 const MAX_SVG_BYTES = 10 * 1024 * 1024, MAX_NESTING_DEPTH = 512, MAX_NODES = 50_000;
@@ -37,7 +37,7 @@ export function parseSvg(xml) {
         throw new Error(`SVG input exceeds maximum of 10 MiB (${MAX_SVG_BYTES} bytes)`);
     assertValidXmlChars(xml);
     assertSafeSvgMarkup(xml);
-    const length = xml.length, stack = [];
+    const source = stripSafeDoctype(xml), length = source.length, stack = [];
     let root = null, pos = 0, nodeCount = 0;
     const append = (node) => {
         nodeCount += 1;
@@ -71,30 +71,30 @@ export function parseSvg(xml) {
         append(createTextNode(decoded));
     };
     while (pos < length) {
-        const lt = xml.indexOf("<", pos);
+        const lt = source.indexOf("<", pos);
         if (lt === -1) {
-            appendText(xml.slice(pos));
+            appendText(source.slice(pos));
             break;
         }
         if (lt > pos)
-            appendText(xml.slice(pos, lt));
+            appendText(source.slice(pos, lt));
         pos = lt;
-        if (xml.startsWith("<!--", pos)) {
-            const end = xml.indexOf("-->", pos + 4);
+        if (source.startsWith("<!--", pos)) {
+            const end = source.indexOf("-->", pos + 4);
             if (end < 0)
                 throw new Error("Unterminated XML comment");
-            const comment = xml.slice(pos + 4, end);
+            const comment = source.slice(pos + 4, end);
             assertSafeComment(comment);
             if (stack.length > 0)
                 append(createCommentNode(comment));
             pos = end + 3;
             continue;
         }
-        if (xml.startsWith("<![CDATA[", pos)) {
-            const end = xml.indexOf("]]>", pos + 9);
+        if (source.startsWith("<![CDATA[", pos)) {
+            const end = source.indexOf("]]>", pos + 9);
             if (end < 0)
                 throw new Error("Unterminated CDATA section");
-            const cdata = xml.slice(pos + 9, end), parent = stack[stack.length - 1];
+            const cdata = source.slice(pos + 9, end), parent = stack[stack.length - 1];
             if (stack.length > 0) {
                 if (parent && isStyleTag(parent.name))
                     assertSafeStyleValue("style", cdata);
@@ -103,18 +103,18 @@ export function parseSvg(xml) {
             pos = end + 3;
             continue;
         }
-        if (xml.startsWith("<?", pos)) {
-            const end = xml.indexOf("?>", pos + 2);
+        if (source.startsWith("<?", pos)) {
+            const end = source.indexOf("?>", pos + 2);
             if (end < 0)
                 throw new Error("Unterminated XML processing instruction");
             pos = end + 2;
             continue;
         }
-        if (xml.startsWith("</", pos)) {
-            const end = xml.indexOf(">", pos + 2);
+        if (source.startsWith("</", pos)) {
+            const end = source.indexOf(">", pos + 2);
             if (end < 0)
                 throw new Error("Unterminated closing tag");
-            const name = xml.slice(pos + 2, end).trim(), open = stack.pop();
+            const name = source.slice(pos + 2, end).trim(), open = stack.pop();
             if (!open || open.name !== name)
                 throw new Error(`Mismatched closing tag </${name}>`);
             pos = end + 1;
@@ -122,9 +122,9 @@ export function parseSvg(xml) {
         }
         let i = pos + 1;
         const nameStart = i;
-        while (i < length && !/[\s/>]/.test(xml[i]))
+        while (i < length && !/[\s/>]/.test(source[i]))
             i++;
-        const tagName = xml.slice(nameStart, i);
+        const tagName = source.slice(nameStart, i);
         if (!/^[A-Za-z_][\w:.-]*$/.test(tagName))
             throw new Error(`Invalid XML tag name: ${tagName || "(empty)"}`);
         if (stack.length >= MAX_NESTING_DEPTH)
@@ -132,13 +132,13 @@ export function parseSvg(xml) {
         const element = createElement(tagName);
         let selfClose = false;
         while (i < length) {
-            while (i < length && /\s/.test(xml[i]))
+            while (i < length && /\s/.test(source[i]))
                 i++;
-            if (xml[i] === ">") {
+            if (source[i] === ">") {
                 i++;
                 break;
             }
-            if (xml[i] === "/" && xml[i + 1] === ">") {
+            if (source[i] === "/" && source[i + 1] === ">") {
                 selfClose = true;
                 i += 2;
                 break;
@@ -146,28 +146,28 @@ export function parseSvg(xml) {
             if (i >= length)
                 throw new Error(`Unterminated opening tag <${tagName}>`);
             const attrStart = i;
-            while (i < length && !/[\s=/>]/.test(xml[i]))
+            while (i < length && !/[\s=/>]/.test(source[i]))
                 i++;
-            const attrName = xml.slice(attrStart, i);
+            const attrName = source.slice(attrStart, i);
             if (!attrName)
                 throw new Error(`Invalid attribute in <${tagName}>`);
-            while (i < length && /\s/.test(xml[i]))
+            while (i < length && /\s/.test(source[i]))
                 i++;
-            if (xml[i] !== "=")
+            if (source[i] !== "=")
                 throw new Error(`Attribute "${attrName}" is missing "="`);
             i++;
-            while (i < length && /\s/.test(xml[i]))
+            while (i < length && /\s/.test(source[i]))
                 i++;
-            const quote = xml[i];
+            const quote = source[i];
             if (quote !== '"' && quote !== "'")
                 throw new Error(`Attribute "${attrName}" must be quoted`);
             i++;
-            const valueEnd = xml.indexOf(quote, i);
+            const valueEnd = source.indexOf(quote, i);
             if (valueEnd < 0)
                 throw new Error(`Unterminated attribute value for "${attrName}"`);
             if (attrName in element.attrs)
                 throw new Error(`Duplicate attribute "${attrName}" on <${tagName}>`);
-            const value = decodeEntities(xml.slice(i, valueEnd));
+            const value = decodeEntities(source.slice(i, valueEnd));
             assertSafeAttribute(attrName, value);
             element.attrs[attrName] = value;
             i = valueEnd + 1;

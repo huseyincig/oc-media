@@ -14,6 +14,6 @@ export declare function discoverSystemFonts(extraDirs?: string[] | string, force
 }): FontFileRecord[];
 /** Check whether a parsed font covers a named glyph set or literal text. */
 export declare function checkGlyphCoverage(font: FontFileRecord, textOrSet: string): GlyphCheckResult;
-/** Find the first font file (including TTC faces) matching a family name. */
+/** Find the first font file matching a family list entry, full name or PostScript name. */
 export declare function findFontFamily(fonts: FontFileRecord[], familyName: string): FontFileRecord | undefined;
 //# sourceMappingURL=fonts-cmap.d.ts.map

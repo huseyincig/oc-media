@@ -1,11 +1,10 @@
 import { findById, getCanvasMetrics, getEffectiveStyle, isLayerNode, parseStyle, parseSvg, walkNodes } from "./svg-xml.js";
 import { getSafeZoneRect, resolveCanvasPreset } from "./svg-builders.js";
+import { computePathBounds, computePointsBounds } from "./svg-path-bounds.js";
+import { computeContrastRatio, parseColor } from "./svg-color.js";
+export { computeContrastRatio } from "./svg-color.js";
 const IDENTITY = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 const MAX_PAIR_CHECKS = 20_000;
-const NAMED_COLORS = {
-    black: "#000000", white: "#ffffff", red: "#ff0000", green: "#008000", blue: "#0000ff", yellow: "#ffff00",
-    cyan: "#00ffff", magenta: "#ff00ff", gray: "#808080", grey: "#808080", orange: "#ffa500", purple: "#800080",
-};
 const SPECIAL_CHARS = "äöüÄÖÜßẞ„“”€–\u00a0ğşıİçĞŞÇéèêëàâåñøæœžščłÉÈÊËÀÂÅÑØÆŒŽŠČŁ";
 const SHAPE_TAGS = new Set(["rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "image", "use"]);
 const EMPTY_TAGS = new Set(["defs", "title", "desc", "metadata", "namedview"]);
@@ -13,40 +12,9 @@ const GENERIC_FONT_FAMILIES = new Set(["serif", "sans-serif", "monospace", "curs
 function localName(name) { return name.includes(":") ? name.split(":").pop() ?? name : name; }
 function clampByte(value) { return Math.max(0, Math.min(255, Math.round(value))); }
 function rgbToHex(color) { return `#${[color.r, color.g, color.b].map((c) => clampByte(c).toString(16).padStart(2, "0")).join("")}`; }
-function parseColor(value) {
-    if (!value)
-        return null;
-    const raw = value.trim().toLowerCase();
-    if (!raw || raw === "none" || raw === "transparent" || raw === "currentcolor" || raw.startsWith("url("))
-        return null;
-    let hex = NAMED_COLORS[raw] ?? raw;
-    if (/^#[0-9a-f]{3}$/.test(hex))
-        hex = `#${hex.slice(1).split("").map((c) => c + c).join("")}`;
-    if (/^#[0-9a-f]{6}$/.test(hex))
-        return { r: Number.parseInt(hex.slice(1, 3), 16), g: Number.parseInt(hex.slice(3, 5), 16), b: Number.parseInt(hex.slice(5, 7), 16), a: 1 };
-    if (/^#[0-9a-f]{8}$/.test(hex))
-        return { r: Number.parseInt(hex.slice(1, 3), 16), g: Number.parseInt(hex.slice(3, 5), 16), b: Number.parseInt(hex.slice(5, 7), 16), a: Number.parseInt(hex.slice(7, 9), 16) / 255 };
-    const rgb = raw.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-    if (!rgb)
-        return null;
-    const alphaRaw = rgb[4], alpha = alphaRaw === undefined ? 1 : alphaRaw.endsWith("%") ? Number.parseFloat(alphaRaw) / 100 : Number.parseFloat(alphaRaw);
-    return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]), a: Number.isFinite(alpha) ? Math.max(0, Math.min(1, alpha)) : 1 };
-}
 function blend(fg, bg, alpha) {
     const a = Math.max(0, Math.min(1, alpha));
     return { r: clampByte(fg.r * a + bg.r * (1 - a)), g: clampByte(fg.g * a + bg.g * (1 - a)), b: clampByte(fg.b * a + bg.b * (1 - a)), a: 1 };
-}
-function relativeLuminance(color) {
-    const channel = (value) => { const c = clampByte(value) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-    return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
-}
-/** WCAG 2.1 contrast ratio between two hex colors (returns 1 for invalid input). */
-export function computeContrastRatio(fgHex, bgHex) {
-    const fg = parseColor(fgHex), bg = parseColor(bgHex);
-    if (!fg || !bg)
-        return 1;
-    const l1 = relativeLuminance(fg), l2 = relativeLuminance(bg);
-    return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 100) / 100;
 }
 function resolvePaintColor(root, value) {
     const direct = parseColor(value);
@@ -137,7 +105,6 @@ function transformRect(rect, m) {
     return { x: minX, y: minY, width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
 }
 function numAttr(node, key, fallback = 0) { const n = Number.parseFloat(node.attrs[key] ?? ""); return Number.isFinite(n) ? n : fallback; }
-function numbersIn(text) { return (text.match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) ?? []).map(Number); }
 function textContentOf(node) { return node.type === "text" ? node.text : node.children.map(textContentOf).join(""); }
 function textLinesOf(node) {
     const direct = node.children.filter((child) => child.type === "element" && ["tspan", "textpath"].includes(localName(child.name).toLowerCase()));
@@ -175,18 +142,10 @@ function fallbackShapeBox(tag, node) {
         const x1 = numAttr(node, "x1"), y1 = numAttr(node, "y1"), x2 = numAttr(node, "x2"), y2 = numAttr(node, "y2");
         return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
     }
-    if (tag === "polyline" || tag === "polygon" || tag === "path") {
-        const nums = numbersIn(tag === "path" ? node.attrs.d ?? "" : node.attrs.points ?? "");
-        if (nums.length < 4)
-            return null;
-        const xs = [], ys = [];
-        for (let i = 0; i + 1 < nums.length; i += 2) {
-            xs.push(nums[i]);
-            ys.push(nums[i + 1]);
-        }
-        const minX = Math.min(...xs), minY = Math.min(...ys);
-        return { x: minX, y: minY, width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
-    }
+    if (tag === "polyline" || tag === "polygon")
+        return computePointsBounds(node.attrs.points ?? "");
+    if (tag === "path")
+        return computePathBounds(node.attrs.d ?? "");
     return null;
 }
 function parseOpacity(value, fallback) {

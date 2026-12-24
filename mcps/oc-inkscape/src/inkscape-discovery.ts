@@ -20,7 +20,8 @@ export interface DetectInkscapeOptions {
 }
 interface Candidate { path: string; source: InkscapeSource; }
 interface ActionCacheEntry { actions: string[]; supported: boolean; }
-const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024, SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_KEY)/i;
+const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024;
+const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL)/i;
 const actionCache = new Map<string, ActionCacheEntry>();
 let probeSequence = 0;
 
@@ -62,6 +63,10 @@ function safeExists(fileExists: (candidatePath: string) => boolean, candidatePat
   try { return fileExists(candidatePath); } catch { return false; }
 }
 function stripQuotes(value: string): string { return value.trim().replace(/^"(.*)"$/, "$1"); }
+function expandEnvVars(value: string, env: NodeJS.ProcessEnv): string {
+  return value.replace(/%([^%]+)%/g, (whole, name: string) => getEnv(env, name) ?? whole);
+}
+function isRejectedScriptPath(candidate: string): boolean { return /\.(?:bat|cmd)$/i.test(candidate.trim()); }
 function isAbsoluteFor(platform: NodeJS.Platform, candidate: string): boolean {
   if (!candidate || candidate.includes("\0")) return false;
   if (platform === "win32") return path.win32.isAbsolute(candidate) && /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(candidate);
@@ -90,7 +95,7 @@ export function pairCliAndGuiExecutable(
   candidatePath: string, platform: NodeJS.Platform = process.platform, fileExists: (candidatePath: string) => boolean = existsSync,
 ): ExecutablePair | null {
   const trimmed = stripQuotes(candidatePath);
-  if (!trimmed) return null;
+  if (!trimmed || isRejectedScriptPath(trimmed)) return null;
   if (platform !== "win32") return { cliPath: trimmed, guiPath: trimmed };
   const win = path.win32, base = win.basename(trimmed).toLowerCase();
   if (base !== "inkscape.com" && base !== "inkscape.exe") return { cliPath: trimmed, guiPath: trimmed };
@@ -197,7 +202,7 @@ function makeDefaultRegistryQuery(platform: NodeJS.Platform, env: NodeJS.Process
   };
 }
 function stripRegistryPath(value: string, env: NodeJS.ProcessEnv): string {
-  let text = value.trim().replace(/%([^%]+)%/g, (whole, name: string) => getEnv(env, name) ?? whole);
+  let text = expandEnvVars(value.trim(), env);
   const quoted = text.match(/^"([^"]+)"(?:,\s*-?\d+)?$/);
   if (quoted) text = quoted[1];
   else text = text.replace(/,\s*-?\d+$/, "").replace(/^"(.*)"$/, "$1");
@@ -205,7 +210,7 @@ function stripRegistryPath(value: string, env: NodeJS.ProcessEnv): string {
 }
 function registryValueCandidates(value: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv, fileExists: (candidatePath: string) => boolean): string[] {
   const cleaned = stripRegistryPath(value, env);
-  if (!cleaned) return [];
+  if (!cleaned || isRejectedScriptPath(cleaned)) return [];
   if (platform !== "win32" || /\.(?:exe|com)$/i.test(cleaned)) return [cleaned];
   const win = path.win32;
   return [win.join(cleaned, "bin", "inkscape.exe"), win.join(cleaned, "bin", "inkscape.com"), win.join(cleaned, "inkscape.exe"), win.join(cleaned, "inkscape.com")].filter((entry) => safeExists(fileExists, entry));
@@ -247,19 +252,19 @@ function collectCandidates(
   const candidates: Candidate[] = [], seenRaw = new Set<string>();
   const add = (candidatePath: string, source: InkscapeSource): void => {
     const cleaned = stripQuotes(candidatePath);
-    if (!cleaned || !isAbsoluteFor(platform, cleaned)) return;
+    if (!cleaned || isRejectedScriptPath(cleaned) || !isAbsoluteFor(platform, cleaned)) return;
     if (source !== "env" && isInsideWorkspace(cleaned)) return;
     const key = platform === "win32" ? win.normalize(cleaned).toLowerCase() : posix.normalize(cleaned);
     if (seenRaw.has(key)) return;
     seenRaw.add(key);
     candidates.push({ path: cleaned, source });
   };
-  const envBin = getEnv(env, "INKSCAPE_BIN");
-  if (envBin && envBin.trim()) add(envBin, "env");
+  const rawEnvBin = getEnv(env, "INKSCAPE_BIN");
+  if (rawEnvBin && rawEnvBin.trim()) add(stripQuotes(expandEnvVars(rawEnvBin, env)), "env");
   const pathValue = getEnv(env, "PATH") ?? getEnv(env, "Path") ?? "", delimiter = platform === "win32" ? ";" : ":";
   const exeNames = platform === "win32" ? ["inkscape.com", "inkscape.exe"] : ["inkscape"];
   for (const rawDir of pathValue.split(delimiter)) {
-    const dir = stripQuotes(rawDir);
+    const dir = stripQuotes(expandEnvVars(rawDir, env));
     if (!dir || dir === "." || !isAbsoluteFor(platform, dir)) continue;
     for (const exeName of exeNames) {
       const candidatePath = p.join(dir, exeName);
@@ -303,19 +308,16 @@ async function probeActions(cliPath: string, version: string, tag: string, probe
   if (cached) return cached;
   let result: ProbeCommandResult;
   try { result = await probe(cliPath, [`--app-id-tag=${tag}`, "--action-list"], options); } catch {
-    const fallback: ActionCacheEntry = { actions: [], supported: false };
-    actionCache.set(key, fallback);
-    return fallback;
+    return { actions: [], supported: false };
   }
   if (exitCodeOf(result) !== 0 && isUnrecognizedAppIdTag(result)) {
     try { result = await probe(cliPath, ["--action-list"], options); } catch {
-      const fallback: ActionCacheEntry = { actions: [], supported: false };
-      actionCache.set(key, fallback);
-      return fallback;
+      return { actions: [], supported: false };
     }
   }
   const supported = exitCodeOf(result) === 0 && !result.error && !result.truncated;
-  const entry: ActionCacheEntry = { actions: supported ? parseActionList(`${result.stdout ?? ""}\n${result.stderr ?? ""}`) : [], supported };
+  if (!supported) return { actions: [], supported: false };
+  const entry: ActionCacheEntry = { actions: parseActionList(`${result.stdout ?? ""}\n${result.stderr ?? ""}`), supported: true };
   actionCache.set(key, entry);
   return entry;
 }

@@ -8,60 +8,9 @@
  *   - The exported {@link McpServer} can be driven in-memory via `handleLine`
  *     or `handleMessage`, without spawning a child process.
  */
-import type { JsonObject, JsonRpcId, ToolDefinition, ToolResult } from "./types.js";
-export declare const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
-export declare const PARSE_ERROR = -32700;
-export declare const INVALID_REQUEST = -32600;
-export declare const METHOD_NOT_FOUND = -32601;
-export declare const INVALID_PARAMS = -32602;
-export declare const INTERNAL_ERROR = -32603;
-export interface JsonRpcRequest {
-    jsonrpc: "2.0";
-    id?: JsonRpcId;
-    method: string;
-    params?: unknown;
-}
-export interface JsonRpcErrorObject {
-    code: number;
-    message: string;
-    data?: unknown;
-}
-export interface JsonRpcSuccessResponse {
-    jsonrpc: "2.0";
-    id: JsonRpcId;
-    result: unknown;
-}
-export interface JsonRpcErrorResponse {
-    jsonrpc: "2.0";
-    id: JsonRpcId;
-    error: JsonRpcErrorObject;
-}
-export type JsonRpcResponse = JsonRpcSuccessResponse | JsonRpcErrorResponse;
-/** Protocol-level failure mapped to a JSON-RPC error response. */
-export declare class RpcFailure extends Error {
-    readonly code: number;
-    readonly data?: unknown;
-    constructor(code: number, message: string, data?: unknown);
-}
-export interface McpServerOptions {
-    name: string;
-    version: string;
-    /** Optional server instructions returned verbatim from `initialize`. */
-    instructions?: string;
-    tools?: readonly ToolDefinition[];
-    defaultProtocolVersion?: string;
-    /** Diagnostics sink; defaults to prefixed stderr output. */
-    logger?: (message: string) => void;
-}
-export declare function isObject(value: unknown): value is JsonObject;
-export declare function errorMessage(error: unknown): string;
-export declare function logStderr(message: string, prefix?: string): void;
-/** Build a successful text tool result. */
-export declare function textResult(text: string): ToolResult;
-/** Build a successful image tool result (base64 payload). */
-export declare function imageResult(data: string, mimeType?: string, text?: string): ToolResult;
-/** Build a tool-level error result that the model can inspect and recover from. */
-export declare function toolError(text: string): ToolResult;
+import { type JsonRpcId, type JsonRpcResponse, type McpServerOptions } from "./mcp-protocol.js";
+import type { ToolDefinition } from "./types.js";
+export * from "./mcp-protocol.js";
 export declare class McpServer {
     readonly name: string;
     readonly version: string;
@@ -80,8 +29,9 @@ export declare class McpServer {
     listTools(): ToolDefinition[];
     /** Look up a registered tool by exact name. */
     getTool(name: string): ToolDefinition | undefined;
-    /** Abort an in-flight tool call associated with `requestId`. */
+    /** Abort all in-flight tool calls associated with `requestId`. */
     abortRequest(requestId: JsonRpcId, reason?: string): boolean;
+    private abortAllInFlight;
     private errorResponse;
     private successResponse;
     /** Handle one decoded JSON-RPC message. Notifications return `null`. */
@@ -98,12 +48,13 @@ export declare class McpServer {
     private dispatch;
     private writeLine;
     private drain;
+    private drainBounded;
     /**
      * Attach to readable/writable streams and handle newline-delimited messages.
      * Resolves once the input stream closes and all queued responses are drained.
      */
     serve(input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream): Promise<void>;
-    private handleImmediateCancellation;
+    private handleImmediateLine;
     /** Start the stdio server on process.stdin/process.stdout. */
     start(): void;
     /** Stop reading input, release stdin, and wait for queued responses. */

@@ -10,49 +10,8 @@
  */
 import { createInterface } from "node:readline";
 import process from "node:process";
-export const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
-export const PARSE_ERROR = -32700;
-export const INVALID_REQUEST = -32600;
-export const METHOD_NOT_FOUND = -32601;
-export const INVALID_PARAMS = -32602;
-export const INTERNAL_ERROR = -32603;
-/** Protocol-level failure mapped to a JSON-RPC error response. */
-export class RpcFailure extends Error {
-    code;
-    data;
-    constructor(code, message, data) {
-        super(message);
-        this.code = code;
-        this.data = data;
-        this.name = "RpcFailure";
-    }
-}
-export function isObject(value) {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-export function errorMessage(error) {
-    return error instanceof Error ? error.message : String(error);
-}
-export function logStderr(message, prefix = "oc-inkscape") {
-    process.stderr.write(`[${prefix}] ${message}\n`);
-}
-/** Build a successful text tool result. */
-export function textResult(text) {
-    return { content: [{ type: "text", text }] };
-}
-/** Build a successful image tool result (base64 payload). */
-export function imageResult(data, mimeType = "image/png", text) {
-    const image = { type: "image", data, mimeType };
-    const content = [{ type: "image", data: image.data, mimeType }];
-    if (text !== undefined) {
-        content.unshift({ type: "text", text });
-    }
-    return { content };
-}
-/** Build a tool-level error result that the model can inspect and recover from. */
-export function toolError(text) {
-    return { content: [{ type: "text", text }], isError: true };
-}
+import { DEFAULT_PROTOCOL_VERSION, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, MAX_LINE_BYTES, METHOD_NOT_FOUND, PARSE_ERROR, RpcFailure, SUPPORTED_PROTOCOL_VERSIONS, errorMessage, isObject, logStderr, toolError, } from "./mcp-protocol.js";
+export * from "./mcp-protocol.js";
 export class McpServer {
     name;
     version;
@@ -100,14 +59,24 @@ export class McpServer {
     getTool(name) {
         return this.toolsByName.get(name);
     }
-    /** Abort an in-flight tool call associated with `requestId`. */
+    /** Abort all in-flight tool calls associated with `requestId`. */
     abortRequest(requestId, reason = "cancelled") {
-        const controller = this.inFlight.get(requestId);
-        if (!controller) {
+        const controllers = this.inFlight.get(requestId);
+        if (!controllers || controllers.size === 0) {
             return false;
         }
-        controller.abort(new Error(reason));
+        for (const controller of [...controllers]) {
+            controller.abort(new Error(reason));
+        }
         return true;
+    }
+    abortAllInFlight(reason) {
+        for (const controllers of this.inFlight.values()) {
+            for (const controller of controllers) {
+                if (!controller.signal.aborted)
+                    controller.abort(new Error(reason));
+            }
+        }
     }
     errorResponse(id, code, message, data) {
         const error = data === undefined ? { code, message } : { code, message, data };
@@ -165,6 +134,9 @@ export class McpServer {
      * or `null` for blank lines, notifications and cancelled notifications.
      */
     async handleLine(line) {
+        if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+            return JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds maximum size of 16 MiB (${MAX_LINE_BYTES} bytes).`));
+        }
         const trimmed = line.replace(/^\uFEFF/, "").trim();
         if (trimmed.length === 0) {
             return null;
@@ -183,8 +155,9 @@ export class McpServer {
         const requested = isObject(params) && typeof params.protocolVersion === "string"
             ? params.protocolVersion
             : undefined;
+        const supported = requested !== undefined && SUPPORTED_PROTOCOL_VERSIONS.includes(requested);
         return {
-            protocolVersion: requested ?? this.defaultProtocolVersion,
+            protocolVersion: supported ? requested : this.defaultProtocolVersion,
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: this.name, version: this.version },
             instructions: this.instructions,
@@ -224,14 +197,24 @@ export class McpServer {
         }
         const controller = isNotification ? undefined : new AbortController();
         if (controller && requestId !== null) {
-            this.inFlight.set(requestId, controller);
+            let controllers = this.inFlight.get(requestId);
+            if (!controllers) {
+                controllers = new Set();
+                this.inFlight.set(requestId, controllers);
+            }
+            controllers.add(controller);
         }
         try {
             const context = {
                 requestId,
                 ...(controller ? { signal: controller.signal } : {}),
             };
-            return await tool.handler(rawArgs ?? {}, context);
+            const result = await tool.handler(rawArgs ?? {}, context);
+            if (controller?.signal.aborted) {
+                this.log(`tool "${tool.name}" cancelled: completed after cancellation`);
+                return toolError(`Tool "${tool.name}" was cancelled.`);
+            }
+            return result;
         }
         catch (error) {
             if (controller?.signal.aborted) {
@@ -243,7 +226,12 @@ export class McpServer {
         }
         finally {
             if (controller && requestId !== null) {
-                this.inFlight.delete(requestId);
+                const controllers = this.inFlight.get(requestId);
+                if (controllers) {
+                    controllers.delete(controller);
+                    if (controllers.size === 0)
+                        this.inFlight.delete(requestId);
+                }
             }
         }
     }
@@ -280,6 +268,15 @@ export class McpServer {
             this.log(`shutdown error: ${errorMessage(error)}`);
         }
     }
+    async drainBounded(timeoutMs = 2000) {
+        let timer;
+        await Promise.race([
+            this.drain(),
+            new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+        ]);
+        if (timer)
+            clearTimeout(timer);
+    }
     /**
      * Attach to readable/writable streams and handle newline-delimited messages.
      * Resolves once the input stream closes and all queued responses are drained.
@@ -291,12 +288,15 @@ export class McpServer {
             const rl = createInterface({ input, crlfDelay: Infinity });
             this.input = rl;
             rl.on("line", (line) => {
+                if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+                    this.writeLine(output, JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds maximum size of 16 MiB (${MAX_LINE_BYTES} bytes).`)));
+                    return;
+                }
                 const trimmed = line.replace(/^\uFEFF/, "").trim();
                 if (trimmed.length === 0) {
                     return;
                 }
-                // Cancellation notifications bypass the queue so an in-flight tool can abort.
-                if (this.handleImmediateCancellation(trimmed)) {
+                if (this.handleImmediateLine(trimmed, output)) {
                     return;
                 }
                 this.queue = this.queue
@@ -311,16 +311,24 @@ export class McpServer {
                 });
             });
             rl.on("close", () => {
-                void this.drain().then(resolve);
+                void this.drainBounded().then(resolve);
             });
         });
     }
-    handleImmediateCancellation(line) {
+    handleImmediateLine(line, output) {
         try {
             const parsed = JSON.parse(line);
-            if (isObject(parsed) && parsed.jsonrpc === "2.0" &&
-                parsed.method === "notifications/cancelled" && parsed.id === undefined) {
+            if (!isObject(parsed) || parsed.jsonrpc !== "2.0")
+                return false;
+            if (parsed.method === "notifications/cancelled" && parsed.id === undefined) {
                 this.handleCancellation(parsed.params);
+                return true;
+            }
+            if (parsed.method === "ping" || parsed.method === "tools/list" || parsed.method === "initialize") {
+                void this.handleMessage(parsed).then((response) => {
+                    if (response !== null)
+                        this.writeLine(output, JSON.stringify(response));
+                }).catch((error) => this.log(`unexpected error: ${errorMessage(error)}`));
                 return true;
             }
         }
@@ -345,11 +353,12 @@ export class McpServer {
         }
         this.shuttingDown = true;
         process.exitCode = exitCode;
+        this.abortAllInFlight("server shutting down");
         this.input?.close();
         if (this.stdinIsProcess && process.stdin.readable) {
             process.stdin.destroy();
         }
-        await this.drain();
+        await this.drainBounded();
     }
 }
 //# sourceMappingURL=mcp-stdio.js.map

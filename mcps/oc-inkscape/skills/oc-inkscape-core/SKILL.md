@@ -46,10 +46,11 @@ Treat each stage as a gate. Do not skip visual review or rely on a command's exi
    to confirm the Inkscape binary and version, available font families, and any host limitations.
    Record the real version (Windows 1.4.x and 1.5+ differ in CLI behavior).
    - **If `installed` is `false`:** Proactively inform the user that Inkscape is not installed on
-     this machine, explain which pure-SVG tools still work (`doc_create`, `doc_edit_batch`,
-     `doc_write_svg`, `doc_inspect` DOM/font checks, `doc_save`) versus which require Inkscape
-     (`doc_render_preview`, `doc_export`, `doc_path_ops`, live geometry, `doc_open_in_inkscape`),
-     and **offer to install Inkscape using `installGuidance.recommendedCommand` only after explicit
+     this machine, explain which pure-SVG tools still work (`doc_create`, `doc_open`, `doc_edit_batch`,
+     `doc_write_svg`, `doc_align_distribute`, `doc_lpe`, `doc_save`, `doc_history`, and `doc_inspect`
+     DOM/cmap font audit) versus which require Inkscape (`doc_render_preview`, `doc_export`,
+     `doc_path_ops`, `doc_inspect` with `includeGeometry: true`, `doc_open_in_inkscape`), and
+     **offer to install Inkscape using `installGuidance.recommendedCommand` only after explicit
      user approval** (never install silently) or provide `installGuidance.downloadUrl`. Once
      installed, call `inkscape_status { refresh: true }` before continuing.
 3. Call `doc_create` with the exact preset or explicit `width`/`height` and `viewBox`, or `doc_open`
@@ -112,7 +113,9 @@ A render is evidence, not decoration. Run this loop on every meaningful revision
 
 ### Stage 5 — Verified Polish & Export
 
-1. `doc_save` the editable Inkscape SVG master before exporting.
+1. `doc_save` the editable Inkscape SVG master before exporting. Repeat saves to the session-owned
+   `savedPath` need no `overwrite: true`; saving over any other existing workspace file requires
+   `overwrite: true`.
 2. Call `doc_history` to compare before/after snapshots; confirm the polish pass improved clarity
    rather than adding noise. Restore a snapshot if a change regressed the design.
 3. Call `doc_export` for each required deliverable, using one of the five named profiles:

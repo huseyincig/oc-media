@@ -190,22 +190,28 @@ function parseFormat4(view, sub, tableEnd, ranges) {
             addRange(ranges, runStart, start + count - 1);
     }
 }
-function parseFormat12(view, sub, tableEnd, ranges) {
+function parseFormat12(view, sub, tableEnd, ranges, glyphCount) {
     if (sub + 16 > tableEnd)
         return;
     const end = Math.min(tableEnd, sub + u32(view, sub + 4)), maxGroups = Math.max(0, Math.floor((end - (sub + 16)) / 12));
-    const groupCount = Math.min(u32(view, sub + 12), maxGroups, 1000000);
+    const groupCount = Math.min(u32(view, sub + 12), maxGroups, glyphCount > 0 ? glyphCount : 1000000);
     for (let index = 0; index < groupCount && ranges.length < MAX_CMAP_RANGES; index += 1) {
-        const group = sub + 16 + index * 12, start = u32(view, group), finish = u32(view, group + 4), startGlyph = u32(view, group + 8);
-        if (start > finish || finish > 0x10ffff)
+        const group = sub + 16 + index * 12, start = u32(view, group), finishRaw = u32(view, group + 4), startGlyph = u32(view, group + 8);
+        if (start > finishRaw || finishRaw > 0x10ffff)
             continue;
         // A zero start glyph means the first code point maps to .notdef (unmapped), not covered.
         const begin = startGlyph === 0 ? start + 1 : start;
+        let finish = finishRaw;
+        if (glyphCount > 0) {
+            if (startGlyph >= glyphCount)
+                continue;
+            finish = Math.min(finish, start + (glyphCount - startGlyph) - 1);
+        }
         if (begin <= finish)
             addRange(ranges, begin, finish);
     }
 }
-function parseCmapTable(view, record) {
+function parseCmapTable(view, record, glyphCount) {
     const base = record.offset, tableEnd = base + record.length;
     if (record.length < 4)
         return [];
@@ -227,28 +233,28 @@ function parseCmapTable(view, record) {
         if (format === 4)
             parseFormat4(view, sub, tableEnd, ranges);
         else if (format === 12)
-            parseFormat12(view, sub, tableEnd, ranges);
+            parseFormat12(view, sub, tableEnd, ranges, glyphCount);
     }
     return mergeRanges(ranges);
 }
 function parseFace(view, directory, index, cmapCache) {
     const nameRecord = directory.tables.get("name");
     const names = nameRecord ? parseNameTable(view, nameRecord) : new Map();
-    const cmapRecord = directory.tables.get("cmap");
+    const cmapRecord = directory.tables.get("cmap"), glyphCount = parseMaxpGlyphCount(view, directory.tables.get("maxp"));
     let ranges = [];
     if (cmapRecord) {
-        const key = `${cmapRecord.offset}:${cmapRecord.length}`, cached = cmapCache.get(key);
+        const key = `${cmapRecord.offset}:${cmapRecord.length}:${glyphCount}`, cached = cmapCache.get(key);
         if (cached)
             ranges = cached.map((range) => ({ start: range.start, end: range.end }));
         else {
-            ranges = parseCmapTable(view, cmapRecord);
+            ranges = parseCmapTable(view, cmapRecord, glyphCount);
             cmapCache.set(key, ranges);
         }
     }
     return {
         index, family: names.get("family") ?? null, subfamily: names.get("subfamily") ?? null,
         fullName: names.get("fullName") ?? null, postScriptName: names.get("postScriptName") ?? null,
-        glyphCount: parseMaxpGlyphCount(view, directory.tables.get("maxp")), ranges,
+        glyphCount, ranges,
     };
 }
 function formatFromExtension(filePath) {
@@ -441,16 +447,16 @@ export function checkGlyphCoverage(font, textOrSet) {
         complete: missing.length === 0, ok: missing.length === 0, fontPath: font.path, fontFamily: font.family,
     };
 }
-/** Find the first font file (including TTC faces) matching a family name. */
+/** Find the first font file matching a family list entry, full name or PostScript name. */
 export function findFontFamily(fonts, familyName) {
-    const needle = familyName.trim().replace(/^["']|["']$/g, "").toLowerCase();
-    if (!needle)
-        return undefined;
-    for (const font of fonts) {
-        const families = [font.family, ...(font.faces ?? []).map((face) => face.family)];
-        for (const family of families)
-            if (typeof family === "string" && family.trim().toLowerCase() === needle)
-                return font;
+    const needles = familyName.split(",").map((part) => part.trim().replace(/^["']+|["']+$/g, "").trim().toLowerCase()).filter((part) => part.length > 0);
+    for (const needle of needles) {
+        for (const font of fonts) {
+            const names = [font.family, font.fullName, font.postScriptName, ...(font.faces ?? []).flatMap((face) => [face.family, face.fullName, face.postScriptName])];
+            for (const name of names)
+                if (typeof name === "string" && name.trim().toLowerCase() === needle)
+                    return font;
+        }
     }
     return undefined;
 }

@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { errorMessage, textResult } from "./mcp-stdio.js";
 import { queryAllGeometry } from "./inkscape-runner.js";
+import { clearDiscoveryCache } from "./inkscape-discovery.js";
 import { checkGlyphCoverage, discoverSystemFonts, findFontFamily, NAMED_GLYPH_SETS } from "./fonts-cmap.js";
 import { resolveSafeOutputPath, resolveWorkspacePath } from "./session-store.js";
 import { parseSvg, pruneUnusedDefs, serializeSvg } from "./svg-xml.js";
@@ -110,7 +111,10 @@ export function createDocTools(runtime) {
         description: "Probe local Inkscape version/platform and optionally inspect installed system fonts and cmap coverage.",
         inputSchema: { type: "object", properties: { refresh: { type: "boolean" }, fontQuery: { type: "string" }, checkText: { type: "string" }, includeFonts: { type: "boolean" }, glyphSet: { type: "string", enum: GLYPH_SET_NAMES } } },
         async handler(args) {
-            const info = await runtime.resolveBinary(argBool(args, "refresh") === true), glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
+            const refresh = argBool(args, "refresh") === true;
+            if (refresh)
+                clearDiscoveryCache();
+            const info = await runtime.resolveBinary(refresh), glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
             const query = (argString(args, "fontQuery") ?? "").trim().toLowerCase();
             const wantFonts = argBool(args, "includeFonts") === true || query.length > 0 || glyphSet !== undefined || checkText !== undefined;
             const platform = info?.platform ?? process.platform;
@@ -120,7 +124,7 @@ export function createDocTools(runtime) {
             else
                 payload.installGuidance = buildInkscapeInstallGuidance(platform);
             if (wantFonts) {
-                const all = discoverSystemFonts(runtime.fontDirs ?? []), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : ""), wantsCheck = checkText !== undefined || glyphSet !== undefined;
+                const all = discoverSystemFonts(runtime.fontDirs ?? [], { forceRefresh: refresh }), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : ""), wantsCheck = checkText !== undefined || glyphSet !== undefined;
                 const matched = query ? all.filter((font) => [font.family, font.subfamily, font.fullName, font.postScriptName, font.fileName, font.path].some((value) => typeof value === "string" && value.toLowerCase().includes(query))) : all;
                 const fonts = matched.map((font) => {
                     const entry = { family: font.family, subfamily: font.subfamily, fullName: font.fullName, postScriptName: font.postScriptName, path: font.path, filePath: font.filePath, fileName: font.fileName, format: font.format, glyphCount: font.glyphCount, sizeBytes: font.sizeBytes };
@@ -148,7 +152,7 @@ export function createDocTools(runtime) {
     const create = {
         name: "doc_create",
         description: "Create a new Inkscape-ready SVG document from an exact canvas preset, alias, or custom width/height.",
-        inputSchema: { type: "object", properties: { preset: { type: "string", enum: PRESETS }, width: { type: "number" }, height: { type: "number" }, background: { type: "string" }, title: { type: "string" }, viewBox: { type: "string" } } },
+        inputSchema: { type: "object", properties: { preset: { type: "string", enum: PRESETS }, width: { type: "number" }, height: { type: "number" }, background: { type: "string" }, backgroundOpacity: { type: "number" }, title: { type: "string" }, viewBox: { type: "string" } } },
         async handler(args) {
             const rawPreset = argString(args, "preset")?.trim();
             if (rawPreset && rawPreset.toLowerCase() !== "custom" && !resolveCanvasPreset(rawPreset))
@@ -265,7 +269,7 @@ export function createDocTools(runtime) {
     };
     const save = {
         name: "doc_save",
-        description: "Atomically save the working SVG to a workspace-confined path with optional unused defs pruning.",
+        description: "Atomically save the working SVG to a workspace-confined path. Repeat saves to the session-owned savedPath need no overwrite; other existing files require overwrite: true.",
         inputSchema: { type: "object", properties: { docId: { type: "string" }, path: { type: "string" }, pruneDefs: { type: "boolean" }, overwrite: { type: "boolean" } }, required: ["docId"] },
         async handler(args) {
             const docId = reqString(args, "docId"), session = runtime.store.getSession(docId);
@@ -278,8 +282,13 @@ export function createDocTools(runtime) {
                     runtime.store.writeWorkingCopy(docId, serializeSvg(root), { label: "doc_save:pruneDefs" });
             }
             const chosen = argString(args, "path") ?? argString(args, "outputPath") ?? session.savedPath ?? `${session.id}.svg`;
-            const resolved = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, chosen, { overwrite: argBool(args, "overwrite") === true });
-            const saved = runtime.store.save(docId, resolved.relativePath);
+            const overwrite = argBool(args, "overwrite") === true;
+            const candidate = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, chosen, { allowExisting: true });
+            const relativePosix = candidate.relativePath.split(path.sep).join("/");
+            const sessionOwned = session.savedPath !== null && relativePosix === session.savedPath;
+            if (!sessionOwned)
+                resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, chosen, { overwrite });
+            const saved = runtime.store.save(docId, candidate.relativePath);
             return jsonResult({ ok: true, docId, savedPath: saved.path, relativePath: saved.relativePath.split(path.sep).join("/"), sizeBytes: saved.sizeBytes, prunedDefs, workingPath: saved.session.workingPath, savedAt: saved.session.updatedAt });
         },
     };

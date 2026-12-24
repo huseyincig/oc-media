@@ -7,6 +7,8 @@ export declare function assertSafeStyleValue(prop: string, value?: string): void
 export declare function assertSafeComment(text: string): void;
 /** Reject event handlers, dangerous schemes, unsafe URLs and xmlns escapes. */
 export declare function assertSafeAttribute(name: string, value: string): void;
+/** Validate and remove benign `<!DOCTYPE svg ...>` declarations without internal subsets, ENTITY or SYSTEM. */
+export declare function stripSafeDoctype(xml: string): string;
 /** Reject XXE declarations, active/external elements and javascript URLs in raw markup. */
 export declare function assertSafeSvgMarkup(xml: string): void;
 export declare function assertValidXmlChars(text: string): void;

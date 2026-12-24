@@ -3,10 +3,11 @@ import { statSync } from "node:fs";
 import type { BoundingBox, BoxRect, CanvasPresetName, EditOp, JsonObject, LpeKind, PathOpKind, ToolContext, ToolDefinition, ToolResult } from "./types.js";
 import { textResult } from "./mcp-stdio.js";
 import { queryAllGeometry, runPathOps } from "./inkscape-runner.js";
-import { findById, getEffectiveStyle, parseSvg, removeNode, serializeSvg, type SvgNode } from "./svg-xml.js";
+import { findById, getEffectiveStyle, parseSvg, removeNode, serializeSvg, walkNodes, type SvgNode } from "./svg-xml.js";
 import { applyAlignDistribute, applyEditBatch, type AlignDistributeMode } from "./svg-edit.js";
 import { applyLpeToElement } from "./svg-builders.js";
 import { extractDocumentSummary } from "./svg-audit.js";
+import { computePathBounds, computePointsBounds } from "./svg-path-bounds.js";
 import type { OcInkscapeRuntime } from "./tools-doc.js";
 const PATH_OPS: PathOpKind[] = ["union", "difference", "intersection", "division", "exclusion", "object_to_path", "combine", "break_apart", "simplify", "inset", "outset", "stroke_to_path", "text_to_path", "fit_page_to_content", "trace_bitmap"];
 const LPE_KINDS: LpeKind[] = ["fillet_chamfer", "mirror_symmetry", "bend", "envelope", "roughen", "power_stroke", "offset", "simplify", "spiro", "sketch", "tiling", "attach_path", "fill_between_strokes", "clone_original", "rotate_copies", "pattern_along_path", "ruler", "measure_segments"];
@@ -27,6 +28,25 @@ function stringArray(args: JsonObject, key: string): string[] | undefined { retu
 function isRecord(value: unknown): value is JsonObject { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function jsonResult(payload: unknown): ToolResult { return textResult(JSON.stringify(payload, null, 2)); }
 function localName(name: string): string { return name.includes(":") ? name.split(":").pop() ?? name : name; }
+function isLpeDefinition(node: SvgNode | null): node is SvgNode {
+  return !!node && node.type === "element" && localName(node.name).toLowerCase() === "path-effect";
+}
+function isEffectReferencedElsewhere(root: SvgNode, effectId: string): boolean {
+  const needle = `#${effectId}`;
+  let referenced = false;
+  walkNodes(root, (node) => {
+    if (referenced || node.type !== "element") return;
+    for (const value of Object.values(node.attrs)) {
+      let index = value.indexOf(needle);
+      while (index >= 0) {
+        const after = value[index + needle.length];
+        if (after === undefined || !/[A-Za-z0-9_.:-]/.test(after)) { referenced = true; return; }
+        index = value.indexOf(needle, index + 1);
+      }
+    }
+  });
+  return referenced;
+}
 function inferPreset(width: number, height: number): CanvasPresetName | undefined {
   const entries: Array<[CanvasPresetName, number, number]> = [["ig_post_4x5", 1080, 1350], ["ig_square_1x1", 1080, 1080], ["ig_story_9x16", 1080, 1920], ["facebook_feed_ad", 1200, 628], ["youtube_thumb", 1280, 720], ["a4_portrait", 794, 1123], ["a4_landscape", 1123, 794], ["hd_16x9", 1920, 1080]];
   return entries.find(([, w, h]) => w === width && h === height)?.[0];
@@ -66,14 +86,8 @@ function analyticalBoxes(svgXml: string): Record<string, BoundingBox> {
     if (tag === "circle") { const r = num(node, "r"); return { x: num(node, "cx") - r, y: num(node, "cy") - r, width: r * 2, height: r * 2 }; }
     if (tag === "ellipse") { const rx = num(node, "rx") || num(node, "r"), ry = num(node, "ry") || num(node, "r"); return { x: num(node, "cx") - rx, y: num(node, "cy") - ry, width: rx * 2, height: ry * 2 }; }
     if (tag === "line") { const x1 = num(node, "x1"), y1 = num(node, "y1"), x2 = num(node, "x2"), y2 = num(node, "y2"); return { x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) }; }
-    if (tag === "polyline" || tag === "polygon" || tag === "path") {
-      const nums = (node.attrs[tag === "path" ? "d" : "points"] ?? "").match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi)?.map(Number) ?? [];
-      if (nums.length < 4) return null;
-      const xs: number[] = [], ys: number[] = [];
-      for (let i = 0; i + 1 < nums.length; i += 2) { xs.push(nums[i]); ys.push(nums[i + 1]); }
-      const minX = Math.min(...xs), minY = Math.min(...ys);
-      return { x: minX, y: minY, width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
-    }
+    if (tag === "polyline" || tag === "polygon") return computePointsBounds(node.attrs.points ?? "");
+    if (tag === "path") return computePathBounds(node.attrs.d ?? "");
     if (tag === "text") {
       const lines = textContentOf(node).split("\n"), size = Number.parseFloat(getEffectiveStyle(node, "font-size") ?? "") || 16;
       const width = Math.max(1, ...lines.map((line) => line.length)) * size * 0.55, height = size * (1 + Math.max(0, lines.length - 1) * 1.2);
@@ -138,20 +152,18 @@ export function createEditTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
   const alignDistribute: ToolDefinition = {
     name: "doc_align_distribute",
     description: "Align or distribute elements against canvas, safe zone, selection or another target using live Inkscape geometry when available.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, mode: { type: "string", enum: ALIGN_MODES }, align: { type: "string" }, distribute: { type: "string" }, targetIds: { type: "array", items: { type: "string" } }, targetId: { type: "string" }, relativeTo: { type: "string" }, referenceId: { type: "string" }, preset: { type: "string" }, safeMargin: { type: "number" }, gap: { type: "number" }, label: { type: "string" } }, required: ["docId"] },
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, mode: { type: "string", enum: ALIGN_MODES }, targetIds: { type: "array", items: { type: "string" }, minItems: 1 }, relativeTo: { type: "string" }, referenceId: { type: "string" }, preset: { type: "string" }, safeMargin: { type: "number" }, gap: { type: "number" }, label: { type: "string" } }, required: ["docId", "mode", "targetIds"] },
     async handler(args, context: ToolContext) {
-      const docId = reqString(args, "docId");
-      let mode = argString(args, "mode") ?? argString(args, "align") ?? argString(args, "distribute");
-      if (!mode) throw new Error("Missing alignment/distribution `mode` (or `align`/`distribute`).");
-      if (mode === "gap") mode = argString(args, "distribute") === "vertical" ? "vertical" : "horizontal";
+      const docId = reqString(args, "docId"), mode = argString(args, "mode");
+      if (!mode) throw new Error("Missing required alignment/distribution `mode`.");
       if (!ALIGN_MODES.includes(mode as AlignDistributeMode)) throw new Error(`Unsupported alignment/distribution mode: ${mode}`);
+      const explicit = stringArray(args, "targetIds");
+      if (!explicit || explicit.length === 0) throw new Error("doc_align_distribute requires non-empty `targetIds`.");
       const session = runtime.store.getSession(docId), svg = runtime.store.readWorkingCopy(docId), summary = extractDocumentSummary(svg);
       const preset = argString(args, "preset") ?? inferPreset(summary.width, summary.height), relativeTo = argString(args, "relativeTo") ?? "canvas";
       const referenceId = argString(args, "referenceId") ?? argString(args, "referenceTargetId");
       const { boxes, source } = await loadBoxes(runtime, session.workingPath, svg, summary.viewBox, context?.signal);
-      const explicit = stringArray(args, "targetIds") ?? stringArray(args, "ids") ?? stringArray(args, "targets") ?? stringArray(args, "elements") ?? (argString(args, "targetId") ? [argString(args, "targetId") as string] : undefined);
-      const targets = explicit ?? Object.keys(analyticalBoxes(svg));
-      if (targets.length === 0) throw new Error("doc_align_distribute found no target elements.");
+      const targets = explicit;
       const safeMargin = argNumber(args, "safeMargin"), gap = argNumber(args, "gap");
       const result = applyAlignDistribute(svg, boxes, {
         mode: mode as AlignDistributeMode, targetIds: targets, relativeTo, ...(referenceId ? { referenceId } : {}),
@@ -195,18 +207,24 @@ export function createEditTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
       const removedIds: string[] = [];
       const effectRefs = (): string[] => (target.attrs["inkscape:path-effect"] ?? "").split(/[;,\s]+/).map((ref) => ref.replace(/^#/, "")).filter(Boolean);
       const removeEffects = (onlyId?: string): void => {
-        const kept: string[] = [];
+        const kept: string[] = [], removedNow: string[] = [];
         for (const id of effectRefs()) {
           if (onlyId && id !== onlyId) { kept.push(`#${id}`); continue; }
-          removedIds.push(id); const def = findById(root, id); if (def) removeNode(def);
+          removedNow.push(id); removedIds.push(id);
         }
         if (kept.length > 0) target.attrs["inkscape:path-effect"] = kept.join(";"); else delete target.attrs["inkscape:path-effect"];
+        for (const id of removedNow) {
+          const def = findById(root, id);
+          if (def && isLpeDefinition(def) && !isEffectReferencedElsewhere(root, id)) removeNode(def);
+        }
       };
       let effect: SvgNode | undefined;
+      let mergedParams: Record<string, unknown> | undefined;
       if (action === "remove") {
         removeEffects((argString(args, "effectId") ?? argString(args, "pathEffectId"))?.replace(/^#/, ""));
         if (removedIds.length === 0) throw new Error(`No matching Live Path Effect found on "${targetId}".`);
       } else {
+        const paramsArg = isRecord(args.params) ? args.params : {};
         if (action === "update") {
           const explicitId = (argString(args, "effectId") ?? argString(args, "pathEffectId"))?.replace(/^#/, ""), refs = effectRefs();
           let onlyId = explicitId;
@@ -215,9 +233,20 @@ export function createEditTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
             const matching = refs.filter((id) => findById(root, id)?.attrs.effect === lpeKind);
             onlyId = matching.length > 0 ? matching[matching.length - 1] : refs[refs.length - 1];
           }
-          if (onlyId) removeEffects(onlyId);
+          if (onlyId) {
+            const existingDef = findById(root, onlyId);
+            if (isLpeDefinition(existingDef)) {
+              const inherited: Record<string, unknown> = {};
+              for (const [key, value] of Object.entries(existingDef.attrs)) {
+                if (key === "id" || key === "effect") continue;
+                inherited[key] = value;
+              }
+              mergedParams = { ...inherited, ...paramsArg };
+            }
+            removeEffects(onlyId);
+          }
         } else if (argBool(args, "replace") === true) removeEffects();
-        effect = applyLpeToElement(root, targetId, lpeKind as LpeKind, isRecord(args.params) ? args.params : {});
+        effect = applyLpeToElement(root, targetId, lpeKind as LpeKind, mergedParams ?? paramsArg);
       }
       const updated = serializeSvg(root), changed = updated !== svg;
       let snapshotId: string | null = null, workingPath = runtime.store.getSession(docId).workingPath;

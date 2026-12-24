@@ -11,6 +11,7 @@ import {
   createMask, createPath, createPattern, createPolygon, createPolyline, createRect, createSpiral, createStar, createText, createTextOnPath,
   createUseNode, formatNumber as fmt, formatTransform, resolveCanvasPreset, type ShapeNodeOptions,
 } from "./svg-builders.js";
+import { allocateId, rewriteFragmentRefs } from "./svg-id-refs.js";
 import { estimateContentBounds } from "./svg-align.js";
 export {
   applyAlignDistribute,
@@ -99,33 +100,6 @@ function placeNode(root: SvgNode, parent: SvgNode, node: SvgNode, position: "top
   } else if (position === "bottom") { node.parent && removeNode(node); node.parent = parent; parent.children.unshift(node); }
   else insertChild(parent, node);
 }
-function allocateId(prefix: string, used: Set<string>): string {
-  let base = prefix.trim().replace(/[^A-Za-z0-9_.:-]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!base) base = "el";
-  if (!/^[A-Za-z_]/.test(base)) base = `id-${base}`;
-  let n = 1, id = `${base}-${n}`;
-  while (used.has(id)) { n += 1; id = `${base}-${n}`; }
-  used.add(id); return id;
-}
-function replaceUrlIds(value: string, map: Map<string, string>): string {
-  return value.replace(/url\(\s*(["']?)#([^)'"\s]+)\1\s*\)/gi, (match, quote: string, id: string) => { const mapped = map.get(id); return mapped ? `url(${quote}#${mapped}${quote})` : match; });
-}
-function rewriteFragmentRefs(imported: SvgNode[], idMap: Map<string, string>): void {
-  const visit = (node: SvgNode): void => {
-    if (node.type === "element") {
-      for (const [key, value] of Object.entries(node.attrs)) {
-        const lower = key.toLowerCase(); let next = replaceUrlIds(value, idMap);
-        if ((lower === "href" || lower === "xlink:href") && next.trim().startsWith("#")) { const mapped = idMap.get(next.trim().slice(1)); if (mapped) next = `#${mapped}`; }
-        else if (lower === "inkscape:path-effect" || lower === "path-effect") next = next.replace(/#([A-Za-z_][\w:.-]*)/g, (match, id: string) => { const mapped = idMap.get(id); return mapped ? `#${mapped}` : match; });
-        if (next !== value) node.attrs[key] = next;
-      }
-      if (localName(node.name).toLowerCase() === "style") for (const child of node.children) if (child.type === "text") child.text = replaceUrlIds(child.text, idMap);
-    }
-    for (const child of node.children) visit(child);
-  };
-  imported.forEach(visit);
-}
-
 const HANDLERS: { [K in EditOpKind]: OpHandler<K> } = {
   create_layer: (root, op, stage) => {
     const id = ensureUniqueId(root, op.id, "layer"), node = createElement("g", { id, "inkscape:groupmode": "layer", "inkscape:label": op.label });
@@ -233,7 +207,17 @@ const HANDLERS: { [K in EditOpKind]: OpHandler<K> } = {
   },
   duplicate: (root, op, stage) => {
     const target = mustFind(root, op.targetId, op.op), id = ensureUniqueId(root, op.id, `${localName(target.name)}-copy`), clone = cloneSvgNode(target);
-    clone.attrs.id = id; (op.offsetX || op.offsetY) && prependTransform(clone, `translate(${fmt(op.offsetX ?? 0)}, ${fmt(op.offsetY ?? 0)})`);
+    const taken = new Set(collectAllIds(root)), idMap = new Map<string, string>();
+    taken.add(id);
+    if (target.attrs.id) idMap.set(target.attrs.id, id);
+    clone.attrs.id = id;
+    walkNodes(clone, (node) => {
+      if (node === clone || node.type !== "element" || !node.attrs.id) return;
+      const oldId = node.attrs.id, nextId = allocateId(oldId, taken);
+      idMap.set(oldId, nextId); node.attrs.id = nextId;
+    });
+    if (idMap.size > 0) rewriteFragmentRefs([clone], idMap);
+    (op.offsetX || op.offsetY) && prependTransform(clone, `translate(${fmt(op.offsetX ?? 0)}, ${fmt(op.offsetY ?? 0)})`);
     const parent = op.parentId ? mustFind(root, op.parentId, op.op) : (target.parent ?? root);
     if (!op.parentId && target.parent === parent) { clone.parent = parent; parent.children.splice(parent.children.indexOf(target) + 1, 0, clone); }
     else insertChild(parent, clone);

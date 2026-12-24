@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { assertSafeAttribute, cloneSvgNode, collectAllIds, createElement, createTextNode, ensureDefs, findById, formatStyle, generateUniqueId, getCanvasMetrics, getEffectiveStyle, insertChild, parseStyle, parseSvg, pruneUnusedDefs, removeNode, serializeSvg, setNodeAttrs, setStyleProp, walkNodes, } from "./svg-xml.js";
 import { applyFilterToNode, applyMarkerToNode, createCircle, createClipPath, createEllipse, createFilter, createGradient, createLine, createMarker, createMask, createPath, createPattern, createPolygon, createPolyline, createRect, createSpiral, createStar, createText, createTextOnPath, createUseNode, formatNumber as fmt, formatTransform, resolveCanvasPreset, } from "./svg-builders.js";
+import { allocateId, rewriteFragmentRefs } from "./svg-id-refs.js";
 import { estimateContentBounds } from "./svg-align.js";
 export { applyAlignDistribute, } from "./svg-align.js";
 const MAX_BATCH_OPS = 64;
@@ -103,49 +104,6 @@ function placeNode(root, parent, node, position, referenceId) {
     }
     else
         insertChild(parent, node);
-}
-function allocateId(prefix, used) {
-    let base = prefix.trim().replace(/[^A-Za-z0-9_.:-]+/g, "-").replace(/^-+|-+$/g, "");
-    if (!base)
-        base = "el";
-    if (!/^[A-Za-z_]/.test(base))
-        base = `id-${base}`;
-    let n = 1, id = `${base}-${n}`;
-    while (used.has(id)) {
-        n += 1;
-        id = `${base}-${n}`;
-    }
-    used.add(id);
-    return id;
-}
-function replaceUrlIds(value, map) {
-    return value.replace(/url\(\s*(["']?)#([^)'"\s]+)\1\s*\)/gi, (match, quote, id) => { const mapped = map.get(id); return mapped ? `url(${quote}#${mapped}${quote})` : match; });
-}
-function rewriteFragmentRefs(imported, idMap) {
-    const visit = (node) => {
-        if (node.type === "element") {
-            for (const [key, value] of Object.entries(node.attrs)) {
-                const lower = key.toLowerCase();
-                let next = replaceUrlIds(value, idMap);
-                if ((lower === "href" || lower === "xlink:href") && next.trim().startsWith("#")) {
-                    const mapped = idMap.get(next.trim().slice(1));
-                    if (mapped)
-                        next = `#${mapped}`;
-                }
-                else if (lower === "inkscape:path-effect" || lower === "path-effect")
-                    next = next.replace(/#([A-Za-z_][\w:.-]*)/g, (match, id) => { const mapped = idMap.get(id); return mapped ? `#${mapped}` : match; });
-                if (next !== value)
-                    node.attrs[key] = next;
-            }
-            if (localName(node.name).toLowerCase() === "style")
-                for (const child of node.children)
-                    if (child.type === "text")
-                        child.text = replaceUrlIds(child.text, idMap);
-        }
-        for (const child of node.children)
-            visit(child);
-    };
-    imported.forEach(visit);
 }
 const HANDLERS = {
     create_layer: (root, op, stage) => {
@@ -301,7 +259,20 @@ const HANDLERS = {
     },
     duplicate: (root, op, stage) => {
         const target = mustFind(root, op.targetId, op.op), id = ensureUniqueId(root, op.id, `${localName(target.name)}-copy`), clone = cloneSvgNode(target);
+        const taken = new Set(collectAllIds(root)), idMap = new Map();
+        taken.add(id);
+        if (target.attrs.id)
+            idMap.set(target.attrs.id, id);
         clone.attrs.id = id;
+        walkNodes(clone, (node) => {
+            if (node === clone || node.type !== "element" || !node.attrs.id)
+                return;
+            const oldId = node.attrs.id, nextId = allocateId(oldId, taken);
+            idMap.set(oldId, nextId);
+            node.attrs.id = nextId;
+        });
+        if (idMap.size > 0)
+            rewriteFragmentRefs([clone], idMap);
         (op.offsetX || op.offsetY) && prependTransform(clone, `translate(${fmt(op.offsetX ?? 0)}, ${fmt(op.offsetY ?? 0)})`);
         const parent = op.parentId ? mustFind(root, op.parentId, op.op) : (target.parent ?? root);
         if (!op.parentId && target.parent === parent) {

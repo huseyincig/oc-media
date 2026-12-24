@@ -1,5 +1,6 @@
 /** Automated Art Director and multilingual design audit: structure, glyph coverage, German Komposita, safe zones, overlap, WCAG 2.1 contrast and summary. */
 import type { AuditReport, BoundingBox, CanvasPresetName, GlyphCheckResult, NamedGlyphSet } from "./types.js";
+export { computeContrastRatio } from "./svg-color.js";
 export type AuditBoxesInput = Record<string, BoundingBox> | Map<string, BoundingBox> | Array<{
     id: string;
 } & BoundingBox>;
@@ -44,8 +45,6 @@ export interface DocumentSummary {
     texts: SummaryText[];
     textEntries: SummaryText[];
 }
-/** WCAG 2.1 contrast ratio between two hex colors (returns 1 for invalid input). */
-export declare function computeContrastRatio(fgHex: string, bgHex: string): number;
 /** Audit an SVG document for structure, multilingual type, layout, contrast and missing fonts. */
 export declare function auditSvgDocument(options: AuditSvgOptions): AuditReport;
 /** Extract layers, counts, palette, declared fonts and text entries for `doc_inspect`. */

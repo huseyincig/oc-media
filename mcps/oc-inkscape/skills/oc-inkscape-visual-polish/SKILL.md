@@ -115,9 +115,10 @@ non-destructive in an Inkscape SVG master. Apply them via
 | `power_stroke` | Variable-width calligraphic or tapered strokes |
 | `offset` | Parallel contour / outlined silhouette for layered accents |
 
-- `action` accepts only `"apply"`, `"update"`, or `"remove"` (there is no `"bake"` action). Use
-  `doc_lpe { action: "remove" }` to remove an LPE and keep its baked path result, or
-  `doc_path_ops { op: "object_to_path" }` on a copy to flatten geometry.
+- `action` accepts only `"apply"`, `"update"`, or `"remove"` (there is no `"bake"` action).
+  `update` merges new `params` over existing `<inkscape:path-effect>` attributes; `remove` detaches
+  the effect from the target and deletes its `<defs>` definition only when no other element
+  references it. Use `doc_path_ops { op: "object_to_path" }` on a copy to bake flat geometry.
 - LPE targets must be `<path>` elements: run `doc_path_ops { op: "object_to_path" }` on shapes
   first. Keep a `doc_history` snapshot before applying or removing LPEs, and before boolean ops.
 - Verify each LPE with `doc_inspect { docId, includeGeometry: true, checkFonts: true }` and
@@ -159,10 +160,11 @@ Execute this checklist on **every** `doc_render_preview` pass and record concret
 3. Run the 7-point checklist; write down the top defects in priority order.
 4. Apply **one** targeted improvement via `doc_edit_batch` or `doc_lpe`.
 5. Re-render and re-check; repeat until no checklist item fails. Avoid stacking effects.
-6. Set `display: none` on guide groups, then `doc_save`, compare with `doc_history`, and call
-   `doc_export` with the appropriate profile (`social_png_2x`, `web_svg`,
-   `print_pdf_text_to_paths`, `icon_pack`, `layers_png`) or explicit `format`/`textToPath`, and
-   verify the exported files.
+6. Set `display: none` on guide groups, then `doc_save` (repeat saves to the session-owned
+   `savedPath` need no `overwrite: true`; other existing files require `overwrite: true`), compare
+   with `doc_history`, and call `doc_export` with the appropriate profile (`social_png_2x`,
+   `web_svg`, `print_pdf_text_to_paths`, `icon_pack`, `layers_png`) or explicit `format`/`textToPath`,
+   and verify the exported files.
 
 ## Common polish failures and fixes
 

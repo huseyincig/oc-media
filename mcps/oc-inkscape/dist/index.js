@@ -8,7 +8,7 @@ import { realpathSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { detectInkscape } from "./inkscape-discovery.js";
+import { clearDiscoveryCache, detectInkscape } from "./inkscape-discovery.js";
 import { launchInkscapeGui } from "./inkscape-runner.js";
 import { McpServer } from "./mcp-stdio.js";
 import { SessionStore } from "./session-store.js";
@@ -48,6 +48,8 @@ export function createOcInkscapeServer(options = {}) {
         }
         : undefined;
     const resolveBinary = async (refresh = false) => {
+        if (refresh)
+            clearDiscoveryCache();
         if (options.detect) {
             if (refresh || cached === null)
                 cached = await options.detect(refresh);
@@ -123,7 +125,7 @@ export function isMainModule(argv = process.argv, moduleUrl = import.meta.url) {
 }
 if (isMainModule()) {
     const { server } = createOcInkscapeServer();
-    void server.serve();
+    server.start();
 }
 export * from "./types.js";
 export * from "./mcp-stdio.js";
@@ -132,10 +134,14 @@ export * from "./inkscape-runner.js";
 export * from "./fonts-cmap.js";
 export * from "./png-inspect.js";
 export * from "./session-store.js";
+export * from "./workspace-paths.js";
 export * from "./svg-xml.js";
 export * from "./svg-builders.js";
 export * from "./svg-edit.js";
+export * from "./svg-id-refs.js";
 export * from "./svg-audit.js";
+export * from "./svg-color.js";
+export * from "./svg-path-bounds.js";
 export { createDocTools } from "./tools-doc.js";
 export { createEditTools } from "./tools-edit.js";
 export { createExportTools } from "./tools-export.js";

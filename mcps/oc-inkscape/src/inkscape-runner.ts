@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { stat, rename, unlink, readFile } from "node:fs/promises";
+import { rename, unlink, readFile } from "node:fs/promises";
+import { checkFreshOutput, snapshotOutputFile } from "./output-freshness.js";
 import path from "node:path";
 import process from "node:process";
 import type { BoundingBox, BoxRect, ExportFormat, InkscapeBinary, PathOpKind } from "./types.js";
@@ -35,8 +36,9 @@ export class InkscapeRunnerError extends Error {
   }
 }
 const FATAL_MARKERS = ["could not find action", "InkFileExportCmd::do_export", "Emergency save", "Failed to load"];
+const GENERIC_STDERR_MARKERS = new Set(["Failed to load"]);
 const FORBIDDEN_ACTIONS = new Set(["text-convert-to-glyphs"]), UNSAFE_PARAM = /[;\r\n\0]/, TARGET_ID = /^[A-Za-z_][A-Za-z0-9_.:-]*$/;
-const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_KEY)/i, MAX_OUTPUT_BYTES = 1024 * 1024;
+const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL)/i, MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_EXPORT_DIMENSION = 16384, MAX_EXPORT_PIXELS = 64_000_000;
 let appIdUnsupported = new WeakSet<InkscapeBinary>(), appIdSequence = 0, tempSequence = 0;
 
@@ -86,10 +88,17 @@ function killProcessTree(child: ChildProcess, platform: NodeJS.Platform, env: No
     if (isSafeWindowsAbsolute(exe) && existsSync(exe)) {
       try {
         const killer = spawn(exe, ["/T", "/F", "/PID", String(child.pid)], { shell: false, windowsHide: true, stdio: "ignore", env });
-        killer.on("error", () => safeKill(child));
+        let settled = false;
+        const fallback = (): void => {
+          if (settled) return;
+          settled = true;
+          if (child.exitCode === null && child.signalCode === null) safeKill(child);
+        };
+        killer.once("error", fallback);
+        killer.once("close", fallback);
         killer.unref?.();
         return;
-      } catch { /* fall through */ }
+      } catch { /* fall through to direct kill */ }
     }
   }
   safeKill(child);
@@ -111,7 +120,7 @@ function defaultExecutor(inv: InkscapeCommandInvocation): Promise<InkscapeComman
       signal?.removeEventListener("abort", onAbort);
       if (failure) reject(failure); else resolve(result);
     };
-    const kill = (): void => { killProcessTree(child, inv.platform, inv.env); safeKill(child); };
+    const kill = (): void => { killProcessTree(child, inv.platform, inv.env); };
     const collect = (chunk: Buffer, isErr: boolean): void => {
       if (truncated) return;
       const left = MAX_OUTPUT_BYTES - bytes;
@@ -212,16 +221,7 @@ function assertCommandSuccess(result: InkscapeCommandResult, context: string): v
     `${context} exited with code ${result.exitCode ?? "null"}: ${(result.stderr || result.stdout).trim()}`,
     { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr });
 }
-async function verifyFreshOutput(outputPath: string, beforeMtimeMs: number | null, startedAtMs: number): Promise<number> {
-  let info;
-  try { info = await stat(outputPath); } catch { throw new InkscapeRunnerError(`Expected output file was not created: ${outputPath}`); }
-  if (!info.isFile()) throw new InkscapeRunnerError(`Expected output path is not a regular file: ${outputPath}`);
-  if (info.size <= 0) throw new InkscapeRunnerError(`Expected output file is empty: ${outputPath}`);
-  if (beforeMtimeMs !== null) {
-    if (info.mtimeMs <= beforeMtimeMs) throw new InkscapeRunnerError(`Output file mtime was not updated: ${outputPath}`);
-  } else if (info.mtimeMs < startedAtMs - 1000) throw new InkscapeRunnerError(`Output file mtime predates the export run: ${outputPath}`);
-  return info.size;
-}
+
 function normalizeViewBox(input: ViewBoxInput | string): ViewBoxInput & BoxRect {
   if (typeof input === "string") {
     const parts = input.trim().split(/[\s,]+/).map(Number);
@@ -299,9 +299,16 @@ export async function runPathOps(binary: InkscapeBinary, svgPath: string, op: Pa
     throw new InkscapeRunnerError(`Unable to read SVG before path operation: ${error instanceof Error ? error.message : String(error)}`);
   }
   try {
-    const result = await runInkscape(binary, args, options);
-    assertCommandSuccess(result, `Inkscape path operation "${op}"`);
-    await verifyFreshOutput(tempPath, null, startedAt);
+    const result = await runInkscape(binary, args, options), fatalMarker = findFatalStderrMarker(result.stderr);
+    if (result.timedOut || result.truncated || result.errorMessage || result.errorCode || result.exitCode !== 0) {
+      assertCommandSuccess(result, `Inkscape path operation "${op}"`);
+    }
+    const freshness = await checkFreshOutput(tempPath, null, startedAt);
+    if (!freshness.ok) {
+      if (fatalMarker) assertCommandSuccess(result, `Inkscape path operation "${op}"`);
+      throw new InkscapeRunnerError(freshness.message);
+    }
+    if (fatalMarker && !GENERIC_STDERR_MARKERS.has(fatalMarker)) assertCommandSuccess(result, `Inkscape path operation "${op}"`);
     const afterHash = createHash("sha256").update(await readFile(tempPath)).digest("hex");
     if (options.signal?.aborted) throw createAbortError(options.signal);
     await rename(tempPath, svgPath);
@@ -350,12 +357,18 @@ export async function exportWithInkscape(binary: InkscapeBinary, svgPath: string
   spec.background !== undefined && args.push(`--export-background=${spec.background}`);
   spec.backgroundOpacity !== undefined && args.push(`--export-background-opacity=${clampRange(spec.backgroundOpacity, 0, 1, "Export backgroundOpacity")}`);
   args.push(svgPath);
-  let beforeMtimeMs: number | null = null;
-  try { beforeMtimeMs = (await stat(outPath)).mtimeMs; } catch { beforeMtimeMs = null; }
-  const startedAt = Date.now(), result = await runInkscape(binary, args, spec);
-  assertCommandSuccess(result, `Inkscape export (${format})`);
-  const sizeBytes = await verifyFreshOutput(outPath, beforeMtimeMs, startedAt);
-  return { outputPath: outPath, format, sizeBytes, stdout: result.stdout, stderr: result.stderr };
+  const beforeSnapshot = await snapshotOutputFile(outPath);
+  const startedAt = Date.now(), result = await runInkscape(binary, args, spec), fatalMarker = findFatalStderrMarker(result.stderr);
+  if (result.timedOut || result.truncated || result.errorMessage || result.errorCode || result.exitCode !== 0) {
+    assertCommandSuccess(result, `Inkscape export (${format})`);
+  }
+  const freshness = await checkFreshOutput(outPath, beforeSnapshot, startedAt);
+  if (!freshness.ok) {
+    if (fatalMarker) assertCommandSuccess(result, `Inkscape export (${format})`);
+    throw new InkscapeRunnerError(freshness.message);
+  }
+  if (fatalMarker && !GENERIC_STDERR_MARKERS.has(fatalMarker)) assertCommandSuccess(result, `Inkscape export (${format})`);
+  return { outputPath: outPath, format, sizeBytes: freshness.sizeBytes, stdout: result.stdout, stderr: result.stderr };
 }
 
 export async function launchInkscapeGui(binary: InkscapeBinary, svgPath: string, options: LaunchGuiOptions = {}): Promise<LaunchGuiResult> {

@@ -2,7 +2,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024, SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_KEY)/i;
+const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024;
+const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL)/i;
 const actionCache = new Map();
 let probeSequence = 0;
 export function clearDiscoveryCache() { actionCache.clear(); }
@@ -52,6 +53,10 @@ function safeExists(fileExists, candidatePath) {
     }
 }
 function stripQuotes(value) { return value.trim().replace(/^"(.*)"$/, "$1"); }
+function expandEnvVars(value, env) {
+    return value.replace(/%([^%]+)%/g, (whole, name) => getEnv(env, name) ?? whole);
+}
+function isRejectedScriptPath(candidate) { return /\.(?:bat|cmd)$/i.test(candidate.trim()); }
 function isAbsoluteFor(platform, candidate) {
     if (!candidate || candidate.includes("\0"))
         return false;
@@ -89,7 +94,7 @@ function isInsideWorkspace(candidatePath) {
 }
 export function pairCliAndGuiExecutable(candidatePath, platform = process.platform, fileExists = existsSync) {
     const trimmed = stripQuotes(candidatePath);
-    if (!trimmed)
+    if (!trimmed || isRejectedScriptPath(trimmed))
         return null;
     if (platform !== "win32")
         return { cliPath: trimmed, guiPath: trimmed };
@@ -258,7 +263,7 @@ function makeDefaultRegistryQuery(platform, env) {
     };
 }
 function stripRegistryPath(value, env) {
-    let text = value.trim().replace(/%([^%]+)%/g, (whole, name) => getEnv(env, name) ?? whole);
+    let text = expandEnvVars(value.trim(), env);
     const quoted = text.match(/^"([^"]+)"(?:,\s*-?\d+)?$/);
     if (quoted)
         text = quoted[1];
@@ -268,7 +273,7 @@ function stripRegistryPath(value, env) {
 }
 function registryValueCandidates(value, platform, env, fileExists) {
     const cleaned = stripRegistryPath(value, env);
-    if (!cleaned)
+    if (!cleaned || isRejectedScriptPath(cleaned))
         return [];
     if (platform !== "win32" || /\.(?:exe|com)$/i.test(cleaned))
         return [cleaned];
@@ -328,7 +333,7 @@ function collectCandidates(platform, env, fileExists, registryQuery, skipRegistr
     const candidates = [], seenRaw = new Set();
     const add = (candidatePath, source) => {
         const cleaned = stripQuotes(candidatePath);
-        if (!cleaned || !isAbsoluteFor(platform, cleaned))
+        if (!cleaned || isRejectedScriptPath(cleaned) || !isAbsoluteFor(platform, cleaned))
             return;
         if (source !== "env" && isInsideWorkspace(cleaned))
             return;
@@ -338,13 +343,13 @@ function collectCandidates(platform, env, fileExists, registryQuery, skipRegistr
         seenRaw.add(key);
         candidates.push({ path: cleaned, source });
     };
-    const envBin = getEnv(env, "INKSCAPE_BIN");
-    if (envBin && envBin.trim())
-        add(envBin, "env");
+    const rawEnvBin = getEnv(env, "INKSCAPE_BIN");
+    if (rawEnvBin && rawEnvBin.trim())
+        add(stripQuotes(expandEnvVars(rawEnvBin, env)), "env");
     const pathValue = getEnv(env, "PATH") ?? getEnv(env, "Path") ?? "", delimiter = platform === "win32" ? ";" : ":";
     const exeNames = platform === "win32" ? ["inkscape.com", "inkscape.exe"] : ["inkscape"];
     for (const rawDir of pathValue.split(delimiter)) {
-        const dir = stripQuotes(rawDir);
+        const dir = stripQuotes(expandEnvVars(rawDir, env));
         if (!dir || dir === "." || !isAbsoluteFor(platform, dir))
             continue;
         for (const exeName of exeNames) {
@@ -409,22 +414,20 @@ async function probeActions(cliPath, version, tag, probe, options) {
         result = await probe(cliPath, [`--app-id-tag=${tag}`, "--action-list"], options);
     }
     catch {
-        const fallback = { actions: [], supported: false };
-        actionCache.set(key, fallback);
-        return fallback;
+        return { actions: [], supported: false };
     }
     if (exitCodeOf(result) !== 0 && isUnrecognizedAppIdTag(result)) {
         try {
             result = await probe(cliPath, ["--action-list"], options);
         }
         catch {
-            const fallback = { actions: [], supported: false };
-            actionCache.set(key, fallback);
-            return fallback;
+            return { actions: [], supported: false };
         }
     }
     const supported = exitCodeOf(result) === 0 && !result.error && !result.truncated;
-    const entry = { actions: supported ? parseActionList(`${result.stdout ?? ""}\n${result.stderr ?? ""}`) : [], supported };
+    if (!supported)
+        return { actions: [], supported: false };
+    const entry = { actions: parseActionList(`${result.stdout ?? ""}\n${result.stderr ?? ""}`), supported: true };
     actionCache.set(key, entry);
     return entry;
 }

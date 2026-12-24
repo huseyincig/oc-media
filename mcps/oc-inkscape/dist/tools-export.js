@@ -56,9 +56,54 @@ function relativePathOf(runtime, absolutePath) { return normalizeRelative(path.r
 function ensureDir(dirPath) { mkdirSync(dirPath, { recursive: true }); return dirPath; }
 function writeTempSvg(sessionDir, prefix, content, tempFiles) {
     const file = path.join(ensureDir(sessionDir), `.${prefix.replace(/[^A-Za-z0-9_.-]+/g, "-")}-${process.pid}-${++tempSequence}.svg`);
-    writeFileSync(file, content, "utf8");
+    writeFileSync(file, content, { encoding: "utf8", mode: 0o600 });
     tempFiles.push(file);
     return file;
+}
+function positiveStepArg(args, key) {
+    if (args[key] === undefined || args[key] === null)
+        return undefined;
+    const value = argNumber(args, key);
+    if (value === undefined || value <= 0)
+        throw new Error(`\`${key}\` must be a positive finite number.`);
+    return value;
+}
+function safeMarginRatioArg(args) {
+    if (args.safeMarginRatio === undefined || args.safeMarginRatio === null)
+        return undefined;
+    const value = argNumber(args, "safeMarginRatio");
+    if (value === undefined || value < 0 || value > 0.5)
+        throw new Error("`safeMarginRatio` must be a finite number between 0 and 0.5.");
+    return value;
+}
+function readPngIhdr(filePath) {
+    try {
+        const bytes = readFileSync(filePath);
+        if (bytes.length < 33 || !PNG_SIGNATURE.every((value, index) => bytes[index] === value)
+            || bytes.readUInt32BE(8) !== 13 || bytes.toString("ascii", 12, 16) !== "IHDR")
+            return null;
+        const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+        if (!(width > 0 && height > 0))
+            return null;
+        return { width, height, bitDepth: bytes[24], colorType: bytes[25], sizeBytes: bytes.length };
+    }
+    catch {
+        return null;
+    }
+}
+function inspectPreviewPng(filePath) {
+    try {
+        return inspectPngFile(filePath);
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/Unsupported PNG/i.test(message))
+            throw error;
+        const header = readPngIhdr(filePath);
+        if (!header)
+            throw error;
+        return { ...header, allBlank: false, nearWhiteRatio: 0, warning: `PNG pixel inspection skipped: ${message.split(" (file:")[0]}` };
+    }
 }
 function isHiddenNode(node) { return (getEffectiveStyle(node, "display") ?? "").toLowerCase() === "none" || (getEffectiveStyle(node, "visibility") ?? "").toLowerCase() === "hidden"; }
 function assertNotAborted(signal) { if (signal?.aborted)
@@ -190,12 +235,13 @@ export function createExportTools(runtime) {
     const renderPreview = {
         name: "doc_render_preview",
         description: "Render PNG previews of page, object or region with optional grid/safe-zone guides, auto-dark backdrop and inline image return.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, objectId: { type: "string" }, region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } } }, grid: { type: "boolean" }, minorGrid: { type: "boolean" }, majorStep: { type: "number" }, minorStep: { type: "number" }, safeZone: { oneOf: [{ type: "boolean" }, { type: "string" }] }, preset: { type: "string" }, background: { type: "string" }, backgroundOpacity: { type: "number" }, dpi: { type: "number" }, width: { type: "number" }, height: { type: "number" }, autoDarkBackdrop: { type: "boolean" }, inlineImage: { type: "boolean" }, outputPath: { type: "string" }, path: { type: "string" }, overwrite: { type: "boolean" } }, required: ["docId"] },
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, objectId: { type: "string" }, region: { type: "object", properties: { x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" } } }, grid: { type: "boolean" }, minorGrid: { type: "boolean" }, majorStep: { type: "number" }, minorStep: { type: "number" }, safeZone: { oneOf: [{ type: "boolean" }, { type: "string" }] }, preset: { type: "string" }, safeMarginRatio: { type: "number" }, background: { type: "string" }, backgroundOpacity: { type: "number" }, dpi: { type: "number" }, width: { type: "number" }, height: { type: "number" }, autoDarkBackdrop: { type: "boolean" }, inlineImage: { type: "boolean" }, outputPath: { type: "string" }, path: { type: "string" }, overwrite: { type: "boolean" } }, required: ["docId"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), session = runtime.store.getSession(docId), svg = runtime.store.readWorkingCopy(docId);
             const root = parseSvg(svg), metrics = getCanvasMetrics(root), region = parseRegion(args.region), objectId = argString(args, "objectId");
             if (region && objectId)
                 throw new Error("Specify either `region` or `objectId`, not both.");
+            const majorStep = positiveStepArg(args, "majorStep"), minorStep = positiveStepArg(args, "minorStep"), safeMarginRatio = safeMarginRatioArg(args);
             const binary = await runtime.resolveBinary();
             if (!binary)
                 throw new Error("Inkscape binary not found. Run inkscape_status for platform install guidance and ask the user for approval before installing Inkscape.");
@@ -208,8 +254,9 @@ export function createExportTools(runtime) {
                     const overlayOptions = {
                         grid, safeZone: safeZone, ...(preset ? { preset: preset } : {}),
                         ...(argBool(args, "minorGrid") === false ? { minorGrid: false } : {}),
-                        ...(argNumber(args, "majorStep") !== undefined ? { majorStep: argNumber(args, "majorStep") } : {}),
-                        ...(argNumber(args, "minorStep") !== undefined ? { minorStep: argNumber(args, "minorStep") } : {}),
+                        ...(majorStep !== undefined ? { majorStep } : {}),
+                        ...(minorStep !== undefined ? { minorStep } : {}),
+                        ...(safeMarginRatio !== undefined ? { safeMarginRatio } : {}),
                     };
                     const overlay = buildPreviewOverlaySvg(metrics.width, metrics.height, metrics.viewBox, overlayOptions);
                     for (const child of parseSvg(`<svg xmlns="http://www.w3.org/2000/svg">${overlay}</svg>`).children) {
@@ -227,7 +274,7 @@ export function createExportTools(runtime) {
                 const background = argString(args, "background"), opacity = argNumber(args, "backgroundOpacity"), dpi = argNumber(args, "dpi"), width = argNumber(args, "width"), height = argNumber(args, "height"), outputOptions = runtime.runOptions(context?.signal);
                 const spec = { format: "png", ...(region ? { area: region } : objectId ? {} : { area: "page" }), ...(objectId ? { exportId: objectId, exportIdOnly: true } : {}), ...(dpi !== undefined ? { dpi } : {}), ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}), ...(background !== undefined ? { background } : {}), ...(opacity !== undefined ? { backgroundOpacity: opacity } : {}) };
                 await exportWithInkscape(binary, renderSvgPath, previewPath, { ...spec, ...outputOptions });
-                let inspection = inspectPngFile(previewPath), autoDark = false, finalBackground = background;
+                let inspection = inspectPreviewPng(previewPath), autoDark = false, finalBackground = background;
                 if (inspection.nearWhiteRatio >= NEAR_WHITE_RATIO_THRESHOLD && argBool(args, "autoDarkBackdrop") !== false && background === undefined) {
                     assertNotAborted(context?.signal);
                     try {
@@ -237,13 +284,14 @@ export function createExportTools(runtime) {
                     await exportWithInkscape(binary, renderSvgPath, previewPath, { ...spec, background: "#333333", backgroundOpacity: 1, ...outputOptions });
                     autoDark = true;
                     finalBackground = "#333333";
-                    inspection = inspectPngFile(previewPath);
+                    inspection = inspectPreviewPng(previewPath);
                 }
                 prunePreviews(path.join(runtime.workspaceRoot, ".oc-inkscape", "previews"), previewPath);
                 const metadata = {
                     docId, previewPath, width: inspection.width, height: inspection.height, allBlank: inspection.allBlank, nearWhiteRatio: inspection.nearWhiteRatio,
                     autoDarkBackdrop: autoDark, region: region ?? null, ...(objectId ? { objectId } : {}), sizeBytes: inspection.sizeBytes, bitDepth: inspection.bitDepth,
                     colorType: inspection.colorType, background: finalBackground ?? null, grid, safeZone: typeof safeZone === "string" ? safeZone : safeZone === true,
+                    ...(inspection.warning ? { warning: inspection.warning } : {}),
                 };
                 const text = JSON.stringify(metadata, null, 2);
                 if (argBool(args, "inlineImage") === false)
@@ -313,7 +361,7 @@ export function createExportTools(runtime) {
                     const visible = (layers.length > 0 ? layers : fallback).filter((layer) => !isHiddenNode(layer) && Boolean(layer.attrs.id));
                     if (visible.length === 0)
                         throw new Error("No visible top-level layers found for layers_png export.");
-                    const base = resolveMultiBase(runtime, rawTarget, outputDir, session.id), layerIds = new Set(visible.map((layer) => layer.attrs.id));
+                    const base = resolveMultiBase(runtime, rawTarget, outputDir, session.id);
                     const planned = visible.map((layer) => {
                         const layerId = layer.attrs.id, suffix = layerId.replace(/[^A-Za-z0-9_.-]+/g, "-");
                         return { layer, layerId, safe: plannedOutput(runtime, base.dir, `${base.prefix}-${suffix}.png`, overwrite) };
@@ -322,7 +370,12 @@ export function createExportTools(runtime) {
                     for (const item of planned) {
                         assertNotAborted(context?.signal);
                         const clone = cloneSvgNode(layerRoot);
-                        clone.children = clone.children.filter((child) => !(child.type === "element" && child.attrs.id && child.attrs.id !== item.layerId && layerIds.has(child.attrs.id) && (isLayerNode(child) || localName(child.name).toLowerCase() === "g")));
+                        clone.children = clone.children.filter((child) => {
+                            if (child.type !== "element")
+                                return false;
+                            const tag = localName(child.name).toLowerCase();
+                            return tag === "defs" || tag === "metadata" || child.attrs.id === item.layerId;
+                        });
                         for (const child of clone.children)
                             child.parent = clone;
                         const layerSvgPath = writeTempSvg(session.sessionDir, `layer-${item.layerId}`, serializeSvg(clone), tempFiles), outPath = item.safe.absolutePath;

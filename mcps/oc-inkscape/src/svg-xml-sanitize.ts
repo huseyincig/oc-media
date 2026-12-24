@@ -109,11 +109,29 @@ export function assertSafeAttribute(name: string, value: string): void {
   assertSafeCssUrls(value, `attribute "${name}"`);
 }
 
+const SAFE_DOCTYPE = /^<!DOCTYPE\s+svg(?:\s+PUBLIC\s+(?:"[^"]*"|'[^']*')\s+(?:"[^"]*"|'[^']*'))?\s*>$/i;
+const UNSAFE_DECL = "Unsafe XML declaration rejected: DOCTYPE and ENTITY (including SYSTEM) declarations are not allowed";
+
+/** Validate and remove benign `<!DOCTYPE svg ...>` declarations without internal subsets, ENTITY or SYSTEM. */
+export function stripSafeDoctype(xml: string): string {
+  let output = xml;
+  while (true) {
+    const match = /<!DOCTYPE/i.exec(output);
+    if (!match) return output;
+    const start = match.index, end = output.indexOf(">", start);
+    if (end < 0) fail(UNSAFE_DECL);
+    const declaration = output.slice(start, end + 1);
+    if (/[\[\]]/.test(declaration) || /\b(?:ENTITY|SYSTEM)\b/i.test(declaration) || !SAFE_DOCTYPE.test(declaration)) {
+      fail(UNSAFE_DECL);
+    }
+    output = output.slice(0, start) + output.slice(end + 1);
+  }
+}
+
 /** Reject XXE declarations, active/external elements and javascript URLs in raw markup. */
 export function assertSafeSvgMarkup(xml: string): void {
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
-    fail("Unsafe XML declaration rejected: DOCTYPE and ENTITY are not allowed");
-  }
+  if (/<!ENTITY/i.test(xml)) fail(UNSAFE_DECL);
+  stripSafeDoctype(xml);
   const active = xml.match(
     /<\s*((?:[A-Za-z_][\w.-]*:)?(?:foreignObject|iframe|object|embed|handler|listener|script|link|base))\b/i,
   );

@@ -11,95 +11,15 @@
 
 import { createInterface, type Interface } from "node:readline";
 import process from "node:process";
-import type {
-  ImageContent, JsonObject, JsonRpcId, TextContent, ToolContext,
-  ToolDefinition, ToolResult,
-} from "./types.js";
+import {
+  DEFAULT_PROTOCOL_VERSION, INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, MAX_LINE_BYTES,
+  METHOD_NOT_FOUND, PARSE_ERROR, RpcFailure, SUPPORTED_PROTOCOL_VERSIONS, errorMessage, isObject,
+  logStderr, toolError, type JsonRpcErrorObject, type JsonRpcErrorResponse, type JsonRpcId, type JsonRpcRequest,
+  type JsonRpcResponse, type JsonRpcSuccessResponse, type McpServerOptions,
+} from "./mcp-protocol.js";
+import type { ToolContext, ToolDefinition, ToolResult } from "./types.js";
 
-export const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
-export const PARSE_ERROR = -32700;
-export const INVALID_REQUEST = -32600;
-export const METHOD_NOT_FOUND = -32601;
-export const INVALID_PARAMS = -32602;
-export const INTERNAL_ERROR = -32603;
-
-export interface JsonRpcRequest {
-  jsonrpc: "2.0";
-  id?: JsonRpcId;
-  method: string;
-  params?: unknown;
-}
-
-export interface JsonRpcErrorObject {
-  code: number;
-  message: string;
-  data?: unknown;
-}
-
-export interface JsonRpcSuccessResponse {
-  jsonrpc: "2.0";
-  id: JsonRpcId;
-  result: unknown;
-}
-
-export interface JsonRpcErrorResponse {
-  jsonrpc: "2.0";
-  id: JsonRpcId;
-  error: JsonRpcErrorObject;
-}
-
-export type JsonRpcResponse = JsonRpcSuccessResponse | JsonRpcErrorResponse;
-
-/** Protocol-level failure mapped to a JSON-RPC error response. */
-export class RpcFailure extends Error {
-  constructor(readonly code: number, message: string, readonly data?: unknown) {
-    super(message);
-    this.name = "RpcFailure";
-  }
-}
-
-export interface McpServerOptions {
-  name: string;
-  version: string;
-  /** Optional server instructions returned verbatim from `initialize`. */
-  instructions?: string;
-  tools?: readonly ToolDefinition[];
-  defaultProtocolVersion?: string;
-  /** Diagnostics sink; defaults to prefixed stderr output. */
-  logger?: (message: string) => void;
-}
-
-export function isObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-export function logStderr(message: string, prefix = "oc-inkscape"): void {
-  process.stderr.write(`[${prefix}] ${message}\n`);
-}
-
-/** Build a successful text tool result. */
-export function textResult(text: string): ToolResult {
-  return { content: [{ type: "text", text }] };
-}
-
-/** Build a successful image tool result (base64 payload). */
-export function imageResult(data: string, mimeType = "image/png", text?: string): ToolResult {
-  const image: ImageContent = { type: "image", data, mimeType };
-  const content: (TextContent | ImageContent)[] = [{ type: "image", data: image.data, mimeType }];
-  if (text !== undefined) {
-    content.unshift({ type: "text", text });
-  }
-  return { content };
-}
-
-/** Build a tool-level error result that the model can inspect and recover from. */
-export function toolError(text: string): ToolResult {
-  return { content: [{ type: "text", text }], isError: true };
-}
+export * from "./mcp-protocol.js";
 
 export class McpServer {
   readonly name: string;
@@ -109,7 +29,7 @@ export class McpServer {
 
   private readonly toolList: ToolDefinition[];
   private readonly toolsByName = new Map<string, ToolDefinition>();
-  private readonly inFlight = new Map<JsonRpcId, AbortController>();
+  private readonly inFlight = new Map<JsonRpcId, Set<AbortController>>();
   private readonly log: (message: string) => void;
   private input: Interface | undefined;
   private queue: Promise<void> = Promise.resolve();
@@ -153,14 +73,24 @@ export class McpServer {
     return this.toolsByName.get(name);
   }
 
-  /** Abort an in-flight tool call associated with `requestId`. */
+  /** Abort all in-flight tool calls associated with `requestId`. */
   abortRequest(requestId: JsonRpcId, reason = "cancelled"): boolean {
-    const controller = this.inFlight.get(requestId);
-    if (!controller) {
+    const controllers = this.inFlight.get(requestId);
+    if (!controllers || controllers.size === 0) {
       return false;
     }
-    controller.abort(new Error(reason));
+    for (const controller of [...controllers]) {
+      controller.abort(new Error(reason));
+    }
     return true;
+  }
+
+  private abortAllInFlight(reason: string): void {
+    for (const controllers of this.inFlight.values()) {
+      for (const controller of controllers) {
+        if (!controller.signal.aborted) controller.abort(new Error(reason));
+      }
+    }
   }
 
   private errorResponse(id: JsonRpcId, code: number, message: string, data?: unknown): JsonRpcErrorResponse {
@@ -222,6 +152,9 @@ export class McpServer {
    * or `null` for blank lines, notifications and cancelled notifications.
    */
   async handleLine(line: string): Promise<string | null> {
+    if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+      return JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds maximum size of 16 MiB (${MAX_LINE_BYTES} bytes).`));
+    }
     const trimmed = line.replace(/^\uFEFF/, "").trim();
     if (trimmed.length === 0) {
       return null;
@@ -241,8 +174,9 @@ export class McpServer {
       isObject(params) && typeof params.protocolVersion === "string"
         ? params.protocolVersion
         : undefined;
+    const supported = requested !== undefined && (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested);
     return {
-      protocolVersion: requested ?? this.defaultProtocolVersion,
+      protocolVersion: supported ? requested : this.defaultProtocolVersion,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: this.name, version: this.version },
       instructions: this.instructions,
@@ -290,14 +224,21 @@ export class McpServer {
 
     const controller = isNotification ? undefined : new AbortController();
     if (controller && requestId !== null) {
-      this.inFlight.set(requestId, controller);
+      let controllers = this.inFlight.get(requestId);
+      if (!controllers) { controllers = new Set(); this.inFlight.set(requestId, controllers); }
+      controllers.add(controller);
     }
     try {
       const context: ToolContext = {
         requestId,
         ...(controller ? { signal: controller.signal } : {}),
       };
-      return await tool.handler(rawArgs ?? {}, context);
+      const result = await tool.handler(rawArgs ?? {}, context);
+      if (controller?.signal.aborted) {
+        this.log(`tool "${tool.name}" cancelled: completed after cancellation`);
+        return toolError(`Tool "${tool.name}" was cancelled.`);
+      }
+      return result;
     } catch (error) {
       if (controller?.signal.aborted) {
         this.log(`tool "${tool.name}" cancelled: ${errorMessage(error)}`);
@@ -307,7 +248,11 @@ export class McpServer {
       return toolError(`Tool "${tool.name}" failed: ${errorMessage(error)}`);
     } finally {
       if (controller && requestId !== null) {
-        this.inFlight.delete(requestId);
+        const controllers = this.inFlight.get(requestId);
+        if (controllers) {
+          controllers.delete(controller);
+          if (controllers.size === 0) this.inFlight.delete(requestId);
+        }
       }
     }
   }
@@ -352,6 +297,15 @@ export class McpServer {
     }
   }
 
+  private async drainBounded(timeoutMs = 2000): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      this.drain(),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+    ]);
+    if (timer) clearTimeout(timer);
+  }
+
   /**
    * Attach to readable/writable streams and handle newline-delimited messages.
    * Resolves once the input stream closes and all queued responses are drained.
@@ -363,12 +317,15 @@ export class McpServer {
       const rl = createInterface({ input, crlfDelay: Infinity });
       this.input = rl;
       rl.on("line", (line: string) => {
+        if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+          this.writeLine(output, JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds maximum size of 16 MiB (${MAX_LINE_BYTES} bytes).`)));
+          return;
+        }
         const trimmed = line.replace(/^\uFEFF/, "").trim();
         if (trimmed.length === 0) {
           return;
         }
-        // Cancellation notifications bypass the queue so an in-flight tool can abort.
-        if (this.handleImmediateCancellation(trimmed)) {
+        if (this.handleImmediateLine(trimmed, output)) {
           return;
         }
         this.queue = this.queue
@@ -383,19 +340,23 @@ export class McpServer {
           });
       });
       rl.on("close", () => {
-        void this.drain().then(resolve);
+        void this.drainBounded().then(resolve);
       });
     });
   }
 
-  private handleImmediateCancellation(line: string): boolean {
+  private handleImmediateLine(line: string, output: NodeJS.WritableStream): boolean {
     try {
       const parsed: unknown = JSON.parse(line);
-      if (
-        isObject(parsed) && parsed.jsonrpc === "2.0" &&
-        parsed.method === "notifications/cancelled" && parsed.id === undefined
-      ) {
+      if (!isObject(parsed) || parsed.jsonrpc !== "2.0") return false;
+      if (parsed.method === "notifications/cancelled" && parsed.id === undefined) {
         this.handleCancellation(parsed.params);
+        return true;
+      }
+      if (parsed.method === "ping" || parsed.method === "tools/list" || parsed.method === "initialize") {
+        void this.handleMessage(parsed).then((response) => {
+          if (response !== null) this.writeLine(output, JSON.stringify(response));
+        }).catch((error: unknown) => this.log(`unexpected error: ${errorMessage(error)}`));
         return true;
       }
     } catch {
@@ -421,10 +382,11 @@ export class McpServer {
     }
     this.shuttingDown = true;
     process.exitCode = exitCode;
+    this.abortAllInFlight("server shutting down");
     this.input?.close();
     if (this.stdinIsProcess && process.stdin.readable) {
       process.stdin.destroy();
     }
-    await this.drain();
+    await this.drainBounded();
   }
 }

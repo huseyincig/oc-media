@@ -101,7 +101,12 @@ package name from its documentation before use.
 
 OpenCode V2 defaults `"protocol"` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
 `initialize`). You can optionally add `"protocol": "legacy"` for classic MCP servers to skip the
-initial discovery probe, or register servers with `opencode mcp add <name> -- <command...>`.
+initial discovery probe, or register servers with `opencode mcp add --global <name> -- <command...>`.
+
+OpenCode V2.6.7 Code Mode may expose MCP tools through the `execute` tool with discovery via
+`search()` instead of listing every `<server>_<tool>` as a direct tool. Set `"codemode": false` on a
+server entry when you want its tools available directly, or call them from Code Mode with
+`execute`/`search()`.
 
 If a module ships its own prebuilt local server in `mcps/<module>/dist/`, point the command at that
 entry instead, for example:

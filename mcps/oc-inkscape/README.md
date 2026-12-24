@@ -50,14 +50,17 @@ The module does not install Inkscape or bundle fonts. It operates only on files 
    You can also register the server via the V2 CLI:
 
    ```powershell
-   opencode mcp add oc-inkscape -- node C:/.../oc-media/mcps/oc-inkscape/dist/index.js
+   opencode mcp add --global oc-inkscape -- node C:/.../oc-media/mcps/oc-inkscape/dist/index.js
    ```
 
    OpenCode V2 defaults `protocol` to `"auto"` (probes `2026-07-28` and automatically falls back to
    standard MCP `initialize`), which connects cleanly with `oc-inkscape`. You may optionally add
-   `"protocol": "legacy"` to skip the initial discovery probe. If the package is installed from npm
-   instead of a local checkout, point `command` at `["npx", "-y", "oc-inkscape"]` and keep the
-   `skills` path pointing at your local skill directory.
+   `"protocol": "legacy"` to skip the initial discovery probe. In OpenCode V2.6.7 Code Mode, MCP
+   tools may be surfaced through `execute` and `search()` instead of direct tool names; set
+   `"codemode": false` on the server entry when you want the 14 tools listed directly as
+   `oc-inkscape_<tool>`, or call them through `execute`/`search()` in Code Mode. If the package is
+   installed from npm instead of a local checkout, point `command` at `["npx", "-y", "oc-inkscape"]`
+   and keep the `skills` path pointing at your local skill directory.
 
 4. Reload OpenCode Desktop and confirm the 14 tools appear as `oc-inkscape_<tool>` in a session.
 5. Run a non-destructive smoke check: call `oc-inkscape_inkscape_status`, then `oc-inkscape_doc_create`
@@ -103,7 +106,7 @@ every render and export before delivery.
 | `doc_create` | Creates a new SVG with an exact preset or explicit dimensions/viewBox |
 | `doc_open` | Opens an existing SVG as the working document |
 | `doc_inspect` | Inspects layers, IDs, bounds, text nodes and glyph coverage; `includeGeometry: true` triggers Inkscape `--query-all` internally, `checkFonts: true` / `glyphSet` verify cmap coverage |
-| `doc_save` | Saves the editable Inkscape SVG master |
+| `doc_save` | Saves the editable Inkscape SVG master (repeat saves to the session-owned `savedPath` need no `overwrite: true`; other existing workspace files require `overwrite: true`) |
 | `doc_history` | Lists, compares, or restores document history snapshots |
 | `doc_open_in_inkscape` | Opens the working document in the desktop Inkscape application |
 | `doc_edit_batch` | Applies multiple DOM edits with `$0`/`$1` intra-batch ID references |

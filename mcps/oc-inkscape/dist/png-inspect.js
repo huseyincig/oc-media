@@ -297,11 +297,15 @@ function inferPreset(width, height) {
         return "youtube_thumb";
     return undefined;
 }
+const MAX_MAJOR_GRID_LINES = 200;
+function validGridStep(value) {
+    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
 function gridOverlay(width, height, vb, options) {
     const scaleX = vb.width / width;
     const scaleY = vb.height / height;
-    const majorStep = options.majorStep ?? options.gridStep ?? options.gridSpacing ?? chooseNiceStep(Math.max(width, height));
-    const minorStep = options.minorStep ?? majorStep / 5;
+    const majorStep = validGridStep(options.majorStep) ?? validGridStep(options.gridStep) ?? validGridStep(options.gridSpacing) ?? chooseNiceStep(Math.max(width, height));
+    const minorStep = validGridStep(options.minorStep) ?? majorStep / 5;
     const gridColor = escapeXml(options.gridColor ?? "#2563eb");
     const minorColor = escapeXml(options.minorColor ?? "#60a5fa");
     const labelColor = escapeXml(options.labelColor ?? gridColor);
@@ -318,12 +322,14 @@ function gridOverlay(width, height, vb, options) {
             lines.push(`<line x1="${fmt(vb.x)}" y1="${fmt(y)}" x2="${fmt(vb.x + vb.width)}" y2="${fmt(y)}" stroke="${minorColor}" stroke-width="0.5" stroke-opacity="0.45" data-grid="minor"/>`);
         }
     }
-    for (let px = majorStep; px < width - 1e-6; px += majorStep) {
+    let majorLines = 0;
+    for (let px = majorStep; px < width - 1e-6 && majorLines < MAX_MAJOR_GRID_LINES; px += majorStep, majorLines += 1) {
         const x = vb.x + px * scaleX;
         lines.push(`<line x1="${fmt(x)}" y1="${fmt(vb.y)}" x2="${fmt(x)}" y2="${fmt(vb.y + vb.height)}" stroke="${gridColor}" stroke-width="1" stroke-opacity="0.75" data-grid="major"/>`);
         lines.push(`<text x="${fmt(x + 2)}" y="${fmt(vb.y + fontSize * 1.15)}" fill="${labelColor}" font-size="${fmt(fontSize)}" data-grid-label="x">${escapeXml(fmt(x))}</text>`);
     }
-    for (let py = majorStep; py < height - 1e-6; py += majorStep) {
+    majorLines = 0;
+    for (let py = majorStep; py < height - 1e-6 && majorLines < MAX_MAJOR_GRID_LINES; py += majorStep, majorLines += 1) {
         const y = vb.y + py * scaleY;
         lines.push(`<line x1="${fmt(vb.x)}" y1="${fmt(y)}" x2="${fmt(vb.x + vb.width)}" y2="${fmt(y)}" stroke="${gridColor}" stroke-width="1" stroke-opacity="0.75" data-grid="major"/>`);
         lines.push(`<text x="${fmt(vb.x + 2)}" y="${fmt(y - 2)}" fill="${labelColor}" font-size="${fmt(fontSize)}" data-grid-label="y">${escapeXml(fmt(y))}</text>`);
@@ -354,7 +360,8 @@ function safeZoneOverlay(width, height, vb, options) {
             ...zoneRect(vb, vb.x + vb.width - right, vb.y, right, vb.height, color, "Right action rail: 140px", "story-right-140"),
         ];
     }
-    const ratio = options.safeMarginRatio ?? 0.05;
+    const requestedRatio = options.safeMarginRatio;
+    const ratio = typeof requestedRatio === "number" && Number.isFinite(requestedRatio) && requestedRatio >= 0 && requestedRatio <= 0.5 ? requestedRatio : 0.05;
     const mx = vb.width * ratio;
     const my = vb.height * ratio;
     const label = `${fmt(ratio * 100)}% safe margin${preset ? ` (${preset})` : ""}`;
