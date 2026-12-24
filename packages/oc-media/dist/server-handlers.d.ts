@@ -54,6 +54,8 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
         }[];
         brandSummary: BrandSummary;
         toolHealth: ToolHealthSummary;
+        projects: import("./client-workspace.js").WorkspaceProjectSummary[];
+        sharedLibraryDir?: string | undefined;
     }>;
     setEffort: (input: unknown) => Promise<{
         effortMode: import("./config.js").EffortMode;
@@ -72,6 +74,7 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
             companionPreview?: string | undefined;
             assetRole?: import("./workspace-assets.js").AssetRole | undefined;
             directory?: string | undefined;
+            project?: string | undefined;
         }[];
     }>;
     requestPreview: (input: unknown) => Promise<{

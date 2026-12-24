@@ -62,16 +62,19 @@ function companionValue(value) {
 }
 
 /**
- * Normalize server asset rows for the Assets tab.
+ * Normalize server asset rows for the Assets tab. `project` is derived from
+ * the normalized workspace-relative path, never trusted from a mismatched row.
  * @param {any} rows
+ * @param {any} [roots]
  * @returns {any[]}
  */
-function normalizeAssetRows(rows) {
+function normalizeAssetRows(rows, roots) {
   if (!Array.isArray(rows)) return [];
   return rows.map(function (/** @type {any} */ asset) {
     var r = asset && typeof asset === "object" ? asset : {};
+    var path = helpers.relativizeWorkspacePath(helpers.assetPathOf(asset), roots);
     return {
-      path: helpers.assetPathOf(asset),
+      path: path,
       kind: helpers.assetKindOf(asset),
       label: helpers.assetLabelOf(asset),
       absolutePath: typeof r.absolutePath === "string" ? r.absolutePath : "",
@@ -80,9 +83,43 @@ function normalizeAssetRows(rows) {
       modifiedAt: typeof r.modifiedAt === "string" ? r.modifiedAt : "",
       assetRole: typeof r.assetRole === "string" ? r.assetRole : "",
       companionPreview: companionValue(r.companionPreview),
+      project: helpers.assetProjectOf({ path: path }),
       raw: asset
     };
   }).filter(function (/** @type {any} */ a) { return a.path; });
+}
+
+/**
+ * Normalize discovered project rows for the Studio project scope bar.
+ * @param {any} rows
+ * @returns {any[]}
+ */
+function normalizeProjects(rows) {
+  if (!Array.isArray(rows)) return [];
+  /** @type {Record<string, number>} */
+  var seen = {};
+  /** @type {any[]} */
+  var result = [];
+  rows.forEach(function (/** @type {any} */ row) {
+    var r = typeof row === "string" ? { id: row, path: "projects/" + row } : (row && typeof row === "object" ? row : null);
+    if (!r) return;
+    var id = String(r.id || r.slug || r.name || "").trim();
+    var lowerId = id.toLowerCase();
+    if (!id || seen[id] || lowerId === "all" || lowerId === "__brand__") return;
+    if (id.indexOf("..") >= 0 || id.indexOf("/") >= 0 || id.indexOf("\\") >= 0 || id.indexOf("\0") >= 0 || id.charAt(0) === ".") return;
+    seen[id] = 1;
+    var rawPath = typeof r.path === "string" && r.path.trim() ? r.path.trim() : "projects/" + id;
+    var path = rawPath.replace(/\\/g, "/").replace(/\/+$/, "");
+    var count = typeof r.assetCount === "number" && Number.isFinite(r.assetCount) ? Math.max(0, Math.floor(r.assetCount)) : 0;
+    result.push({
+      id: id,
+      path: path,
+      hasBrief: Boolean(r.hasBrief),
+      assetCount: count,
+      modifiedAt: typeof r.modifiedAt === "string" ? r.modifiedAt : ""
+    });
+  });
+  return result;
 }
 
 /**
@@ -159,8 +196,16 @@ function normalizeActivity(rows) {
   return result;
 }
 
+/** @type {Record<string, string>} */
+var BRAND_PATHS = { profile: "brand/profile.md", kit: "brand/brand-kit.json", voice: "brand/brand-voice.md" };
+/** @param {any} value @param {string} canonical @returns {string} */
+function allowedBrandPath(value, canonical) {
+  if (typeof value !== "string") return "";
+  return value.trim().replace(/\\/g, "/") === canonical ? canonical : "";
+}
 /**
- * Normalize the optional brand summary payload.
+ * Normalize the optional brand summary payload. Brand paths are allowlisted so
+ * an arbitrary/traversal path can never be opened or displayed as trusted.
  * @param {any} value
  * @returns {any}
  */
@@ -168,10 +213,27 @@ function normalizeBrandSummary(value) {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") {
     var text = value.trim();
-    return text ? { summary: text } : null;
+    return text ? { summary: text, hasProfile: false, profilePath: "" } : null;
   }
   if (typeof value !== "object" || Array.isArray(value)) return null;
-  return clonePlain(value);
+  var summary = /** @type {any} */ (clonePlain(value));
+  var rawProfilePath = typeof summary.profilePath === "string" ? summary.profilePath.trim() : "";
+  var allowedProfile = allowedBrandPath(rawProfilePath, BRAND_PATHS.profile);
+  var explicit = typeof summary.hasProfile === "boolean" ? summary.hasProfile : undefined;
+  var hasProfile = explicit !== undefined ? explicit : Boolean(allowedProfile);
+  summary.hasProfile = hasProfile;
+  summary.profilePath = allowedProfile || (hasProfile && !rawProfilePath ? BRAND_PATHS.profile : "");
+  if (Object.prototype.hasOwnProperty.call(summary, "kitPath") || summary.hasKit) {
+    var rawKit = typeof summary.kitPath === "string" ? summary.kitPath.trim() : "";
+    var allowedKit = allowedBrandPath(rawKit, BRAND_PATHS.kit);
+    summary.kitPath = allowedKit || (Boolean(summary.hasKit) && !rawKit ? BRAND_PATHS.kit : "");
+  }
+  if (Object.prototype.hasOwnProperty.call(summary, "voicePath") || summary.hasVoice) {
+    var rawVoice = typeof summary.voicePath === "string" ? summary.voicePath.trim() : "";
+    var allowedVoice = allowedBrandPath(rawVoice, BRAND_PATHS.voice);
+    summary.voicePath = allowedVoice || (Boolean(summary.hasVoice) && !rawVoice ? BRAND_PATHS.voice : "");
+  }
+  return summary;
 }
 
 /**
@@ -291,6 +353,15 @@ function applyServerState(state, data, now, translate) {
   state.workerDetails = normalizeWorkerDetails(data.workerDetails);
   state.activity = normalizeActivity(data.activity);
   state.brandSummary = normalizeBrandSummary(data.brandSummary);
+  state.projects = normalizeProjects(data.projects);
+  state.sharedLibraryDir = typeof data.sharedLibraryDir === "string" ? data.sharedLibraryDir : "";
+  var activeProject = String(state.activeProject || "all").trim() || "all";
+  if (activeProject !== "all" && activeProject !== "__brand__" && !state.projects.some(function (/** @type {any} */ project) {
+    return project && project.id === activeProject;
+  })) {
+    activeProject = "all";
+  }
+  state.activeProject = activeProject;
   state.toolHealth = normalizeToolHealth(data.toolHealth);
   state.recentPreviews = normalizeRecentPreviews(data.recentPreviews);
   state.refreshedAt = now;
@@ -299,6 +370,7 @@ function applyServerState(state, data, now, translate) {
 module.exports = {
   normalizeRecentPreviews: normalizeRecentPreviews,
   normalizeAssetRows: normalizeAssetRows,
+  normalizeProjects: normalizeProjects,
   normalizeWorkerDetails: normalizeWorkerDetails,
   normalizeActivity: normalizeActivity,
   normalizeBrandSummary: normalizeBrandSummary,

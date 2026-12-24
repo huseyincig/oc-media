@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { canonicalizeWithExistingParents, isCanonicalPathInside, realpathOrUndefined, } from "./path-containment.js";
+import { join, relative, resolve, sep } from "node:path";
+import { canonicalizeWithExistingParents, escapesRelativePath, isCanonicalPathInside, isRealPathContained, realpathOrUndefined, resolveWorkspacePath, } from "./path-containment.js";
+export { escapesRelativePath, isPathInsideWorkspace, resolveWorkspacePath } from "./path-containment.js";
 /** Extension (without dot, lowercase) to asset kind mapping. */
 export const ASSET_EXTENSIONS = {
     png: "image",
@@ -18,6 +19,8 @@ export const ASSET_EXTENSIONS = {
     heif: "image",
     xcf: "image",
     kra: "image",
+    psd: "image",
+    ai: "image",
     mp4: "video",
     webm: "video",
     mov: "video",
@@ -26,6 +29,9 @@ export const ASSET_EXTENSIONS = {
     m4v: "video",
     mpg: "video",
     mpeg: "video",
+    aep: "video",
+    prproj: "video",
+    fcpxml: "video",
     mp3: "audio",
     wav: "audio",
     ogg: "audio",
@@ -52,6 +58,7 @@ export const ASSET_EXTENSIONS = {
     ass: "document",
     vtt: "document",
     json: "document",
+    xml: "document",
 };
 /** Directory names skipped at every recursion depth during asset scans. */
 export const SKIP_DIRS = new Set([
@@ -70,160 +77,6 @@ export const SKIP_DIRS = new Set([
 ]);
 /** Default and maximum number of assets returned by a workspace listing. */
 export const MAX_ASSET_LIST_LIMIT = 100;
-/**
- * Splits a Windows- or POSIX-style path into a prefix and normalized segments.
- * Backslashes become forward slashes, duplicate separators and `.` segments
- * collapse, and `..` segments are applied lexically.
- */
-function parsePath(raw) {
-    const unified = raw.trim().replace(/\\/g, "/");
-    let prefix = "";
-    let rest = unified;
-    let hasDrive = false;
-    let isUnc = false;
-    let absolute = false;
-    if (/^[A-Za-z]:(\/|$)/.test(unified)) {
-        hasDrive = true;
-        absolute = true;
-        prefix = unified.slice(0, 2);
-        rest = unified.slice(2);
-    }
-    else if (unified.startsWith("//")) {
-        absolute = true;
-        const parts = unified.split("/").filter((part) => part.length > 0);
-        if (parts.length >= 2) {
-            isUnc = true;
-            prefix = `//${parts[0]}/${parts[1]}`;
-            rest = parts.slice(2).join("/");
-        }
-        else {
-            prefix = "/";
-            rest = unified;
-        }
-    }
-    else if (unified.startsWith("/")) {
-        absolute = true;
-        prefix = "/";
-        rest = unified.slice(1);
-    }
-    const segments = [];
-    for (const part of rest.split("/")) {
-        if (part.length === 0 || part === ".")
-            continue;
-        if (part === "..") {
-            const last = segments[segments.length - 1];
-            if (last !== undefined && last !== "..") {
-                segments.pop();
-            }
-            else if (!absolute) {
-                segments.push("..");
-            }
-            continue;
-        }
-        segments.push(part);
-    }
-    return { prefix, segments, absolute, hasDrive, isUnc };
-}
-function formatPath(parsed) {
-    const joined = parsed.segments.join("/");
-    if (parsed.hasDrive)
-        return joined ? `${parsed.prefix}/${joined}` : `${parsed.prefix}/`;
-    if (parsed.isUnc)
-        return joined ? `${parsed.prefix}/${joined}` : parsed.prefix;
-    if (parsed.absolute)
-        return joined ? `/${joined}` : "/";
-    return joined;
-}
-function sameSegment(left, right, insensitive) {
-    return insensitive ? left.toLowerCase() === right.toLowerCase() : left === right;
-}
-function isInside(candidate, workspace) {
-    const insensitive = candidate.hasDrive || workspace.hasDrive || candidate.isUnc || workspace.isUnc;
-    if (!sameSegment(candidate.prefix, workspace.prefix, insensitive)) {
-        // A bare leading-slash candidate inherits the workspace drive prefix in
-        // the caller, so exact prefix equality is the correct strict check here.
-        return false;
-    }
-    if (candidate.segments.length < workspace.segments.length)
-        return false;
-    for (let index = 0; index < workspace.segments.length; index += 1) {
-        if (!sameSegment(candidate.segments[index] ?? "", workspace.segments[index] ?? "", insensitive)) {
-            return false;
-        }
-    }
-    return true;
-}
-function isRealPathContained(rootReal, candidatePath) {
-    if (rootReal === undefined)
-        return true;
-    const candidateReal = canonicalizeWithExistingParents(candidatePath);
-    return candidateReal !== undefined && isCanonicalPathInside(rootReal, candidateReal);
-}
-function containedWorkspaceTarget(workspaceDir, resolved) {
-    const rootReal = realpathOrUndefined(workspaceDir);
-    return isRealPathContained(rootReal, resolved) ? resolved : undefined;
-}
-/** Returns true when the relative path escapes the workspace root. */
-export function escapesRelativePath(relativePath) {
-    return (relativePath === ".." ||
-        relativePath.startsWith("../") ||
-        relativePath.startsWith("..\\") ||
-        isAbsolute(relativePath));
-}
-/** Returns true when the normalized target lies inside the workspace. */
-export function isPathInsideWorkspace(workspaceDir, targetPath) {
-    return resolveWorkspacePath(workspaceDir, targetPath) !== undefined;
-}
-/**
- * Resolves a target path against a workspace directory in a Windows-safe way.
- * Drive letters, backslashes, and spaces are handled, `.`/`..` segments are
- * normalized lexically, and any target escaping the workspace (including a
- * different drive or a symlink pointing outside the canonical workspace root)
- * is rejected by returning `undefined`.
- */
-export function resolveWorkspacePath(workspaceDir, targetPath) {
-    if (typeof workspaceDir !== "string" || workspaceDir.trim().length === 0)
-        return undefined;
-    if (typeof targetPath !== "string")
-        return undefined;
-    const workspace = parsePath(workspaceDir);
-    const trimmedTarget = targetPath.trim();
-    if (trimmedTarget.length === 0 || trimmedTarget === ".") {
-        return containedWorkspaceTarget(workspaceDir, formatPath(workspace));
-    }
-    if (/^[A-Za-z]:[^/\\]/.test(trimmedTarget))
-        return undefined;
-    const unifiedTarget = trimmedTarget.replace(/\\/g, "/");
-    const targetAbsolute = /^[A-Za-z]:(\/|$)/.test(unifiedTarget) ||
-        unifiedTarget.startsWith("/") ||
-        unifiedTarget.startsWith("\\");
-    if (targetAbsolute) {
-        const candidate = parsePath(trimmedTarget);
-        if (workspace.hasDrive && !candidate.hasDrive && !candidate.isUnc) {
-            candidate.prefix = workspace.prefix;
-            candidate.hasDrive = true;
-        }
-        if (!candidate.absolute)
-            candidate.absolute = true;
-        if (!isInside(candidate, workspace))
-            return undefined;
-        return containedWorkspaceTarget(workspaceDir, formatPath(candidate));
-    }
-    const floor = workspace.segments.length;
-    const stack = [...workspace.segments];
-    for (const part of unifiedTarget.split("/")) {
-        if (part.length === 0 || part === ".")
-            continue;
-        if (part === "..") {
-            if (stack.length <= floor)
-                return undefined;
-            stack.pop();
-            continue;
-        }
-        stack.push(part);
-    }
-    return containedWorkspaceTarget(workspaceDir, formatPath({ ...workspace, segments: stack }));
-}
 /** Classifies a file path by extension, or returns `undefined` when unknown. */
 export function classifyAssetPath(filePath) {
     const base = filePath.replace(/\\/g, "/").split("/").pop() ?? "";
@@ -263,32 +116,71 @@ function directoryOf(relativePath) {
     const slash = relativePath.lastIndexOf("/");
     return slash >= 0 && slash > 0 ? relativePath.slice(0, slash) : ".";
 }
-function exportSearchDirs(directory) {
+/** Returns the project id for paths under `projects/<id>/...`. */
+function projectOf(relativePath) {
+    const parts = relativePath.split("/");
+    if (parts.length < 3 || parts[0] !== "projects")
+        return undefined;
+    const id = parts[1];
+    return id && id !== "." && id !== ".." ? id : undefined;
+}
+function inProjectSources(relativePath, project) {
+    return relativePath.startsWith(`projects/${project}/sources/`);
+}
+function inProjectOutput(relativePath, project) {
+    return (relativePath.startsWith(`projects/${project}/exports/`) ||
+        relativePath.startsWith(`projects/${project}/deliverables/`));
+}
+function exportSearchDirs(directory, project) {
     const dirs = [directory];
     if (directory !== ".") {
         const slash = directory.lastIndexOf("/");
         const parent = slash >= 0 ? directory.slice(0, slash) : "";
-        dirs.push(parent ? `${parent}/exports` : "exports", parent ? `${parent}/deliverables` : "deliverables");
+        if (project === undefined) {
+            dirs.push(parent ? `${parent}/exports` : "exports", parent ? `${parent}/deliverables` : "deliverables");
+        }
+        else if (parent) {
+            dirs.push(`${parent}/exports`, `${parent}/deliverables`);
+        }
     }
-    dirs.push("exports", "deliverables");
+    if (project !== undefined) {
+        dirs.push(`projects/${project}/exports`, `projects/${project}/deliverables`);
+    }
+    else {
+        dirs.push("exports", "deliverables");
+    }
     return [...new Set(dirs)];
 }
-/** Marks brand files, pairs source masters with exports, and sets directories. */
-function enrichAssets(assets) {
-    const bySlot = new Map();
-    for (const asset of assets) {
-        asset.directory = directoryOf(asset.path);
-        if (asset.path.toLowerCase().startsWith("brand/")) {
-            asset.assetRole = "brand";
-        }
-        else if (MASTER_EXTENSIONS.has(extensionOf(asset.path))) {
-            asset.assetRole = "master";
-        }
-        const slot = `${asset.directory}\0${stemOf(asset.path)}`;
-        const list = bySlot.get(slot) ?? [];
-        list.push(asset);
-        bySlot.set(slot, list);
+function projectFilterOf(project) {
+    if (project === undefined)
+        return { mode: "all" };
+    if (typeof project !== "string")
+        return { mode: "invalid" };
+    const trimmed = project.trim();
+    if (trimmed.length === 0 || trimmed === "all")
+        return { mode: "all" };
+    if (trimmed === "__brand__")
+        return { mode: "brand" };
+    if (trimmed.includes("..") ||
+        trimmed.includes("/") ||
+        trimmed.includes("\\") ||
+        trimmed.includes("\0")) {
+        return { mode: "invalid" };
     }
+    return { mode: "project", id: trimmed };
+}
+function matchesProjectFilter(asset, filter) {
+    if (filter.mode === "all")
+        return true;
+    if (filter.mode === "brand") {
+        if (asset.project !== undefined)
+            return false;
+        const lower = asset.path.toLowerCase();
+        return lower.startsWith("brand/") || lower.startsWith("assets/");
+    }
+    return filter.mode === "project" && asset.project === filter.id;
+}
+function pairMastersWithExports(assets, bySlot) {
     const masters = assets
         .filter((asset) => asset.assetRole === "master")
         .sort((a, b) => a.path.localeCompare(b.path));
@@ -296,17 +188,28 @@ function enrichAssets(assets) {
     for (const master of masters) {
         const stem = stemOf(master.path);
         const candidates = [];
-        for (const dir of exportSearchDirs(master.directory ?? ".")) {
+        for (const dir of exportSearchDirs(master.directory ?? ".", master.project)) {
             for (const candidate of bySlot.get(`${dir}\0${stem}`) ?? []) {
                 const ext = extensionOf(candidate.path);
                 if (candidate.assetRole !== undefined || claimed.has(candidate.path))
                     continue;
                 if (typeof EXPORT_PRIORITY[ext] !== "number")
                     continue;
+                if (master.project !== undefined) {
+                    if (candidate.project !== master.project)
+                        continue;
+                }
+                else if (candidate.project !== undefined) {
+                    continue;
+                }
                 candidates.push(candidate);
             }
         }
         candidates.sort((a, b) => {
+            const sameA = a.project === master.project ? 0 : 1;
+            const sameB = b.project === master.project ? 0 : 1;
+            if (sameA !== sameB)
+                return sameA - sameB;
             const extDiff = (EXPORT_PRIORITY[extensionOf(a.path)] ?? 99) - (EXPORT_PRIORITY[extensionOf(b.path)] ?? 99);
             if (extDiff !== 0)
                 return extDiff;
@@ -322,15 +225,44 @@ function enrichAssets(assets) {
         master.companionPreview = chosen.path;
     }
 }
+/** Marks brand files, pairs source masters with exports, and sets directories. */
+function enrichAssets(assets) {
+    const bySlot = new Map();
+    for (const asset of assets) {
+        asset.directory = directoryOf(asset.path);
+        const project = projectOf(asset.path);
+        if (project !== undefined)
+            asset.project = project;
+        if (asset.path.toLowerCase().startsWith("brand/")) {
+            asset.assetRole = "brand";
+        }
+        else if (project !== undefined && inProjectSources(asset.path, project)) {
+            asset.assetRole = "master";
+        }
+        else if (MASTER_EXTENSIONS.has(extensionOf(asset.path)) &&
+            !(project !== undefined && inProjectOutput(asset.path, project))) {
+            asset.assetRole = "master";
+        }
+        const slot = `${asset.directory}\0${stemOf(asset.path)}`;
+        const list = bySlot.get(slot) ?? [];
+        list.push(asset);
+        bySlot.set(slot, list);
+    }
+    pairMastersWithExports(assets, bySlot);
+}
 /**
  * Recursively lists recognized assets under the given workspace-relative
  * directories. Missing directories and paths escaping the workspace are
  * skipped silently, skipped directories and overlapping directories are
  * de-duplicated, symlinks are not followed, and results are sorted by
  * modification time (newest first, then path ascending) before limiting to at
- * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default).
+ * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default). An optional
+ * `project` filter accepts `all`/empty, `__brand__`, or a single project id.
  */
-export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
+export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit, project) {
+    const filter = projectFilterOf(project);
+    if (filter.mode === "invalid")
+        return [];
     const root = resolveWorkspacePath(workspaceDir, ".");
     if (root === undefined)
         return [];
@@ -434,6 +366,7 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
     const enriched = [...found.values()];
     enrichAssets(enriched);
     return enriched
+        .filter((asset) => matchesProjectFilter(asset, filter))
         .sort((a, b) => {
         const timeCompare = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
         return timeCompare !== 0 ? timeCompare : a.path.localeCompare(b.path);

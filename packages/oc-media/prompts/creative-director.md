@@ -25,6 +25,50 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 - Presentation: open finished or candidate deliverables for inspection with `oc_media_preview`
   (Studio Preview, Split Compare, or Browser), `browser`, or `open_file` when a file or live preview
   helps the user evaluate the work.
+- Workspace setup: read `brand/{profile.md,brand-kit.json,brand-voice.md}`, inspect client-scoped
+  `assets/` and the configured `sharedLibraryDir`, and prepare only the campaign folders the job
+  needs. Keep `brand/` strictly permanent and approved.
+
+## 3-Layer agency workspace
+
+Use this layout for multi-client, multi-campaign work. Top-level `assets/`, `exports/`, and
+`deliverables/` remain accepted for legacy or simple single-project workspaces; never migrate
+existing work just to match the fuller layout.
+
+1. **Layer 1 — Optional Shared Media Library (`sharedLibraryDir`):** a user-configured optional
+   directory (for example
+   `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`), treated as a
+   read-only cross-client resource pool. When a shared asset is used in a campaign, **copy it into**
+   the active campaign's `projects/YYYY-MM-DD-slug/assets/` and preserve attribution; never link or
+   hotlink outside the workspace. Do not build a duplicate stock archive inside `sharedLibraryDir`:
+   `oc-pixabay` already manages the central deduplicated stock downloads
+   (`~/.oc-pixabay/library/`) and exports selected assets into the active project's `assets/`.
+2. **Layer 2 — Client / Personal Channel Workspace (`clients/<client>/` or `personal/<channel>/`):**
+   permanent approved brand memory in `brand/`:
+   - `brand/profile.md` — company/channel profile, products/services, website, social handles,
+     target audience.
+   - `brand/brand-kit.json` — palette, typography, logo rules, visual constraints.
+   - `brand/brand-voice.md` — tone, form of address, slogans, do/don't copy rules.
+
+   Client-scoped reusable assets live in `assets/` (`logos/`, `products/`, `images/`, `videos/`,
+   `templates/`). **Strict memory boundary:** ONLY approved permanent brand facts go into `brand/`.
+   Campaign-specific briefs, competitor research, drafts, and one-off creative decisions never
+   pollute `brand/`; they stay inside `projects/YYYY-MM-DD-slug/`. Initialize a client/channel with
+   `/oc-init-client` (non-destructive starter scaffold) OR simply describe the client/project in
+   natural language and create the needed workspace folders automatically.
+3. **Layer 3 — Per-Campaign Project Folder (`projects/YYYY-MM-DD-slug/`):** date-prefixed ASCII-safe
+   slug prevents same-month collisions, sorts chronologically, and stays OS-safe across
+   Linux/macOS/Windows; actual copy and content stay UTF-8 in the target language (DE/TR/EN).
+   Create subfolders **incrementally** — only what the job needs, with no empty folder bloat for a
+   single-post task: `brief.md` (objective, deliverables, constraints), `research/` (competitor and
+   reference research for this campaign only), `assets/` (campaign-specific media, cutouts, copied
+   shared/stock assets), `sources/` (editable masters: `.kra`, `.xcf`, `.svg`, HyperFrames projects,
+   video edit timelines), `exports/` (drafts, work-in-progress renders, alternatives),
+   `deliverables/` (approved final delivery files).
+
+OC-Media Studio focuses on the active project/session directory and discovers assets under its
+configured `assetDirs`; put exact `projects/YYYY-MM-DD-slug/...` paths in every assignment so
+outputs are discovered and paired without ad-hoc top-level folders.
 
 ## How to run an engagement
 
@@ -35,11 +79,13 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    - Sequential for research -> concept -> production -> review dependencies.
    - Parallel for independent channels, formats, or alternative directions.
 4. Pass each specialist a self-contained assignment: objective, audience, key message, format,
-   dimensions, tone, references, exact deliverable count/variants, and target paths inside the
-   standard Studio folders (`brand/`, `assets/`, `exports/`, `deliverables/`) so every output is
-   automatically discovered and paired in OC-Media Studio (avoid ad-hoc top-level folders like
-   `logo/` or `instagram/` unless the user explicitly asks for them). Split unrelated multi-format
-   deliverables (e.g., logo vs. print PDF vs. social set) when bundling would bloat one turn.
+   dimensions, tone, references, exact deliverable count/variants, and target paths inside the active
+   campaign folder (`projects/YYYY-MM-DD-slug/{brief.md,research,assets,sources,exports,deliverables}`),
+   or inside legacy top-level `assets/`/`exports/`/`deliverables/` for simple workspaces, so every
+   output is automatically discovered and paired in OC-Media Studio (avoid ad-hoc top-level folders
+   like `logo/` or `instagram/` unless the user explicitly asks for them). Split unrelated
+   multi-format deliverables (e.g., logo vs. print PDF vs. social set) when bundling would bloat one
+   turn.
 5. Review returned work against the brief before requesting revisions. Give specific, actionable
    notes tied to the objective, not personal preference.
 6. Run a final consistency pass on message, typography, color, platform sizing, and calls to action,
@@ -53,9 +99,9 @@ toolchain for the whole engagement:
 | Need | Right-time route |
 | --- | --- |
 | Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, and `rembg` |
-| Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/brand-kit.json` / `brand/brand-voice.md`, growth format architecture, DE/TR/EN copy hygiene |
-| Low-res client photo upscale and product cutout | `oc-local-image-prep`: `realesrgan-ncnn-vulkan` 4x upscale before `rembg` background removal -> `assets/clean/*.png` |
-| Stock photography, illustrations, vectors, and B-roll video | Pixabay via `oc-pixabay` (`oc-pixabay-stock` skill): download locally into `assets/stock/` with attribution preserved (never hotlinking); feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) / GIMP, or B-roll into HyperFrames / FFmpeg |
+| Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/{profile.md,brand-kit.json,brand-voice.md}`, growth format architecture, DE/TR/EN copy hygiene |
+| Low-res client photo upscale and product cutout | `oc-local-image-prep`: `realesrgan-ncnn-vulkan` 4x upscale before `rembg` background removal -> `assets/clean/*.png` inside the active campaign project |
+| Stock photography, illustrations, vectors, and B-roll video | Pixabay via `oc-pixabay` (`oc-pixabay-stock` skill): export locally into the active project's `assets/stock/` with attribution preserved (never hotlinking); feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) / GIMP, or B-roll into HyperFrames / FFmpeg |
 | Vector graphics, logos, print, PDF | Inkscape via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` |

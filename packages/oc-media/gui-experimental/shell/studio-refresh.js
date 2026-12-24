@@ -16,6 +16,13 @@ var SERVER_ASSET_KINDS = { image: 1, video: 1, audio: 1, web: 1, document: 1 };
 var OTHER_ASSET_KINDS = ["document", "web"];
 /** @type {number[]} */
 var RETRY_DELAYS = [0.5, 1.5, 3];
+/** @param {any} err @returns {boolean} */
+function projectOptionRejected(err) {
+  var message = String((err && (err.message || err.error)) || err || "").toLowerCase();
+  if (!message) return false;
+  if (message.indexOf("project") >= 0 && /(unknown|unexpected|additional|unrecognized|not allowed|not supported|unsupported|invalid|validation|extra|schema)/.test(message)) return true;
+  return /(unknown|unexpected|additional|unrecognized|extra)\s+(property|field|key)|validation|schema|invalid input|invalid request|unsupported/.test(message);
+}
 
 /**
  * @param {any} deps { state, rpc, svc, t, fire, ensureSession }
@@ -35,6 +42,7 @@ function createRefreshController(deps) {
   var assetsRunning = false;
   var assetsQueued = false;
   var assetsRequested = 0;
+  var assetsProject = "";
   var assetsPromise = Promise.resolve();
   var disposed = false;
   var generation = 0;
@@ -165,6 +173,41 @@ function createRefreshController(deps) {
   }
 
   /**
+   * Call listAssets with optional project; older servers rejecting the
+   * additive `project` field fall back to one un-scoped retry.
+   * @param {any} input
+   * @param {string} project
+   * @returns {Promise<{ data: any; fallback: boolean }>}
+   */
+  async function listAssetsScoped(input, project) {
+    try {
+      return { data: await rpc.listAssets(input), fallback: false };
+    } catch (err) {
+      if (!project || !projectOptionRejected(err)) throw err;
+      /** @type {any} */
+      var fallbackInput = {};
+      Object.keys(input || {}).forEach(function (/** @type {string} */ key) {
+        if (key !== "project") fallbackInput[key] = input[key];
+      });
+      return { data: await rpc.listAssets(fallbackInput), fallback: true };
+    }
+  }
+
+  /**
+   * @param {any[]} rows
+   * @param {string} project
+   * @param {any} roots
+   * @returns {any[]}
+   */
+  function filterAssetsByProject(rows, project, roots) {
+    if (!project || !Array.isArray(rows)) return rows || [];
+    return rows.filter(function (/** @type {any} */ asset) {
+      var path = helpers.relativizeWorkspacePath(helpers.assetPathOf(asset), roots);
+      return helpers.pathInProjectScope(project, path);
+    });
+  }
+
+  /**
    * One coalesced assets pass, guarded by session and request generation so
    * an older response never overwrites a newer session or filter result.
    * @returns {Promise<void>}
@@ -175,33 +218,50 @@ function createRefreshController(deps) {
         assetsQueued = false;
         var sid = state.sessionId;
         var seq = assetsRequested;
+        var project = assetsProject;
         state.assetsLoading = true;
         fire();
         try {
           /** @type {any[]} */
           var responses = [];
+          var usedFallback = false;
           if (state.assetKind === "other") {
             // The server filters by one kind only; "other" means web + document.
-            responses = await Promise.all(OTHER_ASSET_KINDS.map(function (/** @type {string} */ kind) {
-              return rpc.listAssets({ sessionID: sid, kind: kind, limit: 100 });
+            var fallbackResults = await Promise.all(OTHER_ASSET_KINDS.map(function (/** @type {string} */ kind) {
+              /** @type {any} */
+              var input = { sessionID: sid, kind: kind, limit: 100 };
+              if (project) input.project = project;
+              return listAssetsScoped(input, project);
             }));
+            responses = fallbackResults.map(function (/** @type {any} */ entry) {
+              if (entry && entry.fallback) usedFallback = true;
+              return entry ? entry.data : null;
+            });
           } else {
             /** @type {any} */
             var input = { sessionID: sid, limit: 100 };
             if (SERVER_ASSET_KINDS[state.assetKind]) input.kind = state.assetKind;
-            responses = [await rpc.listAssets(input)];
+            if (project) input.project = project;
+            var result = await listAssetsScoped(input, project);
+            if (result.fallback) usedFallback = true;
+            responses = [result.data];
           }
           if (disposed || state.sessionId !== sid || seq !== assetsRequested) continue;
           var root = "";
+          responses.forEach(function (/** @type {any} */ data) {
+            if (data && typeof data === "object" && !root && data.workspaceRoot) root = String(data.workspaceRoot);
+          });
+          if (root) state.workspaceRoot = root;
+          var roots = [state.workspaceRoot, state.sessionDirectory];
           /** @type {any[]} */
           var merged = [];
           responses.forEach(function (/** @type {any} */ data) {
-            if (!data || typeof data !== "object") return;
-            if (!root && data.workspaceRoot) root = String(data.workspaceRoot);
-            if (Array.isArray(data.assets)) merged = merged.concat(data.assets);
+            if (!data || typeof data !== "object" || !Array.isArray(data.assets)) return;
+            var rows = data.assets;
+            if (usedFallback) rows = filterAssetsByProject(rows, project, roots);
+            merged = merged.concat(rows);
           });
-          if (root) state.workspaceRoot = root;
-          state.assets = stateHelpers.normalizeAssetRows(merged);
+          state.assets = stateHelpers.normalizeAssetRows(merged, roots);
         } catch (err) {
           if (!disposed && !signalAborted() && state.sessionId === sid && seq === assetsRequested) {
             state.error = errorText(err, t);
@@ -220,12 +280,22 @@ function createRefreshController(deps) {
 
   /**
    * @param {string} sessionId
+   * @param {{ project?: string }} [options]
    * @returns {Promise<void>}
    */
-  function refreshAssets(sessionId) {
+  function refreshAssets(sessionId, options) {
     if (disposed || signalAborted()) return Promise.resolve();
     ensureSession(sessionId);
     if (!state.sessionId) return Promise.resolve();
+    var project = "";
+    if (options && typeof options === "object" && Object.prototype.hasOwnProperty.call(options, "project")) {
+      project = options.project === undefined || options.project === null ? "" : String(options.project).trim();
+      if (project === "all") project = "";
+    } else {
+      var active = state.activeProject ? String(state.activeProject).trim() : "all";
+      project = active && active !== "all" ? active : "";
+    }
+    assetsProject = project;
     assetsQueued = true;
     assetsRequested += 1;
     if (!assetsRunning) {

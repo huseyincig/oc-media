@@ -2,6 +2,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { loadConfig } from "./config.js";
+import { registerInitClientCommand } from "./client-workspace.js";
+import type { InitClientCommandContextLike } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
 import { loadRolePrompts, registerRoles } from "./roles.js";
 import type { AgentEditorLike } from "./roles.js";
@@ -39,6 +41,22 @@ export {
   isEffortTier,
   loadConfig,
 } from "./config.js";
+export {
+  OC_INIT_CLIENT_COMMAND_DESCRIPTION,
+  OC_INIT_CLIENT_COMMAND_NAME,
+  buildInitClientCommandText,
+  initClientWorkspace,
+  listWorkspaceProjects,
+  registerInitClientCommand,
+  resolveSharedLibraryDir,
+} from "./client-workspace.js";
+export type {
+  InitClientCommandContextLike,
+  InitClientWorkspaceOptions,
+  InitClientWorkspaceResult,
+  RegisterInitClientCommandOptions,
+  WorkspaceProjectSummary,
+} from "./client-workspace.js";
 export type {
   EffortMode,
   EffortTier,
@@ -378,6 +396,10 @@ export default Plugin.define({
             workspaceDir,
             packageRoot,
             deps: { listModels: listDoctorModels },
+          });
+          registerInitClientCommand(editor, {
+            ctx: ctx as unknown as InitClientCommandContextLike,
+            workspaceDir,
           });
         }),
       );

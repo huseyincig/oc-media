@@ -3,6 +3,7 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../media-cache.js");
+var projectScope = require("../shell/project-scope.js");
 var MIN_PANE_SIZE = 140, MIN_RATIO = 0.15, MAX_RATIO = 0.85;
 
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -30,12 +31,12 @@ function companionPath(value) {
 }
 /** @param {any} state @param {string} path @returns {any} */
 function findAsset(state, path) {
-  var target = String(path || "");
+  var target = projectScope.relativizePath(state, path);
   if (!target || !state || !Array.isArray(state.assets)) return null;
   for (var i = 0; i < state.assets.length; i += 1) {
     var asset = state.assets[i];
-    if (typeof asset === "string") { if (asset === target) return { path: asset }; continue; }
-    if (asset && typeof asset === "object" && String(asset.path || asset.file || asset.relativePath || "") === target) return asset;
+    if (typeof asset === "string") { if (projectScope.relativizePath(state, asset) === target) return { path: target }; continue; }
+    if (asset && typeof asset === "object" && projectScope.relativizePath(state, String(asset.path || asset.file || asset.relativePath || "")) === target) return asset;
   }
   return null;
 }
@@ -48,12 +49,15 @@ function formatSize(bytes) {
 }
 /** @param {any} state @param {string} path @param {any} asset @returns {string} */
 function companionFor(state, path, asset) {
+  var target = projectScope.relativizePath(state, path);
   var candidate = companionPath(asset && asset.companionPreview);
+  if (candidate) candidate = projectScope.relativizePath(state, candidate);
   if (!candidate && state && Array.isArray(state.assets)) for (var i = 0; i < state.assets.length; i += 1) {
     var other = state.assets[i];
-    if (other && typeof other === "object" && String(other.path || "") !== path && companionPath(other.companionPreview) === path) { candidate = String(other.path || ""); break; }
+    var otherPath = other && typeof other === "object" ? projectScope.relativizePath(state, String(other.path || "")) : "";
+    if (otherPath && otherPath !== target && projectScope.relativizePath(state, companionPath(other.companionPreview)) === target) { candidate = otherPath; break; }
   }
-  return candidate && candidate !== path && !helpers.isMasterFile(candidate) ? candidate : "";
+  return candidate && candidate !== target && !helpers.isMasterFile(candidate) ? candidate : "";
 }
 /** @param {any} host @param {string} path @returns {any} */
 function resolveImageHandle(host, path) {
@@ -110,6 +114,7 @@ function metadataStrip(host, state, slot, path) {
   if (!asset) return null;
   var kind = String(asset.kind || pathKind(host, path) || ""), sizeText = formatSize(asset.sizeBytes);
   var companion = companionPath(asset.companionPreview);
+  if (companion) companion = projectScope.relativizePath(state, companion);
   /** @type {any[]} */
   var badges = [];
   if (kind) badges.push(ui.badge({ key: "compare-meta-kind-" + slot, text: kind, variant: "subtle" }));
@@ -124,8 +129,10 @@ function metadataStrip(host, state, slot, path) {
     key: "compare-meta-companion-" + slot, size: 11, mono: true, selectable: true, truncate: true }));
   return rows.length ? ui.col({ key: "compare-meta-" + slot, gap: 4 }, rows) : null;
 }
-/** @param {any} host @param {string} slot @param {string} path @returns {any} */
-function pane(host, slot, path) {
+/** @param {any} host @param {string} slot @param {string} rawPath @returns {any} */
+function pane(host, slot, rawPath) {
+  var state = host.state || {};
+  var path = rawPath ? projectScope.relativizePath(state, rawPath) : "";
   var titleKey = slot === "A" ? "compare.a" : "compare.b";
   /** @type {any[]} */
   var children = [
@@ -135,7 +142,7 @@ function pane(host, slot, path) {
     ])
   ];
   if (path) children.push(ui.text(path, { key: "compare-path-" + slot, size: 12, mono: true, selectable: true, truncate: true }));
-  var meta = path ? metadataStrip(host, host.state || {}, slot, path) : null;
+  var meta = path ? metadataStrip(host, state, slot, path) : null;
   if (meta) children.push(meta);
   children.push(paneMedia(host, slot, path));
   return ui.col({ key: "compare-pane-" + slot, gap: 8, pad: 8, grow: 1 }, children);
@@ -152,11 +159,15 @@ function findQuickPairs(state) {
   var pairs = [];
   /** @type {Record<string, number>} */
   var seen = {};
+  var activeProject = projectScope.normalizeScope(state && state.activeProject);
   /** @param {string} first @param {string} second */
   function addPair(first, second) {
     if (pairs.length >= 3) return;
     var a = String(first || ""), b = String(second || "");
     if (!a || !b || a === b) return;
+    if (activeProject !== "all") {
+      if (!projectScope.pathInScope(state, a) || !projectScope.pathInScope(state, b)) return;
+    }
     var dedupe = [a, b].slice().sort().join("|");
     if (seen[dedupe]) return;
     seen[dedupe] = 1;
@@ -165,11 +176,17 @@ function findQuickPairs(state) {
   /** @type {Record<string, { raw?: string, clean?: string, versions: { version: number, path: string }[] }>} */
   var groups = {};
   var assets = state && Array.isArray(state.assets) ? state.assets : [];
-  assets.forEach(function (/** @type {any} */ entry) {
-    var path = typeof entry === "string" ? entry : String(entry && (entry.path || entry.file) || "");
+  var scopedAssets = activeProject === "all" ? assets : assets.filter(function (/** @type {any} */ entry) {
+    if (entry && typeof entry === "object") return projectScope.assetInScope(state, entry);
+    return projectScope.pathInScope(state, String(entry || ""));
+  });
+  scopedAssets.forEach(function (/** @type {any} */ entry) {
+    var rawPath = typeof entry === "string" ? entry : String(entry && (entry.path || entry.file) || "");
+    var path = projectScope.relativizePath(state, rawPath);
     if (!path) return;
     var asset = entry && typeof entry === "object" ? entry : { path: path };
     var companion = companionPath(asset.companionPreview);
+    if (companion) companion = projectScope.relativizePath(state, companion);
     if (companion) {
       if (asset.assetRole === "export") addPair(companion, path);
       else if (asset.assetRole === "master" || !asset.assetRole) addPair(path, companion);
@@ -252,7 +269,8 @@ function renderCompare(view, host, sessionId, layout) {
     }
     var result = await host.requestOpen({ sessionId: sessionId, path: text, mode: "compare" });
     if (result && result.ok) {
-      state.compareA = ""; state.compareB = String(result.normalizedPath || "");
+      var normalizedB = projectScope.relativizePath(state, String(result.normalizedPath || ""));
+      state.compareA = ""; state.compareB = normalizedB;
       if (host.editors && host.editors.compareA) host.editors.compareA.SetText("");
       if (host.editors && host.editors.compareB) host.editors.compareB.SetText(state.compareB);
       if (typeof host.fire === "function") host.fire();
@@ -261,7 +279,10 @@ function renderCompare(view, host, sessionId, layout) {
   var editorA = host.editors && host.editors.compareA, editorB = host.editors && host.editors.compareB;
   var compareA = Boolean(state.compareA), compareB = Boolean(state.compareB);
   var children = [
-    ui.text(safeT(host, "compare.title"), { key: "compare-heading", size: 15, weight: "semibold" }),
+    ui.row({ key: "compare-header", gap: 6, align: "center", wrap: true }, [
+      ui.text(safeT(host, "compare.title"), { key: "compare-heading", size: 15, weight: "semibold" }),
+      projectScope.scopeBadge(host, state, "compare-project-badge")
+    ]),
     ui.row({ key: "compare-editors", gap: 6, wrap: true }, [
       ui.field({ key: "compare-field-a", editor: editorA, grow: 1, placeholder: safeT(host, "compare.a") + " — " + safeT(host, "compare.pathPlaceholder"),
         clearable: Boolean(editorA && editorA.Text()),

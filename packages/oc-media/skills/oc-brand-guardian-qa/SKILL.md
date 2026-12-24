@@ -12,11 +12,18 @@ objective failures and brand drift while keeping feedback specific enough to act
 
 Before inspecting individual assets, collect the standards to judge against:
 
-- The approved brief: objective, audience, message hierarchy, offer, and call to action.
-- Brand identity rules: palette, typography, logo usage, imagery treatment, and voice.
+- The campaign brief at `projects/YYYY-MM-DD-slug/brief.md` (or a top-level `brief.md` in
+  legacy/simple workspaces): objective, audience, message hierarchy, offer, and call to action.
+- Approved permanent brand memory: `brand/profile.md` (company/channel profile, audience),
+  `brand/brand-kit.json` (palette, typography, logo rules, visual constraints), and
+  `brand/brand-voice.md` (tone, register, do/don't copy rules). Do not write campaign-specific
+  findings or decisions back into `brand/`.
 - Technical targets: platform aspect ratios (9:16, 4:5, 1:1, 16:9), dimensions, duration, and
   mandatory disclosures.
-- Any approved reference or earlier version being revised.
+- Any approved reference or earlier version being revised, and the exact candidate files under
+  `projects/YYYY-MM-DD-slug/deliverables/` or `exports/` (legacy top-level `exports/` and
+  `deliverables/` remain accepted). Campaign folders are created incrementally — only the folders
+  the job needs, with no empty folder bloat.
 
 Without a baseline, a review becomes a matter of taste.
 
@@ -35,9 +42,12 @@ with the brief or reference when possible. Check in this order:
    clear of platform UI bands and crop boundaries.
 6. **Technical polish:** no clipped elements, compression artifacts, unintended blanks, or truncated
    motion endings.
-7. **Cutout alpha and edges:** for prepared product or photo cutouts from `assets/clean/` (see
-   `oc-local-image-prep`), verify a real alpha channel, no white or dark halo, and clean edges over
-   both light and dark backgrounds.
+7. **Cutout alpha and asset provenance:** for prepared cutouts from `assets/clean/` inside the active
+   campaign project (see `oc-local-image-prep`), verify a real alpha channel, no white or dark halo,
+   and clean edges over both light and dark backgrounds. For any asset copied from a
+   user-configured shared media library (`sharedLibraryDir`) or exported from `oc-pixabay`, confirm
+   it is a local copy inside the project's `assets/` with attribution preserved (never an external
+   link or hotlink).
 8. **Short-form hook separation:** for Reels/Shorts, confirm the 0-3 s spoken hook and the <= 6 word
    on-screen hook are distinct (never duplicated verbatim) and that value beats reset visually every
    2-4 s.
@@ -97,7 +107,8 @@ approved, approved with notes, or blocked pending specific corrections.
 
 ## Quality checklist
 
-- Baseline brief and brand references gathered before review.
+- Baseline `projects/YYYY-MM-DD-slug/brief.md` and `brand/{profile.md,brand-kit.json,brand-voice.md}`
+  gathered before review, with campaign findings kept out of `brand/`.
 - All check areas covered for every deliverable, including cutout alpha, hook separation, natural
   DE/TR/EN copy, and Desktop Browser live viewport previews.
 - Video `ffprobe` metadata and extracted frames checked when a clip is delivered.

@@ -160,6 +160,9 @@ function createHost(ctx) {
     state.workerDetails = [];
     state.activity = [];
     state.brandSummary = null;
+    state.projects = [];
+    state.activeProject = "all";
+    state.sharedLibraryDir = "";
     state.toolHealth = [];
     state.recentPreviews = [];
     state.assets = [];
@@ -264,6 +267,66 @@ function createHost(ctx) {
   });
   var refresh = refresher.refresh;
   var refreshAssets = refresher.refreshAssets;
+
+  /** @param {string} path @returns {any} */
+  function stateAssetFor(path) {
+    var roots = [state.workspaceRoot, state.sessionDirectory];
+    var target = helpers.relativizeWorkspacePath(path, roots);
+    if (!target || !Array.isArray(state.assets)) return null;
+    for (var i = 0; i < state.assets.length; i += 1) {
+      var asset = state.assets[i];
+      if (helpers.relativizeWorkspacePath(helpers.assetPathOf(asset), roots) === target) return asset;
+    }
+    return null;
+  }
+  /** @param {string} path @returns {string} */
+  function relativeStatePath(path) {
+    return helpers.relativizeWorkspacePath(path, [state.workspaceRoot, state.sessionDirectory]);
+  }
+
+  /**
+   * Switch the active project scope for Studio surfaces, drop out-of-scope
+   * Preview/Compare selections and reload assets filtered to that scope.
+   * @param {string} projectId "all", "__brand__" or a discovered project id
+   * @param {string} [sessionId]
+   * @param {string} [directory]
+   * @returns {Promise<void>}
+   */
+  function setActiveProject(projectId, sessionId, directory) {
+    var next = String(projectId || "all").trim() || "all";
+    if (sessionId) ensureSession(sessionId, directory);
+    state.activeProject = next;
+    if (next !== "all") {
+      ["compareA", "compareB"].forEach(function (/** @type {string} */ slot) {
+        var path = state[slot] ? String(state[slot]) : "";
+        if (!path || helpers.pathInProjectScope(next, relativeStatePath(path))) return;
+        state[slot] = "";
+        var editor = /** @type {any} */ (editors)[slot];
+        if (editor && typeof editor.SetText === "function") {
+          try { editor.SetText(""); } catch (ignored) { /* editor gone */ }
+        }
+      });
+      var previewPath = state.previewPath ? String(state.previewPath) : "";
+      if (previewPath && !helpers.pathInProjectScope(next, relativeStatePath(previewPath))) {
+        setPreviewPath("");
+        if (editors.path && typeof editors.path.SetText === "function") {
+          try { editors.path.SetText(""); } catch (ignored) { /* editor gone */ }
+        }
+      }
+      var selected = state.selectedAssetPath ? String(state.selectedAssetPath) : "";
+      if (selected && !helpers.pathInProjectScope(next, relativeStatePath(selected))) {
+        state.selectedAssetPath = "";
+      }
+    }
+    var sid = String(sessionId || state.sessionId || "");
+    fire();
+    var options = { project: next === "all" ? undefined : next };
+    try {
+      return Promise.resolve(refreshAssets(sid, options)).then(function () { /* refreshed */ }, function () { /* best effort */ });
+    } catch (ignored) {
+      return Promise.resolve();
+    }
+  }
 
   /**
    * @param {string} sessionId
@@ -372,6 +435,7 @@ function createHost(ctx) {
     clearSession: clearSession,
     ensureVideo: ensureVideo,
     setPreviewPath: setPreviewPath,
+    setActiveProject: setActiveProject,
     refresh: refresh,
     refreshAssets: refreshAssets,
     setEffortMode: setEffortMode,

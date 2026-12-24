@@ -50,6 +50,8 @@ export interface GlobalConfig {
   defaultEffort: EffortMode;
   directorId: string;
   assetDirs: string[];
+  /** Optional shared brand library directory; resolved with `~` expansion on read. */
+  sharedLibraryDir?: string;
 }
 
 /** The full layered `oc-media.json` configuration shape. */
@@ -93,6 +95,7 @@ export const DEFAULT_ASSET_DIRS: readonly string[] = [
   "exports",
   "deliverables",
   "brand",
+  "projects",
 ];
 
 const EFFORT_TIERS: readonly string[] = ["low", "balanced", "deep"];
@@ -198,7 +201,7 @@ export function createDefaultConfig(): OcMediaConfig {
   };
 }
 
-/** Built-in defaults, for convenient read-only access. Use {@link createDefaultConfig} to mutate. */
+/** Built-in defaults; use {@link createDefaultConfig} to mutate. */
 export const DEFAULT_CONFIG: OcMediaConfig = createDefaultConfig();
 
 /**
@@ -352,9 +355,7 @@ function sanitizeRole(
     }
   }
   if (Array.isArray(raw.defaultSkills)) {
-    next.defaultSkills = raw.defaultSkills.filter(
-      (skill): skill is string => typeof skill === "string" && skill.trim().length > 0,
-    );
+    next.defaultSkills = raw.defaultSkills.filter((skill): skill is string => typeof skill === "string" && skill.trim().length > 0);
   }
   if (typeof raw.disabled === "boolean") next.disabled = raw.disabled;
   if (typeof raw.instructions === "string") next.instructions = raw.instructions;
@@ -385,9 +386,13 @@ function applyLayer(
     const directorId = nonEmptyString(globalRaw.directorId);
     if (directorId !== undefined) config.global.directorId = directorId;
     if (Array.isArray(globalRaw.assetDirs)) {
-      config.global.assetDirs = globalRaw.assetDirs.filter(
-        (dir): dir is string => typeof dir === "string" && dir.trim().length > 0,
-      );
+      config.global.assetDirs = globalRaw.assetDirs.filter((dir): dir is string => typeof dir === "string" && dir.trim().length > 0);
+    }
+    const sharedLibraryDir = nonEmptyString(globalRaw.sharedLibraryDir);
+    if (sharedLibraryDir !== undefined) {
+      config.global.sharedLibraryDir = sharedLibraryDir;
+    } else if (globalRaw.sharedLibraryDir !== undefined) {
+      warnings.push("Ignoring invalid sharedLibraryDir in global config.");
     }
   }
   if (isRecord(raw.roles)) {
@@ -459,11 +464,7 @@ export function loadConfig(options: LoadConfigOptions): LoadedConfig {
 
   const preferredProject = join(workspaceDir, ".opencode", "oc-media.json");
   const rootProject = join(workspaceDir, "oc-media.json");
-  const projectPath = existsSync(preferredProject)
-    ? preferredProject
-    : existsSync(rootProject)
-      ? rootProject
-      : undefined;
+  const projectPath = existsSync(preferredProject) ? preferredProject : existsSync(rootProject) ? rootProject : undefined;
   const packageRoot = options.packageRoot || workspaceDir;
   if (projectPath !== undefined) {
     const layer = readJsonLayer(projectPath, warnings);
@@ -480,9 +481,7 @@ export function loadConfig(options: LoadConfigOptions): LoadedConfig {
 
   const director = config.roles[config.global.directorId];
   if (director === undefined) {
-    warnings.push(
-      `Director role "${config.global.directorId}" is not defined; check directorId in oc-media.json.`,
-    );
+    warnings.push(`Director role "${config.global.directorId}" is not defined; check directorId in oc-media.json.`);
   } else if (director.disabled === true) {
     warnings.push(`Director role "${config.global.directorId}" is disabled.`);
   }

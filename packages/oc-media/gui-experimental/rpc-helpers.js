@@ -37,6 +37,7 @@ var RPC_RESULT_KEYS = {
   effortMode: 1, resolvedDirectorVariant: 1, directorId: 1, configPaths: 1, roles: 1,
   activeWorkers: 1, workerDetails: 1, activity: 1, brandSummary: 1, toolHealth: 1,
   recentPreviews: 1, appliedModel: 1, warning: 1, workspaceRoot: 1, assets: 1,
+  projects: 1, sharedLibraryDir: 1, activeProject: 1,
   ok: 1, normalizedPath: 1, compareWithPath: 1, error: 1
 };
 
@@ -153,6 +154,89 @@ function baseName(path) {
 }
 /** @param {string} path @returns {boolean} */
 function isUrlLike(path) { return /^https?:\/\//i.test(String(path || "")); }
+/** @param {string} [path] @returns {string} */
+function normalizedWorkspacePath(path) {
+  var value = String(path || "").trim().replace(/\\/g, "/");
+  while (value.indexOf("./") === 0) value = value.slice(2);
+  return value.replace(/\/+$/, "");
+}
+/** @param {any} roots @returns {any[]} */
+function rootListOf(roots) {
+  if (Array.isArray(roots)) return roots;
+  if (roots && typeof roots === "object") return [roots.workspaceRoot, roots.sessionDirectory];
+  return [roots];
+}
+/**
+ * Relativize a workspace path against workspaceRoot/sessionDirectory roots.
+ * Normalizes slashes and matches Windows drive/UNC prefixes case-insensitively.
+ * @param {string} path
+ * @param {any} roots workspace root string, state object, or array of roots
+ * @returns {string}
+ */
+function relativizeWorkspacePath(path, roots) {
+  var raw = String(path || "").trim();
+  if (!raw || isUrlLike(raw)) return raw;
+  var normalized = normalizedWorkspacePath(raw);
+  if (!normalized) return normalized;
+  var list = rootListOf(roots);
+  for (var index = 0; index < list.length; index += 1) {
+    var rootRaw = String(list[index] || "").trim();
+    if (!rootRaw || isUrlLike(rootRaw)) continue;
+    var root = normalizedWorkspacePath(rootRaw);
+    if (!root) {
+      if (normalized.charAt(0) === "/" && rootRaw.replace(/\\/g, "/").replace(/\/+$/, "") === "") {
+        return normalized.replace(/^\/+/, "");
+      }
+      continue;
+    }
+    var windows = /^[A-Za-z]:/.test(root) || /^[A-Za-z]:/.test(normalized) || root.indexOf("//") === 0 || normalized.indexOf("//") === 0;
+    var left = windows ? normalized.toLowerCase() : normalized;
+    var right = windows ? root.toLowerCase() : root;
+    if (left.length > right.length && left.indexOf(right) === 0 && left.charAt(right.length) === "/") {
+      return normalized.slice(root.length + 1);
+    }
+  }
+  return normalized;
+}
+/**
+ * Detect a workspace-relative top-level brand scope path (`brand/...` or `assets/...`).
+ * @param {string} normalized
+ * @returns {string}
+ */
+function topLevelProjectScope(normalized) {
+  var path = String(normalized || "");
+  return path.indexOf("brand/") === 0 || path.indexOf("assets/") === 0 ? "__brand__" : "";
+}
+/** Project slug encoded in a workspace-relative path (`projects/<id>/...`). @param {string} path @param {any} [roots] @returns {string} */
+function projectOfPath(path, roots) {
+  var target = roots !== undefined ? relativizeWorkspacePath(path, roots) : normalizedWorkspacePath(path);
+  var match = /^projects\/([^/]+)(?:\/|$)/.exec(target);
+  return match ? match[1] : "";
+}
+/** Project scope derived only from the workspace-relative path. @param {any} asset @param {any} [roots] @returns {string} */
+function assetProjectOf(asset, roots) {
+  var path = roots !== undefined ? relativizeWorkspacePath(assetPathOf(asset), roots) : normalizedWorkspacePath(assetPathOf(asset));
+  var derived = projectOfPath(path);
+  if (derived) return derived;
+  return topLevelProjectScope(path);
+}
+/**
+ * Whether a workspace-relative path belongs to a project scope. `"all"` matches
+ * everything; `"__brand__"` matches top-level `brand/` and `assets/` only;
+ * other scopes match `projects/<id>/...` paths. Callers relativize absolute
+ * paths against `state.workspaceRoot` / `state.sessionDirectory` first.
+ * @param {string} projectId
+ * @param {string} path
+ * @returns {boolean}
+ */
+function pathInProjectScope(projectId, path) {
+  var scope = String(projectId || "all").trim() || "all";
+  if (scope === "all") return true;
+  var normalized = normalizedWorkspacePath(path);
+  if (!normalized) return false;
+  if (scope === "__brand__") return Boolean(topLevelProjectScope(normalized));
+  return projectOfPath(normalized) === scope;
+}
 /** Path from a server asset row (string row or object row). @param {any} asset @returns {string} */
 function assetPathOf(asset) {
   if (typeof asset === "string") return asset;
@@ -256,6 +340,7 @@ function createInitialState() {
     sessionId: "", sessionDirectory: "", sessionServer: "", effortMode: "auto", appliedModel: "",
     directorId: "", resolvedDirectorVariant: "", configPaths: null, roles: [], customRoles: [],
     activeWorkers: [], workerDetails: [], activity: [], brandSummary: null, toolHealth: [],
+    projects: [], activeProject: "all", sharedLibraryDir: "",
     recentPreviews: [], assets: [], workspaceRoot: "", assetKind: "all", assetFolder: "all",
     tab: "preview", previewPath: "", selectedAssetPath: "", selectedWorkerId: "",
     compareA: "", compareB: "", compareSplit: 0, compareRatio: 0.5, textPreviews: {},
@@ -298,6 +383,8 @@ module.exports = {
   RPC_ID: RPC_ID, RPC_RESULT_KEYS: RPC_RESULT_KEYS, EFFORT_MODES: EFFORT_MODES, ROLE_I18N_KEYS: ROLE_I18N_KEYS,
   classifyPath: classifyPath, isMasterFile: isMasterFile, isUrlLike: isUrlLike, baseName: baseName,
   assetPathOf: assetPathOf, assetKindOf: assetKindOf, assetLabelOf: assetLabelOf,
+  normalizedWorkspacePath: normalizedWorkspacePath, relativizeWorkspacePath: relativizeWorkspacePath,
+  projectOfPath: projectOfPath, assetProjectOf: assetProjectOf, pathInProjectScope: pathInProjectScope,
   mentionsRpcUnavailable: mentionsRpcUnavailable, responseIsRpcUnavailable: responseIsRpcUnavailable,
   serverError: serverError, errorText: errorText, unwrapEnvelope: unwrapEnvelope,
   responseErrorText: responseErrorText, unwrapResponse: unwrapResponse, isRetryableError: isRetryableError,

@@ -1,6 +1,8 @@
 import { Plugin } from "@opencode/plugin";
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, } from "./config.js";
+export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
+export type { InitClientCommandContextLike, InitClientWorkspaceOptions, InitClientWorkspaceResult, RegisterInitClientCommandOptions, WorkspaceProjectSummary, } from "./client-workspace.js";
 export type { EffortMode, EffortTier, GlobalConfig, LoadedConfig, OcMediaConfig, RoleConfig, RolePermission, RolePermissions, VariantsByEffort, } from "./config.js";
 export { formatModelRef, getAvailableVariantIds, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
 export type { ModelInfoLike, ParsedModelRef } from "./variants.js";

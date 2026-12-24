@@ -8,6 +8,24 @@ description: Translate a creative concept into a cohesive visual territory, layo
 Use this method to define visual direction and produce designed assets that work together as a set.
 It is tool-independent: choose whatever design or image tooling is available in the session.
 
+## Workspace layout and assets
+
+Read approved permanent brand memory from `brand/profile.md`, `brand/brand-kit.json`, and
+`brand/brand-voice.md`; never write campaign-specific briefs, research, drafts, or one-off creative
+decisions into `brand/`. Keep campaign work inside `projects/YYYY-MM-DD-slug/` (date-prefixed
+ASCII-safe slug for chronological sorting and OS-safe names; UTF-8 content in DE/TR/EN), creating
+only the folders the job needs: `brief.md`, `research/`, `assets/` (campaign media, cutouts, copied
+shared/stock assets), `sources/` (editable masters: `.svg`, `.xcf`, `.kra`), `exports/` (drafts and
+alternatives), and `deliverables/` (approved finals). Legacy top-level `assets/`, `exports/`, and
+`deliverables/` remain accepted for simple workspaces.
+
+When a user-configured shared media library (`sharedLibraryDir`, for example
+`~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) supplies an asset,
+**copy it into** the active project's `assets/` with attribution preserved; never link or hotlink
+outside the workspace and do not create a duplicate stock archive — `oc-pixabay` already manages
+central deduplicated downloads in `~/.oc-pixabay/library/` and exports selected assets into the
+active project.
+
 ## 1. Establish the visual territory
 
 Before making individual assets, define a small visual system:
@@ -30,7 +48,7 @@ Study supplied references and brand assets for principles, not pixels:
 - Avoid reproducing proprietary artwork, distinctive lockups, or recognizable compositions from
   another brand.
 - For low-resolution client photos or product cutouts, follow `oc-local-image-prep` first:
-  upscale with `realesrgan-ncnn-vulkan`, then remove the background with `rembg` (`assets/raw/` ->
+  upscale with `realesrgan-ncnn-vulkan`, then remove the background with `rembg` inside the active project (`assets/raw/` ->
   `assets/clean/*.png`) so clean sRGB PNGs enter compositing without alpha halos.
 
 The test is whether the result could belong only to this client.
@@ -58,9 +76,11 @@ Campaign assets are judged together:
 
 ## 5. Prepare practical deliverables
 
-- Export at the requested aspect ratios and resolution, with clear file names that identify format
-  and variant.
-- Keep editable structure where possible so revisions are quick and consistent.
+- Export at the requested aspect ratios and resolution into `projects/YYYY-MM-DD-slug/exports/` for
+  drafts or `projects/YYYY-MM-DD-slug/deliverables/` for approved finals (legacy top-level paths
+  remain accepted), with clear file names that identify format and variant.
+- Keep editable structure where possible in `projects/YYYY-MM-DD-slug/sources/` (or top-level
+  `sources/`) so revisions are quick and consistent.
 - Verify exports after writing: dimensions, cropping, clipped text, color shifts, and readable type.
 - Show candidates for review in a preview that reflects the intended viewing size and ratio.
 

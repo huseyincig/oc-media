@@ -70,6 +70,33 @@ Its peer dependency is `@opencode/plugin >=2.6.0 <3`; the workspace lockfile res
 See `packages/oc-media/README.md` for the full role and command description, and
 `packages/oc-media/prompts/` for the authoritative prompt text.
 
+### 3-Layer agency workspace
+
+The role prompts and bundled skills organize multi-client work in three layers (top-level `assets/`,
+`exports/`, and `deliverables/` remain accepted for legacy/simple workspaces):
+
+| Layer | Path | Role |
+| --- | --- | --- |
+| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-media.json` key, e.g. `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
+| 2. Client / Personal Channel | `clients/<client>/` or `personal/<channel>/` | Permanent approved brand memory in `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, plus reusable client assets in `assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`); strict memory boundary keeps campaign briefs, competitor research, drafts, and one-off decisions out of `brand/` |
+| 3. Per-Campaign Project | `projects/YYYY-MM-DD-slug/` | Date-prefixed ASCII-safe slug (chronological, collision-free, OS-safe; UTF-8 DE/TR/EN content); subfolders created incrementally: `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, `deliverables/` |
+
+Initialize a client/channel with the registered `/oc-init-client` slash command (non-destructive
+starter scaffold for `brand/`, `assets/` subfolders, and `projects/` plus starter brand memory files;
+existing files are never overwritten) or simply describe the client/project in natural language and
+create the needed folders automatically.
+
+**OpenCode session workspace:** point the session at the **client/brand root containing `brand/` and
+`projects/`** (for example `clients/acme/`), **not** a campaign subfolder `projects/<id>/`. Opening a
+campaign subfolder hides `brand/` and removes Studio's project selector, which appears only when
+`projects/<id>/` folders are discovered at the workspace root. OC-Media Studio resolves the session's
+`location.directory` as the workspace root and discovers files under `global.assetDirs` (default
+`["assets", "outputs", "exports", "deliverables", "brand", "projects"]`), pairing masters in
+`projects/<id>/sources/` with exports in the same project. The `__brand__` brand & assets scope
+(labeled "Brand & Shared" in the Studio UI) filters **top-level `brand/` and `assets/` only**; `sharedLibraryDir` stays outside workspace scanning and is copy-in only. See
+[the plugin package guide](packages/oc-media/README.md) and
+[the Studio extension addendum](packages/oc-media/docs/studio-extension-contract.md) for details.
+
 ### Bundled methodology skills
 
 Ten role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
@@ -116,6 +143,15 @@ contract and Windows registration examples.
 - **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
   `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, -14 LUFS loudness,
   UTF-8 subtitle burn-in, and delivery verification). No FFmpeg MCP fork is required.
+
+### `/oc-init-client`
+
+`/oc-init-client` is an implemented, registered slash command for non-destructive client workspace
+setup in the active session workspace. It creates missing `brand/`, `assets/` (`logos/`, `products/`,
+`images/`, `videos/`, `templates/`), and `projects/` folders plus starter `brand/profile.md`,
+`brand/brand-kit.json`, and `brand/brand-voice.md` files, and reports existing entries as skipped
+without overwriting them. It is a convenience shortcut; clients and campaign projects can also be
+created naturally in conversation.
 
 ### `/oc-doctor`, `oc_doctor`, and `oc_doctor_apply`
 
@@ -210,21 +246,26 @@ artifacts are tracked in git so a fresh checkout can be loaded directly.
 4. Plugin options passed to the plugin.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
-`assetDirs`) and `roles`, an object keyed by role ID rather than an array. Each role entry accepts
+`assetDirs`, optional `sharedLibraryDir`) and `roles`, an object keyed by role ID rather than an
+array. `assetDirs` defaults to
+`["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `global.sharedLibraryDir`
+is optional (`~` expansion is resolved in `getState`); it is read-only Studio metadata and is never
+added to `assetDirs` or MCP write boundaries. Each role entry accepts
 `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`, `disabled`, and
 `permissions` (plus optional `name`, `description`, and `instructions`). Optional MCP modules are
 registered in `opencode.json` under `mcp`, not in `oc-media.json`.
 
-The snippet below is an abbreviated excerpt of
-[`packages/oc-media/examples/oc-media.example.json`](packages/oc-media/examples/oc-media.example.json),
-which contains the full six-role default configuration:
+The snippet below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
+The full six-role default configuration is in
+[`packages/oc-media/examples/oc-media.example.json`](packages/oc-media/examples/oc-media.example.json):
 
 ```json
 {
   "global": {
     "defaultEffort": "auto",
     "directorId": "creative-director",
-    "assetDirs": ["assets", "outputs", "exports", "deliverables", "."]
+    "assetDirs": ["assets", "outputs", "exports", "deliverables", "brand", "projects"],
+    "sharedLibraryDir": "~/OC-Media-Workspace/shared-assets"
   },
   "roles": {
     "creative-director": {

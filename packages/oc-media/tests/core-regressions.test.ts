@@ -307,7 +307,7 @@ describe("delegation authorization and worker tracking", () => {
 
 describe("workspace assets and preview validation", () => {
   it("excludes the workspace root from default asset directories", () => {
-    expect(DEFAULT_ASSET_DIRS).toEqual(["assets", "outputs", "exports", "deliverables", "brand"]);
+    expect(DEFAULT_ASSET_DIRS).toEqual(["assets", "outputs", "exports", "deliverables", "brand", "projects"]);
     expect(DEFAULT_ASSET_DIRS).not.toContain(".");
   });
 

@@ -10,6 +10,7 @@ var compareTab = require("../compare-tab.js");
 var assetsTab = require("../assets-tab.js");
 var teamTab = require("../team-tab.js");
 var tasks = require("./studio-task.js");
+var projectScope = require("./project-scope.js");
 
 /** @param {any} host @param {string} name @returns {any} */
 function serviceOf(host, name) {
@@ -326,8 +327,10 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     gap: layout.isCompact ? 8 : (layout.isWide ? 12 : 10),
     pad: pad
   });
+  var projectBar = projectScope.renderProjectBar(host, state, sessionId, directory, layout);
   return ui.col(rootProps, [
     header,
+    projectBar,
     statusNode,
     ui.tabs(tabsProps),
     ui.col({ key: "studio-body", gap: 0 }, body)
@@ -372,7 +375,9 @@ function renderStudioPanel(view, host, props, registry) {
       "|" + String(width) + "|" + String(height) + "|" + locale + "|" + String(dark) +
       "|" + String(pane || "") + "|" + String(editorVersion(host, "search")) +
       "|" + String(editorVersion(host, "path")) + "|" + String(editorVersion(host, "compareA")) +
-      "|" + String(editorVersion(host, "compareB"));
+      "|" + String(editorVersion(host, "compareB")) +
+      "|" + String(state.activeProject || "all") +
+      "|" + String(Array.isArray(state.projects) ? state.projects.length : 0);
     try {
       var memoized = view.Memo("studio-panel", version, build);
       if (memoized !== undefined) return memoized;

@@ -58,7 +58,7 @@ function stripAbsolutePaths(value, seen) {
 function redactSnapshot(state) {
   var out = clonePlain(state);
   if (!out || typeof out !== "object") return out;
-  delete out.textPreviews; delete out.configPaths; delete out.workspaceRoot; delete out.sessionDirectory;
+  delete out.textPreviews; delete out.configPaths; delete out.workspaceRoot; delete out.sessionDirectory; delete out.sharedLibraryDir;
   if (Array.isArray(out.workerDetails)) {
     out.workerDetails = out.workerDetails.map(function (/** @type {any} */ worker) {
       if (!worker || typeof worker !== "object") return worker;

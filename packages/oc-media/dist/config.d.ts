@@ -38,6 +38,8 @@ export interface GlobalConfig {
     defaultEffort: EffortMode;
     directorId: string;
     assetDirs: string[];
+    /** Optional shared brand library directory; resolved with `~` expansion on read. */
+    sharedLibraryDir?: string;
 }
 /** The full layered `oc-media.json` configuration shape. */
 export interface OcMediaConfig {
@@ -81,7 +83,7 @@ export declare const DEFAULT_ROLES: Record<string, RoleConfig>;
 export declare const BUILT_IN_ROLES: Record<string, RoleConfig>;
 /** Creates a fresh deep copy of the built-in default configuration. */
 export declare function createDefaultConfig(): OcMediaConfig;
-/** Built-in defaults, for convenient read-only access. Use {@link createDefaultConfig} to mutate. */
+/** Built-in defaults; use {@link createDefaultConfig} to mutate. */
 export declare const DEFAULT_CONFIG: OcMediaConfig;
 /**
  * Returns the expected OpenCode V2 global config path:

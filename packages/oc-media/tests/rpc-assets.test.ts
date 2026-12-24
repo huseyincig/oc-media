@@ -365,7 +365,7 @@ describe("state enrichment and worker activity", () => {
     const first = await handlers.getState({ sessionID: "s1" });
     const second = await handlers.getState({ sessionID: "s1" });
     expect(first.toolHealth).toMatchObject({
-      checkedAt: expect.any(String), configLoaded: 1, assetDirCount: 5,
+      checkedAt: expect.any(String), configLoaded: 1, assetDirCount: 6,
       mcpServers: [{ name: "oc-gimp", status: "connected" }],
     });
     expect(second.toolHealth).toEqual(first.toolHealth);
@@ -377,7 +377,7 @@ describe("state enrichment and worker activity", () => {
       ctx: { session: { get: async () => ({}) }, mcp: { list: async () => { throw new Error("mcp down"); } } },
     });
     const degraded = await failing.getState({ sessionID: "s1" });
-    expect(degraded.toolHealth).toMatchObject({ configLoaded: 1, assetDirCount: 5 });
+    expect(degraded.toolHealth).toMatchObject({ configLoaded: 1, assetDirCount: 6 });
     expect(degraded.toolHealth).not.toHaveProperty("mcpServers");
   });
 });

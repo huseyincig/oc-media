@@ -2,6 +2,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
 import { loadConfig } from "./config.js";
+import { registerInitClientCommand } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
 import { loadRolePrompts, registerRoles } from "./roles.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
@@ -16,6 +17,7 @@ import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, } from "./config.js";
+export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
 export { formatModelRef, getAvailableVariantIds, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
 export { EffortStateManager, createEffortState, effortStorageKey } from "./effort-state.js";
 export { loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
@@ -147,6 +149,10 @@ export default Plugin.define({
                     workspaceDir,
                     packageRoot,
                     deps: { listModels: listDoctorModels },
+                });
+                registerInitClientCommand(editor, {
+                    ctx: ctx,
+                    workspaceDir,
                 });
             }));
             const delegationOptions = { ctx, config, effortState, getModelCatalog };

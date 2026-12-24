@@ -9,6 +9,7 @@ import {
 import type { Plugin } from "@opencode/plugin";
 import { applyEffortMode } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
+import { listWorkspaceProjects, resolveSharedLibraryDir } from "./client-workspace.js";
 import { isEffortMode } from "./config.js";
 import type { LoadedConfig, OcMediaConfig } from "./config.js";
 import { normalizeMcpEntries } from "./doctor/doctor-probes-env.js";
@@ -55,6 +56,7 @@ function previewFileError(filePath: string): string | undefined {
 const MAX_BRAND_KIT_BYTES = 64 * 1024;
 const BRAND_KIT_PATH = "brand/brand-kit.json";
 const BRAND_VOICE_PATH = "brand/brand-voice.md";
+const BRAND_PROFILE_PATH = "brand/profile.md";
 const TOOL_HEALTH_TTL_MS = 300_000;
 const MCP_LIST_TIMEOUT_MS = 1_500;
 const BRAND_COLOR_PATTERN =
@@ -135,6 +137,10 @@ function collectBrandColors(
 
 function brandSummaryFor(workspaceDir: string): BrandSummary {
   const summary: BrandSummary = { hasKit: false, hasVoice: false };
+  if (workspaceFile(workspaceDir, BRAND_PROFILE_PATH)) {
+    summary.hasProfile = true;
+    summary.profilePath = BRAND_PROFILE_PATH;
+  }
   if (workspaceFile(workspaceDir, BRAND_VOICE_PATH)) {
     summary.hasVoice = true;
     summary.voicePath = BRAND_VOICE_PATH;
@@ -290,6 +296,8 @@ export function createServerHandlers(options: ServerHandlerOptions) {
     const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
     const brandSummary = brandSummaryFor(sessionWorkspace);
     const toolHealth = await toolHealthPromise;
+    const projects = listWorkspaceProjects(sessionWorkspace);
+    const sharedLibraryDir = resolveSharedLibraryDir(config.global.sharedLibraryDir);
     return {
       effortMode,
       ...(variant ? { resolvedDirectorVariant: variant } : {}),
@@ -311,6 +319,8 @@ export function createServerHandlers(options: ServerHandlerOptions) {
       activity,
       brandSummary,
       toolHealth,
+      projects,
+      ...(sharedLibraryDir !== undefined ? { sharedLibraryDir } : {}),
     };
   };
 
@@ -357,7 +367,14 @@ export function createServerHandlers(options: ServerHandlerOptions) {
       typeof rawLimit === "number" && Number.isFinite(rawLimit)
         ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
         : 100;
-    const assets = listWorkspaceAssets(sessionWorkspace, config.global.assetDirs, kind, limit);
+    const project = typeof record.project === "string" ? record.project : undefined;
+    const assets = listWorkspaceAssets(
+      sessionWorkspace,
+      config.global.assetDirs,
+      kind,
+      limit,
+      project,
+    );
     return {
       workspaceRoot: sessionWorkspace,
       assets: assets.map((asset) => ({
@@ -369,6 +386,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
         ...(asset.companionPreview ? { companionPreview: asset.companionPreview } : {}),
         ...(asset.assetRole ? { assetRole: asset.assetRole } : {}),
         ...(asset.directory ? { directory: asset.directory } : {}),
+        ...(asset.project ? { project: asset.project } : {}),
       })),
     };
   };

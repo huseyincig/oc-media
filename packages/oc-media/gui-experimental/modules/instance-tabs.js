@@ -56,6 +56,10 @@ function openInspectInstance(host, target) {
   if (!host || !target) return ""; var state = host.state || (host.state = {});
   if (!state.inspectTabs || typeof state.inspectTabs !== "object") state.inspectTabs = {};
   var info = normalizeTarget(target); if (!info) return "";
+  if (info.kind === "asset" && info.path) {
+    info.path = helpers.relativizeWorkspacePath(info.path, [state.workspaceRoot, state.sessionDirectory]);
+    info.key = "asset:" + info.path;
+  }
   var entry = entryFor(info, typeof target === "object" ? target : {}, state); state.inspectTabs[info.key] = entry;
   try { var layout = layoutService(host); if (layout && typeof layout.OpenPanel === "function") layout.OpenPanel("inspect", { instance: info.key, sessionId: String(entry.sessionId || state.sessionId || "") }); } catch (ignored) { /* panel service unavailable */ }
   if (typeof host.fire === "function") { try { host.fire(); } catch (ignored) { /* disposed host */ } }
@@ -64,7 +68,12 @@ function openInspectInstance(host, target) {
 /** @param {any} state @param {string} path @returns {any} */
 function findAsset(state, path) {
   var assets = state && Array.isArray(state.assets) ? state.assets : [];
-  for (var i = 0; i < assets.length; i += 1) { var asset = assets[i]; if (asset && (typeof asset === "string" ? asset === path : String(asset.path || asset.file || "") === path)) return typeof asset === "string" ? { path: asset } : asset; }
+  var target = helpers.relativizeWorkspacePath(path, [state && state.workspaceRoot, state && state.sessionDirectory]);
+  for (var i = 0; i < assets.length; i += 1) {
+    var asset = assets[i];
+    var candidate = typeof asset === "string" ? asset : String((asset && (asset.path || asset.file)) || "");
+    if (helpers.relativizeWorkspacePath(candidate, [state && state.workspaceRoot, state && state.sessionDirectory]) === target) return typeof asset === "string" ? { path: target } : asset;
+  }
   return null;
 }
 /** @param {any} state @param {string} id @returns {any} */

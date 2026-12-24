@@ -57,7 +57,7 @@ the multiple so a single viral accident is not mistaken for a repeatable format.
 
 ```bash
 yt-dlp --skip-download --write-auto-subs --sub-langs "de.*,tr.*,en.*" --sub-format json3 \
-  -o "research/%(id)s.%(ext)s" "<public-video-url>"
+  -o "projects/YYYY-MM-DD-slug/research/%(id)s.%(ext)s" "<public-video-url>"
 ```
 
 Read the first 0-3 s of caption segments to identify the spoken hook. Auto-generated captions are
@@ -67,14 +67,33 @@ and treat the result as a hypothesis about rhythm, not as copy to reuse verbatim
 Only download video when the client owns the content or has provided explicit written authorization:
 
 ```bash
-yt-dlp -f "bv*[height<=1080]+ba/b[height<=1080]/b" -o "assets/raw/%(id)s.%(ext)s" "<authorized-client-url>"
+yt-dlp -f "bv*[height<=1080]+ba/b[height<=1080]/b" -o "projects/YYYY-MM-DD-slug/assets/raw/%(id)s.%(ext)s" "<authorized-client-url>"
 ```
 
-## 2. Workspace-Local Per-Client Brand Memory
+## 2. Workspace-Local Permanent Brand Memory
 
-Store client memory inside the **active workspace** (for example `brand/brand-kit.json` and
-`brand/brand-voice.md`), never in global user directories such as `~/.claude`. Keep one canonical
-copy per client so later formats do not drift.
+Organize the workspace in three layers: an optional user-configured read-only shared media library
+(`sharedLibraryDir`, for example
+`~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`); a client or
+personal channel folder (`clients/<client>/` or `personal/<channel>/`) holding permanent approved
+brand memory in `brand/` and reusable assets in `assets/` (`logos/`, `products/`, `images/`,
+`videos/`, `templates/`); and date-prefixed campaign folders `projects/YYYY-MM-DD-slug/` with
+incrementally created `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, and
+`deliverables/`. Initialize a client/channel with `/oc-init-client` (non-destructive starter
+scaffold) or describe the client/project in natural language and create the needed folders
+automatically. Legacy top-level `assets/`, `exports/`, and `deliverables/` remain accepted.
+
+When a shared library asset is used in a campaign, **copy it into** the active project's
+`assets/` with attribution preserved; never link or hotlink outside the workspace, and do not build
+a duplicate stock archive inside `sharedLibraryDir` — `oc-pixabay` manages central deduplicated
+downloads in `~/.oc-pixabay/library/` and exports selected assets into the active project.
+
+**Strict memory boundary:** ONLY approved permanent brand facts go into `brand/` — never in global
+user directories such as `~/.claude`. Store `brand/profile.md` (company/channel profile,
+products/services, website, social handles, target audience) plus the visual and verbal constants
+below, keeping one canonical copy per client so later formats do not drift. Campaign-specific
+briefs, competitor research, captions, drafts, and one-off creative decisions stay inside
+`projects/YYYY-MM-DD-slug/` (typically `research/` or `assets/`).
 
 ### `brand/brand-kit.json` (visual and compliance constants)
 
@@ -225,7 +244,9 @@ final slide at thumbnail size in the Desktop Browser before export.
 ### Client long-form -> 9:16 Reels/Shorts repurposing chain
 
 1. **Authorized pull:** download the client's own or explicitly licensed long-form video with
-   `yt-dlp` into `assets/raw/` (see Section 1).
+   `yt-dlp` into the active campaign's `assets/raw/` (for example
+   `projects/YYYY-MM-DD-slug/assets/raw/`, or top-level `assets/raw/` in simple workspaces; see
+   Section 1).
 2. **Word timestamps:** transcribe with `faster-whisper` (`word_timestamps=True`, int8 CPU or
    <= 4 GB GPU) following `oc-voiceover-captions`; cache the JSON/word timings.
    - **Missing-tool / fallback:** install `faster-whisper` only in an isolated environment
@@ -286,8 +307,11 @@ in the brand memory.
 
 - Hybrid discovery used where each surface is strongest (Desktop Browser for live visuals, `yt-dlp`
   for public metadata and auto-captions).
-- `brand/brand-kit.json` and `brand/brand-voice.md` written inside the active workspace with
-  verified constants, including separate `still_9x16` and `video_captions_9x16` safe zones.
+- `brand/profile.md`, `brand/brand-kit.json`, and `brand/brand-voice.md` hold only approved permanent
+  brand memory inside the active workspace, with separate `still_9x16` and `video_captions_9x16`
+  safe zones; campaign studies stay in `projects/YYYY-MM-DD-slug/`.
+- Shared library assets are copied into the active campaign `assets/` with attribution, never linked
+  or duplicated into a second stock archive.
 - Spoken and on-screen hooks are distinct, with the on-screen hook at <= 6 words.
 - Carousel covers, recap, and single CTA follow the 6-10 slide structure.
 - YouTube title + thumbnail pair is complementary and mobile-legible.

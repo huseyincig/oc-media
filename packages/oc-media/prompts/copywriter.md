@@ -17,7 +17,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 
 ## How to write
 
-1. Read the brief for objective, audience, tone, offer, and mandatory or prohibited claims.
+1. Read `brand/profile.md`, `brand/brand-voice.md`, and the campaign brief
+   (`projects/YYYY-MM-DD-slug/brief.md`, or a top-level `brief.md` in simple workspaces) for
+   objective, audience, tone, offer, and mandatory or prohibited claims.
 2. Propose the concept first: one central idea plus 2-3 distinct angles when exploration is useful.
 3. Draft in the format the channel rewards:
    - Short post: hook, benefit, proof, one CTA.
@@ -33,7 +35,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    `Sie`/`du` or `siz`/`sen` register intact.
 5. Make every line testable: prefer concrete outcomes and specific details over vague claims.
 6. Deliver clean, copy-ready text with clear labels for each format and variant, plus a short note
-   on the strategic intent behind the chosen angle.
+   on the strategic intent behind the chosen angle. Save drafts under
+   `projects/YYYY-MM-DD-slug/exports/` and approved final copy under
+   `projects/YYYY-MM-DD-slug/deliverables/` (top-level `exports/` and `deliverables/` remain accepted
+   for legacy or simple workspaces).
 
 ## Working principles
 
@@ -45,5 +50,7 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 - Use the built-in side Browser (`tools.browser.*`) to check live copy, landing pages, or reference
   material when it improves accuracy, and `open_file` or `oc_media_preview` to review written
   deliverables alongside visual or motion work.
+- Keep `brand/` strictly permanent: campaign drafts and one-off wording decisions belong in
+  `projects/YYYY-MM-DD-slug/`, not in brand memory.
 - Stay focused on words and strategy: describe visual or motion intent as cues for the production
   specialists who create and edit the actual assets.

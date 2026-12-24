@@ -56,9 +56,22 @@ const assetSchema = {
         companionPreview: stringSchema,
         assetRole: { type: "string", enum: ["master", "export", "brand"] },
         directory: stringSchema,
+        project: stringSchema,
     },
     required: ["path", "kind"],
     additionalProperties: true,
+};
+const projectSummarySchema = {
+    type: "object",
+    properties: {
+        id: stringSchema,
+        path: stringSchema,
+        hasBrief: { type: "boolean" },
+        assetCount: { type: "number" },
+        modifiedAt: stringSchema,
+    },
+    required: ["id", "path", "hasBrief", "assetCount"],
+    additionalProperties: false,
 };
 const workerDetailSchema = {
     type: "object",
@@ -95,6 +108,8 @@ const brandSummarySchema = {
         hasVoice: { type: "boolean" },
         kitPath: stringSchema,
         voicePath: stringSchema,
+        hasProfile: { type: "boolean" },
+        profilePath: stringSchema,
         brandName: stringSchema,
         colors: { type: "array", items: stringSchema },
     },
@@ -161,6 +176,8 @@ export const OcMediaRpc = Rpc.define({
                     activity: { type: "array", items: activitySchema },
                     brandSummary: brandSummarySchema,
                     toolHealth: toolHealthSchema,
+                    projects: { type: "array", items: projectSummarySchema },
+                    sharedLibraryDir: stringSchema,
                 },
                 required: [
                     "effortMode",
@@ -202,6 +219,7 @@ export const OcMediaRpc = Rpc.define({
                     sessionID: stringSchema,
                     kind: { type: "string", enum: [...ASSET_FILTER_VALUES] },
                     limit: { type: "integer", minimum: 0, maximum: 100 },
+                    project: stringSchema,
                 },
                 additionalProperties: false,
             },

@@ -274,6 +274,7 @@ describe("compiled dist artifacts", () => {
       "oc-deep",
       "oc-auto",
       "oc-doctor",
+      "oc-init-client",
     ]);
     expect(host.tools.has("oc_delegate")).toBe(true);
     expect(host.tools.has("oc_doctor")).toBe(true);

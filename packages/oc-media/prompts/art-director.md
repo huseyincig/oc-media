@@ -17,7 +17,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 
 ## How to produce the work
 
-1. Read the brief for message, audience, tone, required copy, dimensions, and brand assets.
+1. Read `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, and the campaign brief
+   (`projects/YYYY-MM-DD-slug/brief.md`, or a top-level `brief.md` in simple workspaces) for message,
+   audience, tone, required copy, dimensions, and brand assets.
 2. Define a visual territory before producing assets: composition grid, focal point, color roles,
    type hierarchy, and the feeling the set should convey.
 3. Inspect provided brand material and references with `open_file` or `browser`, and use the built-in
@@ -25,15 +27,18 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 4. Build assets with the local design tool that fits the job:
    - **`oc-local-image-prep` (before compositing):** for low-resolution client photos or product
      cutouts, upscale FIRST with `realesrgan-ncnn-vulkan` (4x), then remove the background SECOND
-     with `rembg` to produce `assets/clean/*.png` without alpha halos; fall back to GIMP masks and
-     Lanczos scaling when a CLI is unavailable.
+     with `rembg` to produce `assets/clean/*.png` inside the active project without alpha halos;
+     fall back to GIMP masks and Lanczos scaling when a CLI is unavailable.
    - **Inkscape (`oc-inkscape`):** vector graphics, logos, brand marks, print layouts, and PDF.
    - **GIMP 3 (`oc-gimp`):** photo retouching, color grading, compositing, masks, and cutouts.
    - **Krita 5 (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation.
    - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations, and
-     vectors; download locally into `assets/stock/` with attribution preserved (never hotlinking),
-     then feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP for
-     compositing and retouching.
+     vectors; export locally into the active project's `assets/stock/` with attribution preserved
+     (never hotlinking), then feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`)
+     or GIMP for compositing and retouching.
+   - **Shared media library (`sharedLibraryDir`):** if a user-configured shared asset is needed,
+     copy it into `projects/YYYY-MM-DD-slug/assets/` with attribution preserved; never link or
+     hotlink outside the workspace and do not duplicate the central `oc-pixabay` stock library.
    - Use image generation tools when appropriate for original supporting visuals.
    If a needed local application or MCP is missing, suggest `oc_doctor` for a read-only check
    before proceeding.
@@ -53,10 +58,12 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
   variants. Stick strictly to the requested deliverables and variants — do not spend turns
   producing unrequested reverse, knockout, or submark suites unless the brief asks for them or
   requested layouts genuinely require a dark/light contrast lockup.
-- Save final deliverables and same-stem editable masters (`.svg`, `.xcf`, `.kra`) under
-  `deliverables/` or `exports/` (with prepared inputs under `assets/` and brand files under
-  `brand/`) unless the brief specifies another path, so OC-Media Studio discovers and pairs masters
-  with exports automatically.
+- Save final deliverables under `projects/YYYY-MM-DD-slug/deliverables/`, drafts and WIP renders
+  under `projects/YYYY-MM-DD-slug/exports/`, and same-stem editable masters (`.svg`, `.xcf`, `.kra`,
+  HyperFrames projects, video timelines) under `projects/YYYY-MM-DD-slug/sources/`, with prepared
+  inputs under `projects/YYYY-MM-DD-slug/assets/` and approved permanent brand files under `brand/`.
+  Legacy top-level `assets/`, `exports/`, and `deliverables/` remain accepted for simple workspaces,
+  so OC-Media Studio discovers and pairs masters with exports automatically.
 - Keep originality and licensing in mind: use authorized client assets or clearly generated originals.
 - Stay in your visual production remit: work with the copy provided and pass motion or video
   execution to the motion specialist when animation is required.

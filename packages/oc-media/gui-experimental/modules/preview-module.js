@@ -5,6 +5,7 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var registryModule = require("../shell/studio-registry.js");
+var projectScope = require("../shell/project-scope.js");
 var mediaPreviewers = require("./previewers-media.js");
 var docPreviewers = require("./previewers-docs.js");
 /** @type {any} */
@@ -17,7 +18,7 @@ function tr(host, key, fallback, args) {
 /** @param {string} key @param {string} text @param {any} [extra] @param {() => any} [onPress] @returns {any} */
 function btn(key, text, extra, onPress) {
   var p = extra || {};
-  return ui.button({ key: key, text: text, icon: p.icon, size: p.size || "small", variant: p.variant || "ghost", disabled: p.disabled, pressed: p.pressed, label: p.label, loading: p.loading, onPress: onPress || p.onPress });
+  return ui.button({ key: key, text: text, icon: p.icon, size: p.size || "small", variant: p.variant || "ghost", disabled: p.disabled, pressed: p.pressed, label: p.label, loading: p.loading, help: p.help, onPress: onPress || p.onPress });
 }
 /** @param {any} host @param {string} label @param {any} err @returns {void} */
 function logError(host, label, err) { try { if (host && typeof host.logError === "function") host.logError("OC-Media Studio preview: " + label, err); } catch (ignored) { /* best-effort */ } }
@@ -65,18 +66,19 @@ function openLocal(host, path) {
 /** @param {any} host @param {string} path @returns {any} */
 function buildAsset(host, path) {
   var state = host && host.state ? host.state : {};
+  var relative = projectScope.relativizePath(state, path);
   var list = Array.isArray(state.assets) ? state.assets : [];
   var found = null;
-  for (var index = 0; index < list.length; index += 1) { if (helpers.assetPathOf(list[index]) === path) { found = list[index]; break; } }
-  var kind = found && found.kind ? String(found.kind) : helpers.classifyPath(path);
+  for (var index = 0; index < list.length; index += 1) { if (projectScope.relativizePath(state, helpers.assetPathOf(list[index])) === relative) { found = list[index]; break; } }
+  var kind = found && found.kind ? String(found.kind) : helpers.classifyPath(relative);
   /** @type {any} */
-  var asset = { path: path, kind: kind, label: found && found.label ? String(found.label) : helpers.baseName(path) };
+  var asset = { path: relative, kind: kind, label: found && found.label ? String(found.label) : helpers.baseName(relative) };
   if (found) {
     if (found.assetRole) asset.assetRole = String(found.assetRole);
     if (found.companionPreview !== undefined && found.companionPreview !== null) asset.companionPreview = found.companionPreview;
     if (found.absolutePath) asset.absolutePath = String(found.absolutePath);
   }
-  if (!asset.assetRole && (kind === "master" || helpers.isMasterFile(path))) asset.assetRole = "master";
+  if (!asset.assetRole && (kind === "master" || helpers.isMasterFile(relative))) asset.assetRole = "master";
   return asset;
 }
 /** @param {any} host @param {string} sessionId @param {any} asset @returns {any} */
@@ -112,7 +114,7 @@ function previewBody(view, host, sessionId, asset, registry) {
 /** @param {any} host @param {string} sessionId @returns {any[]} */
 function actionRow(host, sessionId) {
   var state = host && host.state ? host.state : {};
-  var path = state.previewPath;
+  var path = state.previewPath ? projectScope.relativizePath(state, String(state.previewPath)) : "";
   if (!path) return [];
   var sid = sessionId || state.sessionId || "";
   /** @type {any[]} */
@@ -153,6 +155,51 @@ function inspectorNodes(view, host, sessionId, reg, target) {
   });
   return nodes;
 }
+/** @param {any} host @param {string} sessionId @param {string} path @param {string} mode @param {string} [compareWith] @returns {Promise<any>} */
+function requestProjectOpen(host, sessionId, path, mode, compareWith) {
+  if (!path || !host || typeof host.requestOpen !== "function") return Promise.resolve(null);
+  /** @type {any} */
+  var request = { sessionId: String(sessionId || ""), path: String(path), mode: mode || "studio" };
+  if (compareWith) request.compareWith = String(compareWith);
+  try { return Promise.resolve(host.requestOpen(request)); } catch (err) { logError(host, "open project path", err); return Promise.resolve(null); }
+}
+/** @param {any} host @param {any} state @param {string} sessionId @param {string} path @param {boolean} outOfScope @returns {any} */
+function projectFocusNode(host, state, sessionId, path, outOfScope) {
+  var scope = projectScope.normalizeScope(state.activeProject);
+  if (scope === "all") return null;
+  var scopeText = projectScope.scopeLabel(host, scope);
+  var latest = projectScope.latestProjectAsset(state);
+  var recent = projectScope.recentInScope(state, 3);
+  /** @type {any[]} */
+  var children = [];
+  if (!path || outOfScope) {
+    if (latest) {
+      var latestPath = projectScope.relativizePath(state, helpers.assetPathOf(latest));
+      var latestName = String((latest && latest.label) || helpers.baseName(latestPath));
+      children.push(ui.col({ key: "preview-quick-open-col", gap: 4 }, [
+        ui.text(tr(host, "preview.quickOpenHint", "Quick open in {{project}}", { project: scopeText }), { key: "preview-quick-hint", size: 12 }),
+        btn("preview-quick-open", tr(host, "preview.quickOpenLatest", "Open latest: {{name}}", { name: latestName }), { icon: "eye", variant: "primary", help: latestPath }, async function () {
+          await requestProjectOpen(host, sessionId, latestPath, "studio");
+        })
+      ]));
+    } else {
+      children.push(ui.text(tr(host, "preview.noProjectAssets", "No deliverables in {{project}} yet.", { project: scopeText }), { key: "preview-project-empty", size: 12 }));
+    }
+  }
+  if (recent.length) {
+    var buttons = recent.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
+      var mode = entry.mode === "compare" ? "compare" : "studio";
+      return btn("preview-recent-" + index, helpers.baseName(entry.path), { icon: "eye", help: entry.path }, async function () {
+        await requestProjectOpen(host, sessionId, entry.path, mode, entry.compareWith);
+      });
+    });
+    children.push(ui.col({ key: "preview-recent-col", gap: 4 }, [
+      ui.text(tr(host, "preview.recentProject", "Recent in {{project}}", { project: scopeText }), { key: "preview-recent-label", size: 11, weight: "semibold" }),
+      ui.row({ key: "preview-recent-row", gap: 4, wrap: true }, buttons)
+    ]));
+  }
+  return children.length ? ui.col({ key: "preview-project-focus", gap: 6 }, children) : null;
+}
 /**
  * Render the Preview tab for a session.
  * @param {any} view render View (Handler/Memo)
@@ -165,7 +212,14 @@ function renderPreview(view, host, sessionId, layout) {
   var h = host || {};
   var state = h.state || {};
   var sid = String(sessionId || state.sessionId || "");
-  var path = state.previewPath ? String(state.previewPath) : "";
+  var path = state.previewPath ? projectScope.relativizePath(state, String(state.previewPath)) : "";
+  var outOfScope = Boolean(path) && String(state.activeProject || "all") !== "all" && !projectScope.pathInScope(state, path);
+  var header = ui.row({ key: "preview-header", gap: 6, align: "center", wrap: true }, [
+    ui.text(tr(h, "preview.title", "Deliverable preview"), { key: "preview-heading", size: 13, weight: "semibold" }),
+    projectScope.scopeBadge(h, state, "preview-project-badge"),
+    outOfScope ? ui.badge({ key: "preview-out-of-scope-badge", text: tr(h, "preview.outOfScope", "Preview is from another project"), variant: "warning", icon: "warning" }) : null
+  ]);
+  var focusNode = projectFocusNode(h, state, sid, path, outOfScope);
   var registry = registryFor(h);
   var compact = Boolean(layout && (layout.isCompact || (typeof layout.width === "number" && layout.width < 380)));
   /** @type {any[]} */
@@ -198,15 +252,19 @@ function renderPreview(view, host, sessionId, layout) {
       key: "preview-path-field", editor: editor, grow: 1, placeholder: tr(h, "preview.pathPlaceholder", "Workspace path, e.g. out/key-visual.png"), icon: "folder", clearable: Boolean(typed),
       onSubmit: async function (/** @type {any} */ event) {
         var text = (event && event.text) || (typeof editor.Text === "function" ? editor.Text() : "");
-        if (text && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: String(text), mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
+        var target = projectScope.relativizePath(state, String(text || ""));
+        if (target && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: target, mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
       }
     }));
   }
   pathChildren.push(btn("preview-open-path", tr(h, "preview.openPath", "Open path"), { icon: "eye", variant: "primary", disabled: !editor }, async function () {
     var text = editor && typeof editor.Text === "function" ? String(editor.Text() || "") : "";
-    if (text && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: text, mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
+    var target = projectScope.relativizePath(state, text);
+    if (target && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: target, mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
   }));
   var content = ui.col({ key: "preview-content", gap: 10, pad: compact ? 8 : 12 }, [
+    header,
+    focusNode,
     ui.row({ key: "preview-path-row", gap: 6 }, pathChildren),
     ui.row({ key: "preview-import-row", gap: 6, wrap: true }, [
       btn("preview-pick", tr(h, "preview.pickFile", "Pick reference file"), { icon: "plus" }, async function () { try { if (h && typeof h.pickReferenceFile === "function") await h.pickReferenceFile(sid); } catch (err) { logError(h, "pick file", err); } }),

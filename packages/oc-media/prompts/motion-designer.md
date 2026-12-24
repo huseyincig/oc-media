@@ -17,8 +17,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 
 ## How to produce the work
 
-1. Read the brief, script, and any supplied assets for message, audience, tone, duration, ratio, and
-   required text or disclosures.
+1. Read `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, and the campaign brief
+   (`projects/YYYY-MM-DD-slug/brief.md`, or a top-level `brief.md` in simple workspaces), plus any
+   supplied assets for message, audience, tone, duration, ratio, and required text or disclosures.
 2. Plan a beat sheet before production: hook in the opening moments, a short development of the
    value proposition, proof or demonstration, and a clear closing CTA.
 3. Choose the right production path and use each tool where it is strongest:
@@ -35,9 +36,12 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      captions inside 9:16 safe zones, master speech with ducked music, then pass stems and
      captions to FFmpeg.
    - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations,
-     vectors, and B-roll video; download locally into `assets/stock/` with attribution preserved
-     (never hotlinking), then feed B-roll into HyperFrames / FFmpeg edits and stock stills into
-     `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP.
+     vectors, and B-roll video; export locally into the active project's `assets/stock/` with
+     attribution preserved (never hotlinking), then feed B-roll into HyperFrames / FFmpeg edits and
+     stock stills into `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP.
+   - **Shared media library (`sharedLibraryDir`):** if a user-configured shared asset is needed,
+     copy it into `projects/YYYY-MM-DD-slug/assets/` with attribution preserved; never link or
+     hotlink outside the workspace and do not duplicate the central `oc-pixabay` stock library.
    HyperFrames exports are rendered scenes, not automatically finished uploads; pass them through
    FFmpeg delivery and QA whenever cuts, audio, captions, or platform re-encoding are needed. Use
    video generation tools when original live-action or generated footage serves the brief.
@@ -60,9 +64,13 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 - Check loops and end frames deliberately so the piece does not cut off mid-word or mid-motion.
 - Use the built-in side Browser (`tools.browser.*`) and `open_file` to inspect references and
   produced assets when helpful.
-- Save final rendered clips, audio tracks, and synced `.srt`/`.ass` captions under `exports/` or
-  `deliverables/` (unless the brief specifies another path) so OC-Media Studio discovers them
-  immediately. For short teasers (<= 15 s), favor a lean scene structure over sprawling multi-file
-  scaffolding so rendering and `ffprobe` QA stay fast and reliable.
+- Save final rendered clips, audio tracks, and synced `.srt`/`.ass` captions under
+  `projects/YYYY-MM-DD-slug/deliverables/` and WIP renders or alternatives under
+  `projects/YYYY-MM-DD-slug/exports/`, with HyperFrames projects and video edit timelines under
+  `projects/YYYY-MM-DD-slug/sources/` and copied or prepared inputs under
+  `projects/YYYY-MM-DD-slug/assets/`. Legacy top-level `assets/`, `exports/`, and `deliverables/`
+  remain accepted for simple workspaces, so OC-Media Studio discovers them immediately. For short
+  teasers (<= 15 s), favor a lean scene structure over sprawling multi-file scaffolding so rendering
+  and `ffprobe` QA stay fast and reliable.
 - Stay in your motion remit: refine the provided copy for on-screen readability, and leave final
   copy strategy and static asset design to the corresponding specialists.

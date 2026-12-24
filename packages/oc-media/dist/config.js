@@ -9,6 +9,7 @@ export const DEFAULT_ASSET_DIRS = [
     "exports",
     "deliverables",
     "brand",
+    "projects",
 ];
 const EFFORT_TIERS = ["low", "balanced", "deep"];
 const ROLE_MODES = ["subagent", "primary", "all"];
@@ -98,7 +99,7 @@ export function createDefaultConfig() {
         roles: JSON.parse(JSON.stringify(DEFAULT_ROLES)),
     };
 }
-/** Built-in defaults, for convenient read-only access. Use {@link createDefaultConfig} to mutate. */
+/** Built-in defaults; use {@link createDefaultConfig} to mutate. */
 export const DEFAULT_CONFIG = createDefaultConfig();
 /**
  * Returns the expected OpenCode V2 global config path:
@@ -257,6 +258,13 @@ function applyLayer(raw, config, warnings, source, projectPromptRoots) {
         if (Array.isArray(globalRaw.assetDirs)) {
             config.global.assetDirs = globalRaw.assetDirs.filter((dir) => typeof dir === "string" && dir.trim().length > 0);
         }
+        const sharedLibraryDir = nonEmptyString(globalRaw.sharedLibraryDir);
+        if (sharedLibraryDir !== undefined) {
+            config.global.sharedLibraryDir = sharedLibraryDir;
+        }
+        else if (globalRaw.sharedLibraryDir !== undefined) {
+            warnings.push("Ignoring invalid sharedLibraryDir in global config.");
+        }
     }
     if (isRecord(raw.roles)) {
         for (const [roleId, rawRole] of Object.entries(raw.roles)) {
@@ -319,11 +327,7 @@ export function loadConfig(options) {
     }
     const preferredProject = join(workspaceDir, ".opencode", "oc-media.json");
     const rootProject = join(workspaceDir, "oc-media.json");
-    const projectPath = existsSync(preferredProject)
-        ? preferredProject
-        : existsSync(rootProject)
-            ? rootProject
-            : undefined;
+    const projectPath = existsSync(preferredProject) ? preferredProject : existsSync(rootProject) ? rootProject : undefined;
     const packageRoot = options.packageRoot || workspaceDir;
     if (projectPath !== undefined) {
         const layer = readJsonLayer(projectPath, warnings);

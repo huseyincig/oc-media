@@ -1,3 +1,4 @@
+import type { WorkspaceProjectSummary } from "./client-workspace.js";
 import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
 /** Effort modes accepted over RPC. */
 export declare const EFFORT_MODE_VALUES: readonly ["auto", "low", "balanced", "deep"];
@@ -19,6 +20,8 @@ export interface BrandSummary {
     hasVoice: boolean;
     kitPath?: string;
     voicePath?: string;
+    hasProfile?: boolean;
+    profilePath?: string;
     brandName?: string;
     colors?: string[];
 }
@@ -50,6 +53,8 @@ export interface GetStateOutput {
     activity?: ActivityEntry[];
     brandSummary?: BrandSummary;
     toolHealth?: ToolHealthSummary;
+    projects?: WorkspaceProjectSummary[];
+    sharedLibraryDir?: string;
 }
 /** Input for the `setEffort` method. */
 export interface SetEffortInput {
@@ -68,6 +73,7 @@ export interface ListAssetsInput {
     sessionID?: string;
     kind?: string;
     limit?: number;
+    project?: string;
 }
 /** Output for the `listAssets` method. */
 export interface ListAssetsOutput {
@@ -307,6 +313,12 @@ export declare const OcMediaRpc: {
                             readonly voicePath: {
                                 readonly type: "string";
                             };
+                            readonly hasProfile: {
+                                readonly type: "boolean";
+                            };
+                            readonly profilePath: {
+                                readonly type: "string";
+                            };
                             readonly brandName: {
                                 readonly type: "string";
                             };
@@ -354,6 +366,34 @@ export declare const OcMediaRpc: {
                         };
                         readonly required: readonly ["checkedAt", "configLoaded", "assetDirCount"];
                         readonly additionalProperties: false;
+                    };
+                    readonly projects: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly id: {
+                                    readonly type: "string";
+                                };
+                                readonly path: {
+                                    readonly type: "string";
+                                };
+                                readonly hasBrief: {
+                                    readonly type: "boolean";
+                                };
+                                readonly assetCount: {
+                                    readonly type: "number";
+                                };
+                                readonly modifiedAt: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly required: readonly ["id", "path", "hasBrief", "assetCount"];
+                            readonly additionalProperties: false;
+                        };
+                    };
+                    readonly sharedLibraryDir: {
+                        readonly type: "string";
                     };
                 };
                 readonly required: readonly ["effortMode", "directorId", "configPaths", "roles", "activeWorkers", "recentPreviews"];
@@ -413,6 +453,9 @@ export declare const OcMediaRpc: {
                         readonly minimum: 0;
                         readonly maximum: 100;
                     };
+                    readonly project: {
+                        readonly type: "string";
+                    };
                 };
                 readonly additionalProperties: false;
             };
@@ -451,6 +494,9 @@ export declare const OcMediaRpc: {
                                     readonly enum: readonly ["master", "export", "brand"];
                                 };
                                 readonly directory: {
+                                    readonly type: "string";
+                                };
+                                readonly project: {
                                     readonly type: "string";
                                 };
                             };

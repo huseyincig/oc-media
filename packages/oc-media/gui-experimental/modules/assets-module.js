@@ -6,6 +6,7 @@
 
 var ui = require("@opencode/ui");
 var mediaCache = require("../media-cache.js");
+var projectScope = require("../shell/project-scope.js");
 var ASSET_GROUP = "oc-media-assets";
 var SIDEBAR_ID = "oc-media-assets";
 /** @type {Record<string, number>} */
@@ -18,6 +19,7 @@ var FOLDERS = [
   { id: "deliverables", key: "assets.folder.deliverables", fallback: "Deliverables", icon: "archive" },
   { id: "exports", key: "assets.folder.exports", fallback: "Exports", icon: "download" },
   { id: "assets", key: "assets.folder.assets", fallback: "Assets", icon: "photo" },
+  { id: "sources", key: "assets.folder.sources", fallback: "Sources", icon: "file-tree" },
   { id: "brand", key: "assets.folder.brand", fallback: "Brand", icon: "brain" },
   { id: "masters", key: "assets.folder.masters", fallback: "Masters", icon: "file-tree" }
 ];
@@ -91,6 +93,9 @@ function companionPathOf(asset) {
 function roleOf(asset) {
   var role = String((asset && asset.assetRole) || "").toLowerCase();
   if (role === "master" || role === "export" || role === "brand") return role;
+  var folder = relativeDir(asset);
+  if (folder === "exports" || folder.indexOf("exports/") === 0 || folder === "deliverables" || folder.indexOf("deliverables/") === 0 ||
+      folder === "outputs" || folder.indexOf("outputs/") === 0) return "";
   var ext = extensionOf(assetPath(asset));
   if (ext === "xcf" || ext === "kra" || ext === "svg") return "master";
   return assetPath(asset).replace(/\\/g, "/").toLowerCase().indexOf("brand/") === 0 ? "brand" : "";
@@ -131,14 +136,21 @@ function matchesKindFilter(kindFilter, kind) {
   var current = kind === "master" ? "image" : String(kind || "");
   return filter === "other" ? current !== "image" && current !== "video" && current !== "audio" : current === filter;
 }
+/** Directory relative to a project root when the asset lives under `projects/<id>/`. @param {any} asset @returns {string} */
+function relativeDir(asset) {
+  var dir = assetDir(asset);
+  var match = /^(?:.*\/)?projects\/[^/]+\/(.*)$/i.exec(dir);
+  return match ? match[1] : dir;
+}
 /** @param {any} asset @param {string} folder @returns {boolean} */
 function matchesFolder(asset, folder) {
   var id = String(folder || "all"); if (!id || id === "all") return true;
   if (id === "masters") return roleOf(asset) === "master";
-  var role = roleOf(asset); var dir = assetDir(asset);
+  var role = roleOf(asset); var dir = relativeDir(asset);
   if (id === "brand") return role === "brand" || dir === "brand" || dir.indexOf("brand/") === 0;
   if (id === "exports") return role === "export" || dir === "exports" || dir.indexOf("exports/") === 0;
   if (id === "deliverables") return dir === "deliverables" || dir.indexOf("deliverables/") === 0 || dir === "outputs" || dir.indexOf("outputs/") === 0;
+  if (id === "sources") return dir === "sources" || dir.indexOf("sources/") === 0;
   return id === "assets" ? dir === "assets" || dir.indexOf("assets/") === 0 : true;
 }
 /** @param {any[]} assets @param {any} state @param {string} query @returns {any[]} */
@@ -146,7 +158,7 @@ function filterAssets(assets, state, query) {
   var list = Array.isArray(assets) ? assets : [];
   var q = String(query || "").trim().toLowerCase(); var kind = String((state && state.assetKind) || "all"); var folder = String((state && state.assetFolder) || "all");
   return list.filter(function (/** @type {any} */ asset) {
-    return Boolean(asset && typeof asset === "object" && matchesKindFilter(kind, asset.kind) && matchesFolder(asset, folder) && (!q || (String(asset.label || "") + " " + assetPath(asset)).toLowerCase().indexOf(q) >= 0));
+    return Boolean(asset && typeof asset === "object" && projectScope.assetInScope(state || {}, asset) && matchesKindFilter(kind, asset.kind) && matchesFolder(asset, folder) && (!q || (String(asset.label || "") + " " + assetPath(asset)).toLowerCase().indexOf(q) >= 0));
   });
 }
 /** @param {any} host @param {string} sessionId @param {string} path @param {string} [mode] @returns {Promise<any>} */
@@ -192,7 +204,7 @@ async function runDefaultAction(host, id, asset, sessionId) {
 /** @param {any} host @param {string} sessionId @param {any} state @returns {any} */
 function brandCard(host, sessionId, state) {
   var summary = state && state.brandSummary;
-  if (!summary || typeof summary !== "object" || (!summary.hasKit && !summary.hasVoice)) return null;
+  if (!summary || typeof summary !== "object" || (!summary.hasKit && !summary.hasVoice && !summary.hasProfile)) return null;
   var head = [ui.icon("folder", { key: "brand-kit-icon", size: 16 }), ui.text(label(host, "assets.brandKit", "Brand Kit"), { key: "brand-kit-title", size: 13, weight: "semibold" })];
   if (summary.brandName) head.push(ui.text(String(summary.brandName), { key: "brand-name", size: 12, weight: "medium", truncate: true }));
   /** @type {any[]} */
@@ -203,6 +215,7 @@ function brandCard(host, sessionId, state) {
   var actions = [];
   if (summary.hasKit) { var kitPath = String(summary.kitPath || "brand/brand-kit.json"); actions.push(btn("brand-open-kit", label(host, "assets.openBrandKit", "Open brand kit"), "file-document", async function () { await requestOpen(host, sessionId, kitPath, "studio"); }, { help: kitPath })); }
   if (summary.hasVoice) { var voicePath = String(summary.voicePath || "brand/brand-voice.md"); actions.push(btn("brand-open-voice", label(host, "assets.openBrandVoice", "Open brand voice"), "speech-bubble", async function () { await requestOpen(host, sessionId, voicePath, "studio"); }, { help: voicePath })); }
+  if (summary.hasProfile) { var profilePath = String(summary.profilePath || "brand/profile.md"); actions.push(btn("brand-open-profile", label(host, "assets.openBrandProfile", "Open brand profile"), "file-document", async function () { await requestOpen(host, sessionId, profilePath, "studio"); }, { help: profilePath })); }
   if (actions.length) children.push(ui.row({ key: "brand-kit-actions", gap: 4, wrap: true }, actions));
   return ui.col({ key: "assets-brand-card", gap: 6, pad: 8 }, children);
 }
@@ -262,6 +275,15 @@ function assetRow(host, sessionId, asset) {
   /** @type {any[]} */
   var badges = [ui.badge({ key: "asset-kind-badge", text: String((asset && asset.kind) || "file"), variant: "subtle" })];
   if (role && ROLE_TEXT[role]) { var roleText = ROLE_TEXT[role]; badges.push(ui.badge({ key: "asset-role-badge", text: label(host, roleText[0], roleText[1]), variant: "subtle" })); }
+  if (String(state.activeProject || "all") === "all") {
+    var projectId = projectScope.assetProjectId(asset, state);
+    if (projectId) badges.push(ui.badge({
+      key: "asset-project-badge",
+      text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
+      variant: "subtle",
+      icon: projectId === "__brand__" ? "brain" : "workspace"
+    }));
+  }
   if (state.compareA === path) badges.push(ui.badge({ key: "asset-a-badge", text: "A", variant: "accent" }));
   if (state.compareB === path) badges.push(ui.badge({ key: "asset-b-badge", text: "B", variant: "accent" }));
   /** @type {any[]} */
@@ -302,6 +324,11 @@ function renderAssets(view, host, sessionId, layout) {
   var sid = String(sessionId || state.sessionId || ""); var pad = compact ? 8 : 12; var gap = compact ? 8 : 10;
   /** @type {any[]} */
   var rows = [ui.text(label(host, "assets.title", "Workspace assets"), { key: "assets-heading", size: 15, weight: "semibold" })];
+  rows.push(ui.row({ key: "assets-project-scope", gap: 6, align: "center", wrap: true }, [
+    ui.icon("workspace", { key: "assets-project-scope-icon", size: 14 }),
+    ui.text(label(host, "projects.scope", "Project scope"), { key: "assets-project-scope-label", size: 11, weight: "semibold" }),
+    projectScope.scopeBadge(host, state, "assets-project-scope-badge")
+  ]));
   if (state.workspaceRoot) rows.push(ui.text(label(host, "assets.workspaceRoot", "Workspace") + ": " + state.workspaceRoot, { key: "assets-root", size: 11, mono: true, truncate: true, selectable: true }));
   var brand = brandCard(host, sid, state); if (brand) rows.push(brand);
   /** @type {any[]} */
@@ -333,8 +360,8 @@ function renderAssets(view, host, sessionId, layout) {
   if (!visible.length) {
     rows.push(ui.text(label(host, "assets.empty", "No assets match this filter yet. Deliverables produced by the team appear here."), { key: "assets-empty", size: 13 }));
   } else if (typeof ui.virtualList === "function") {
-    var signature = visible.map(function (/** @type {any} */ asset) { return [assetPath(asset), asset.label || "", asset.kind || "", roleOf(asset), companionPathOf(asset)].join("~"); }).join("|");
-    var version = [changedVersion, searchVersion, query, state.assetKind || "", state.assetFolder || "", state.compareA || "", state.compareB || "", wide ? "w" : "n", compact ? "c" : "r", layout && layout.width ? String(layout.width) : "", sidebar.side, sidebar.opened ? "1" : "0", String(visible.length), signature].join("|");
+    var signature = visible.map(function (/** @type {any} */ asset) { return [assetPath(asset), asset.label || "", asset.kind || "", roleOf(asset), companionPathOf(asset), String(asset.project || "")].join("~"); }).join("|");
+    var version = [changedVersion, searchVersion, query, state.assetKind || "", state.assetFolder || "", state.activeProject || "all", state.compareA || "", state.compareB || "", wide ? "w" : "n", compact ? "c" : "r", layout && layout.width ? String(layout.width) : "", sidebar.side, sidebar.opened ? "1" : "0", String(visible.length), signature].join("|");
     rows.push(ui.virtualList({
       key: "assets-vlist", count: visible.length, estimatedRowHeight: 62, version: version, scrollY: false,
       rowKey: function (/** @type {number} */ index) { return assetPath(visible[index]) || "asset-row-" + index; },

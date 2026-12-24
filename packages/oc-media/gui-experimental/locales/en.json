@@ -175,5 +175,20 @@
   "inspect.openStudio": "Open in Main Studio",
   "inspect.empty": "Open an asset, worker or tab to inspect it.",
   "inspect.tabMissing": "This inspection tab is not available.",
-  "inspect.tabError": "This inspection tab failed to render."
+  "inspect.tabError": "This inspection tab failed to render.",
+  "projects.scope": "Project scope",
+  "projects.scopeAll": "All projects",
+  "projects.all": "All",
+  "projects.brandShared": "Brand & Shared",
+  "assets.folder.sources": "Sources",
+  "assets.openBrandProfile": "Open brand profile",
+  "preview.quickOpenHint": "Quick open in {{project}}",
+  "preview.quickOpenLatest": "Open latest: {{name}}",
+  "preview.noProjectAssets": "No deliverables in {{project}} yet.",
+  "preview.recentProject": "Recent in {{project}}",
+  "preview.outOfScope": "Preview is from another project",
+  "team.brandProfile": "Brand profile",
+  "team.brandProfileReady": "{{path}} ready",
+  "team.brandProfileMissing": "{{path}} not found",
+  "team.sharedLibraryDir": "Shared library"
 }

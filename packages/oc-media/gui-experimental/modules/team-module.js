@@ -2,6 +2,7 @@
 // Team module: roles, structured workers, production activity, tool health, effort and config.
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
+var projectScope = require("../shell/project-scope.js");
 /** @type {string[]} */
 var CANONICAL_ROLE_IDS = ["creative-director", "brand-strategist", "copywriter", "art-director", "motion-designer", "brand-guardian"];
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -105,7 +106,9 @@ function activityRow(host, sessionId, entry, index) {
   var item = entry && typeof entry === "object" ? entry : { text: String(entry || "") };
   var kind = String(item.kind || "info").toLowerCase();
   var text = String(item.label || item.text || item.message || item.summary || item.title || kind);
-  var path = String(item.path || item.assetPath || ""), timestamp = String(item.timestamp || item.time || item.at || item.createdAt || "");
+  var rawPath = String(item.path || item.assetPath || "");
+  var path = rawPath ? projectScope.relativizePath(host && host.state ? host.state : {}, rawPath) : "";
+  var timestamp = String(item.timestamp || item.time || item.at || item.createdAt || "");
   var icon = kind === "delegation" ? "brain" : kind === "export" ? "download" : kind === "effort" ? "sliders" : kind === "preview" ? "eye" : "clock";
   var body = path
     ? ui.button({ key: "activity-" + index, text: text, label: safeT(host, "team.openActivityPreview", undefined, "Open in Stage Preview") + ": " + path,
@@ -124,7 +127,14 @@ function activityRow(host, sessionId, entry, index) {
 }
 /** @param {any} host @param {string} sessionId @param {any} state @returns {any} */
 function activityFeed(host, sessionId, state) {
-  var activity = state && Array.isArray(state.activity) ? state.activity : [];
+  var rawActivity = state && Array.isArray(state.activity) ? state.activity : [];
+  var activeProject = projectScope.normalizeScope(state && state.activeProject);
+  var activity = activeProject === "all" ? rawActivity : rawActivity.filter(function (/** @type {any} */ entry) {
+    var item = entry && typeof entry === "object" ? entry : {};
+    var rawPath = String(item.path || item.assetPath || "");
+    if (!rawPath) return true;
+    return projectScope.pathInScope(state, rawPath);
+  });
   /** @type {any[]} */
   var children = [ui.row({ key: "team-activity-head", gap: 8, align: "center" }, [
     ui.text(safeT(host, "team.activity", undefined, "Production activity"), { key: "team-activity-label", size: 13, weight: "semibold" }),
@@ -197,6 +207,34 @@ function toolHealthStrip(host, state) {
     ui.row({ key: "team-tool-health-strip", gap: 4, wrap: true, align: "center" }, badges)
   ]);
 }
+/** @param {any} host @param {any} state @returns {any} */
+function brandSummarySection(host, state) {
+  var summary = state && state.brandSummary;
+  if (!summary || typeof summary !== "object") return null;
+  var profilePath = String(summary.profilePath || "brand/profile.md");
+  var hasProfile = Boolean(summary.hasProfile) || (summary.hasProfile === undefined && Boolean(summary.profilePath));
+  /** @type {any[]} */
+  var meta = [];
+  if (summary.brandName) meta.push(ui.badge({ key: "team-brand-name-badge", text: String(summary.brandName), variant: "accent" }));
+  return ui.col({ key: "team-brand-kit-col", gap: 4 }, [
+    ui.row({ key: "team-brand-kit-head", gap: 6, align: "center", wrap: true }, [
+      ui.icon("folder", { key: "team-brand-kit-icon", size: 16 }),
+      ui.text(safeT(host, "assets.brandKit", undefined, "Brand Kit"), { key: "team-brand-kit-heading", size: 13, weight: "semibold" })
+    ].concat(meta)),
+    ui.row({ key: "team-brand-profile-row", gap: 6, align: "center", wrap: true }, [
+      ui.text(safeT(host, "team.brandProfile", undefined, "Brand profile") + ":", { key: "team-brand-profile-label", size: 12 }),
+      ui.badge({
+        key: "team-brand-profile-status",
+        text: hasProfile
+          ? safeT(host, "team.brandProfileReady", { path: profilePath }, profilePath + " ready")
+          : safeT(host, "team.brandProfileMissing", { path: profilePath }, profilePath + " not found"),
+        variant: hasProfile ? "success" : "subtle",
+        icon: "file-document",
+        mono: true
+      })
+    ])
+  ]);
+}
 /**
  * Render the Team tab for a session.
  * @param {any} view render View (Handler/Memo)
@@ -246,13 +284,20 @@ function renderTeam(view, host, sessionId, layout) {
   var workerRows = workers.map(function (/** @type {any} */ worker, /** @type {number} */ index) { return workerRow(host, worker, index); });
   /** @type {any[]} */
   var recentRows = [];
-  (Array.isArray(state.recentPreviews) ? state.recentPreviews : []).slice(0, 8).forEach(function (/** @type {any} */ entry, /** @type {number} */ index) {
+  var activeProject = projectScope.normalizeScope(state.activeProject);
+  (Array.isArray(state.recentPreviews) ? state.recentPreviews : []).forEach(function (/** @type {any} */ entry) {
+    if (recentRows.length >= 8) return;
     var item = typeof entry === "string" ? { path: entry } : (entry || {});
-    var path = String(item.path || "");
+    var path = projectScope.relativizePath(state, String(item.path || ""));
     if (!path) return;
-    var mode = item.mode ? String(item.mode) : "studio", compareWith = item.compareWith ? String(item.compareWith) : undefined;
+    if (activeProject !== "all" && !projectScope.pathInScope(state, path)) return;
+    var mode = item.mode ? String(item.mode) : "studio", compareWith = "";
+    if (item.compareWith) {
+      var candidate = projectScope.relativizePath(state, String(item.compareWith));
+      if (candidate && (activeProject === "all" || projectScope.pathInScope(state, candidate))) compareWith = candidate;
+    }
     recentRows.push(ui.button({
-      key: "recent-" + index, text: path, icon: "eye", size: "small", variant: "ghost", label: safeT(host, "team.recentPreviews") + ": " + path,
+      key: "recent-" + recentRows.length, text: path, icon: "eye", size: "small", variant: "ghost", label: safeT(host, "team.recentPreviews") + ": " + path,
       onPress: async function () {
         await host.requestOpen({ sessionId: sessionId, path: path, mode: mode, ...(compareWith ? { compareWith: compareWith } : {}) });
       }
@@ -260,7 +305,11 @@ function renderTeam(view, host, sessionId, layout) {
   });
   var count = workers.length, compact = Boolean(layout && layout.isCompact);
   return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [
-    ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold" }),
+    ui.row({ key: "team-header", gap: 6, align: "center", wrap: true }, [
+      ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold" }),
+      projectScope.scopeBadge(host, state, "team-project-badge")
+    ]),
+    brandSummarySection(host, state),
     effortSelector(host, sessionId),
     ui.divider({ key: "team-divider-1" }),
     toolHealthStrip(host, state),
@@ -288,7 +337,11 @@ function renderTeam(view, host, sessionId, layout) {
         loadedPaths.length ? ui.col({ key: "team-config-loaded-list", gap: 2 }, loadedPaths.map(function (/** @type {string} */ path, /** @type {number} */ index) {
           return configRow(host, path, true, "team-config-loaded-path-" + index);
         })) : configRow(host, none, true, "team-config-loaded-none")
-      ])
+      ]),
+      String(state.sharedLibraryDir || "").trim() ? ui.row({ key: "team-config-shared-library-row", gap: 6 }, [
+        ui.text(safeT(host, "team.sharedLibraryDir", undefined, "Shared library") + ":", { key: "team-config-shared-library-label", size: 12 }),
+        configRow(host, String(state.sharedLibraryDir).trim(), true, "team-config-shared-library-value")
+      ]) : null
     ]),
     ui.col({ key: "team-workers-col", gap: 6 }, [
       ui.row({ key: "team-workers-head", gap: 8, align: "center" }, [

@@ -1,4 +1,5 @@
 import { Rpc } from "@opencode/plugin/rpc";
+import type { WorkspaceProjectSummary } from "./client-workspace.js";
 import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
 
 /** Effort modes accepted over RPC. */
@@ -67,9 +68,23 @@ const assetSchema = {
     companionPreview: stringSchema,
     assetRole: { type: "string", enum: ["master", "export", "brand"] },
     directory: stringSchema,
+    project: stringSchema,
   },
   required: ["path", "kind"],
   additionalProperties: true,
+} as const;
+
+const projectSummarySchema = {
+  type: "object",
+  properties: {
+    id: stringSchema,
+    path: stringSchema,
+    hasBrief: { type: "boolean" },
+    assetCount: { type: "number" },
+    modifiedAt: stringSchema,
+  },
+  required: ["id", "path", "hasBrief", "assetCount"],
+  additionalProperties: false,
 } as const;
 
 const workerDetailSchema = {
@@ -109,6 +124,8 @@ const brandSummarySchema = {
     hasVoice: { type: "boolean" },
     kitPath: stringSchema,
     voicePath: stringSchema,
+    hasProfile: { type: "boolean" },
+    profilePath: stringSchema,
     brandName: stringSchema,
     colors: { type: "array", items: stringSchema },
   },
@@ -148,6 +165,8 @@ export interface BrandSummary {
   hasVoice: boolean;
   kitPath?: string;
   voicePath?: string;
+  hasProfile?: boolean;
+  profilePath?: string;
   brandName?: string;
   colors?: string[];
 }
@@ -174,6 +193,8 @@ export interface GetStateOutput {
   activity?: ActivityEntry[];
   brandSummary?: BrandSummary;
   toolHealth?: ToolHealthSummary;
+  projects?: WorkspaceProjectSummary[];
+  sharedLibraryDir?: string;
 }
 
 /** Input for the `setEffort` method. */
@@ -195,6 +216,7 @@ export interface ListAssetsInput {
   sessionID?: string;
   kind?: string;
   limit?: number;
+  project?: string;
 }
 
 /** Output for the `listAssets` method. */
@@ -275,6 +297,8 @@ export const OcMediaRpc = Rpc.define({
           activity: { type: "array", items: activitySchema },
           brandSummary: brandSummarySchema,
           toolHealth: toolHealthSchema,
+          projects: { type: "array", items: projectSummarySchema },
+          sharedLibraryDir: stringSchema,
         },
         required: [
           "effortMode",
@@ -316,6 +340,7 @@ export const OcMediaRpc = Rpc.define({
           sessionID: stringSchema,
           kind: { type: "string", enum: [...ASSET_FILTER_VALUES] },
           limit: { type: "integer", minimum: 0, maximum: 100 },
+          project: stringSchema,
         },
         additionalProperties: false,
       },

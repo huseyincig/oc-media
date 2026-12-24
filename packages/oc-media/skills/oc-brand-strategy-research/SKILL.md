@@ -22,7 +22,9 @@ A focused question prevents an unfocused audit.
 
 ## 2. Audit the client's own surfaces
 
-Inspect the client's website, product descriptions, identity elements, and existing communications:
+Start from approved permanent brand memory in `brand/profile.md` (company/channel profile,
+products/services, website, social handles, target audience), then inspect the client's website,
+product descriptions, identity elements, and existing communications:
 
 - **Positioning:** stated audience, category framing, and differentiating claims.
 - **Voice:** vocabulary, sentence rhythm, level of formality, and recurring phrases.
@@ -46,9 +48,17 @@ notes compact so a claim can be checked later. Respect privacy and platform term
 personal data about individuals.
 
 For social and short-form discovery, pair the OpenCode Desktop Browser (`tools.browser.*`) for live
-sites, ads, and grids with `yt-dlp` for public channel metadata and auto-captions; store verified
-visual constants in workspace-local `brand/brand-kit.json` and verbal constants in
-`brand/brand-voice.md` as described in `oc-social-growth-research`.
+sites, ads, and grids with `yt-dlp` for public channel metadata and auto-captions; store campaign
+competitor and reference notes in `projects/YYYY-MM-DD-slug/research/`. Only approved permanent
+brand facts may update workspace-local `brand/profile.md`, `brand/brand-kit.json`, and
+`brand/brand-voice.md` as described in `oc-social-growth-research`; never place campaign-specific
+research, briefs, or drafts in `brand/`.
+
+When a user-configured shared media library (`sharedLibraryDir`, for example
+`~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) supplies a campaign
+reference asset, **copy it into** `projects/YYYY-MM-DD-slug/assets/` with attribution preserved;
+never link or hotlink outside the workspace and do not duplicate `oc-pixabay`'s central stock
+library (`~/.oc-pixabay/library/`).
 
 ## 4. Build audience insight
 
@@ -64,7 +74,9 @@ when it points to something a campaign can say or show differently.
 
 ## 5. Write the creative brief
 
-Keep the brief short enough to be read before starting work. Include:
+Keep the brief short enough to be read before starting work, and save it at
+`projects/YYYY-MM-DD-slug/brief.md` (or a top-level `brief.md` in legacy/simple workspaces).
+Include:
 
 1. **Objective and action:** what should change, and what the viewer should do.
 2. **Audience and insight:** the primary audience and the chosen insight.
@@ -73,12 +85,13 @@ Keep the brief short enough to be read before starting work. Include:
 5. **Tone and identity notes:** voice attributes and visual constants to preserve.
 6. **Constraints:** mandatory claims, required disclosures, deadlines, formats, and ratios.
 7. **References:** specific examples worth studying and what to take from each.
-8. **Brand memory inputs and artifacts:** cite the workspace-local `brand/brand-kit.json`
-   (palette, typography, logo rules, disclosures, separate `still_9x16` and
-   `video_captions_9x16` safe zones) and `brand/brand-voice.md` (register, proof points,
-   vocabulary, banned clichés, approved sample lines) as explicit inputs to the brief. Write any
-   newly verified constants back to those exact paths so downstream skills and prompts share one
-   canonical handoff chain.
+8. **Brand memory inputs and artifacts:** cite the workspace-local `brand/profile.md`,
+   `brand/brand-kit.json` (palette, typography, logo rules, disclosures, separate `still_9x16` and
+   `video_captions_9x16` safe zones), and `brand/brand-voice.md` (register, proof points,
+   vocabulary, banned clichés, approved sample lines) as explicit inputs to the brief. Write only
+   newly verified, approved permanent brand constants back to those exact paths so downstream skills
+   share one canonical handoff chain; campaign-specific findings stay in
+   `projects/YYYY-MM-DD-slug/research/`.
 
 ## 6. Check evidence hygiene
 
@@ -89,8 +102,9 @@ Keep the brief short enough to be read before starting work. Include:
 
 ## Quality checklist
 
-- Brief is self-contained for someone who did not do the research and cites `brand/brand-kit.json`
-  and `brand/brand-voice.md` as its brand memory inputs and artifacts.
+- Brief is self-contained, lives in `projects/YYYY-MM-DD-slug/brief.md` with research notes in
+  `projects/YYYY-MM-DD-slug/research/`, and cites `brand/profile.md`, `brand/brand-kit.json`, and
+  `brand/brand-voice.md` as its permanent brand memory inputs.
 - Competitive notes highlight differentiation opportunities, not just a list of names.
 - Insights connect to specific creative implications.
 - Facts, interpretations, and recommendations are clearly separated.

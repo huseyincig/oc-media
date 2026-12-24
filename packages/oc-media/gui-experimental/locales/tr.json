@@ -175,5 +175,20 @@
   "inspect.openStudio": "Ana Stüdyo'da aç",
   "inspect.empty": "İncelemek için bir varlık, çalışan veya sekme açın.",
   "inspect.tabMissing": "Bu inceleme sekmesi kullanılamıyor.",
-  "inspect.tabError": "Bu inceleme sekmesi oluşturulamadı."
+  "inspect.tabError": "Bu inceleme sekmesi oluşturulamadı.",
+  "projects.scope": "Proje kapsamı",
+  "projects.scopeAll": "Tüm projeler",
+  "projects.all": "Tümü",
+  "projects.brandShared": "Marka ve Paylaşılan",
+  "assets.folder.sources": "Kaynaklar",
+  "assets.openBrandProfile": "Marka profilini aç",
+  "preview.quickOpenHint": "{{project}} içinde hızlı aç",
+  "preview.quickOpenLatest": "En sonu aç: {{name}}",
+  "preview.noProjectAssets": "{{project}} içinde henüz teslim yok.",
+  "preview.recentProject": "{{project}} içinde son önizlemeler",
+  "preview.outOfScope": "Önizleme başka bir projeden",
+  "team.brandProfile": "Marka profili",
+  "team.brandProfileReady": "{{path}} hazır",
+  "team.brandProfileMissing": "{{path}} bulunamadı",
+  "team.sharedLibraryDir": "Paylaşılan kitaplık"
 }

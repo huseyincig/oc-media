@@ -15,21 +15,14 @@ function loadGui(entry: string, overrides: Record<string, unknown> = {}, cache: 
     if (id.startsWith("./") || id.startsWith("../")) return loadGui(id, overrides, cache, dirname(resolved));
     throw new Error(`Unexpected GUI require: ${id}`);
   } };
-  runInNewContext(readFileSync(resolved, "utf8"), sandbox, { filename: resolved });
-  cache.set(resolved, mod.exports);
-  return mod.exports;
+  runInNewContext(readFileSync(resolved, "utf8"), sandbox, { filename: resolved }); cache.set(resolved, mod.exports); return mod.exports;
 }
 const fakeEditor = (initial = ""): any => { let text = initial; return { Text: () => text, SetText: (v: unknown) => { text = String(v || ""); }, Version: () => 0 }; };
 function makeFakeUi(): any {
   const node = (kind: string) => (props: any, children?: any) => ({ kind, props: props || {}, children: children || [] });
-  const ui: any = {
-    text: (text: any, props?: any) => ({ kind: "text", props: { ...(props || {}), text }, children: [] }),
-    icon: (a: any, props?: any) => ({ kind: "icon", props: typeof a === "string" ? { ...(props || {}), name: a } : (a || {}), children: [] }),
-    hex: (v: any) => ({ color: String(v) }),
-  };
-  for (const kind of ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader",
-    "image", "video", "embed", "dropZone", "box", "frame", "dragItem", "virtualList", "slider", "panelSidebar",
-    "openInButton", "settingsRow", "markdown", "code"]) ui[kind] = node(kind);
+  const ui: any = { text: (text: any, props?: any) => ({ kind: "text", props: { ...(props || {}), text }, children: [] }),
+    icon: (a: any, props?: any) => ({ kind: "icon", props: typeof a === "string" ? { ...(props || {}), name: a } : (a || {}), children: [] }), hex: (v: any) => ({ color: String(v) }) };
+  for (const kind of ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image", "video", "embed", "dropZone", "box", "frame", "dragItem", "virtualList", "slider", "panelSidebar", "openInButton", "settingsRow", "markdown", "code"]) ui[kind] = node(kind);
   return ui;
 }
 function findNode(root: any, predicate: (node: any) => boolean): any {
@@ -40,28 +33,21 @@ function findNode(root: any, predicate: (node: any) => boolean): any {
 function mediaActionsFor(state: any, rpc: any, svc: (name: string) => any, extra: any = {}): any {
   const cache = new Map<string, unknown>(), mod = loadGui("media-actions.js", {}, cache);
   Object.assign(state, { ...loadGui("rpc-helpers.js", {}, cache).createInitialState(), ...state });
-  return mod.createMediaActions({
-    svc, t: (key: string) => key, state, rpc, fire: extra.fire || (() => undefined),
-    editors: { path: fakeEditor(""), compareA: fakeEditor(""), compareB: fakeEditor("") }, ensureSession: () => undefined,
-    setPreviewPath: extra.setPreviewPath || ((path: string) => { state.previewPath = path; }),
-    toastInfo: extra.toastInfo || (() => undefined), toastError: extra.toastError || (() => undefined),
-  });
+  return mod.createMediaActions({ svc, t: (key: string) => key, state, rpc, fire: extra.fire || (() => undefined), editors: { path: fakeEditor(""), compareA: fakeEditor(""), compareB: fakeEditor("") },
+    ensureSession: () => undefined, setPreviewPath: extra.setPreviewPath || ((path: string) => { state.previewPath = path; }),
+    toastInfo: extra.toastInfo || (() => undefined), toastError: extra.toastError || (() => undefined) });
 }
 describe("GUI media-actions fail-closed regressions", () => {
   it("does not apply rejected or RPC-failed non-URL paths; URLs may still open", async () => {
-    const state: any = { sessionId: "s1", previewPath: "assets/safe.png", tab: "preview" };
-    const applied: string[] = [], toasts: unknown[][] = [];
-    const svc = () => ({ OpenPanel: () => undefined });
-    const extra = {
-      setPreviewPath: (path: string) => { applied.push(path); state.previewPath = path; },
-      toastInfo: (...args: unknown[]) => toasts.push(["info", ...args]), toastError: (...args: unknown[]) => toasts.push(["error", ...args]),
-    };
+    const state: any = { sessionId: "s1", previewPath: "assets/safe.png", tab: "preview" }, applied: string[] = [], toasts: unknown[][] = [];
+    const svc = () => ({ OpenPanel: () => undefined }), extra = { setPreviewPath: (path: string) => { applied.push(path); state.previewPath = path; },
+      toastInfo: (...args: unknown[]) => toasts.push(["info", ...args]), toastError: (...args: unknown[]) => toasts.push(["error", ...args]) };
     const actions = mediaActionsFor(state, { requestPreview: async () => ({ ok: false, error: "Path is outside the workspace.", normalizedPath: "../outside.png" }) }, svc, extra);
     expect(await actions.requestOpen({ sessionId: "s1", path: "../outside.png", mode: "studio" })).toMatchObject({ ok: false });
     expect(state.previewPath).toBe("assets/safe.png"); expect(state.tab).toBe("preview"); expect(applied).toEqual([]); expect(toasts).toHaveLength(1);
     state.tab = "compare"; state.compareA = "assets/a.png"; state.compareB = "assets/b.png";
     expect(await actions.requestOpen({ sessionId: "s1", path: "../outside.png", mode: "compare" })).toMatchObject({ ok: false });
-    expect(state.compareA).toBe("assets/a.png"); expect(state.compareB).toBe("assets/b.png"); expect(state.tab).toBe("compare"); expect(toasts).toHaveLength(2);
+    expect([state.compareA, state.compareB, state.tab, toasts.length]).toEqual(["assets/a.png", "assets/b.png", "compare", 2]);
     const offline = mediaActionsFor({ sessionId: "s1" }, { requestPreview: async () => { throw new Error("rpc unavailable"); } }, svc, extra);
     expect(await offline.requestOpen({ sessionId: "s1", path: "../outside.png", mode: "studio" })).toMatchObject({ ok: false, normalizedPath: "../outside.png" });
     expect(state.previewPath).toBe("assets/safe.png"); expect(applied).toEqual([]);
@@ -69,16 +55,11 @@ describe("GUI media-actions fail-closed regressions", () => {
     expect(applied).toEqual(["https://cdn.example/a.png"]);
   });
   it("reads text previews off the UI thread capped at 64KB and caches them", async () => {
-    const cache = new Map<string, unknown>(), state = loadGui("rpc-helpers.js", {}, cache).createInitialState();
-    state.sessionId = "s1";
+    const cache = new Map<string, unknown>(), state = loadGui("rpc-helpers.js", {}, cache).createInitialState(); state.sessionId = "s1";
     let reads = 0; const big = "a".repeat(70000);
-    const svc = (name: string) => name === "Workspace"
-      ? { ReadFileAsync: async () => { reads += 1; return { text: big }; } }
-      : (name === "Tabs" ? { Open: () => "tab-1" } : {});
-    const actions = loadGui("media-actions.js", {}, cache).createMediaActions({
-      svc, t: (key: string) => key, state, editors: {}, fire: () => undefined, rpc: {},
-      toastInfo: () => undefined, toastError: () => undefined, ensureSession: () => undefined, setPreviewPath: () => undefined,
-    });
+    const svc = (name: string) => name === "Workspace" ? { ReadFileAsync: async () => { reads += 1; return { text: big }; } } : (name === "Tabs" ? { Open: () => "tab-1" } : {});
+    const actions = loadGui("media-actions.js", {}, cache).createMediaActions({ svc, t: (key: string) => key, state, editors: {}, fire: () => undefined, rpc: {},
+      toastInfo: () => undefined, toastError: () => undefined, ensureSession: () => undefined, setPreviewPath: () => undefined });
     const record = await actions.readTextPreview("notes/copy.txt");
     expect(record.status).toBe("loaded"); expect(record.text).toHaveLength(65536); expect(record.truncated).toBe(true); expect(reads).toBe(1);
     expect(await actions.readTextPreview("notes/copy.txt")).toBe(record); expect(reads).toBe(1);
@@ -87,41 +68,29 @@ describe("GUI media-actions fail-closed regressions", () => {
   it("validates text preview extension/traversal/root/size and retries cached errors", async () => {
     let reads = 0; let fail = true;
     const state: any = { sessionId: "s1", workspaceRoot: "/ws", assets: [{ path: "notes/huge.txt", sizeBytes: 300 * 1024 }] };
-    const svc = (name: string) => name === "Workspace"
-      ? { ReadFileAsync: async (path: string) => { reads += 1; if (fail) { fail = false; return { error: "transient" }; } return { text: "recovered:" + path }; } }
-      : {};
+    const svc = (name: string) => name === "Workspace" ? { ReadFileAsync: async (path: string) => { reads += 1; if (fail) { fail = false; return { error: "transient" }; } return { text: "recovered:" + path }; } } : {};
     const actions = mediaActionsFor(state, {}, svc);
     expect(await actions.readTextPreview("notes/code.exe")).toMatchObject({ status: "error", ok: false });
     expect(await actions.readTextPreview("../secret.txt")).toMatchObject({ status: "error" });
     expect(await actions.readTextPreview("/outside/notes.txt")).toMatchObject({ status: "error", error: "Path is outside the workspace." });
-    expect(await actions.readTextPreview("notes/huge.txt")).toMatchObject({ status: "error", error: "File too large for text preview" });
-    expect(reads).toBe(0);
+    expect(await actions.readTextPreview("notes/huge.txt")).toMatchObject({ status: "error", error: "File too large for text preview" }); expect(reads).toBe(0);
     expect(await actions.readTextPreview("notes/retry.txt")).toMatchObject({ status: "error", ok: false, error: "transient" });
-    expect(await actions.readTextPreview("notes/retry.txt")).toMatchObject({ status: "loaded", ok: true, text: "recovered:notes/retry.txt" });
-    expect(reads).toBe(2);
+    expect(await actions.readTextPreview("notes/retry.txt")).toMatchObject({ status: "loaded", ok: true, text: "recovered:notes/retry.txt" }); expect(reads).toBe(2);
     await actions.readTextPreview("notes/retry.txt", { force: true }); expect(reads).toBe(3);
     expect(await actions.readTextPreview("/ws/notes/inside.txt", { force: true })).toMatchObject({ status: "loaded", ok: true });
   });
   it("polls Audio.Position clock on non-Linux platforms and cancels on stop/session switch", async () => {
-    let fires = 0;
-    const state: any = { sessionId: "s1" };
-    let finishPlay: () => void = () => undefined;
+    let fires = 0, finishPlay: () => void = () => undefined; const state: any = { sessionId: "s1" };
     const pendingPlay = new Promise<void>((resolve) => { finishPlay = resolve; });
     const svc = (name: string) => name === "App" ? { Platform: "darwin" } : name === "Audio" ? { Stop: () => undefined, PlayFileAsync: () => pendingPlay } : {};
     const actions = mediaActionsFor(state, {}, svc, { fire: () => { fires += 1; } });
-    void actions.playAudioFile("audio/cue.mp3");
-    expect(state.audioPlaying).toBe(true); expect(state.audioTimer).not.toBeNull();
-    await new Promise((resolve) => setTimeout(resolve, 280));
-    expect(fires).toBeGreaterThanOrEqual(2);
-    actions.stopAudio(); expect(state.audioTimer).toBeNull(); expect(state.audioPlaying).toBe(false);
-    finishPlay();
-    const linuxState: any = { sessionId: "s1" };
-    let finishLinux: () => void = () => undefined;
+    void actions.playAudioFile("audio/cue.mp3"); expect(state.audioPlaying).toBe(true); expect(state.audioTimer).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 280)); expect(fires).toBeGreaterThanOrEqual(2);
+    actions.stopAudio(); expect(state.audioTimer).toBeNull(); expect(state.audioPlaying).toBe(false); finishPlay();
+    const linuxState: any = { sessionId: "s1" }; let finishLinux: () => void = () => undefined;
     const linux = mediaActionsFor(linuxState, {}, (name: string) => name === "App" ? { Platform: "linux" } : name === "Audio"
       ? { Stop: () => undefined, PlayFileAsync: () => new Promise<void>((resolve) => { finishLinux = resolve; }) } : {});
-    void linux.playAudioFile("audio/cue.mp3");
-    expect(linuxState.audioTimer).toBeNull();
-    linux.stopAudio(); finishLinux();
+    void linux.playAudioFile("audio/cue.mp3"); expect(linuxState.audioTimer).toBeNull(); linux.stopAudio(); finishLinux();
   });
 });
 describe("GUI rpc routing, state normalization and studio host regressions", () => {
@@ -138,15 +107,9 @@ describe("GUI rpc routing, state normalization and studio host regressions", () 
   it("preserves server worker/activity/toolHealth shapes instead of flattening them", () => {
     const stateMod = loadGui("shell/studio-state.js"), state = loadGui("rpc-helpers.js").createInitialState();
     const health = { checkedAt: "2026-12-24T00:00:00.000Z", stale: true, configLoaded: 2, assetDirCount: 1, mcpServers: [{ name: "oc-media", status: "connected" }] };
-    const workers = stateMod.normalizeWorkerDetails([
-      { id: "w1", roleId: "copywriter", label: "Copy Bot", status: "running", childSessionID: "child-1", startedAt: "t0", taskSummary: "Write hero" },
-    ]);
-    expect(workers[0]).toMatchObject({
-      id: "w1", label: "Copy Bot", role: "copywriter", roleId: "copywriter", status: "running", task: "Write hero", taskSummary: "Write hero",
-      childSessionId: "child-1", childSessionID: "child-1", updatedAt: "t0", startedAt: "t0",
-    });
-    expect(stateMod.normalizeActivity([{ id: "a1", kind: "delegation", label: "Delegated", roleId: "art-director", timestamp: "t1" }])[0])
-      .toMatchObject({ id: "a1", text: "Delegated", roleId: "art-director", workerId: "art-director" });
+    const workers = stateMod.normalizeWorkerDetails([{ id: "w1", roleId: "copywriter", label: "Copy Bot", status: "running", childSessionID: "child-1", startedAt: "t0", taskSummary: "Write hero" }]);
+    expect(workers[0]).toMatchObject({ id: "w1", label: "Copy Bot", role: "copywriter", roleId: "copywriter", status: "running", task: "Write hero", taskSummary: "Write hero", childSessionId: "child-1", childSessionID: "child-1", updatedAt: "t0", startedAt: "t0" });
+    expect(stateMod.normalizeActivity([{ id: "a1", kind: "delegation", label: "Delegated", roleId: "art-director", timestamp: "t1" }])[0]).toMatchObject({ id: "a1", text: "Delegated", roleId: "art-director", workerId: "art-director" });
     stateMod.applyServerState(state, { workerDetails: workers, activity: stateMod.normalizeActivity([{ id: "a1", kind: "export", label: "Exported" }]), toolHealth: health }, 99, (key: string) => key);
     expect(state.toolHealth).toEqual(health);
     expect(stateMod.normalizeToolHealth([{ id: "oc-media", status: "ok" }])).toEqual([{ id: "oc-media", label: "oc-media", status: "ok", detail: "" }]);
@@ -187,16 +150,13 @@ describe("GUI rpc routing, state normalization and studio host regressions", () 
   });
   it("reopens compare and studio previews accurately from the Team tab", async () => {
     const cache = new Map<string, unknown>(), teamTab = loadGui("team-tab.js", { "@opencode/ui": makeFakeUi() }, cache);
-    const calls: any[] = [], state = loadGui("rpc-helpers.js", {}, cache).createInitialState();
-    state.sessionId = "s1";
+    const calls: any[] = [], state = loadGui("rpc-helpers.js", {}, cache).createInitialState(); state.sessionId = "s1";
     state.recentPreviews = [{ path: "assets/a.png", mode: "compare", compareWith: "assets/b.png" }, { path: "assets/c.png", mode: "studio" }];
     const host = { state, t: (key: string) => key, requestOpen: async (request: any) => { calls.push(request); return { ok: true }; } };
     const tree = teamTab.renderTeam({}, host, "s1");
     await findNode(tree, (node) => node.kind === "button" && node.props.key === "recent-0").props.onPress();
     await findNode(tree, (node) => node.kind === "button" && node.props.key === "recent-1").props.onPress();
-    expect(calls).toEqual([
-      { sessionId: "s1", path: "assets/a.png", mode: "compare", compareWith: "assets/b.png" }, { sessionId: "s1", path: "assets/c.png", mode: "studio" },
-    ]);
+    expect(calls).toEqual([{ sessionId: "s1", path: "assets/a.png", mode: "compare", compareWith: "assets/b.png" }, { sessionId: "s1", path: "assets/c.png", mode: "studio" }]);
   });
 });
 describe("GUI compare-tab and hot-state regressions", () => {
@@ -213,32 +173,25 @@ describe("GUI compare-tab and hot-state regressions", () => {
   });
   it("restores preview path through setPreviewPath and persists compareSplit on hot reload", () => {
     const cache = new Map<string, unknown>(), helpers = loadGui("rpc-helpers.js", {}, cache);
-    let savedState: { get?: () => any; restore?: (saved: any) => void } = {};
-    const previewCalls: string[] = [];
-    const fakeHost: any = {
-      state: helpers.createInitialState(), changed: { Version: () => 0, Connect: () => undefined }, t: (key: string) => key,
+    const state: any = { previewPath: "", compareA: "", compareB: "", compareSplit: 0, searchQuery: "", searchVersion: 0, tab: "preview", assetKind: "all", assetFolder: "all", locale: "en" };
+    let savedState: { get?: () => any; restore?: (saved: any) => void } = {}; const previewCalls: string[] = [];
+    const fakeHost: any = { state, changed: { Version: () => 0, Connect: () => undefined }, t: (key: string) => key,
       svc: (name: string): any => name === "Sessions" ? { Routed: () => null, RoutedChanged: { Connect: () => undefined }, Get: () => null }
         : name === "Server" ? { Connected: { Connect: () => undefined }, OnEvent: () => ({ Connect: () => undefined }) }
         : name === "Video" ? { Changed: { Connect: () => undefined } } : name === "I18n" ? { T: (key: string) => key, Changed: { Connect: () => undefined } } : {},
       editors: { path: fakeEditor(""), compareA: fakeEditor(""), compareB: fakeEditor("") },
       ensureSession: () => undefined, refresh: async () => undefined, cleanupMedia: () => undefined, fire: () => undefined, dispose: () => undefined,
-      setPreviewPath: (path: string) => { previewCalls.push(path); fakeHost.state.previewPath = path; },
-    };
+      setPreviewPath: (path: string) => { previewCalls.push(path); fakeHost.state.previewPath = path; } };
     const init = loadGui("init.js", { "@opencode/plugin": { defineWindow: (factory: any) => factory }, "@opencode/ui": makeFakeUi(),
       "./studio-host.js": { createHost: () => fakeHost }, "./studio-panel.js": { renderStudioPanel: () => null } }, cache);
     const contribution = { Refresh: () => undefined };
-    const ctx = {
-      BindHotState: (get: () => any, restore: (saved: any) => void) => { savedState = { get, restore }; },
-      AddPanel: () => contribution, AddComposerPill: () => contribution, AddSlot: () => contribution,
-      AddCommand: () => undefined, AddSettingsPage: () => undefined, AddMcpTool: () => undefined, Disposing: { Connect: () => undefined },
-    };
-    init(ctx);
+    init({ BindHotState: (get: () => any, restore: (saved: any) => void) => { savedState = { get, restore }; }, AddPanel: () => contribution,
+      AddComposerPill: () => contribution, AddSlot: () => contribution, AddCommand: () => undefined, AddSettingsPage: () => undefined, AddMcpTool: () => undefined, Disposing: { Connect: () => undefined } });
     Object.assign(fakeHost.state, { tab: "compare", previewPath: "assets/clip.mp4", compareA: "assets/a.png", compareB: "assets/b.png", compareSplit: 240 });
     const saved = savedState.get!(); expect(saved.compareSplit).toBe(240);
     Object.assign(fakeHost.state, { previewPath: "", compareA: "", compareB: "", compareSplit: 0 });
     savedState.restore!(saved);
-    expect(previewCalls).toEqual(["assets/clip.mp4"]); expect(fakeHost.state.previewPath).toBe("assets/clip.mp4");
-    expect(fakeHost.state.compareA).toBe("assets/a.png"); expect(fakeHost.state.compareB).toBe("assets/b.png"); expect(fakeHost.state.compareSplit).toBe(240);
+    expect(previewCalls).toEqual(["assets/clip.mp4"]); expect(fakeHost.state).toMatchObject({ previewPath: "assets/clip.mp4", compareA: "assets/a.png", compareB: "assets/b.png", compareSplit: 240 });
   });
 });
 describe("GUI studio registry and contract regressions", () => {
@@ -294,11 +247,8 @@ describe("GUI studio registry and contract regressions", () => {
     expect(calls[0][1]).toMatchObject({ path: "assets/a.png", mode: "compare" });
     api.openInspect({ path: "assets/a.png" }); expect(calls[1][0]).toBe("inspect");
     await api.refresh(); expect(calls[2]).toEqual(["refresh", ""]);
-    const provided: any[] = [];
-    const ctx = { GetService: (name: string) => name === "Contracts" ? { Provide: (id: string) => {
-      provided.push(id);
-      if (id === "oc-media.studio.v1") throw new Error("multi-dot rejected");
-      return { Withdraw: () => provided.push("withdrawn") };
+    const provided: any[] = [], ctx = { GetService: (name: string) => name === "Contracts" ? { Provide: (id: string) => {
+      provided.push(id); if (id === "oc-media.studio.v1") throw new Error("multi-dot rejected"); return { Withdraw: () => provided.push("withdrawn") };
     } } : null };
     const handle = regMod.provideStudioContract(ctx, host, registry);
     expect(handle.contractId).toBe("oc-media.studio"); expect(provided).toEqual(["oc-media.studio.v1", "oc-media.studio"]);
@@ -308,37 +258,28 @@ describe("GUI studio registry and contract regressions", () => {
   });
   it("rejects reserved ids, pins external routing, validates subagents and redacts snapshots", async () => {
     const regMod = loadGui("shell/studio-registry.js"), state = loadGui("rpc-helpers.js").createInitialState();
-    Object.assign(state, {
-      sessionId: "active", sessionDirectory: "/ws/secret", sessionServer: "srv", workspaceRoot: "/ws/secret",
+    Object.assign(state, { sessionId: "active", sessionDirectory: "/ws/secret", sessionServer: "srv", workspaceRoot: "/ws/secret",
       configPaths: { global: "/home/u/config", loaded: ["/ws/secret/a.json"] }, textPreviews: { "notes/a.txt": { status: "loaded", text: "secret preview" } },
       assets: [{ path: "assets/a.png", absolutePath: "/ws/secret/assets/a.png", raw: { path: "assets/a.png", absolutePath: "/ws/secret/assets/a.png" } }],
-      workerDetails: [{ id: "w1", label: "Bot", status: "running", taskSummary: "private prompt", task: "private prompt", childSessionID: "child-1" }],
-    });
+      workerDetails: [{ id: "w1", label: "Bot", status: "running", taskSummary: "private prompt", task: "private prompt", childSessionID: "child-1" }] });
     const calls: any[] = [];
-    const host: any = {
-      state, t: (key: string) => key, requestOpen: async (req: any) => { calls.push(["open", req]); return { ok: true, normalizedPath: req.path }; },
-      refresh: async (...args: any[]) => { calls.push(["refresh", ...args]); }, openSubagentSession: (id: any) => { calls.push(["sub", id]); return "sub:" + id; },
-    };
+    const host: any = { state, t: (key: string) => key, openInspect: (target: any) => target, requestOpen: async (req: any) => { calls.push(["open", req]); return { ok: true, normalizedPath: req.path }; },
+      refresh: async (...args: any[]) => { calls.push(["refresh", ...args]); }, openSubagentSession: (id: any) => { calls.push(["sub", id]); return "sub:" + id; } };
     const registry = regMod.createStudioRegistry(() => undefined), api = regMod.createPublicContract(host, registry);
-    for (const id of ["preview", "compare", "assets", "team", "image", "video", "audio", "web", "master", "text"]) {
-      expect(() => api.registerTab({ id, render: () => null })).toThrow("Reserved built-in Studio id: " + id);
-    }
+    for (const id of ["preview", "compare", "assets", "team", "image", "video", "audio", "web", "master", "text"]) expect(() => api.registerTab({ id, render: () => null })).toThrow("Reserved built-in Studio id: " + id);
     expect(() => api.registerPreviewer({ id: "image", render: () => null })).toThrow(/Reserved built-in Studio id/);
     expect(() => api.registerAssetAction({ id: "preview", run: () => null })).toThrow(/Reserved built-in Studio id/);
     expect(() => api.registerInspector({ id: "team", render: () => null })).toThrow(/Reserved built-in Studio id/);
     expect(() => api.registerStatusProvider({ id: "web", provide: () => null })).toThrow(/Reserved built-in Studio id/);
-    registry.registerTab({ id: "preview", render: () => null });
-    expect(registry.tabsSorted().some((tab: any) => tab.id === "preview")).toBe(true);
+    registry.registerTab({ id: "preview", render: () => null }); expect(registry.tabsSorted().some((tab: any) => tab.id === "preview")).toBe(true);
     await api.openAsset("assets/a.png", { sessionId: "hijack", directory: "/evil", serverId: "evil", mode: "compare" });
     expect(calls[0]).toEqual(["open", { sessionId: "active", path: "assets/a.png", mode: "compare", directory: "/ws/secret", serverId: "srv" }]);
-    await api.refresh({ sessionId: "hijack", directory: "/evil", serverId: "evil" });
-    expect(calls[1]).toEqual(["refresh", "active", "/ws/secret", "srv"]);
-    const ctx = regMod.createCuratedContext(host, false);
-    expect("requestOpen" in ctx).toBe(false);
+    await api.refresh({ sessionId: "hijack", directory: "/evil", serverId: "evil" }); expect(calls[1]).toEqual(["refresh", "active", "/ws/secret", "srv"]);
+    const ctx = regMod.createCuratedContext(host, false); expect("requestOpen" in ctx).toBe(false);
     expect(ctx.openSubagentSession("child-1")).toBe("sub:child-1"); expect(ctx.openSubagentSession("child-2")).toBeNull();
     expect(calls.filter((call) => call[0] === "sub")).toEqual([["sub", "child-1"]]);
     const snap = api.getSnapshot(); expect(snap.sessionId).toBe("active");
-    for (const key of ["textPreviews", "configPaths", "workspaceRoot", "sessionDirectory"]) expect(snap[key]).toBeUndefined();
+    for (const key of ["textPreviews", "configPaths", "workspaceRoot", "sessionDirectory", "sharedLibraryDir"]) expect(snap[key]).toBeUndefined();
     expect(snap.assets[0].absolutePath).toBeUndefined(); expect(snap.assets[0].raw.absolutePath).toBeUndefined();
     expect(snap.workerDetails[0].taskSummary).toBeUndefined(); expect(snap.workerDetails[0].task).toBeUndefined();
     expect(JSON.stringify(snap)).not.toContain("/ws/secret"); expect(JSON.stringify(snap)).not.toContain("private prompt"); expect(ctx.state.textPreviews).toBeUndefined();
@@ -415,7 +356,7 @@ describe("GUI studio panel shell regressions", () => {
     };
     const props = { sessionId: "s1", directory: "/ws", width: 600, height: 400, locale: "en", pane: "split" };
     const wide = panel.renderStudioPanel(view, host, props, registry);
-    expect(memoCalls[0]).toEqual({ key: "studio-panel", version: "7|s1|board|600|400|en|true|split|0|0|0|0" });
+    expect(memoCalls[0]).toEqual({ key: "studio-panel", version: "7|s1|board|600|400|en|true|split|0|0|0|0|all|0" });
     expect(seenLayout).toMatchObject({ width: 600, height: 400, pane: "split", isWide: true, isCompact: false });
     expect(findNode(wide, (n: any) => n.kind === "tabs").props.items.map((i: any) => i.id)).toEqual(["board"]);
     expect(findNode(wide, (n: any) => n.props.key === "board-body").props.text).toBe("board-s1-s1");
@@ -423,7 +364,7 @@ describe("GUI studio panel shell regressions", () => {
     expect(findNode(wide, (n: any) => n.props.key === "studio-subtitle")).toBeTruthy();
     expect(findNode(wide, (n: any) => n.props.key === "studio-root").props.pad).toBe(12);
     searchVersion = 1; panel.renderStudioPanel(view, host, props, registry);
-    expect(memoCalls[1].version).toBe("7|s1|board|600|400|en|true|split|1|0|0|0");
+    expect(memoCalls[1].version).toBe("7|s1|board|600|400|en|true|split|1|0|0|0|all|0");
     const compact = panel.renderStudioPanel(view, host, { ...props, width: 320 }, registry);
     expect(findNode(compact, (n: any) => n.props.key === "studio-root").props.pad).toBe(6);
     expect(findNode(compact, (n: any) => n.props.key === "studio-subtitle")).toBeUndefined();
@@ -456,5 +397,104 @@ describe("GUI studio panel shell regressions", () => {
     panel.buildStudioPanelSpec(mediaHost, registry).onClose({});
     expect(calls).toEqual(["audio-stop", "inspect"]); expect(mediaState.videoId).toBe("vid-2");
     expect(mediaState.clipboardImage).toEqual({ image: { id: "clip" } });
+  });
+});
+describe("GUI absolute-path, scope sanitization and mixed-version regressions", () => {
+  it("relativizes absolute workspace paths and sanitizes scope, brand paths and snapshots", () => {
+    const cache = new Map<string, unknown>(), helpers = loadGui("rpc-helpers.js", {}, cache), mod = loadGui("shell/studio-state.js", {}, cache);
+    expect(helpers.relativizeWorkspacePath("/ws/projects/p1/exports/a.png", ["/ws"])).toBe("projects/p1/exports/a.png");
+    expect(helpers.relativizeWorkspacePath("C:\\Work\\WS\\projects\\p1\\a.png", ["c:/work/ws"])).toBe("projects/p1/a.png");
+    expect(helpers.relativizeWorkspacePath("/other/projects/p1/a.png", ["/ws"])).toBe("/other/projects/p1/a.png");
+    expect(helpers.pathInProjectScope("__brand__", "brand/logo.png")).toBe(true);
+    expect(helpers.pathInProjectScope("__brand__", "assets/logo.png")).toBe(true);
+    expect(helpers.pathInProjectScope("__brand__", "projects/__brand__/logo.png")).toBe(false);
+    expect(helpers.pathInProjectScope("__brand__", "/shared/lib/logo.png", null, "/shared/lib")).toBe(false);
+    expect(helpers.assetProjectOf({ path: "projects/p1/a.png", project: "p2" })).toBe("p1");
+    const projects = mod.normalizeProjects([{ id: "all" }, { id: "__brand__" }, { id: "../escape" }, { id: "a/b" }, { id: "a\\b" }, { id: ".hidden" },
+      { id: "2026-12-25-alpha", path: "projects\\2026-12-25-alpha\\", assetCount: 2.9 }, { id: "2026-12-25-alpha" }, { id: "2026-12-25-beta" }]);
+    expect(projects.map((p: any) => [p.id, p.path, p.assetCount])).toEqual([["2026-12-25-alpha", "projects/2026-12-25-alpha", 2], ["2026-12-25-beta", "projects/2026-12-25-beta", 0]]);
+    expect(mod.normalizeBrandSummary({ hasProfile: true, profilePath: "/etc/passwd", hasKit: true, kitPath: "../kit.json", hasVoice: true, voicePath: "C:\\secret\\voice.md" }))
+      .toMatchObject({ hasProfile: true, profilePath: "", kitPath: "", voicePath: "" });
+    expect(mod.normalizeBrandSummary({ hasProfile: true, profilePath: "brand\\profile.md", hasKit: true, kitPath: "brand/brand-kit.json", hasVoice: true, voicePath: "brand/brand-voice.md" }))
+      .toMatchObject({ profilePath: "brand/profile.md", kitPath: "brand/brand-kit.json", voicePath: "brand/brand-voice.md" });
+    expect(mod.normalizeAssetRows([{ path: "/ws/projects/2026-12-25-alpha/exports/a.png", project: "2026-12-25-beta", kind: "image" }, { path: "C:\\Work\\WS\\assets\\logo.png", kind: "image" }], ["C:/Work/WS", "/ws"])
+      .map((row: any) => [row.path, row.project])).toEqual([["projects/2026-12-25-alpha/exports/a.png", "2026-12-25-alpha"], ["assets/logo.png", "__brand__"]]);
+    const regMod = loadGui("shell/studio-registry.js", {}, cache), state = helpers.createInitialState();
+    state.sharedLibraryDir = "C:\\secret\\library"; state.sessionId = "s1";
+    expect(regMod.createCuratedContext({ state, t: (key: string) => key }, false).getSnapshot().sharedLibraryDir).toBeUndefined();
+  });
+  it("handles absolute /ws project paths in Preview, Compare and Team with fail-closed scoping", async () => {
+    const cache = new Map<string, unknown>(), ui = makeFakeUi(), p1 = "2026-12-25-alpha", p2 = "2026-12-25-beta", opens: any[] = [], images: string[] = [];
+    const state: any = { sessionId: "s1", workspaceRoot: "/ws", sessionDirectory: "/ws", activeProject: p1,
+      assets: [
+        { path: "projects/" + p1 + "/exports/hero.png", kind: "image", label: "Hero", assetRole: "export", project: p1 },
+        { path: "projects/" + p1 + "/designs/good.xcf", kind: "master", assetRole: "master", companionPreview: "projects/" + p1 + "/exports/hero.png", project: p1 },
+        { path: "projects/" + p1 + "/designs/bad.xcf", kind: "master", assetRole: "master", companionPreview: "projects/" + p2 + "/exports/absent.png", project: p1 },
+        { path: "projects/" + p2 + "/exports/other.png", kind: "image", assetRole: "export", project: p2 },
+      ],
+      previewPath: "/ws/projects/" + p1 + "/exports/hero.png",
+      recentPreviews: [
+        { path: "/ws/projects/" + p1 + "/exports/hero.png", mode: "compare", compareWith: "/ws/projects/" + p2 + "/exports/other.png" },
+        { path: "/ws/projects/" + p2 + "/exports/other.png", mode: "studio" },
+        { path: "/ws/projects/" + p1 + "/exports/latest.png", mode: "studio" },
+      ],
+      activity: [
+        { id: "a1", kind: "export", label: "P1 exported", path: "/ws/projects/" + p1 + "/exports/hero.png" },
+        { id: "a2", kind: "export", label: "P2 exported", path: "/ws/projects/" + p2 + "/exports/other.png" },
+        { id: "a3", kind: "delegation", label: "Delegated copy" },
+      ] };
+    const host: any = { state, t: (key: string) => key, fire: () => undefined, editors: { search: fakeEditor(""), path: fakeEditor("") }, svc: () => ({}),
+      requestOpen: async (request: any) => { opens.push(request); return { ok: true, normalizedPath: request.path }; },
+      progressiveImage: (path: string) => { images.push(path); return { id: "img", path }; } };
+    const preview = loadGui("modules/preview-module.js", { "@opencode/ui": ui }, cache), ptree = preview.renderPreview({}, host, "s1");
+    expect(findNode(ptree, (n: any) => n.props.key === "preview-path").props.text).toBe("projects/" + p1 + "/exports/hero.png");
+    expect(images).toEqual(["projects/" + p1 + "/exports/hero.png"]);
+    const recent0 = findNode(ptree, (n: any) => n.kind === "button" && n.props.key === "preview-recent-0");
+    expect(recent0.props.help).toBe("projects/" + p1 + "/exports/hero.png");
+    await recent0.props.onPress();
+    expect(opens[0]).toMatchObject({ path: "projects/" + p1 + "/exports/hero.png", mode: "compare" });
+    expect(opens[0].compareWith).toBeUndefined();
+    expect(findNode(ptree, (n: any) => n.props.key === "preview-recent-2")).toBeUndefined();
+    state.compareA = "/ws/projects/" + p1 + "/exports/hero.png";
+    const compare = loadGui("modules/compare-module.js", { "@opencode/ui": ui }, cache), ctree = compare.renderCompare({}, host, "s1", { width: 700 });
+    expect(findNode(ctree, (n: any) => n.props.key === "compare-path-A").props.text).toBe("projects/" + p1 + "/exports/hero.png");
+    expect(findNode(ctree, (n: any) => n.props.key === "compare-meta-role-A").props.text).toBe("export"); expect(findNode(ctree, (n: any) => n.props.key === "compare-pair-1")).toBeUndefined();
+    findNode(ctree, (n: any) => n.kind === "button" && n.props.key === "compare-pair-0").props.onPress();
+    expect([state.compareA, state.compareB]).toEqual(["projects/" + p1 + "/designs/good.xcf", "projects/" + p1 + "/exports/hero.png"]);
+    const team = loadGui("modules/team-module.js", { "@opencode/ui": ui }, cache), ttree = team.renderTeam({}, host, "s1");
+    expect(findNode(ttree, (n: any) => n.props.key === "recent-0").props.text).toBe("projects/" + p1 + "/exports/hero.png");
+    expect(findNode(ttree, (n: any) => n.props.key === "recent-1").props.text).toBe("projects/" + p1 + "/exports/latest.png"); expect(findNode(ttree, (n: any) => n.props.key === "recent-2")).toBeUndefined();
+    await findNode(ttree, (n: any) => n.props.key === "recent-0").props.onPress();
+    expect(opens[1]).toMatchObject({ path: "projects/" + p1 + "/exports/hero.png", mode: "compare" });
+    expect(opens[1].compareWith).toBeUndefined();
+    expect(findNode(ttree, (n: any) => n.props.key === "team-activity-list").props.count).toBe(2);
+  });
+  it("does not classify SVG exports, deliverables or outputs as masters", () => {
+    const cache = new Map<string, unknown>(), ui = makeFakeUi(), mod = loadGui("modules/assets-module.js", { "@opencode/ui": ui }, cache);
+    const state: any = { sessionId: "s1", workspaceRoot: "/ws", activeProject: "all", assetKind: "all", assetFolder: "all", assets: [
+      { path: "projects/p1/exports/hero.svg", kind: "image", label: "Export SVG" }, { path: "projects/p1/deliverables/poster.svg", kind: "image", label: "Deliverable SVG" },
+      { path: "projects/p1/outputs/cut.svg", kind: "image", label: "Output SVG" }, { path: "projects/p1/sources/source.svg", kind: "image", label: "Source SVG", assetRole: "master" },
+      { path: "notes/sketch.svg", kind: "image", label: "Sketch SVG" } ] };
+    const host: any = { state, t: (key: string) => key, fire: () => undefined, svc: () => ({}), editors: { search: fakeEditor("") } };
+    const list = findNode(mod.renderAssets({}, host, "s1", { width: 800 }), (n: any) => n.kind === "virtualList");
+    for (let i = 0; i < 3; i += 1) expect(findNode(list.props.renderRow(i), (n: any) => n.props.key === "asset-role-badge")).toBeUndefined();
+    expect(findNode(list.props.renderRow(3), (n: any) => n.props.key === "asset-role-badge").props.text).toBe("Master"); expect(findNode(list.props.renderRow(4), (n: any) => n.props.key === "asset-role-badge").props.text).toBe("Master");
+  });
+  it("retries listAssets without project for older servers and filters client-side", async () => {
+    const cache = new Map<string, unknown>(), refresh = loadGui("shell/studio-refresh.js", {}, cache), helpers = loadGui("rpc-helpers.js", {}, cache);
+    const state: any = helpers.createInitialState(); state.sessionId = "s1"; state.activeProject = "2026-12-25-alpha";
+    const calls: any[] = [];
+    const rpc: any = { listAssets: async (input: any) => {
+      calls.push(input);
+      if (Object.prototype.hasOwnProperty.call(input, "project")) throw new Error("Unknown property: project");
+      return { workspaceRoot: "/ws", assets: [{ path: "projects/2026-12-25-alpha/exports/a.png", kind: "image" }, { path: "projects/2026-12-25-beta/exports/b.png", kind: "image" }] };
+    } };
+    const ctrl = refresh.createRefreshController({ state, rpc, svc: () => ({}), t: (key: string) => key, fire: () => undefined, ensureSession: () => undefined });
+    await ctrl.refreshAssets("s1", { project: "2026-12-25-alpha" });
+    expect(calls).toHaveLength(2); expect(calls[0].project).toBe("2026-12-25-alpha"); expect(Object.prototype.hasOwnProperty.call(calls[1], "project")).toBe(false);
+    expect(state.assets.map((a: any) => a.path)).toEqual(["projects/2026-12-25-alpha/exports/a.png"]);
+    calls.length = 0; rpc.listAssets = async (input: any) => { calls.push(input); throw new Error("boom"); };
+    await ctrl.refreshAssets("s1", { project: "2026-12-25-alpha" });
+    expect(calls).toHaveLength(1); expect(String(state.error)).toContain("boom");
   });
 });

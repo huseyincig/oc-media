@@ -1,5 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync, } from "node:fs";
 import { applyEffortMode } from "./commands.js";
+import { listWorkspaceProjects, resolveSharedLibraryDir } from "./client-workspace.js";
 import { isEffortMode } from "./config.js";
 import { normalizeMcpEntries } from "./doctor/doctor-probes-env.js";
 import { ASSET_FILTER_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
@@ -27,6 +28,7 @@ function previewFileError(filePath) {
 const MAX_BRAND_KIT_BYTES = 64 * 1024;
 const BRAND_KIT_PATH = "brand/brand-kit.json";
 const BRAND_VOICE_PATH = "brand/brand-voice.md";
+const BRAND_PROFILE_PATH = "brand/profile.md";
 const TOOL_HEALTH_TTL_MS = 300_000;
 const MCP_LIST_TIMEOUT_MS = 1_500;
 const BRAND_COLOR_PATTERN = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.,%\s/]+\))$/i;
@@ -105,6 +107,10 @@ function collectBrandColors(value, output, seen, depth = 0) {
 }
 function brandSummaryFor(workspaceDir) {
     const summary = { hasKit: false, hasVoice: false };
+    if (workspaceFile(workspaceDir, BRAND_PROFILE_PATH)) {
+        summary.hasProfile = true;
+        summary.profilePath = BRAND_PROFILE_PATH;
+    }
     if (workspaceFile(workspaceDir, BRAND_VOICE_PATH)) {
         summary.hasVoice = true;
         summary.voicePath = BRAND_VOICE_PATH;
@@ -251,6 +257,8 @@ export function createServerHandlers(options) {
         const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
         const brandSummary = brandSummaryFor(sessionWorkspace);
         const toolHealth = await toolHealthPromise;
+        const projects = listWorkspaceProjects(sessionWorkspace);
+        const sharedLibraryDir = resolveSharedLibraryDir(config.global.sharedLibraryDir);
         return {
             effortMode,
             ...(variant ? { resolvedDirectorVariant: variant } : {}),
@@ -272,6 +280,8 @@ export function createServerHandlers(options) {
             activity,
             brandSummary,
             toolHealth,
+            projects,
+            ...(sharedLibraryDir !== undefined ? { sharedLibraryDir } : {}),
         };
     };
     const setEffort = async (input) => {
@@ -303,7 +313,8 @@ export function createServerHandlers(options) {
         const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
             ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
             : 100;
-        const assets = listWorkspaceAssets(sessionWorkspace, config.global.assetDirs, kind, limit);
+        const project = typeof record.project === "string" ? record.project : undefined;
+        const assets = listWorkspaceAssets(sessionWorkspace, config.global.assetDirs, kind, limit, project);
         return {
             workspaceRoot: sessionWorkspace,
             assets: assets.map((asset) => ({
@@ -315,6 +326,7 @@ export function createServerHandlers(options) {
                 ...(asset.companionPreview ? { companionPreview: asset.companionPreview } : {}),
                 ...(asset.assetRole ? { assetRole: asset.assetRole } : {}),
                 ...(asset.directory ? { directory: asset.directory } : {}),
+                ...(asset.project ? { project: asset.project } : {}),
             })),
         };
     };

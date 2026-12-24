@@ -1,6 +1,8 @@
 # OC-Media Studio Extension Contract
 
-**Audience:** developers adding a local MCP server under `mcps/` or building an independent OpenCode V2 Desktop GUI plugin that extends OC-Media Studio. **Status:** as-built, source-checked against `@opencode/plugin@2.6.7` (GUI contract `1.23`, `node_modules/@opencode/plugin/gui-experimental/opencode.d.ts`), `packages/oc-media/gui-experimental/plugin.toml`, `packages/oc-media/gui-experimental/shell/`, `packages/oc-media/gui-experimental/modules/`, `packages/oc-media/src/config.ts`, `packages/oc-media/src/rpc.ts`, and `packages/oc-media/src/workspace-assets.ts`. Real Desktop host verification is **NOT_RUN** for the contract examples below.
+**Audience:** developers adding a local MCP server under `mcps/` or building an independent OpenCode V2 Desktop GUI plugin that extends OC-Media Studio. **Status:** as-built, source-checked against `@opencode/plugin@2.6.7` (GUI contract `1.23`, `node_modules/@opencode/plugin/gui-experimental/opencode.d.ts`), `packages/oc-media/gui-experimental/plugin.toml`, `packages/oc-media/gui-experimental/shell/`, `packages/oc-media/gui-experimental/modules/`, `packages/oc-media/src/client-workspace.ts`, `packages/oc-media/src/config.ts`, `packages/oc-media/src/rpc.ts`, `packages/oc-media/src/server-handlers.ts`, and `packages/oc-media/src/workspace-assets.ts`. Real Desktop host verification is **NOT_RUN** for the contract examples below.
+
+For the additive Active Project Scope & 3-Layer Workspace fields (`projects`, `sharedLibraryDir`, `brandSummary.hasProfile`/`profilePath`, `listAssets` `project`), see the [project scope addendum](packages/oc-media/docs/studio-extension-contract.md).
 
 Studio has two extension paths, neither requiring changes to OC-Media core:
 
@@ -15,9 +17,10 @@ Create a self-contained module following `mcps/README.md` (`package.json`, `READ
 
 ### Standard workspace directories
 
-`DEFAULT_ASSET_DIRS` in `packages/oc-media/src/config.ts` is `["assets", "outputs", "exports", "deliverables", "brand"]`. `listWorkspaceAssets(workspaceDir, assetDirs, kind?, limit?)` recursively scans them:
+`DEFAULT_ASSET_DIRS` in `packages/oc-media/src/config.ts` is `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `listWorkspaceAssets(workspaceDir, assetDirs, kind?, limit?, project?)` recursively scans them:
 
 - Missing directories, paths escaping the workspace root, symlinked entries, and `SKIP_DIRS` (`node_modules`, `.git`, `.hg`, `.svn`, `dist`, `build`, `.cache`, `.opencode`, `coverage`, `__pycache__`, `.venv`, `target`) are skipped silently.
+- Optional `global.sharedLibraryDir` is **never** added to `assetDirs` or MCP write boundaries; it stays outside workspace scanning and is exposed by `getState` only as read-only metadata (used assets are copied into the active project's `assets/`). The session workspace must be the client/brand root containing `brand/` and `projects/`, not a `projects/<id>/` subfolder.
 - Scan caps: depth 12, 5,000 candidate files, result limit clamped to `0..100` (`MAX_ASSET_LIST_LIMIT = 100`, default 100); sorted newest `modifiedAt` first, then path ascending.
 - Each `WorkspaceAsset` carries `path` (workspace-relative, forward slashes), `absolutePath`, `kind`, `sizeBytes`, `modifiedAt`, `directory`, plus `assetRole` and `companionPreview` when paired.
 
@@ -33,16 +36,17 @@ Create a self-contained module following `mcps/README.md` (`package.json`, `READ
 | `web` | `html`, `htm` |
 | `document` | `pdf`, `txt`, **`md`**, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `csv`, `rtf`, `odt`, `epub`, **`srt`**, **`ass`**, **`vtt`**, **`json`** |
 
-Subtitles (`.srt`, `.ass`, `.vtt`), Markdown (`.md`), and JSON (`.json`) are therefore `document` assets with no extra registration. Any file whose path starts with `brand/` (case-insensitive) gets `assetRole: "brand"` in `listAssets`; `getState().brandSummary` separately reports presence of `brand/brand-kit.json` and `brand/brand-voice.md` from `packages/oc-media/src/server-handlers.ts`.
+Subtitles (`.srt`, `.ass`, `.vtt`), Markdown (`.md`), and JSON (`.json`) are therefore `document` assets with no extra registration. Any file whose path starts with `brand/` (case-insensitive) gets `assetRole: "brand"` in `listAssets`. `getState().brandSummary` from `packages/oc-media/src/server-handlers.ts` reports presence of `brand/brand-kit.json` (`hasKit`, optional `kitPath`) and `brand/brand-voice.md` (`hasVoice`, optional `voicePath`), plus optional `hasProfile` and `profilePath` for `brand/profile.md` (and optional `brandName`, `colors`). The `project: "__brand__"` filter matches top-level `brand/` and `assets/` only; `sharedLibraryDir` is not scanned.
 
 ### Automatic Master ↔ Export pairing
 
 `enrichAssets()` pairs source masters with companion previews using stem and directory:
 
-- **Masters:** `.svg`, `.xcf`, `.kra` → `assetRole: "master"`.
+- **Masters:** any recognized file under `projects/<id>/sources/` gets `assetRole: "master"` (including edit timelines such as `.psd`, `.ai`, `.aep`, `.prproj`, `.fcpxml`, `.xml`, `.json`); outside a project's `sources/`, `.svg`, `.xcf`, and `.kra` → `assetRole: "master"` (unless inside `projects/<id>/exports/` or `projects/<id>/deliverables/`).
 - **Export candidates:** `.png` > `.webp` > `.pdf` > `.jpg` (in that priority order; `.jpeg` is an `image` but not a pairing target). Note `.pdf` is `document` kind yet a valid export companion.
-- **Same stem**, located in the master's directory, its parent's `exports/` or `deliverables/`, or root `exports/` / `deliverables/`.
-- Candidates are ranked by extension priority, then newest `modifiedAt`, then path ascending; the winner is claimed by at most one master and gets `assetRole: "export"`. Both files receive `companionPreview` pointing at the other.
+- **Same stem**, located in the master's directory, its parent's `exports/` or `deliverables/`, or root `exports/` / `deliverables/`. For masters under `projects/<id>/`, `projects/<id>/exports/` and `projects/<id>/deliverables/` are also searched.
+- **Same-project isolation:** a master inside `projects/<id>/` never pairs with an export from a different `projects/<id>/`; root exports/deliverables remain eligible, and candidates from the same project rank ahead of root-level candidates.
+- Candidates are ranked by extension priority, then newest `modifiedAt`, then path ascending; the winner is claimed by at most one master and gets `assetRole: "export"`. Both files receive `companionPreview` pointing at the other, and each asset carries optional `project` for `projects/<id>/...` paths.
 
 Pairing runs over the discovered listing; callers filtering by `kind` only get guaranteed complete pairing on the unfiltered (`kind = all`) listing.
 
@@ -50,7 +54,10 @@ Pairing runs over the discovered listing; callers filtering by `kind` only get g
 
 `OcMediaRpc` (`id: "oc-media"`) defines four methods and two events:
 
-- `getState({sessionID})`, `setEffort({sessionID, mode})`, `listAssets({sessionID?, kind?, limit?})` (`kind` in `image|video|audio|web|document|other`, `limit` 0–100), `requestPreview({sessionID, path, mode, compareWith?})` (`mode` in `preview|compare|browser|studio`).
+- `getState({sessionID})` returns effort, director, config paths, roles, worker/activity state, `brandSummary`, and `toolHealth`, plus optional `projects` (discovered `projects/<id>/` summaries) and `sharedLibraryDir` (resolved `global.sharedLibraryDir`, read-only metadata).
+- `setEffort({sessionID, mode})`.
+- `listAssets({sessionID?, kind?, limit?, project?})` (`kind` in `image|video|audio|web|document|other`, `limit` 0–100, optional `project`: omit/`"all"` for all assets, `"__brand__"` for top-level `brand/` + `assets/`, or a single project id; returned assets may include `project`).
+- `requestPreview({sessionID, path, mode, compareWith?})` (`mode` in `preview|compare|browser|studio`).
 - Events `state.updated` and `preview.requested`; the GUI refreshes on `rpc.oc-media.*`. An `oc_media_preview` MCP tool and `Workspace.FileChanged`-driven asset refresh connect produced files to Studio.
 
 ## 2. Cross-Plugin GUI Extension Contract (`oc-media.studio.v1`)

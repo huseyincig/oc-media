@@ -8,6 +8,23 @@ description: Plan and produce short-form video, Reels-style edits, kinetic typog
 Use this method to turn a concept and script into moving deliverables. It is independent of any
 particular editor, renderer, or generation service; choose the tools available in the session.
 
+## Workspace layout and assets
+
+Read approved permanent brand memory from `brand/profile.md`, `brand/brand-kit.json`, and
+`brand/brand-voice.md` alongside `projects/YYYY-MM-DD-slug/brief.md` (or a top-level `brief.md` in
+simple workspaces); never write campaign-specific notes, drafts, or decisions into `brand/`. Work
+inside `projects/YYYY-MM-DD-slug/` (date-prefixed ASCII-safe slug for chronological, OS-safe names;
+UTF-8 copy in DE/TR/EN), creating only the folders the job needs: `brief.md`, `research/`, `assets/`
+(media, cutouts, copied shared/stock assets), `sources/` (HyperFrames projects, video edit
+timelines), `exports/` (drafts, WIP renders, alternatives), and `deliverables/` (approved finals).
+Legacy top-level `assets/`, `exports/`, and `deliverables/` remain accepted.
+
+If a user-configured shared media library (`sharedLibraryDir`, for example
+`~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) supplies an asset,
+**copy it into** the active project's `assets/` with attribution preserved; never link or hotlink
+outside the workspace and do not duplicate `oc-pixabay`'s central deduplicated stock downloads in
+`~/.oc-pixabay/library/`.
+
 ## 1. Plan the beat sheet
 
 Translate the script or objective into a timed sequence before producing frames:
@@ -64,6 +81,9 @@ FFmpeg when cuts, audio, captions, or re-encoding are needed.
 
 Check every rendered or live preview before delivery:
 
+- The file lands in `projects/YYYY-MM-DD-slug/exports/` for drafts or
+  `projects/YYYY-MM-DD-slug/deliverables/` for approved finals (legacy top-level paths accepted),
+  with editable timelines in `sources/`.
 - Exact aspect ratio, resolution, and duration match the brief.
 - Opening hook, captions, proof, and closing CTA all appear and are legible.
 - Safe zones are clear of platform UI and edge cropping.
