@@ -373,6 +373,12 @@ describe("OpenCode status, tools, and /oc-doctor", () => {
     expect(report.ok).toBe(false);
     expect(report.platform).toBe("linux");
     expect(report.items.some((item) => item.id === "inkscape" && item.status === "missing")).toBe(true);
+    for (const target of ["yt-dlp", "realesrgan", "rembg"] as const) {
+      expect(report.items.some((item) => item.target === target && item.status === "missing")).toBe(true);
+    }
+    expect(doctorTool.description).toContain("yt-dlp");
+    expect(doctorTool.description).toContain("Real-ESRGAN NCNN Vulkan");
+    expect(doctorTool.description).toContain("rembg");
     await expect(doctorTool.execute({ scope: "bogus" })).rejects.toThrow(/invalid-scope/);
     await expect(applyTool.execute({ confirm: false, targets: ["ffmpeg"] })).rejects.toThrow(/confirmation-required/);
     await expect(applyTool.execute({ confirm: true, targets: [] })).rejects.toThrow(/invalid-targets/);

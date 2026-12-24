@@ -35,6 +35,11 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    plus caption timing aligned to word timestamps and cue frames, captions in 9:16 safe zones
    (right action-rail clearance, <= 20 chars/s) with clean UTF-8 Turkish/German glyphs, and the
    distinction between draft (`edge-tts`/Azure F0) and SLA-backed commercially licensed delivery.
+   Also verify prepared cutouts (`assets/clean/*.png`) for real alpha edges and halos, DE/TR/EN
+   natural copy (no AI-slop, UTF-8 diacritics, consistent register), and distinct spoken vs.
+   on-screen hooks on short-form video.
+   Use the Desktop Browser (`tools.browser.*`) for live viewport previews at `1080x1920`,
+   `1080x1350`, or `1280x720` alongside `ffprobe` checks and `oc_media_preview` compare mode.
 6. Classify each finding by severity:
    - Blocker: wrong claim, clipped essential text, broken codec, `pix_fmt`, aspect ratio, audio
      track, or clipped captions, missing disclosure, or clear brand violation.

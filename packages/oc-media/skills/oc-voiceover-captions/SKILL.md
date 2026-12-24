@@ -26,7 +26,7 @@ it.
 | German native + fast TR/EN draft + auto subtitles | `edge-tts` (`pip install edge-tts`) | 0 local model weight; supports `--write-media` and `--write-subtitles` in one call | Draft/internal preview only, not a commercial SLA |
 | Commercial SLA final ad delivery | Microsoft Azure AI Speech | Cloud service; paid S0+ tier for formal commercial SLA (`WordBoundary` timestamps); free F0 tier (500K chars/month) for drafts/testing | Paid S0+ for SLA final delivery; F0 for draft/testing |
 | Commercial cloning / emotional direction | ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service | Commercial plan required for client delivery |
-| Local word-level subtitles (TR + DE + EN) | `faster-whisper` (`pip install faster-whisper`) | CTranslate2 CPU or <=4 GB GPU; `small`/`medium` with `compute_type="int8"`, `word_timestamps=True` | Works on client footage and TTS tracks |
+| Local word-level subtitles (TR + DE + EN) | `faster-whisper` (install in an isolated `uv tool` / `pipx` / dedicated venv, never system or GIMP/Krita Python) | CTranslate2 CPU or <=4 GB GPU; `small`/`medium` with `compute_type="int8"`, `word_timestamps=True` | Works on client footage and TTS tracks |
 
 `edge-tts` voice examples:
 
@@ -92,7 +92,7 @@ each spoken phrase.
   or long compound German/Turkish beats), leave a small gap between beats, and never end mid-word.
 - **Safe zones for 1080x1920:** keep captions clear of the top status bar (about 150 px), the
   bottom caption and UI band (about 320 px), and the right-side social action rail (reserve about
-  140-200 px on the right). Use balanced horizontal margins and keep lines inset from every edge.
+  180-240 px on the right). Use balanced horizontal margins and keep lines inset from every edge.
 - **Typography:** high-contrast bold sans-serif with a solid outline or box. A white fill and dark
   outline with an accent color for the active word reads cleanly over changing footage.
 - **Karaoke / active-word highlight:** optional in `.ass` using `\k`/`\kf` timing per word; keep

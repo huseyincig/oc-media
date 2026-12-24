@@ -138,7 +138,7 @@ export const DEFAULT_ROLES: Record<string, RoleConfig> = {
       "Researches audiences, competitors, and positioning, then turns findings into a clear brand strategy brief.",
     defaultEffort: "balanced",
     promptFile: "prompts/brand-strategist.md",
-    defaultSkills: ["oc-brand-strategy-research"],
+    defaultSkills: ["oc-brand-strategy-research", "oc-social-growth-research"],
   }),
   copywriter: builtinRole({
     name: "Copywriter",
@@ -147,7 +147,7 @@ export const DEFAULT_ROLES: Record<string, RoleConfig> = {
       "Writes advertising copy and message copy matched to the approved creative direction, audience, and channel.",
     defaultEffort: "balanced",
     promptFile: "prompts/copywriter.md",
-    defaultSkills: ["oc-advertising-copywriting"],
+    defaultSkills: ["oc-advertising-copywriting", "oc-social-growth-research"],
   }),
   "art-director": builtinRole({
     name: "Art Director",
@@ -156,7 +156,7 @@ export const DEFAULT_ROLES: Record<string, RoleConfig> = {
       "Defines the visual system across formats: layout, typography, color, imagery, and platform sizing.",
     defaultEffort: "balanced",
     promptFile: "prompts/art-director.md",
-    defaultSkills: ["oc-art-direction-design"],
+    defaultSkills: ["oc-art-direction-design", "oc-local-image-prep"],
   }),
   "motion-designer": builtinRole({
     name: "Motion Designer",
@@ -165,7 +165,12 @@ export const DEFAULT_ROLES: Record<string, RoleConfig> = {
       "Plans and produces motion and video deliverables, including storyboards, timing, captions, and export settings.",
     defaultEffort: "deep",
     promptFile: "prompts/motion-designer.md",
-    defaultSkills: ["oc-motion-video-production", "oc-ffmpeg-production", "oc-voiceover-captions"],
+    defaultSkills: [
+      "oc-motion-video-production",
+      "oc-ffmpeg-production",
+      "oc-voiceover-captions",
+      "oc-social-growth-research",
+    ],
   }),
   "brand-guardian": builtinRole({
     name: "Brand Guardian",

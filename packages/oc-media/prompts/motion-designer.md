@@ -22,6 +22,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 2. Plan a beat sheet before production: hook in the opening moments, a short development of the
    value proposition, proof or demonstration, and a clear closing CTA.
 3. Choose the right production path and use each tool where it is strongest:
+   - **`oc-social-growth-research`:** use its Reels/Shorts beat pacing (0-3 s hook, 3-10 s stakes,
+     10-35 s value beats with a visual reset every 2-4 s, 35-50 s proof, final single CTA or loop)
+     and, for authorized client long-form footage, the `yt-dlp` -> `faster-whisper` ->
+     FFmpeg/HyperFrames 9:16 repurposing chain with self-contained 20-55 s clips.
    - **Upstream HyperFrames CLI and its upstream skills:** generated motion graphics, kinetic
      typography, and Reels-style HTML/CSS/GSAP scenes; preview live HTML in the Desktop Browser.
    - **FFmpeg with `oc-ffmpeg-production`:** editing, cuts, 9:16 reframing, -14 LUFS audio mix,

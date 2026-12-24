@@ -31,7 +31,8 @@ export { applyOcMediaModels, loadOcMediaModelsPreset, probeOcMediaModels, } from
 export type { OcMediaModelsPreset, OcMediaModelsPresetRole, } from "./doctor/doctor-models.js";
 export { inspectOpenCodeConfig, normalizeMcpEntries, probeEnvironment, probeOcMediaConfig, probeOpenCodeConfig, probeOpenCodeMcp, runDoctor, } from "./doctor/doctor-probes-env.js";
 export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
-export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, } from "./doctor/doctor-probes-apps.js";
+export { applyRealesrganInstall, planRembgInstall, planUvPipxToolInstall, realesrganInstallDir, rembgVenvDir, } from "./doctor/doctor-local-tools.js";
+export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, probeRealesrgan, probeRembg, probeYtDlp, } from "./doctor/doctor-probes-apps.js";
 export { installKritaBridge, probeKritaBridge, resolveBundledPykritaDir, resolveKritaBridgePaths, } from "./doctor/doctor-krita-bridge.js";
 /**
  * The oc-media server plugin: registers the six agency roles, bundled

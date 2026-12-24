@@ -29,6 +29,9 @@ Study supplied references and brand assets for principles, not pixels:
 - Use authorized client assets or clearly original created imagery.
 - Avoid reproducing proprietary artwork, distinctive lockups, or recognizable compositions from
   another brand.
+- For low-resolution client photos or product cutouts, follow `oc-local-image-prep` first:
+  upscale with `realesrgan-ncnn-vulkan`, then remove the background with `rembg` (`assets/raw/` ->
+  `assets/clean/*.png`) so clean sRGB PNGs enter compositing without alpha halos.
 
 The test is whether the result could belong only to this client.
 

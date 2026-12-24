@@ -6,7 +6,7 @@ import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
 import { planInstallTarget } from "../src/doctor/doctor-install-catalog.js";
 import { applyDoctor } from "../src/doctor/doctor-installers.js";
 import { findOnPath } from "../src/doctor/doctor-proc.js";
-import { parseGimpVersion, probeFfmpeg, probeGimp, probeHyperframes, probeKrita } from "../src/doctor/doctor-probes-apps.js";
+import { parseGimpVersion, probeFfmpeg, probeGimp, probeHyperframes, probeKrita, probeRealesrgan, probeRembg, probeYtDlp } from "../src/doctor/doctor-probes-apps.js";
 import { windowsLocations } from "../src/doctor/doctor-probe-helper.js";
 import type { DoctorDeps, DoctorExec, DoctorExecResult } from "../src/doctor/doctor-types.js";
 import { cleanupTempDirs, execFail, execResult, makeRepoFixture } from "./doctor-fixtures.js";
@@ -205,6 +205,52 @@ describe("cross-OS application probes", () => {
     expect(fromExecPath.status).toBe("ok");
     expect(fromExecPath.path).toBe(execBinary);
     expect(fromExecPath.version).toBe("3.1.0");
+  });
+
+  it("discovers Windows WinGet yt-dlp and managed Real-ESRGAN/rembg binaries", async () => {
+    const winBase = {
+      platform: "win32" as const,
+      env: { LOCALAPPDATA: "C:\\Users\\Alice\\AppData\\Local", USERPROFILE: "C:\\Users\\Alice", PATH: "" },
+      homeDir: "C:\\Users\\Alice",
+      workspaceDir: "C:\\workspace",
+      packageRoot: "C:\\repo\\packages\\oc-media",
+    };
+    const ytDlp = "C:\\Users\\Alice\\AppData\\Local\\Microsoft\\WinGet\\Links\\yt-dlp.exe";
+    const yt = await probeYtDlp(fakeDeps({
+      ...winBase,
+      existsSync: (candidate) => candidate === ytDlp,
+      exec: async (file, args) =>
+        file === ytDlp && args[0] === "--version"
+          ? execResult(file, args, { stdout: "2026.03.17" })
+          : execFail(file, args),
+    }));
+    expect(yt).toMatchObject({ status: "ok", path: ytDlp, version: "2026.3.17" });
+
+    const managed = "C:\\Users\\Alice\\AppData\\Local\\oc-media\\tools\\realesrgan-ncnn-vulkan";
+    const realBin = `${managed}\\realesrgan-ncnn-vulkan.exe`;
+    const real = await probeRealesrgan(fakeDeps({
+      ...winBase,
+      existsSync: (candidate) =>
+        candidate === realBin ||
+        candidate === `${managed}\\models` ||
+        candidate === `${managed}\\models\\realesrgan-x4plus.param`,
+      exec: async (file, args) =>
+        file === realBin && args[0] === "-h"
+          ? execResult(file, args, { ok: false, status: 255, stderr: "Usage: realesrgan-ncnn-vulkan" })
+          : execFail(file, args),
+    }));
+    expect(real).toMatchObject({ status: "ok", path: realBin });
+
+    const venvBin = "C:\\Users\\Alice\\AppData\\Local\\oc-media\\venvs\\rembg\\Scripts\\rembg.exe";
+    const rembg = await probeRembg(fakeDeps({
+      ...winBase,
+      existsSync: (candidate) => candidate === venvBin,
+      exec: async (file, args) =>
+        file === venvBin && args[0] === "--version"
+          ? execResult(file, args, { stdout: "rembg 2.0.67" })
+          : execFail(file, args),
+    }));
+    expect(rembg).toMatchObject({ status: "ok", path: venvBin, version: "2.0.67" });
   });
 });
 

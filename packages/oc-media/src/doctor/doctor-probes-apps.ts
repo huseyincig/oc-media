@@ -16,6 +16,7 @@ import {
   windowsLocations,
   windowsUninstallCandidates,
 } from "./doctor-probe-helper.js";
+import { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
 
@@ -30,6 +31,7 @@ export {
   parseVersionParts,
   type VersionParts,
 } from "./doctor-probe-helper.js";
+export { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 
 /** Probes Inkscape (requires 1.4+). */
 export async function probeInkscape(deps: DoctorDeps): Promise<DoctorItem> {
@@ -400,5 +402,8 @@ export async function probeApps(deps: DoctorDeps): Promise<DoctorItem[]> {
     await probeNode(deps),
     await probeHyperframes(deps),
     await probeHyperframesSkills(deps),
+    await probeYtDlp(deps),
+    await probeRealesrgan(deps),
+    await probeRembg(deps),
   ];
 }

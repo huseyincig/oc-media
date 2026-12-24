@@ -2,6 +2,11 @@ import { tmpdir } from "node:os";
 import { pathApiFor } from "./doctor-path.js";
 import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
+import {
+  REALESRGAN_RELEASE_PAGE_URL,
+  planRembgInstall,
+  planUvPipxToolInstall,
+} from "./doctor-local-tools.js";
 import type { DoctorDeps, DoctorTargetId } from "./doctor-types.js";
 
 export interface DoctorInstallStep {
@@ -24,6 +29,7 @@ const WINGET_IDS: Partial<Record<DoctorTargetId, string>> = {
   gimp: "GIMP.GIMP.3",
   krita: "KDE.Krita",
   ffmpeg: "Gyan.FFmpeg",
+  "yt-dlp": "yt-dlp.yt-dlp",
 };
 const BREW_CASKS: Partial<Record<DoctorTargetId, string>> = {
   inkscape: "inkscape",
@@ -40,6 +46,7 @@ const LINUX_PACKAGE_NAMES: Partial<Record<DoctorTargetId, string>> = {
   gimp: "gimp",
   krita: "krita",
   ffmpeg: "ffmpeg",
+  "yt-dlp": "yt-dlp",
 };
 type LinuxPackageManager = "apt-get" | "dnf" | "pacman";
 const STEP_TIMEOUT_MS = 600_000;
@@ -245,6 +252,18 @@ export async function planInstallTarget(
       manualCommand: "Patch opencode.json with oc-media plugins, MCP servers, and skills.",
     };
   }
+  if (target === "realesrgan") {
+    return {
+      target,
+      kind: "internal",
+      steps: [],
+      manualCommand: `Download Real-ESRGAN NCNN Vulkan from ${REALESRGAN_RELEASE_PAGE_URL} and extract it into the managed tools directory.`,
+    };
+  }
+  if (target === "rembg") {
+    const plan = await planRembgInstall(deps);
+    return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+  }
   if (target === "repo-update") {
     const api = pathApiFor(deps.platform, deps.packageRoot);
     const cwd = api.resolve(deps.packageRoot, "..", "..");
@@ -287,7 +306,9 @@ export async function planInstallTarget(
       ? ["install", "--cask", cask]
       : target === "ffmpeg"
         ? ["install", "ffmpeg"]
-        : undefined;
+        : target === "yt-dlp"
+          ? ["install", "yt-dlp"]
+          : undefined;
     if (brewArgs) {
       const brew = await resolveBrew(deps);
       if (brew) steps = [commandStep(brew, brewArgs)];
@@ -298,7 +319,22 @@ export async function planInstallTarget(
   } else {
     const packageName = LINUX_PACKAGE_NAMES[target];
     const appId = FLATPAK_IDS[target];
-    if (target === "ffmpeg") {
+    if (target === "yt-dlp") {
+      const native = await planLinuxNativeInstall(deps, "yt-dlp");
+      if (native) {
+        steps = native.steps;
+        manualText = native.manualCommand;
+      } else {
+        const fallback = await planUvPipxToolInstall(deps, "yt-dlp");
+        if (fallback) {
+          steps = fallback.steps;
+          manualText = fallback.manualCommand;
+        } else {
+          manualText =
+            "Install yt-dlp with your package manager, or run: uv tool install yt-dlp (or pipx install yt-dlp).";
+        }
+      }
+    } else if (target === "ffmpeg") {
       const native = packageName ? await planLinuxNativeInstall(deps, packageName) : undefined;
       if (native) {
         steps = native.steps;

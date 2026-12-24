@@ -23,6 +23,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 3. Inspect provided brand material and references with `open_file` or `browser`, and use the built-in
    side Browser (`tools.browser.*`) for visual research and live preview checks.
 4. Build assets with the local design tool that fits the job:
+   - **`oc-local-image-prep` (before compositing):** for low-resolution client photos or product
+     cutouts, upscale FIRST with `realesrgan-ncnn-vulkan` (4x), then remove the background SECOND
+     with `rembg` to produce `assets/clean/*.png` without alpha halos; fall back to GIMP masks and
+     Lanczos scaling when a CLI is unavailable.
    - **Inkscape (`oc-inkscape`):** vector graphics, logos, brand marks, print layouts, and PDF.
    - **GIMP 3 (`oc-gimp`):** photo retouching, color grading, compositing, masks, and cutouts.
    - **Krita 5 (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation.

@@ -205,6 +205,13 @@ export {
 } from "./doctor/doctor-probes-env.js";
 export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
 export {
+  applyRealesrganInstall,
+  planRembgInstall,
+  planUvPipxToolInstall,
+  realesrganInstallDir,
+  rembgVenvDir,
+} from "./doctor/doctor-local-tools.js";
+export {
   probeApps,
   probeFfmpeg,
   probeGimp,
@@ -213,6 +220,9 @@ export {
   probeInkscape,
   probeKrita,
   probeNode,
+  probeRealesrgan,
+  probeRembg,
+  probeYtDlp,
 } from "./doctor/doctor-probes-apps.js";
 export {
   installKritaBridge,

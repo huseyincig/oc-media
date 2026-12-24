@@ -2,8 +2,10 @@ import { win32 } from "node:path";
 import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { extraPathDirs, flatpakWrappers, isSupportedNodeVersion, missingItem, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, probeBinary, windowsLocations, windowsUninstallCandidates, } from "./doctor-probe-helper.js";
+import { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, parseVersionParts, } from "./doctor-probe-helper.js";
+export { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 /** Probes Inkscape (requires 1.4+). */
 export async function probeInkscape(deps) {
     const known = [];
@@ -337,6 +339,9 @@ export async function probeApps(deps) {
         await probeNode(deps),
         await probeHyperframes(deps),
         await probeHyperframesSkills(deps),
+        await probeYtDlp(deps),
+        await probeRealesrgan(deps),
+        await probeRembg(deps),
     ];
 }
 //# sourceMappingURL=doctor-probes-apps.js.map

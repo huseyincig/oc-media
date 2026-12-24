@@ -29,7 +29,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/brand-strategist.md",
-      "defaultSkills": ["oc-brand-strategy-research"],
+      "defaultSkills": ["oc-brand-strategy-research", "oc-social-growth-research"],
       "disabled": false,
       "permissions": {}
     },
@@ -43,7 +43,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/copywriter.md",
-      "defaultSkills": ["oc-advertising-copywriting"],
+      "defaultSkills": ["oc-advertising-copywriting", "oc-social-growth-research"],
       "disabled": false,
       "permissions": {}
     },
@@ -57,7 +57,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/art-director.md",
-      "defaultSkills": ["oc-art-direction-design"],
+      "defaultSkills": ["oc-art-direction-design", "oc-local-image-prep"],
       "disabled": false,
       "permissions": {}
     },
@@ -71,7 +71,12 @@
         "deep": "high"
       },
       "promptFile": "prompts/motion-designer.md",
-      "defaultSkills": ["oc-motion-video-production", "oc-ffmpeg-production", "oc-voiceover-captions"],
+      "defaultSkills": [
+        "oc-motion-video-production",
+        "oc-ffmpeg-production",
+        "oc-voiceover-captions",
+        "oc-social-growth-research"
+      ],
       "disabled": false,
       "permissions": {}
     },

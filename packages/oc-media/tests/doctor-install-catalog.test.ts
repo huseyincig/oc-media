@@ -12,6 +12,7 @@ describe("installer catalog per OS", () => {
       ["gimp", "GIMP.GIMP.3"],
       ["krita", "KDE.Krita"],
       ["ffmpeg", "Gyan.FFmpeg"],
+      ["yt-dlp", "yt-dlp.yt-dlp"],
     ];
     for (const [target, id] of winget) {
       const plan = await planInstallTarget(target as never, win);
@@ -43,6 +44,10 @@ describe("installer catalog per OS", () => {
     expect((await planInstallTarget("ffmpeg", mac)).steps[0]).toMatchObject({
       file: "/opt/homebrew/bin/brew",
       args: ["install", "ffmpeg"],
+    });
+    expect((await planInstallTarget("yt-dlp", mac)).steps[0]).toMatchObject({
+      file: "/opt/homebrew/bin/brew",
+      args: ["install", "yt-dlp"],
     });
     expect((await planInstallTarget("hyperframes", mac)).steps[0]).toMatchObject({
       file: "npm",
@@ -103,6 +108,7 @@ describe("installer catalog per OS", () => {
       ["gimp", "gimp"],
       ["krita", "krita"],
       ["ffmpeg", "ffmpeg"],
+      ["yt-dlp", "yt-dlp"],
     ]) {
       const plan = await planInstallTarget(target as never, apt);
       expect(plan.steps[0]).toMatchObject({

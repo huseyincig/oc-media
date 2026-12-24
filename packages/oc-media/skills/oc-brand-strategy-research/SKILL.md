@@ -45,6 +45,11 @@ Use publicly available sources and whatever research tooling the session provide
 notes compact so a claim can be checked later. Respect privacy and platform terms; avoid gathering
 personal data about individuals.
 
+For social and short-form discovery, pair the OpenCode Desktop Browser (`tools.browser.*`) for live
+sites, ads, and grids with `yt-dlp` for public channel metadata and auto-captions; store verified
+visual constants in workspace-local `brand-kit.json` and verbal constants in `brand-voice.md` as
+described in `oc-social-growth-research`.
+
 ## 4. Build audience insight
 
 Describe the audience in terms of behavior and motivation, not just demographics:

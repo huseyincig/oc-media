@@ -30,7 +30,8 @@ export { OC_DOCTOR_COMMAND_DESCRIPTION, OC_DOCTOR_COMMAND_NAME, buildDoctorComma
 export { applyDoctor, planInstallTarget, } from "./doctor/doctor-installers.js";
 export { applyOcMediaModels, loadOcMediaModelsPreset, probeOcMediaModels, } from "./doctor/doctor-models.js";
 export { inspectOpenCodeConfig, normalizeMcpEntries, probeEnvironment, probeOcMediaConfig, probeOpenCodeConfig, probeOpenCodeMcp, runDoctor, } from "./doctor/doctor-probes-env.js";
-export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, } from "./doctor/doctor-probes-apps.js";
+export { applyRealesrganInstall, planRembgInstall, planUvPipxToolInstall, realesrganInstallDir, rembgVenvDir, } from "./doctor/doctor-local-tools.js";
+export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, probeRealesrgan, probeRembg, probeYtDlp, } from "./doctor/doctor-probes-apps.js";
 export { installKritaBridge, probeKritaBridge, resolveBundledPykritaDir, resolveKritaBridgePaths, } from "./doctor/doctor-krita-bridge.js";
 const EXECUTION_EVENT_TYPES = [
     "session.execution.started",

@@ -1,5 +1,6 @@
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
 export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, parseVersionParts, type VersionParts, } from "./doctor-probe-helper.js";
+export { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 /** Probes Inkscape (requires 1.4+). */
 export declare function probeInkscape(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */

@@ -76,14 +76,27 @@ const EXPECTED_ROLES = {
   "brand-strategist": {
     mode: "subagent",
     effort: "balanced",
-    skills: ["oc-brand-strategy-research"],
+    skills: ["oc-brand-strategy-research", "oc-social-growth-research"],
   },
-  copywriter: { mode: "subagent", effort: "balanced", skills: ["oc-advertising-copywriting"] },
-  "art-director": { mode: "subagent", effort: "balanced", skills: ["oc-art-direction-design"] },
+  copywriter: {
+    mode: "subagent",
+    effort: "balanced",
+    skills: ["oc-advertising-copywriting", "oc-social-growth-research"],
+  },
+  "art-director": {
+    mode: "subagent",
+    effort: "balanced",
+    skills: ["oc-art-direction-design", "oc-local-image-prep"],
+  },
   "motion-designer": {
     mode: "subagent",
     effort: "deep",
-    skills: ["oc-motion-video-production", "oc-ffmpeg-production", "oc-voiceover-captions"],
+    skills: [
+      "oc-motion-video-production",
+      "oc-ffmpeg-production",
+      "oc-voiceover-captions",
+      "oc-social-growth-research",
+    ],
   },
   "brand-guardian": {
     mode: "subagent",
@@ -133,6 +146,10 @@ describe("built-in defaults", () => {
     expect(example.global.defaultEffort).toBe("auto");
     expect(example.global.directorId).toBe("creative-director");
     expect(Object.keys(example.roles).sort()).toEqual(Object.keys(EXPECTED_ROLES).sort());
+    for (const [roleId, expected] of Object.entries(EXPECTED_ROLES)) {
+      const role = example.roles[roleId];
+      expect(role?.defaultSkills, roleId).toEqual(expected.skills);
+    }
     for (const role of Object.values(example.roles)) {
       expect(role).toHaveProperty("mode");
       expect(role).toHaveProperty("model");
@@ -292,6 +309,8 @@ describe("loadRolePrompts", () => {
     expect(prompts["motion-designer"]).toContain("`oc-motion-video-production`");
     expect(prompts["motion-designer"]).toContain("`oc-ffmpeg-production`");
     expect(prompts["motion-designer"]).toContain("`oc-voiceover-captions`");
+    expect(prompts["motion-designer"]).toContain("`oc-social-growth-research`");
+    expect(prompts["art-director"]).toContain("`oc-local-image-prep`");
     expect(prompts["brand-guardian"]).toContain("`oc-voiceover-captions`");
     expect(Object.keys(prompts).sort()).toEqual(Object.keys(EXPECTED_ROLES).sort());
   });
@@ -405,7 +424,7 @@ describe("registerRoles", () => {
 });
 
 describe("bundled skills", () => {
-  it("loads all eight bundled skills with frontmatter name and description", () => {
+  it("loads all ten bundled skills with frontmatter name and description", () => {
     const skills = loadBundledSkills(packageRoot);
     expect(skills.map((skill) => skill.name).sort()).toEqual(
       [...new Set(Object.values(EXPECTED_ROLES).flatMap((role) => [...role.skills]))].sort(),
@@ -419,7 +438,7 @@ describe("bundled skills", () => {
 
   it("registers bundled skills but lets user skills shadow them", () => {
     const skills = loadBundledSkills(packageRoot);
-    expect(skills).toHaveLength(8);
+    expect(skills).toHaveLength(10);
     const editor = new MockSkillEditor();
     editor.skills.set("oc-creative-direction", {
       id: "oc-creative-direction",
@@ -429,7 +448,7 @@ describe("bundled skills", () => {
       content: "user",
     });
     const added = registerBundledSkills(editor, skills);
-    expect(added).toHaveLength(7);
+    expect(added).toHaveLength(9);
     expect(added).not.toContain("oc-creative-direction");
     expect(editor.skills.get("oc-creative-direction")?.description).toBe("user version");
     expect(registerBundledSkills(editor, skills)).toEqual([]);

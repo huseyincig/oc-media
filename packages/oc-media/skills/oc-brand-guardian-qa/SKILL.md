@@ -35,6 +35,17 @@ with the brief or reference when possible. Check in this order:
    clear of platform UI bands and crop boundaries.
 6. **Technical polish:** no clipped elements, compression artifacts, unintended blanks, or truncated
    motion endings.
+7. **Cutout alpha and edges:** for prepared product or photo cutouts from `assets/clean/` (see
+   `oc-local-image-prep`), verify a real alpha channel, no white or dark halo, and clean edges over
+   both light and dark backgrounds.
+8. **Short-form hook separation:** for Reels/Shorts, confirm the 0-3 s spoken hook and the <= 6 word
+   on-screen hook are distinct (never duplicated verbatim) and that value beats reset visually every
+   2-4 s.
+9. **Natural copy hygiene:** check DE/TR/EN lines for AI-slop phrasing, preserved UTF-8 diacritics
+   (`äöüÄÖÜßẞ`, `çğıöşüÇĞİÖŞÜ`), and consistent `Sie`/`du` or `siz`/`sen` register.
+10. **Live viewport verification:** use the OpenCode Desktop Browser (`tools.browser.*`) to inspect
+    live HTML/SVG or motion previews at the real viewport (`1080x1920`, `1080x1350`, `1280x720`)
+    alongside `ffprobe` and frame checks for rendered files.
 
 ### Video and motion delivery checks
 
@@ -87,7 +98,8 @@ approved, approved with notes, or blocked pending specific corrections.
 ## Quality checklist
 
 - Baseline brief and brand references gathered before review.
-- All six check areas covered for every deliverable.
+- All check areas covered for every deliverable, including cutout alpha, hook separation, natural
+  DE/TR/EN copy, and Desktop Browser live viewport previews.
 - Video `ffprobe` metadata and extracted frames checked when a clip is delivered.
 - Findings ranked by severity with exact locations and concrete fixes.
 - Objective failures separated from creative preferences.

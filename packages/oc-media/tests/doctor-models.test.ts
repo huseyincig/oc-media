@@ -127,6 +127,10 @@ describe("declarative role model preset", () => {
       expect(example.roles[roleId]?.defaultSkills).toContain("oc-ffmpeg-production");
       expect(example.roles[roleId]?.defaultSkills).toContain("oc-voiceover-captions");
     }
+    for (const roleId of ["brand-strategist", "copywriter", "motion-designer"]) {
+      expect(example.roles[roleId]?.defaultSkills).toContain("oc-social-growth-research");
+    }
+    expect(example.roles["art-director"]?.defaultSkills).toContain("oc-local-image-prep");
   });
 });
 
@@ -135,7 +139,11 @@ describe("oc-media-models doctor target", () => {
     expect(DOCTOR_TARGET_IDS).toContain("oc-media-models");
     expect(DOCTOR_ALL_TARGETS).not.toContain("repo-update");
     expect(DOCTOR_ALL_TARGETS).not.toContain("oc-media-models");
+    for (const target of ["yt-dlp", "realesrgan", "rembg"] as const) {
+      expect(DOCTOR_ALL_TARGETS).toContain(target);
+    }
     expect(doctorTargetTitle("oc-media-models")).toBe("Role Model & Variant Preset");
+    expect(doctorTargetTitle("realesrgan")).toBe("Real-ESRGAN NCNN Vulkan");
     const text = buildDoctorCommandText({
       ok: true,
       platform: "linux",

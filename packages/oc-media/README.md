@@ -50,10 +50,16 @@ installers:
   dependency sequencing, synthesis.
 - `skills/oc-brand-strategy-research/SKILL.md` - brand audit, competitive landscape, audience
   insight, evidence hygiene, creative brief.
+- `skills/oc-social-growth-research/SKILL.md` - hybrid Desktop Browser + `yt-dlp` discovery,
+  workspace-local `brand-kit.json` / `brand-voice.md`, Reels/Shorts/Carousel/YouTube format
+  architecture, authorized long-form repurposing, DE/TR/EN natural copy hygiene.
 - `skills/oc-advertising-copywriting/SKILL.md` - angles, hooks, message arcs, format adaptation,
   claim verification.
 - `skills/oc-art-direction-design/SKILL.md` - visual territory, reference adaptation, composition,
   type and color systems, exports.
+- `skills/oc-local-image-prep/SKILL.md` - 100% local, zero-API-key raster prep for <= 4 GB VRAM:
+  `realesrgan-ncnn-vulkan` 4x upscale FIRST, `rembg` background removal SECOND,
+  `assets/raw/` -> `assets/clean/*.png`, isolated environment and GIMP fallback policy.
 - `skills/oc-motion-video-production/SKILL.md` - beat sheets, sound-off legibility, pacing, safe
   zones, upstream HyperFrames vs. FFmpeg split, export checks.
 - `skills/oc-ffmpeg-production/SKILL.md` - role-agnostic FFmpeg/ffprobe delivery recipes: social
@@ -87,6 +93,8 @@ The agency workflow centers on two plugin tools plus native OpenCode Desktop cap
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
 | Voiceover, narration, spoken Reels, synced captions, subtitles | Hardware-aware TTS (ONNX-first local or licensed cloud) + bundled `oc-voiceover-captions` |
 | Cuts, 9:16 reframe, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI + bundled `oc-ffmpeg-production` |
+| Hybrid social/video research, brand memory, growth formats, long-form repurposing | Desktop Browser (`tools.browser.*`) + `yt-dlp` + bundled `oc-social-growth-research` |
+| 4x raster upscale and background removal (<= 4 GB VRAM, 0 API keys) | `realesrgan-ncnn-vulkan` then `rembg` + bundled `oc-local-image-prep` |
 
 Production tools are not bundled into the plugin. Inkscape, GIMP 3, and Krita 5 connect through the
 modular `mcps/oc-*` servers. HyperFrames (`heygen-com/hyperframes`) is used directly via its
@@ -103,6 +111,11 @@ targets. A single `oc_doctor_apply` (`confirm: true`) then performs the batch in
 and automatically re-verifies the environment. On Windows, allow any UAC elevation prompt, expect a
 PATH refresh or new session for newly installed CLIs, and restart Krita so the PyKrita bridge becomes
 active; re-check with `oc_doctor` before starting tool-dependent work.
+
+Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
+`realesrgan` (`realesrgan-ncnn-vulkan` upscaling), and `rembg` (isolated CPU/ONNX background
+removal via `uv tool` / `pipx` / managed venv, never global system or app-embedded Python). If a
+local image CLI is missing, fall back to GIMP 3 masks and Lanczos scaling.
 
 `/oc-doctor` also probes an optional, explicit-only `oc-media-models` recommendation. It reads the
 declarative recommended preset from

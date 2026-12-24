@@ -27,6 +27,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      scenes, plus short timed caption lines ready for SRT/ASS subtitle burn-in (keep German and
      Turkish diacritics in UTF-8 and respect vertical UI safe margins).
 4. Write in the brand's voice; vary sentence length for rhythm and cut filler words on revision.
+   Apply `oc-social-growth-research` for spoken vs. on-screen hook separation (0-3 s spoken hook,
+   <= 6 word on-screen cover/overlay, never duplicated verbatim), 6-10 slide Carousel structure,
+   YouTube title + thumbnail pairing, and DE/TR/EN AI-slop cleanup with UTF-8 diacritics and
+   `Sie`/`du` or `siz`/`sen` register intact.
 5. Make every line testable: prefer concrete outcomes and specific details over vague claims.
 6. Deliver clean, copy-ready text with clear labels for each format and variant, plus a short note
    on the strategic intent behind the chosen angle.

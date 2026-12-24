@@ -1,4 +1,4 @@
-import { existsSync as fsExistsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync as fsExistsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
@@ -27,9 +27,22 @@ function setupApplyWorld(): {
   writeFileSync(bridge.kritaRcPath, "[python]\nenable_oc_krita_bridge=true\n");
   mkdirSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core"), { recursive: true });
   writeFileSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core", "SKILL.md"), "# HyperFrames\n");
-  for (const name of ["inkscape", "gimp", "krita", "node", "hyperframes", "apt-get", "sudo"]) {
+  for (const name of [
+    "inkscape",
+    "gimp",
+    "krita",
+    "node",
+    "hyperframes",
+    "yt-dlp",
+    "realesrgan-ncnn-vulkan",
+    "rembg",
+    "apt-get",
+    "sudo",
+  ]) {
     writeFileSync(join(fx.binDir, name), "#!/bin/sh\n", { mode: 0o755 });
   }
+  mkdirSync(join(fx.binDir, "models"), { recursive: true });
+  writeFileSync(join(fx.binDir, "models", "realesrgan-x4plus.param"), "weights");
   const aptGet = join(fx.binDir, "apt-get");
   const sudo = join(fx.binDir, "sudo");
   const calls: Array<{ file: string; args: string[]; cwd?: string }> = [];
@@ -47,6 +60,13 @@ function setupApplyWorld(): {
     if (args[0] === "-version" && (baseName === "ffmpeg" || baseName === "ffprobe")) {
       return execResult(file, args, { stdout: `${baseName} version 7.1.1` });
     }
+    if (args[0] === "-h" && baseName === "realesrgan-ncnn-vulkan") {
+      return execResult(file, args, {
+        ok: false,
+        status: 255,
+        stderr: "Usage: realesrgan-ncnn-vulkan [options]",
+      });
+    }
     if (args[0] === "--version") {
       const outputs: Record<string, string> = {
         inkscape: "Inkscape 1.4.2",
@@ -54,6 +74,8 @@ function setupApplyWorld(): {
         krita: "Krita 5.2.9",
         node: "v22.19.0",
         hyperframes: "hyperframes 1.2.3",
+        "yt-dlp": "2026.03.17",
+        rembg: "rembg 2.0.67",
       };
       const output = outputs[baseName];
       if (output) return execResult(file, args, { stdout: output });
@@ -120,6 +142,68 @@ describe("oc_doctor_apply orchestration", () => {
     expect(
       calls.filter((call) => call.file === fallbackSudo && call.args.includes(fallbackApt)).length,
     ).toBe(installCalls);
+  });
+
+  it("selects fixable warning targets on all and keeps ok false while warning remains", async () => {
+    const { fx, deps } = setupApplyWorld();
+    rmSync(join(fx.binDir, "models", "realesrgan-x4plus.param"), { force: true });
+    const result = await applyDoctor(deps, { confirm: true, targets: ["all"] });
+    expect(result.before.items.find((item) => item.target === "realesrgan")).toMatchObject({
+      status: "warning",
+      fixable: true,
+    });
+    expect(result.requested).toContain("realesrgan");
+    expect(result.actions.find((action) => action.target === "realesrgan")?.status).toBe("failed");
+    expect(result.diff.remaining).toContain("realesrgan");
+    expect(result.ok).toBe(false);
+  });
+
+  it("falls back from failed Linux native yt-dlp install to uv or pipx", async () => {
+    for (const tool of ["uv", "pipx"] as const) {
+      const fx = makeRepoFixture({ platform: "linux" });
+      for (const name of ["apt-get", "sudo", tool]) {
+        writeFileSync(join(fx.binDir, name), "#!/bin/sh\n", { mode: 0o755 });
+      }
+      const toolPath = join(fx.binDir, tool);
+      const targetBin = join(fx.homeDir, ".local", "bin", "yt-dlp");
+      const calls: string[][] = [];
+      const exec = async (file: string, args: string[]): Promise<DoctorExecResult> => {
+        calls.push([file, ...args]);
+        if (file === join(fx.binDir, "sudo")) {
+          return execResult(file, args, {
+            ok: false,
+            status: 1,
+            stderr: "sudo: a password is required",
+          });
+        }
+        if (file === toolPath) {
+          mkdirSync(dirname(targetBin), { recursive: true });
+          writeFileSync(targetBin, "#!/bin/sh\n", { mode: 0o755 });
+          return execResult(file, args, { stdout: "installed" });
+        }
+        if (file === targetBin && args[0] === "--version") {
+          return execResult(file, args, { stdout: "2026.03.17" });
+        }
+        return execFail(file, args);
+      };
+      const deps = createDoctorDeps({
+        platform: "linux",
+        env: { HOME: fx.homeDir, PATH: fx.binDir },
+        homeDir: fx.homeDir,
+        workspaceDir: fx.workspaceDir,
+        packageRoot: fx.packageRoot,
+        exec,
+        existsSync: (candidate) => candidate.startsWith(fx.root) && fsExistsSync(candidate),
+        fetchImpl: (async () => new Response("{}")) as typeof fetch,
+      });
+      const result = await applyDoctor(deps, { confirm: true, targets: ["yt-dlp"] });
+      expect(result.actions[0]).toMatchObject({ target: "yt-dlp", status: "installed" });
+      expect(result.ok).toBe(true);
+      expect(calls.some((call) => call[0] === join(fx.binDir, "sudo"))).toBe(true);
+      const toolCalls = calls.filter((call) => call[0] === toolPath);
+      expect(toolCalls).toHaveLength(1);
+      expect(toolCalls[0]).toContain("yt-dlp");
+    }
   });
 
   it("passes AbortSignal through and skips work when already aborted", async () => {

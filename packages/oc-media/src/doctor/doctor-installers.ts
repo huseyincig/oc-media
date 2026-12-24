@@ -3,6 +3,7 @@ import { applyOpenCodeConfigPatch } from "./doctor-config-patch.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
 import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./doctor-install-catalog.js";
 import type { DoctorInstallPlan, DoctorInstallStep } from "./doctor-install-catalog.js";
+import { applyRealesrganInstall, planUvPipxToolInstall } from "./doctor-local-tools.js";
 import { pathApiFor } from "./doctor-path.js";
 import { applyOcMediaModels } from "./doctor-models.js";
 import { selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
@@ -323,6 +324,7 @@ async function applyInstallTarget(
   if (target === "opencode-config") return applyOpencodeConfig(deps, scope);
   if (target === "oc-media-models") return applyOcMediaModels(deps, scope);
   if (target === "krita-bridge") return applyKritaBridge(deps);
+  if (target === "realesrgan") return applyRealesrganInstall(deps, signal);
   if (target === "hyperframes" || target === "hyperframes-skills") {
     const gate = nodeGateFailure(before, target);
     if (gate) return gate;
@@ -352,6 +354,15 @@ async function applyInstallTarget(
       } else {
         outcome = fallbackOutcome;
       }
+    }
+  }
+  if (outcome.status === "failed" && deps.platform === "linux" && target === "yt-dlp" && !signal?.aborted) {
+    const fallback = await planUvPipxToolInstall(deps, "yt-dlp", "yt-dlp");
+    if (fallback && fallback.steps.length > 0) {
+      const altPlan: DoctorInstallPlan = { target, kind: "command", steps: fallback.steps, manualCommand: fallback.manualCommand };
+      const fallbackOutcome = await runInstallPlan(deps, target, altPlan, signal, executedOnce);
+      if (fallbackOutcome.status === "failed") return planFailureAction(target, fallbackOutcome, fallback.manualCommand);
+      outcome = fallbackOutcome;
     }
   }
   if (outcome.status === "aborted") {
@@ -404,7 +415,8 @@ export async function applyDoctor(
   if (validated.includes("all")) {
     for (const item of before.items) {
       if (!item.target || item.target === "repo-update" || item.target === "oc-media-models") continue;
-      if (item.status === "missing" || item.status === "outdated" || item.status === "unsupported") {
+      if (item.status === "missing" || item.status === "outdated" || item.status === "unsupported" ||
+          ((item.status === "warning" || item.status === "error") && item.fixable)) {
         selected.add(item.target);
       }
     }
@@ -439,7 +451,11 @@ export async function applyDoctor(
   const after = await runDoctor(activeDeps, { scope });
   const statusFor = (report: DoctorReport, target: DoctorTargetId): DoctorItem["status"] | undefined =>
     report.items.find((item) => item.target === target)?.status;
+  const itemFor = (report: DoctorReport, target: DoctorTargetId): DoctorItem | undefined =>
+    report.items.find((item) => item.target === target);
   const actionable = new Set<DoctorItem["status"]>(["missing", "outdated", "unsupported", "error"]);
+  const isActionable = (item: DoctorItem | undefined): boolean =>
+    item !== undefined && (actionable.has(item.status) || (item.status === "warning" && item.fixable));
   const fixed = requested.filter((target) => {
     const prior = statusFor(before, target);
     return prior !== undefined && prior !== "ok" && statusFor(after, target) === "ok";
@@ -450,15 +466,14 @@ export async function applyDoctor(
       .map((action) => action.target),
   );
   const remaining = requested.filter((target) => {
-    const now = statusFor(after, target);
-    if (now === undefined) return false;
-    if (actionable.has(now)) return true;
-    return now === "warning" && restartPending.has(target);
+    const now = itemFor(after, target);
+    if (!now) return false;
+    if (isActionable(now)) return true;
+    return now.status === "warning" && restartPending.has(target);
   });
   const regressed = DOCTOR_TARGET_IDS.filter((target) => {
     const prior = statusFor(before, target);
-    const now = statusFor(after, target);
-    return prior === "ok" && now !== undefined && actionable.has(now);
+    return prior === "ok" && isActionable(itemFor(after, target));
   });
   const ok =
     actions.every((action) => action.status !== "failed" && action.status !== "skipped") &&

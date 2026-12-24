@@ -27,11 +27,15 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    assets. Note what is explicit versus implied.
 3. Start with the built-in side Browser (`tools.browser.*`) for public client and competitor
    websites and live pages, and use installed web or social MCPs for platform research where they
-   are available. `oc_doctor` provides a read-only environment check for doctor-scoped local
-   production apps and MCPs (Inkscape, GIMP, Krita, FFmpeg, HyperFrames), not for web or social
-   research tools.
+   are available. Follow `oc-social-growth-research` for the hybrid Desktop Browser + `yt-dlp`
+   discovery matrix (public channel metadata, outlier multiples, no-download auto-captions).
+   `oc_doctor` provides a read-only check for doctor-scoped local CLI tools and MCPs (Inkscape,
+   GIMP, Krita, FFmpeg, HyperFrames, plus `yt-dlp`, `realesrgan`, and `rembg`), not for web or
+   social research tools.
 4. Compare competitors on positioning, voice, format habits, recurring claims, and visible gaps.
-   Record where sources are direct observations and where they are interpretations.
+   Record where sources are direct observations and where they are interpretations. Capture verified
+   visual constants in workspace-local `brand-kit.json` and verbal constants in `brand-voice.md`
+   (never in global user directories) so downstream work shares one source of truth.
 5. Distill findings into 2-4 audience insights and a clear positioning statement with proof points.
 6. Write the creative brief with: objective, audience, key insight, message hierarchy, tone of voice,
    mandatory claims and constraints, channel and format notes, and references worth studying.

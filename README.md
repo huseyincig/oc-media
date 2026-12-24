@@ -22,7 +22,7 @@ oc-media/
 |-- packages/
 |   `-- oc-media/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
-|       |-- skills/               # eight bundled, role-agnostic methodology skills
+|       |-- skills/               # ten bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
 |       |-- src/                  # plugin source, RPC, and configuration
 |       `-- tests/                # vitest suite
@@ -72,10 +72,13 @@ See `packages/oc-media/README.md` for the full role and command description, and
 
 ### Bundled methodology skills
 
-Eight role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
-direction, brand strategy research, advertising copywriting, art direction and design, motion and
-video production, FFmpeg production and delivery, voiceover and synced captions, and pre-delivery
-quality review. None of their skill bodies name a concrete agency role or embed external
+Ten role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
+direction, brand strategy research, social growth research, advertising copywriting, art direction
+and design, local image preparation, motion and video production, FFmpeg production and delivery,
+voiceover and synced captions, and pre-delivery quality review. Together they chain OpenCode
+Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100% local raster upscaling
+(`realesrgan-ncnn-vulkan`) and background removal (`rembg`), MCPs, upstream HyperFrames, FFmpeg,
+and voiceover/captions. None of their skill bodies name a concrete agency role or embed external
 application code or installers (the folder identifier `oc-brand-guardian-qa` is a name, not a role
 binding), so any contributor can use them alongside their own tools.
 
@@ -97,6 +100,8 @@ contract and Windows registration examples.
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills (never forked) |
 | Voiceover, narration, spoken Reels, synced captions, subtitles | Hardware-aware TTS (ONNX-first local or licensed cloud) guided by bundled `oc-voiceover-captions` |
 | Cuts, 9:16 reframing, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
+| Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
+| Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
 | Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
 | Deliverable review, Split Compare | `oc_media_preview` |
 
@@ -124,6 +129,12 @@ Caveats worth stating honestly: on Windows an installer may trigger a UAC elevat
 newly installed CLI may require a PATH refresh or new session before it is visible, and the Krita 5
 PyKrita bridge requires restarting Krita before its plugin is active. Follow any restart or
 elevation notice returned by the doctor and re-run the check before tool-dependent work.
+
+Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
+`realesrgan` (`realesrgan-ncnn-vulkan` 4x upscale), and `rembg` (isolated CPU/ONNX background
+removal); `rembg` is installed via `uv tool` / `pipx` / a managed venv, never into system or
+app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3 masks and
+Lanczos scaling.
 
 The optional `oc-media-models` target is explicit-only and is never included in `targets: ["all"]`.
 When the live model catalog supports the recommended models, `/oc-doctor` can suggest the
@@ -273,8 +284,8 @@ the risk.
 
 ## Project convention: 500 lines maximum per file
 
-Every file in this workspace is capped at **500 lines**. Prompts target roughly 35-70 lines,
-methodology skills roughly 60-140 lines, and READMEs stay well under 300 lines. The limit keeps
+Every file in this workspace is capped at **500 lines**. Prompts target roughly 35-80 lines,
+methodology skills roughly 60-270 lines, and READMEs stay well under 300 lines. The limit keeps
 agent prompts, skills, and documentation readable in one pass and reviewable in a single diff.
 When adding material, split by concern rather than growing a single file toward the cap.
 
