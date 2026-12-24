@@ -2,7 +2,7 @@
   "global": {
     "defaultEffort": "auto",
     "directorId": "creative-director",
-    "assetDirs": ["assets", "outputs", "exports", "deliverables", "."]
+    "assetDirs": ["assets", "outputs", "exports", "deliverables", "brand", "projects"]
   },
   "roles": {
     "creative-director": {
@@ -29,7 +29,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/brand-strategist.md",
-      "defaultSkills": ["oc-brand-strategy-research", "oc-social-growth-research"],
+      "defaultSkills": ["oc-brand-strategy-research", "oc-social-growth-research", "oc-scene-analysis"],
       "disabled": false,
       "permissions": {}
     },
@@ -73,6 +73,7 @@
       "promptFile": "prompts/motion-designer.md",
       "defaultSkills": [
         "oc-motion-video-production",
+        "oc-scene-analysis",
         "oc-ffmpeg-production",
         "oc-voiceover-captions",
         "oc-social-growth-research"

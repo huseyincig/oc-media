@@ -9,20 +9,26 @@ Use this method whenever local video needs cutting, reframing, audio mixing, sub
 platform re-encoding, or objective technical QA. It is tool-specific to the system `ffmpeg` and
 `ffprobe` CLIs, and independent of any creative role or upstream motion renderer.
 
-## 1. Pairing with upstream HyperFrames
+## 1. Pairing with upstream producers
 
 HyperFrames (used directly upstream, never forked into this repository) renders frame-accurate
-HTML/CSS/GSAP motion scenes through its CLI and upstream skills. FFmpeg handles everything after
-that render:
+HTML/CSS/GSAP motion scenes through its CLI and upstream skills. MakeMyClip Editor (upstream
+`editor` skill / `makemyclip-editor` MCP) handles talking-head and multi-source editing in an
+interactive browser timeline. FFmpeg handles custom filtering, delivery encoding, and objective QA:
 
 - **HyperFrames:** generated motion graphics, kinetic typography, timed beats, live HTML previews.
-- **FFmpeg:** final assembly of rendered scenes or numbered frames, cuts and trims, 9:16 reframing,
-  voiceover/music mix, subtitle burn-in, platform re-encoding, and `ffprobe` QA.
+- **MakeMyClip Editor:** transcript-driven cuts, silence/retake removal, J/L-cuts, word-highlighted
+  captions, 9:16/1:1/4:5 reframe, -14 LUFS loudness, and NLE XML export. It reuses this same
+  **system FFmpeg** via `MAKEMYCLIP_FFMPEG_PATH` (plus central `whisper.cpp` via
+  `MAKEMYCLIP_WHISPER_PATH` and `MAKEMYCLIP_WHISPER_MODEL`) — do not install a second FFmpeg.
+- **FFmpeg:** `blackdetect`/`freezedetect`, bespoke audio mixing, final assembly of rendered scenes
+  or numbered frames, 9:16 reframing, subtitle burn-in, platform re-encoding, and `ffprobe` QA.
 
-Treat the HyperFrames render as a high-quality master input, not as a finished social upload. Pass it
-through the delivery profile, loudness, subtitle, and verification steps below when a platform-ready
-file is required. Numbered PNG sequences (for example from 2D frame animation) follow the same
-delivery path via `ffmpeg -framerate <fps> -i frame_%04d.png ...`.
+Treat HyperFrames renders and MakeMyClip exports as high-quality master inputs, not automatically
+finished social uploads. Pass them through the delivery profile, loudness, subtitle, and
+verification steps below when a platform-ready file is required. Numbered PNG sequences (for
+example from 2D frame animation) follow the same delivery path via
+`ffmpeg -framerate <fps> -i frame_%04d.png ...`.
 
 ## 2. Delivery profiles
 
@@ -175,6 +181,21 @@ ffmpeg -skip_frame nokey -i delivery.mp4 -vsync vfr keyframe_%02d.jpg
 Inspect the opening hook, representative midpoints, subtitle glyph rendering, UI safe zones, and
 the last frame. Confirm no clipped text, unintended blanks, mid-word cuts, or garbled diacritics.
 
+### Native black and freeze detection (no Auto-Editor needed)
+
+FFmpeg's built-in `blackdetect` and `freezedetect` filters detect black stretches and frozen
+segments natively, so an Auto-Editor-style dependency is intentionally unnecessary:
+
+```bash
+ffmpeg -i master.mp4 -vf "blackdetect=d=0.1:pix_th=0.10" -an -f null - 2>&1 | grep black_start
+ffmpeg -i master.mp4 -vf "freezedetect=n=-60dB:d=2" -an -f null - 2>&1 | grep freeze_start
+```
+
+Use the reported start/end times to trim or flag unwanted stretches, then inspect the surrounding
+frames before cutting. For scene boundaries and representative keyframes before editing, use
+`oc-scene-analysis` (`scenedetect-headless`); these native filters target black and static stretches
+specifically.
+
 ## 7. Missing FFmpeg
 
 If `ffmpeg` or `ffprobe` is unavailable, suggest running `/oc-doctor` or calling `oc_doctor` for a
@@ -192,3 +213,5 @@ visible in a new session; re-run `ffmpeg -version` and `ffprobe -version` to con
 - UTF-8 burned-in captions use a verified font, the video-caption safe zones (150 / 260-320 /
   180-240 / >= 96 px), and correctly escaped Windows paths.
 - Extracted frames visually inspected for glyphs, safe zones, and clean start/end frames.
+- `blackdetect`/`freezedetect` used for black or frozen stretches (no Auto-Editor needed), and
+  MakeMyClip reuses this system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH`.

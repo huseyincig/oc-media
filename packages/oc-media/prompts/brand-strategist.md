@@ -29,15 +29,25 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 3. Start with the built-in side Browser (`tools.browser.*`) for public client and competitor
    websites and live pages, and use installed web or social MCPs for platform research where they
    are available. Follow `oc-social-growth-research` for the hybrid Desktop Browser + `yt-dlp`
-   discovery matrix (public channel metadata, outlier multiples, no-download auto-captions).
-   `oc_doctor` provides a read-only check for doctor-scoped local CLI tools and MCPs (Inkscape,
-   GIMP, Krita, FFmpeg, HyperFrames, plus `yt-dlp`, `realesrgan`, and `rembg`), not for web or
-   social research tools.
+   discovery matrix (public channel metadata, outlier multiples, no-download auto-captions) and
+   central `whisper.cpp` (`whisper-cli` + `ggml-small.bin` via `MAKEMYCLIP_WHISPER_MODEL`) for
+   authorized TR/DE/EN transcription. For visual shot breakdown of reference or client videos,
+   route pre-edit scene detection and keyframes to `oc-scene-analysis` (`scenedetect-headless`,
+   CPU-only isolated Python env via `/oc-doctor`), saving into
+   `projects/YYYY-MM-DD-slug/research/scenes/<video-slug>/` or
+   `projects/YYYY-MM-DD-slug/assets/scenes/<video-slug>/`. Talking-head or transcript-driven
+   editing belongs downstream in MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill /
+   `makemyclip-editor` MCP), with timelines in `projects/YYYY-MM-DD-slug/sources/`. `oc_doctor`
+   provides a read-only check for doctor-scoped local CLI tools and MCPs (Inkscape, GIMP, Krita,
+   FFmpeg, HyperFrames, plus `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central
+   `whisper.cpp`, and `@makemyclip/editor`), not for web or social research tools.
 4. Compare competitors on positioning, voice, format habits, recurring claims, and visible gaps.
    Record where sources are direct observations and where they are interpretations. Keep
-   campaign-specific competitor and reference notes inside `projects/YYYY-MM-DD-slug/research/`;
-   only approved permanent brand facts may update `brand/brand-kit.json` and `brand/brand-voice.md`
-   (never global user directories), so downstream work shares one source of truth.
+   campaign-specific competitor and reference notes, scene breakdowns, and transcripts inside
+   `projects/YYYY-MM-DD-slug/research/` (or `assets/` for raw client footage); only approved
+   permanent brand facts may update `brand/brand-kit.json` and `brand/brand-voice.md` (never global
+   user directories), so downstream work shares one source of truth. Keep all campaign outputs in
+   `projects/YYYY-MM-DD-slug/{brief.md,research,assets,sources,exports,deliverables}`.
 5. Distill findings into 2-4 audience insights and a clear positioning statement with proof points.
 6. Write the creative brief with: objective, audience, key insight, message hierarchy, tone of voice,
    mandatory claims and constraints, channel and format notes, and references worth studying. Save

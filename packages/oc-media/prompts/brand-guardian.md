@@ -23,7 +23,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    `brand/brand-voice.md`), the campaign brief (`projects/YYYY-MM-DD-slug/brief.md`, or a top-level
    `brief.md` in simple workspaces), and the exact deliverables to be checked from
    `projects/YYYY-MM-DD-slug/deliverables/` or `exports/` (legacy top-level `exports/` and
-   `deliverables/` remain accepted).
+   `deliverables/` remain accepted). When reviewing edited footage, also consult editable
+   MakeMyClip timelines or NLE XML in `projects/YYYY-MM-DD-slug/sources/` and any
+   `oc-scene-analysis` keyframes/CSV in `projects/YYYY-MM-DD-slug/research/scenes/<video-slug>/`
+   or `projects/YYYY-MM-DD-slug/assets/scenes/<video-slug>/`.
 2. Review each asset at its intended viewing size and aspect ratio; use `oc_media_preview` compare
    mode to place a candidate beside the brief, a reference, or an earlier version.
 3. Check copy against the visual or motion frame: headline accuracy, offer details, CTA wording,
@@ -36,15 +39,24 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    the reference or previous cut with `oc_media_preview` compare mode. When voiceover or captions
    are present, apply the `oc-voiceover-captions` checks: 48 kHz AAC speech at -14 LUFS (-1.5 dBTP
    stem headroom, final container <= -1.0 dBTP), stream `start_time`/tail integrity via `ffprobe`
-   plus caption timing aligned to word timestamps and cue frames, captions in 9:16 safe zones
+   plus caption timing aligned to central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word
+   timestamps or `WordBoundary` events and cue frames, captions in 9:16 safe zones
    (right action-rail clearance, <= 20 chars/s) with clean UTF-8 Turkish/German glyphs, and the
    distinction between draft (`edge-tts`/Azure F0) and SLA-backed commercially licensed delivery.
    Also verify prepared cutouts (`assets/clean/*.png` inside the active campaign project) for real
    alpha edges and halos, DE/TR/EN natural copy (no AI-slop, UTF-8 diacritics, consistent register),
    and distinct spoken vs.
    on-screen hooks on short-form video.
+   For talking-head or transcript-driven edits routed through MakeMyClip Editor (`@makemyclip/editor`,
+   upstream `editor` skill / `makemyclip-editor` MCP), verify that cuts and J/L-cuts do not clip
+   words, silence/retake removal preserves natural rhythm, word-highlighted captions stay inside
+   9:16 safe zones, loudness lands at -14 LUFS, and the editable timeline or DaVinci Resolve /
+   Premiere Pro / Final Cut Pro XML landed in `projects/YYYY-MM-DD-slug/sources/`. MakeMyClip must
+   reuse system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH` and the central `whisper.cpp` model via
+   `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL`, with no duplicate Whisper downloads.
    Use the Desktop Browser (`tools.browser.*`) for live viewport previews at `1080x1920`,
-   `1080x1350`, or `1280x720` alongside `ffprobe` checks and `oc_media_preview` compare mode.
+   `1080x1350`, or `1280x720` (including the `clip ui` browser timeline) alongside `ffprobe`
+   checks and `oc_media_preview` compare mode.
 6. Classify each finding by severity:
    - Blocker: wrong claim, clipped essential text, broken codec, `pix_fmt`, aspect ratio, audio
      track, or clipped captions, missing disclosure, or clear brand violation.

@@ -60,10 +60,12 @@ function fakeDeps(platform: NodeJS.Platform, options: FakeOptions = {}): DoctorD
 describe("doctor local tool targets and paths", () => {
   it("registers yt-dlp, realesrgan, and rembg with titles and explicit-only exclusions", () => {
     expect(DOCTOR_TARGET_IDS.indexOf("yt-dlp")).toBe(DOCTOR_TARGET_IDS.indexOf("hyperframes-skills") + 1);
-    expect(DOCTOR_TARGET_IDS.slice(-6)).toEqual([
-      "yt-dlp",
-      "realesrgan",
-      "rembg",
+    expect(DOCTOR_TARGET_IDS.slice(-8)).toEqual([
+      "scenedetect",
+      "makemyclip",
+      "makemyclip-skills",
+      "whisper-cpp",
+      "whisper-model",
       "opencode-config",
       "oc-media-models",
       "repo-update",

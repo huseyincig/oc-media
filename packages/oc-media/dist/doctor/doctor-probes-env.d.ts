@@ -1,8 +1,9 @@
 import type { DoctorDeps, DoctorItem, DoctorReport, DoctorScope } from "./doctor-types.js";
-export { inspectOpenCodeConfig, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
+export { detectMakeMyClipConfig, inspectOpenCodeConfig, isProjectConfigPath, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath, } from "./doctor-opencode-config.js";
 export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
 export { probeHyperframes } from "./doctor-probes-apps.js";
 export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
+export { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel } from "./doctor-video-tools.js";
 export interface DoctorMcpEntry {
     name: string;
     status: string;
@@ -14,8 +15,12 @@ export declare function normalizeMcpEntries(raw: unknown): DoctorMcpEntry[];
 export declare function probeOpenCodeMcp(deps: DoctorDeps): Promise<DoctorItem>;
 /** Validates `oc-media.json` files and surfaces loader-compatible warnings. */
 export declare function probeOcMediaConfig(deps: DoctorDeps): DoctorItem;
+export interface ProbeEnvironmentContext {
+    makeMyClip?: DoctorItem;
+    makeMyClipSkills?: DoctorItem;
+}
 /** Runs environment/configuration probes in deterministic order. */
-export declare function probeEnvironment(deps: DoctorDeps, scope?: DoctorScope): Promise<DoctorItem[]>;
+export declare function probeEnvironment(deps: DoctorDeps, scope?: DoctorScope, context?: ProbeEnvironmentContext): Promise<DoctorItem[]>;
 /** Runs all doctor probes and builds the normalized report consumed by tools and `/oc-doctor`. */
 export declare function runDoctor(deps: DoctorDeps, options?: {
     scope?: DoctorScope;

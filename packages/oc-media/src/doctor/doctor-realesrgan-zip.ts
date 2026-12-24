@@ -296,18 +296,26 @@ function assertNoSymlinkAncestors(targetPath: string): void {
   }
 }
 
+export interface SafeZipExtractOptions {
+  stagePrefix?: string;
+  backupPrefix?: string;
+  validateStage?: (stageDir: string) => void;
+}
+
 function extractEntries(
   zip: Buffer,
   entries: ZipCandidate[],
   destDir: string,
-  platform: NodeJS.Platform,
+  options: SafeZipExtractOptions = {},
 ): void {
+  const stagePrefix = options.stagePrefix ?? ".oc-realesrgan-stage-";
+  const backupPrefix = options.backupPrefix ?? ".oc-realesrgan-backup-";
   const resolvedDest = canonicalizeDarwinSystemRoot(resolve(destDir));
   const parentDir = dirname(resolvedDest);
   assertNoSymlinkAncestors(parentDir);
   mkdirSync(parentDir, { recursive: true, mode: 0o755 });
   assertNoSymlinkAncestors(resolvedDest);
-  const stageDir = mkdtempSync(join(parentDir, ".oc-realesrgan-stage-"));
+  const stageDir = mkdtempSync(join(parentDir, stagePrefix));
   try {
     chmodSync(stageDir, 0o700);
     let extractedBytes = 0;
@@ -344,17 +352,7 @@ function extractEntries(
       mkdirSync(dirname(targetPath), { recursive: true, mode: 0o755 });
       writeFileSync(targetPath, output, { mode: 0o644, flag: "wx" });
     }
-    const binaryName = platform === "win32" ? "realesrgan-ncnn-vulkan.exe" : "realesrgan-ncnn-vulkan";
-    const binaryPath = join(stageDir, binaryName), paramPath = join(stageDir, "models", "realesrgan-x4plus.param");
-    let binaryIsFile = false, paramIsFile = false;
-    try { binaryIsFile = lstatSync(binaryPath).isFile(); } catch { binaryIsFile = false; }
-    try { paramIsFile = lstatSync(paramPath).isFile(); } catch { paramIsFile = false; }
-    if (!binaryIsFile) {
-      archiveFailure("invalid-archive", `Downloaded Real-ESRGAN archive is missing ${binaryName}.`);
-    }
-    if (!paramIsFile) {
-      archiveFailure("invalid-archive", "Downloaded Real-ESRGAN archive is missing models/realesrgan-x4plus.param.");
-    }
+    options.validateStage?.(stageDir);
     assertNoSymlinkAncestors(resolvedDest);
     let replacesExisting = false;
     try {
@@ -372,7 +370,7 @@ function extractEntries(
     }
     let backupDir: string | undefined;
     if (replacesExisting) {
-      backupDir = `${resolvedDest}.oc-realesrgan-backup-${process.pid}-${randomBytes(6).toString("hex")}`;
+      backupDir = `${resolvedDest}${backupPrefix}${process.pid}-${randomBytes(6).toString("hex")}`;
       renameSync(resolvedDest, backupDir);
     }
     try {
@@ -400,6 +398,29 @@ function extractEntries(
   }
 }
 
+function validateRealesrganStage(stageDir: string, platform: NodeJS.Platform): void {
+  const binaryName = platform === "win32" ? "realesrgan-ncnn-vulkan.exe" : "realesrgan-ncnn-vulkan";
+  const binaryPath = join(stageDir, binaryName), paramPath = join(stageDir, "models", "realesrgan-x4plus.param");
+  let binaryIsFile = false, paramIsFile = false;
+  try { binaryIsFile = lstatSync(binaryPath).isFile(); } catch { binaryIsFile = false; }
+  try { paramIsFile = lstatSync(paramPath).isFile(); } catch { paramIsFile = false; }
+  if (!binaryIsFile) {
+    archiveFailure("invalid-archive", `Downloaded Real-ESRGAN archive is missing ${binaryName}.`);
+  }
+  if (!paramIsFile) {
+    archiveFailure("invalid-archive", "Downloaded Real-ESRGAN archive is missing models/realesrgan-x4plus.param.");
+  }
+}
+
+/** Safely validates and extracts any ZIP archive using staging, bounds, and zip-slip checks. */
+export function extractSafeZipArchive(
+  zip: Buffer,
+  destDir: string,
+  options: SafeZipExtractOptions = {},
+): void {
+  extractEntries(zip, parseAndValidateZip(zip), destDir, options);
+}
+
 /**
  * Verifies the pinned SHA-256 digest before validating and extracting the ZIP.
  * The optional digest is for internal unit tests only; production callers always
@@ -420,5 +441,7 @@ export function verifyAndExtractRealesrganZip(
       `Real-ESRGAN archive SHA-256 mismatch (expected ${expected}, got ${actual}).`,
     );
   }
-  extractEntries(zip, parseAndValidateZip(zip), destDir, platform);
+  extractEntries(zip, parseAndValidateZip(zip), destDir, {
+    validateStage: (stageDir) => validateRealesrganStage(stageDir, platform),
+  });
 }

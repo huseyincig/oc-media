@@ -7,9 +7,13 @@ import {
   isUsableMcpEntry,
   parseJsonc,
 } from "./doctor-config-patch.js";
-import type { OpenCodeMcpServerName } from "./doctor-config-patch.js";
+import type { MakeMyClipPatchOptions, OpenCodeMcpServerName } from "./doctor-config-patch.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
+import { probeFfmpeg } from "./doctor-probes-apps.js";
+import {
+  probeMakeMyClip, probeMakeMyClipSkills, probeWhisperCpp, probeWhisperModel,
+} from "./doctor-video-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorItem, DoctorScope } from "./doctor-types.js";
 
@@ -57,17 +61,26 @@ function isProjectConfigPathConfined(deps: DoctorDeps, candidatePath: string): b
   return true;
 }
 
+export interface OpenCodeInspectionOptions {
+  makeMyClipInstalled?: boolean;
+  makeMyClipSkillDir?: string;
+}
+
 export interface OpenCodeConfigFindings {
   files: string[];
   configExists: boolean;
   pluginFound: boolean;
-  missingServers: OpenCodeMcpServerName[];
+  missingServers: Array<OpenCodeMcpServerName | "makemyclip-editor">;
   disabledServers: string[];
   legacyEnabled: Array<{ server: string; file: string }>;
   legacyTopLevel: Array<{ server: string; file: string }>;
   missingSkills: string[];
   errors: string[];
   patchPath: string;
+  makeMyClipInstalled: boolean;
+  missingMakeMyClip: string[];
+  missingMakeMyClipServers: string[];
+  missingMakeMyClipSkills: string[];
   ok: boolean;
 }
 
@@ -100,6 +113,16 @@ export function opencodeConfigCandidates(
     project: scope === "global" ? [] : project,
     global: scope === "project" ? [] : global,
   };
+}
+
+/** True when the selected config path is one of the project-local config candidates. */
+export function isProjectConfigPath(deps: DoctorDeps, candidatePath: string): boolean {
+  const api = pathApiFor(deps.platform, deps.workspaceDir, candidatePath);
+  const normalize = (value: string): string => api === win32 ? value.toLowerCase() : value;
+  const target = normalize(api.resolve(candidatePath));
+  return opencodeConfigCandidates(deps, "project").project.some(
+    (projectPath) => normalize(api.resolve(projectPath)) === target,
+  );
 }
 
 /** Selects the file `opencode-config` patches: existing project, else existing global, else project default. */
@@ -145,6 +168,7 @@ function skillKey(value: string, platform: NodeJS.Platform): string {
 export function inspectOpenCodeConfig(
   deps: DoctorDeps,
   scope: DoctorScope = "all",
+  options: OpenCodeInspectionOptions = {},
 ): OpenCodeConfigFindings {
   const candidates = opencodeConfigCandidates(deps, scope);
   const ordered = [
@@ -192,6 +216,7 @@ export function inspectOpenCodeConfig(
     }
   }
   let pluginFound = false;
+  let makeMyClipServerPresent = false;
   const presentServers = new Set<string>();
   const disabledServers = new Set<string>();
   const legacyEnabled: Array<{ server: string; file: string }> = [];
@@ -215,6 +240,10 @@ export function inspectOpenCodeConfig(
         if (entry.enabled === true) legacyEnabled.push({ server, file: record.path });
         if (entry.disabled === true) disabledServers.add(server);
       }
+      if (options.makeMyClipInstalled === true) {
+        const entry = mcp.servers["makemyclip-editor"];
+        if (isRecord(entry) && isUsableMcpEntry(entry, deps.existsSync)) makeMyClipServerPresent = true;
+      }
     }
     for (const server of OPENCODE_MCP_SERVERS) {
       if (server in mcp) legacyTopLevel.push({ server, file: record.path });
@@ -223,10 +252,36 @@ export function inspectOpenCodeConfig(
   const expectedSkills = existingMcpSkillDirs(deps.packageRoot, deps.existsSync, deps.platform);
   const knownSkills = new Set(skillEntries.map((entry) => skillKey(entry, deps.platform)));
   const missingSkills = expectedSkills.filter((dir) => !knownSkills.has(skillKey(dir, deps.platform)));
-  const missingServers = OPENCODE_MCP_SERVERS.filter((server) => !presentServers.has(server));
+  const missingServers: Array<OpenCodeMcpServerName | "makemyclip-editor"> =
+    OPENCODE_MCP_SERVERS.filter((server) => !presentServers.has(server));
+  let targetIsProject = false;
+  let selectedPatchPath: string | undefined;
+  try {
+    selectedPatchPath = selectOpenCodeConfigPath(deps, scope);
+    targetIsProject = isProjectConfigPath(deps, selectedPatchPath);
+  } catch {
+    targetIsProject = scope !== "global";
+  }
+  const makeMyClipInstalled = options.makeMyClipInstalled === true;
+  const missingMakeMyClip: string[] = [];
+  const missingMakeMyClipServers: string[] = [];
+  const missingMakeMyClipSkills: string[] = [];
+  if (makeMyClipInstalled) {
+    if (!makeMyClipServerPresent) {
+      missingMakeMyClipServers.push("makemyclip-editor");
+      missingServers.push("makemyclip-editor");
+      missingMakeMyClip.push("mcp.servers.makemyclip-editor");
+    }
+    const skillDir = options.makeMyClipSkillDir?.trim();
+    if (targetIsProject && skillDir && !knownSkills.has(skillKey(skillDir, deps.platform))) {
+      missingMakeMyClipSkills.push(skillDir);
+      missingSkills.push(skillDir);
+      missingMakeMyClip.push(`skills: ${skillDir}`);
+    }
+  }
   let patchPath: string;
   try {
-    patchPath = selectOpenCodeConfigPath(deps, scope);
+    patchPath = selectedPatchPath ?? selectOpenCodeConfigPath(deps, scope);
   } catch {
     patchPath = candidates.global[0] ?? "";
   }
@@ -236,6 +291,7 @@ export function inspectOpenCodeConfig(
     pluginFound &&
     missingServers.length === 0 &&
     missingSkills.length === 0 &&
+    missingMakeMyClip.length === 0 &&
     legacyEnabled.length === 0 &&
     legacyTopLevel.length === 0 &&
     disabledServers.size === 0;
@@ -250,13 +306,50 @@ export function inspectOpenCodeConfig(
     missingSkills,
     errors,
     patchPath,
+    makeMyClipInstalled,
+    missingMakeMyClip,
+    missingMakeMyClipServers,
+    missingMakeMyClipSkills,
     ok,
   };
 }
 
+/** Detects installed MakeMyClip plus system FFmpeg/central Whisper paths for opencode-config patching. */
+export async function detectMakeMyClipConfig(
+  deps: DoctorDeps,
+  isProjectConfigOrOptions: boolean | { isProjectConfig?: boolean } = false,
+): Promise<MakeMyClipPatchOptions | undefined> {
+  const isProjectConfig = typeof isProjectConfigOrOptions === "boolean"
+    ? isProjectConfigOrOptions
+    : isProjectConfigOrOptions.isProjectConfig === true;
+  const cli = await probeMakeMyClip(deps);
+  if (cli.status !== "ok") return undefined;
+  const [ffmpeg, whisper, model, skills] = await Promise.all([
+    probeFfmpeg(deps),
+    probeWhisperCpp(deps),
+    probeWhisperModel(deps),
+    probeMakeMyClipSkills(deps),
+  ]);
+  const skillDir = isProjectConfig && skills.status === "ok" && skills.path
+    ? pathApiFor(deps.platform, skills.path).dirname(skills.path)
+    : undefined;
+  return {
+    command: cli.path ? [cli.path, "mcp"] : ["clip", "mcp"],
+    ...(isProjectConfig ? { workspaceDir: deps.workspaceDir } : {}),
+    ...(ffmpeg.status === "ok" && ffmpeg.path ? { ffmpegPath: ffmpeg.path } : {}),
+    ...(whisper.status === "ok" && whisper.path ? { whisperPath: whisper.path } : {}),
+    ...(model.status === "ok" && model.path ? { whisperModelPath: model.path } : {}),
+    ...(skillDir ? { skillDir } : {}),
+  };
+}
+
 /** Builds the `opencode-config` doctor item from config findings. */
-export function probeOpenCodeConfig(deps: DoctorDeps, scope: DoctorScope = "all"): DoctorItem {
-  const f = inspectOpenCodeConfig(deps, scope);
+export function probeOpenCodeConfig(
+  deps: DoctorDeps,
+  scope: DoctorScope = "all",
+  options: OpenCodeInspectionOptions = {},
+): DoctorItem {
+  const f = inspectOpenCodeConfig(deps, scope, options);
   const base: DoctorItem = {
     id: "opencode-config",
     target: "opencode-config",
@@ -279,8 +372,14 @@ export function probeOpenCodeConfig(deps: DoctorDeps, scope: DoctorScope = "all"
   const missing: string[] = [];
   if (!f.configExists) missing.push("OpenCode V2 config file");
   if (!f.pluginFound) missing.push("plugins: oc-media");
-  for (const server of f.missingServers) missing.push(`mcp.servers.${server}`);
-  for (const skill of f.missingSkills) missing.push(`skills: ${skill}`);
+  for (const server of f.missingServers) {
+    if (f.makeMyClipInstalled && server === "makemyclip-editor") continue;
+    missing.push(`mcp.servers.${server}`);
+  }
+  const optionalSkills = new Set(f.missingMakeMyClipSkills);
+  for (const skill of f.missingSkills) {
+    if (!optionalSkills.has(skill)) missing.push(`skills: ${skill}`);
+  }
   if (missing.length > 0) {
     return {
       ...base,
@@ -289,6 +388,16 @@ export function probeOpenCodeConfig(deps: DoctorDeps, scope: DoctorScope = "all"
       summary: `OpenCode configuration is missing ${missing.join(", ")}.`,
       ...(f.files.length > 0 ? { detail: `files=${f.files.join("; ")}` } : {}),
       hint: "Apply the opencode-config target to merge the required entries safely.",
+    };
+  }
+  if (f.missingMakeMyClip.length > 0) {
+    return {
+      ...base,
+      status: f.configExists ? "warning" : "missing",
+      fixable: true,
+      summary: `OpenCode configuration is missing ${f.missingMakeMyClip.join(", ")}.`,
+      ...(f.files.length > 0 ? { detail: `files=${f.files.join("; ")}` } : {}),
+      hint: "Apply the opencode-config target to merge the MakeMyClip entries safely.",
     };
   }
   const legacy = [

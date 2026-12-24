@@ -21,6 +21,11 @@ export declare function planUvPipxToolInstall(deps: DoctorDeps, spec: string, qu
     steps: DoctorInstallStep[];
     manualCommand: string;
 } | undefined>;
+/** Plans an isolated Python tool install via uv, pipx, or a dedicated venv (never global pip). */
+export declare function planIsolatedPythonToolInstall(deps: DoctorDeps, spec: string, venvDir: string, quoteManual?: boolean | string): Promise<{
+    steps: DoctorInstallStep[];
+    manualCommand: string;
+}>;
 /** Plans an isolated rembg install via uv, pipx, or a dedicated Python venv (never global pip). */
 export declare function planRembgInstall(deps: DoctorDeps): Promise<{
     steps: DoctorInstallStep[];

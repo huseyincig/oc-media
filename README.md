@@ -22,7 +22,7 @@ oc-media/
 |-- packages/
 |   `-- oc-media/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
-|       |-- skills/               # ten bundled, role-agnostic methodology skills
+|       |-- skills/               # eleven bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
 |       |-- src/                  # plugin source, RPC, and configuration
 |       `-- tests/                # vitest suite
@@ -99,15 +99,17 @@ campaign subfolder hides `brand/` and removes Studio's project selector, which a
 
 ### Bundled methodology skills
 
-Ten role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
+Eleven role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
 direction, brand strategy research, social growth research, advertising copywriting, art direction
-and design, local image preparation, motion and video production, FFmpeg production and delivery,
-voiceover and synced captions, and pre-delivery quality review. Together they chain OpenCode
-Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100% local raster upscaling
-(`realesrgan-ncnn-vulkan`) and background removal (`rembg`), MCPs, upstream HyperFrames, FFmpeg,
-and voiceover/captions. None of their skill bodies name a concrete agency role or embed external
-application code or installers (the folder identifier `oc-brand-guardian-qa` is a name, not a role
-binding), so any contributor can use them alongside their own tools.
+and design, local image preparation, scene analysis, motion and video production, FFmpeg production
+and delivery, voiceover and synced captions, and pre-delivery quality review. Together they chain
+OpenCode Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100% local raster
+upscaling (`realesrgan-ncnn-vulkan`) and background removal (`rembg`), CPU-only PySceneDetect
+(`scenedetect-headless`), MakeMyClip Editor (`@makemyclip/editor`), central `whisper.cpp`
+(`whisper-cli` + `ggml-small.bin`), MCPs, upstream HyperFrames, FFmpeg, and voiceover/captions. None
+of their skill bodies name a concrete agency role or embed external application code or installers
+(the folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
+use them alongside their own tools.
 
 ### Optional modular MCPs (`mcps/*`)
 
@@ -124,9 +126,11 @@ contract and Windows registration examples.
 | Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `mcps/oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3.x via `mcps/oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `mcps/oc-krita` |
+| Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` |
+| Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills (never forked) |
-| Voiceover, narration, spoken Reels, synced captions, subtitles | Hardware-aware TTS (ONNX-first local or licensed cloud) guided by bundled `oc-voiceover-captions` |
-| Cuts, 9:16 reframing, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
+| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Hardware-aware TTS (ONNX-first local or licensed cloud) + central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) guided by bundled `oc-voiceover-captions` |
+| Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
 | Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
 | Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
@@ -136,13 +140,30 @@ contract and Windows registration examples.
 
 - **Inkscape, GIMP 3, Krita 5:** connected through the modular `mcps/oc-*` MCP servers in this
   repository, registered only when installed.
+- **PySceneDetect (`scenedetect-headless`):** CPU-only shot/scene detection in an isolated Python
+  environment managed by `/oc-doctor` (never global system pip or GIMP/Krita Python; zero
+  GPU/API/LLM requirement), guided by `packages/oc-media/skills/oc-scene-analysis/SKILL.md`.
+- **MakeMyClip Editor (`@makemyclip/editor`):** used directly via its upstream `editor` skill and
+  `makemyclip-editor` MCP (Node >= 24; interactive `clip ui` timeline previewable in the OpenCode
+  Desktop right Browser pane). Always reuses the installed system FFmpeg via
+  `MAKEMYCLIP_FFMPEG_PATH` and the single central `whisper.cpp` runtime via
+  `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` (set in the `makemyclip-editor` MCP
+  server environment, not the agent shell). `oc_doctor`'s `whisper-model` item reports the single
+  central model path: `~/.cache/oc-media/whisper/ggml-small.bin` on Linux/macOS or
+  `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` on Windows (~466 MiB multilingual
+  TR/DE/EN, CPU-friendly, no GPU or API cost); pass that literal path to direct `whisper-cli`
+  commands and never download duplicate Whisper models. Keep timelines and DaVinci Resolve /
+  Premiere Pro / Final Cut Pro XML in `projects/YYYY-MM-DD-slug/sources/`, drafts in `exports/`,
+  approved finals in `deliverables/`.
 - **HyperFrames:** used directly upstream from `heygen-com/hyperframes` via its CLI and upstream
   skills; refresh them with `npx hyperframes skills update`. It is never forked into this repo.
   HyperFrames renders frame-accurate HTML/CSS/GSAP motion scenes; pass exports through FFmpeg for
   cuts, audio, subtitles, platform re-encoding, and `ffprobe` QA when needed.
 - **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
   `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, -14 LUFS loudness,
-  UTF-8 subtitle burn-in, and delivery verification). No FFmpeg MCP fork is required.
+  `blackdetect`/`freezedetect`, UTF-8 subtitle burn-in, and delivery verification). No FFmpeg MCP
+  fork is required. Auto-Editor is intentionally excluded due to licensing limits and because
+  FFmpeg native filters plus MakeMyClip silence/retake removal cover the same workflow.
 
 ### `/oc-init-client`
 
@@ -167,10 +188,13 @@ PyKrita bridge requires restarting Krita before its plugin is active. Follow any
 elevation notice returned by the doctor and re-run the check before tool-dependent work.
 
 Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
-`realesrgan` (`realesrgan-ncnn-vulkan` 4x upscale), and `rembg` (isolated CPU/ONNX background
-removal); `rembg` is installed via `uv tool` / `pipx` / a managed venv, never into system or
-app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3 masks and
-Lanczos scaling.
+`realesrgan` (`realesrgan-ncnn-vulkan` 4x upscale), `rembg` (isolated CPU/ONNX background removal),
+`scenedetect-headless` (CPU-only PySceneDetect in an isolated Python environment), central
+`whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24);
+`rembg` and `scenedetect-headless` are installed via `uv tool` / `pipx` / a managed venv, never into
+system or app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3
+masks and Lanczos scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
+FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
 The optional `oc-media-models` target is explicit-only and is never included in `targets: ["all"]`.
 When the live model catalog supports the recommended models, `/oc-doctor` can suggest the

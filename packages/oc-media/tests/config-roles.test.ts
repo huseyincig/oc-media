@@ -76,7 +76,7 @@ const EXPECTED_ROLES = {
   "brand-strategist": {
     mode: "subagent",
     effort: "balanced",
-    skills: ["oc-brand-strategy-research", "oc-social-growth-research"],
+    skills: ["oc-brand-strategy-research", "oc-social-growth-research", "oc-scene-analysis"],
   },
   copywriter: {
     mode: "subagent",
@@ -93,6 +93,7 @@ const EXPECTED_ROLES = {
     effort: "deep",
     skills: [
       "oc-motion-video-production",
+      "oc-scene-analysis",
       "oc-ffmpeg-production",
       "oc-voiceover-captions",
       "oc-social-growth-research",
@@ -424,7 +425,7 @@ describe("registerRoles", () => {
 });
 
 describe("bundled skills", () => {
-  it("loads all ten bundled skills with frontmatter name and description", () => {
+  it("loads all eleven bundled skills with frontmatter name and description", () => {
     const skills = loadBundledSkills(packageRoot);
     expect(skills.map((skill) => skill.name).sort()).toEqual(
       [...new Set(Object.values(EXPECTED_ROLES).flatMap((role) => [...role.skills]))].sort(),
@@ -438,7 +439,7 @@ describe("bundled skills", () => {
 
   it("registers bundled skills but lets user skills shadow them", () => {
     const skills = loadBundledSkills(packageRoot);
-    expect(skills).toHaveLength(10);
+    expect(skills).toHaveLength(11);
     const editor = new MockSkillEditor();
     editor.skills.set("oc-creative-direction", {
       id: "oc-creative-direction",
@@ -448,7 +449,7 @@ describe("bundled skills", () => {
       content: "user",
     });
     const added = registerBundledSkills(editor, skills);
-    expect(added).toHaveLength(9);
+    expect(added).toHaveLength(10);
     expect(added).not.toContain("oc-creative-direction");
     expect(editor.skills.get("oc-creative-direction")?.description).toBe("user version");
     expect(registerBundledSkills(editor, skills)).toEqual([]);

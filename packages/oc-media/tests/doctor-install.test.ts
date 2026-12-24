@@ -27,12 +27,17 @@ function setupApplyWorld(): {
   writeFileSync(bridge.kritaRcPath, "[python]\nenable_oc_krita_bridge=true\n");
   mkdirSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core"), { recursive: true });
   writeFileSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core", "SKILL.md"), "# HyperFrames\n");
+  mkdirSync(join(fx.homeDir, ".agents", "skills", "editor"), { recursive: true });
+  writeFileSync(join(fx.homeDir, ".agents", "skills", "editor", "SKILL.md"), "# MakeMyClip\n");
   for (const name of [
     "inkscape",
     "gimp",
     "krita",
     "node",
     "hyperframes",
+    "scenedetect",
+    "clip",
+    "whisper-cli",
     "yt-dlp",
     "realesrgan-ncnn-vulkan",
     "rembg",
@@ -41,6 +46,7 @@ function setupApplyWorld(): {
   ]) {
     writeFileSync(join(fx.binDir, name), "#!/bin/sh\n", { mode: 0o755 });
   }
+  const modelPath = join(fx.homeDir, ".cache", "oc-media", "whisper", "ggml-small.bin");
   mkdirSync(join(fx.binDir, "models"), { recursive: true });
   writeFileSync(join(fx.binDir, "models", "realesrgan-x4plus.param"), "weights");
   const aptGet = join(fx.binDir, "apt-get");
@@ -67,13 +73,18 @@ function setupApplyWorld(): {
         stderr: "Usage: realesrgan-ncnn-vulkan [options]",
       });
     }
+    if ((args[0] === "--help" || args[0] === "-h") && baseName === "whisper-cli") {
+      return execResult(file, args, { stdout: "usage: whisper-cli [options]" });
+    }
     if (args[0] === "--version") {
       const outputs: Record<string, string> = {
         inkscape: "Inkscape 1.4.2",
         gimp: "GNU Image Manipulation Program version 3.0.4",
         krita: "Krita 5.2.9",
-        node: "v22.19.0",
+        node: "v24.0.0",
         hyperframes: "hyperframes 1.2.3",
+        scenedetect: "PySceneDetect 0.6.7",
+        clip: "MakeMyClip Editor 1.2.3",
         "yt-dlp": "2026.03.17",
         rembg: "rembg 2.0.67",
       };
@@ -91,7 +102,8 @@ function setupApplyWorld(): {
     packageRoot: fx.packageRoot,
     exec,
     existsSync: (candidate) =>
-      candidate.replace(/\\/g, "/").startsWith(normalizedRoot) && fsExistsSync(candidate),
+      candidate === modelPath ||
+      (candidate.replace(/\\/g, "/").startsWith(normalizedRoot) && fsExistsSync(candidate)),
     mcpList: async () => ({
       location: {},
       data: ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"].map((name) => ({
@@ -273,7 +285,12 @@ describe("oc_doctor_apply orchestration", () => {
     const pull = calls.filter((call) => call.file === "git" && call.args[0] !== "status");
     expect(pull.map((call) => `${call.file} ${call.args.join(" ")}`)).toEqual(["git pull --ff-only"]);
     const npmCommands = calls
-      .filter((call) => call.file === "npm" && call.args[0] !== "prefix")
+      .filter(
+        (call) =>
+          call.file === "npm" &&
+          call.args[0] !== "prefix" &&
+          call.args[0] !== "root",
+      )
       .map((call) => `${call.args.join(" ")} @ ${call.cwd}`);
     expect(npmCommands).toEqual([`install @ ${fx.root}`, `run build @ ${fx.root}`]);
   });

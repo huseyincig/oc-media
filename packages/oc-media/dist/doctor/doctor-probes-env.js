@@ -8,9 +8,11 @@ import { probeOcMediaModels } from "./doctor-models.js";
 import { probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
-export { inspectOpenCodeConfig, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
+import { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel, } from "./doctor-video-tools.js";
+export { detectMakeMyClipConfig, inspectOpenCodeConfig, isProjectConfigPath, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath, } from "./doctor-opencode-config.js";
 export { probeHyperframes } from "./doctor-probes-apps.js";
 export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
+export { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel } from "./doctor-video-tools.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -247,9 +249,18 @@ export function probeOcMediaConfig(deps) {
     };
 }
 /** Runs environment/configuration probes in deterministic order. */
-export async function probeEnvironment(deps, scope = "all") {
+export async function probeEnvironment(deps, scope = "all", context = {}) {
+    const makeMyClip = context.makeMyClip ?? (await probeMakeMyClip(deps));
+    const makeMyClipSkills = context.makeMyClipSkills ??
+        (makeMyClip.status === "ok" ? await probeMakeMyClipSkills(deps) : undefined);
+    const makeMyClipSkillDir = makeMyClipSkills?.status === "ok" && makeMyClipSkills.path
+        ? pathApiFor(deps.platform, makeMyClipSkills.path).dirname(makeMyClipSkills.path)
+        : undefined;
     return [
-        probeOpenCodeConfig(deps, scope),
+        probeOpenCodeConfig(deps, scope, {
+            makeMyClipInstalled: makeMyClip.status === "ok",
+            ...(makeMyClipSkillDir ? { makeMyClipSkillDir } : {}),
+        }),
         await probeOpenCodeMcp(deps),
         probeOcMediaConfig(deps),
         await probeRepoUpdate(deps),
@@ -260,10 +271,17 @@ export async function runDoctor(deps, options = {}) {
     const scope = options.scope ?? "all";
     if (!DOCTOR_SCOPES.includes(scope))
         throw new TypeError(`invalid-scope: ${String(scope)}`);
+    const makeMyClip = await probeMakeMyClip(deps);
+    const makeMyClipSkills = await probeMakeMyClipSkills(deps);
     const items = [
         ...(await probeApps(deps)),
         await probeKritaBridge(deps),
-        ...(await probeEnvironment(deps, scope)),
+        await probeScenedetect(deps),
+        makeMyClip,
+        makeMyClipSkills,
+        await probeWhisperCpp(deps),
+        await probeWhisperModel(deps),
+        ...(await probeEnvironment(deps, scope, { makeMyClip, makeMyClipSkills })),
         await probeOcMediaModels(deps, scope),
     ];
     const missing = [];

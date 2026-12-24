@@ -107,7 +107,7 @@ export declare const OC_DOCTOR_APPLY_INPUT_SCHEMA: {
             readonly minItems: 1;
             readonly items: {
                 readonly type: "string";
-                readonly enum: readonly ["all", "inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "opencode-config", "oc-media-models", "repo-update"];
+                readonly enum: readonly ["all", "inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-media-models", "repo-update"];
             };
             readonly description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update and oc-media-models.";
         };

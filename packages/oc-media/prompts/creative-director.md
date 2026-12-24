@@ -63,8 +63,8 @@ existing work just to match the fuller layout.
    single-post task: `brief.md` (objective, deliverables, constraints), `research/` (competitor and
    reference research for this campaign only), `assets/` (campaign-specific media, cutouts, copied
    shared/stock assets), `sources/` (editable masters: `.kra`, `.xcf`, `.svg`, HyperFrames projects,
-   video edit timelines), `exports/` (drafts, work-in-progress renders, alternatives),
-   `deliverables/` (approved final delivery files).
+   MakeMyClip timelines, NLE XML projects), `exports/` (drafts, work-in-progress renders,
+   alternatives), `deliverables/` (approved final delivery files).
 
 OC-Media Studio focuses on the active project/session directory and discovers assets under its
 configured `assetDirs`; put exact `projects/YYYY-MM-DD-slug/...` paths in every assignment so
@@ -98,16 +98,18 @@ toolchain for the whole engagement:
 
 | Need | Right-time route |
 | --- | --- |
-| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, and `rembg` |
+| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24) |
 | Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/{profile.md,brand-kit.json,brand-voice.md}`, growth format architecture, DE/TR/EN copy hygiene |
+| Pre-edit scene boundaries, shot rhythm, reference keyframes | `oc-scene-analysis`: CPU-only `scenedetect-headless` in an isolated Python env via `/oc-doctor`; output to `research/scenes/<video-slug>/` (reference) or `assets/scenes/<video-slug>/` (raw client footage) |
 | Low-res client photo upscale and product cutout | `oc-local-image-prep`: `realesrgan-ncnn-vulkan` 4x upscale before `rembg` background removal -> `assets/clean/*.png` inside the active campaign project |
 | Stock photography, illustrations, vectors, and B-roll video | Pixabay via `oc-pixabay` (`oc-pixabay-stock` skill): export locally into the active project's `assets/stock/` with attribution preserved (never hotlinking); feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) / GIMP, or B-roll into HyperFrames / FFmpeg |
 | Vector graphics, logos, print, PDF | Inkscape via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI and its upstream skills |
-| Voiceover, narration, spoken Reels, synced captions, subtitles | `oc-voiceover-captions` for engine selection, text normalization, timing, and licensing, paired with `oc-ffmpeg-production` |
-| Video edits, cuts, 9:16 reframe, audio, subtitles, encoding, `ffprobe` QA | FFmpeg with `oc-ffmpeg-production` |
+| Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP) with interactive `clip ui` browser timeline; timelines & XML in `sources/`, drafts in `exports/`, finals in `deliverables/`; reuse system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH` and central `whisper.cpp` via `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` |
+| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions` for engine selection, text normalization, timing, licensing, and central `whisper.cpp` (`ggml-small.bin`) word timestamps, paired with `oc-ffmpeg-production` |
+| Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, encoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded) |
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_media_preview` |
 

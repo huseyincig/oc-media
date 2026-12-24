@@ -5,8 +5,9 @@ import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./
 import { applyRealesrganInstall, planUvPipxToolInstall } from "./doctor-local-tools.js";
 import { pathApiFor } from "./doctor-path.js";
 import { applyOcMediaModels } from "./doctor-models.js";
-import { selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
+import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
+import { applyWhisperCppInstall, applyWhisperModelInstall } from "./doctor-video-install.js";
 import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
 export { planInstallTarget } from "./doctor-install-catalog.js";
 function isPermissionFailure(result) {
@@ -31,27 +32,26 @@ function failureDetail(result) {
     const line = output.split(/\r?\n/).find((entry) => entry.trim().length > 0) ?? result.error ?? "command failed";
     return line.trim().slice(0, 220);
 }
+function mergeCommandEnv(base, override) {
+    const keys = new Set(Object.keys(override).map((key) => key.toLowerCase()));
+    const merged = Object.fromEntries(Object.entries(base).filter(([key]) => !keys.has(key.toLowerCase())));
+    return { ...merged, ...override };
+}
 async function runCommandStep(deps, step, signal) {
     return deps.exec(step.file, step.args, {
         timeoutMs: step.timeoutMs,
-        env: step.env ? { ...deps.env, ...step.env } : deps.env,
+        env: step.env ? mergeCommandEnv(deps.env, step.env) : deps.env,
         ...(step.cwd ? { cwd: step.cwd } : {}),
         ...(signal ? { signal } : {}),
     });
 }
 function failedAction(target, message, errorCode, command, exitCode) {
     return {
-        target,
-        status: "failed",
-        message,
-        errorCode,
-        ...(command ? { command } : {}),
-        ...(typeof exitCode === "number" ? { exitCode } : {}),
+        target, status: "failed", message, errorCode,
+        ...(command ? { command } : {}), ...(typeof exitCode === "number" ? { exitCode } : {}),
     };
 }
-function step(file, args, timeoutMs, cwd) {
-    return { file, args, timeoutMs, ...(cwd ? { cwd } : {}) };
-}
+const step = (file, args, timeoutMs, cwd) => ({ file, args, timeoutMs, ...(cwd ? { cwd } : {}) });
 async function applyRepoUpdate(deps, signal) {
     const target = "repo-update";
     const api = pathApiFor(deps.platform, deps.packageRoot);
@@ -90,13 +90,16 @@ async function applyRepoUpdate(deps, signal) {
 async function applyOpencodeConfig(deps, scope) {
     const target = "opencode-config";
     const path = selectOpenCodeConfigPath(deps, scope);
+    const isProjectConfig = isProjectConfigPath(deps, path);
     try {
+        const makeMyClip = await detectMakeMyClipConfig(deps, isProjectConfig);
         const result = applyOpenCodeConfigPatch({
             path,
             packageRoot: deps.packageRoot,
             platform: deps.platform,
             existsSync: deps.existsSync,
             readText: deps.readText,
+            ...(makeMyClip ? { makeMyClip } : {}),
         });
         try {
             await deps.reloadMcp?.();
@@ -142,6 +145,14 @@ function nodeGateFailure(before, target) {
         return undefined;
     const version = node?.version ? `Node.js ${node.version}` : "Node.js";
     return failedAction(target, `${version} does not meet the HyperFrames requirement (Node.js >= 22.19).`, "node-too-old");
+}
+function makeMyClipNodeGate(before) {
+    const node = before.items.find((item) => item.id === "node");
+    const major = node?.version ? Number.parseInt(node.version.split(".")[0] ?? "", 10) : NaN;
+    if (Number.isFinite(major) && major >= 24)
+        return undefined;
+    const detected = node?.version ? `Node.js ${node.version}` : "Node.js";
+    return failedAction("makemyclip", `${detected} does not meet the MakeMyClip Editor requirement (Node.js >= 24). Upgrade Node.js from https://nodejs.org and retry.`, "node-too-old");
 }
 function executableName(file) {
     return file.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? file.toLowerCase();
@@ -252,6 +263,15 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
         return applyKritaBridge(deps);
     if (target === "realesrgan")
         return applyRealesrganInstall(deps, signal);
+    if (target === "whisper-cpp")
+        return applyWhisperCppInstall(deps, signal);
+    if (target === "whisper-model")
+        return applyWhisperModelInstall(deps, signal);
+    if (target === "makemyclip") {
+        const gate = makeMyClipNodeGate(before);
+        if (gate)
+            return gate;
+    }
     if (target === "hyperframes" || target === "hyperframes-skills") {
         const gate = nodeGateFailure(before, target);
         if (gate)
@@ -259,6 +279,9 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
     }
     const plan = await planInstallTarget(target, deps);
     if (plan.steps.length === 0) {
+        if (target === "makemyclip-skills" && plan.kind === "internal") {
+            return { target, status: "already_ok", message: plan.manualCommand };
+        }
         return failedAction(target, `No installer is available for ${doctorTargetTitle(target)}. Manual action: ${plan.manualCommand}`, "not-found");
     }
     let outcome = await runInstallPlan(deps, target, plan, signal, executedOnce);
@@ -345,6 +368,10 @@ export async function applyDoctor(deps, options) {
     for (const target of validated)
         if (target !== "all")
             selected.add(target);
+    const beforeMakeMyClipOk = before.items.find((item) => item.target === "makemyclip")?.status === "ok";
+    const makeMyClipInBatch = selected.has("makemyclip") && !beforeMakeMyClipOk;
+    if (makeMyClipInBatch)
+        selected.add("opencode-config");
     const requested = DOCTOR_TARGET_IDS.filter((target) => selected.has(target));
     const actions = [];
     const executedOnce = new Set();
@@ -355,7 +382,8 @@ export async function applyDoctor(deps, options) {
         }
         const current = before.items.find((item) => item.target === target);
         const selfChecksOk = target === "repo-update" || target === "oc-media-models";
-        if (!selfChecksOk && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
+        const forceOpencodeAfterMakeMyClip = makeMyClipInBatch && target === "opencode-config";
+        if (!selfChecksOk && !forceOpencodeAfterMakeMyClip && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
             actions.push({ target, status: "already_ok", message: current?.status === "ok" ? `${doctorTargetTitle(target)} is already up to date.` : `${doctorTargetTitle(target)} needs no automatic change: ${current?.summary}` });
             continue;
         }

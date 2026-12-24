@@ -4,6 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { appendJsonArrayItems, deleteJsonProperty, findJsonProperty, insertJsonProperty, parseJsonc, scanJsonObject, setJsonPropertyValue, skipJsonTrivia, } from "./doctor-jsonc.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { fileUrlFor, isOcMediaPluginReference } from "./doctor-plugin-ref.js";
+import { patchMakeMyClipConfigText } from "./doctor-makemyclip-config.js";
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
 export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"];
@@ -218,6 +219,12 @@ export function patchOpenCodeConfigText(input, options) {
                 .filter((entry) => typeof entry === "string")
                 .map((entry) => skillKey(entry, platform)));
             const missing = existingMcpSkillDirs(options.packageRoot, exists, platform).filter((entry) => !seen.has(skillKey(entry, platform)));
+            for (const entry of missing)
+                seen.add(skillKey(entry, platform));
+            const makeMyClipSkill = options.makeMyClip?.skillDir?.trim();
+            if (makeMyClipSkill && !seen.has(skillKey(makeMyClipSkill, platform))) {
+                missing.push(makeMyClipSkill);
+            }
             text = upsertTopLevelArray(text, "skills", missing, warnings);
         }
     }
@@ -279,6 +286,9 @@ export function patchOpenCodeConfigText(input, options) {
                 text = patchOurServerEntry(text, server, options.packageRoot, platform, warnings);
             }
         }
+    }
+    if (options.makeMyClip) {
+        text = patchMakeMyClipConfigText(text, options.makeMyClip, warnings);
     }
     return { content: text, changed: text !== input, warnings };
 }

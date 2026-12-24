@@ -14,6 +14,13 @@ export interface DownloadRealesrganOptions {
 }
 /** Downloads an archive with a strict byte cap enforced from headers and streamed chunks. */
 export declare function downloadRealesrganZip(fetchImpl: typeof fetch, url: string, options: DownloadRealesrganOptions): Promise<Buffer>;
+export interface SafeZipExtractOptions {
+    stagePrefix?: string;
+    backupPrefix?: string;
+    validateStage?: (stageDir: string) => void;
+}
+/** Safely validates and extracts any ZIP archive using staging, bounds, and zip-slip checks. */
+export declare function extractSafeZipArchive(zip: Buffer, destDir: string, options?: SafeZipExtractOptions): void;
 /**
  * Verifies the pinned SHA-256 digest before validating and extracting the ZIP.
  * The optional digest is for internal unit tests only; production callers always

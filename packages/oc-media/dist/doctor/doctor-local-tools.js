@@ -305,16 +305,16 @@ export async function planUvPipxToolInstall(deps, spec, quoteManual = false) {
         return { steps: [installStep(pipx, ["install", spec])], manualCommand: `${pipx} install ${display}` };
     return undefined;
 }
-/** Plans an isolated rembg install via uv, pipx, or a dedicated Python venv (never global pip). */
-export async function planRembgInstall(deps) {
-    const direct = await planUvPipxToolInstall(deps, REMBG_SPEC, true);
+/** Plans an isolated Python tool install via uv, pipx, or a dedicated venv (never global pip). */
+export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteManual = false) {
+    const display = quoteManual ? `"${spec}"` : spec;
+    const direct = await planUvPipxToolInstall(deps, spec, quoteManual);
     if (direct)
         return direct;
     const python = deps.platform === "win32"
         ? await findWindowsPython(deps)
         : await findTool(deps, ["python3", "python", "py"], knownToolPaths(deps, "python"));
     if (python) {
-        const venvDir = rembgVenvDir(deps);
         const venvApi = basePathApi(deps.platform, venvDir);
         const venvPython = deps.platform === "win32" ? venvApi.join(venvDir, "Scripts", "python.exe") : venvApi.join(venvDir, "bin", "python");
         const pyLauncher = deps.platform === "win32" && /(?:^|[\\/])py\.exe$/i.test(python);
@@ -322,15 +322,19 @@ export async function planRembgInstall(deps) {
         return {
             steps: [
                 installStep(python, venvArgs, 120_000),
-                installStep(venvPython, ["-m", "pip", "install", "--upgrade", REMBG_SPEC]),
+                installStep(venvPython, ["-m", "pip", "install", "--upgrade", spec]),
             ],
-            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-m venv ${venvDir} && ${venvPython} -m pip install --upgrade ${REMBG_SPEC}`,
+            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-m venv ${venvDir} && ${venvPython} -m pip install --upgrade ${spec}`,
         };
     }
     return {
         steps: [],
-        manualCommand: `Install uv (https://docs.astral.sh/uv/) or pipx, then run uv tool install "${REMBG_SPEC}" or pipx install "${REMBG_SPEC}".`,
+        manualCommand: `Install uv (https://docs.astral.sh/uv/) or pipx, then run uv tool install ${display} or pipx install ${display}.`,
     };
+}
+/** Plans an isolated rembg install via uv, pipx, or a dedicated Python venv (never global pip). */
+export async function planRembgInstall(deps) {
+    return planIsolatedPythonToolInstall(deps, REMBG_SPEC, rembgVenvDir(deps), true);
 }
 function failureAction(message, errorCode, command, exitCode) {
     return {

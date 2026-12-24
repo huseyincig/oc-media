@@ -1,6 +1,6 @@
 ---
 name: oc-voiceover-captions
-description: Produce multilingual (Turkish, German, English) voiceover and synced Reels/Shorts captions with hardware-aware ONNX-first TTS selection, speech-ready text normalization, 9:16 safe-zone caption design, loudness and ducking mastering, licensing checks, and FFmpeg/HyperFrames handoff.
+description: Produce multilingual (Turkish, German, English) voiceover and synced Reels/Shorts captions with hardware-aware ONNX-first TTS selection, central whisper.cpp word-level transcription, speech-ready text normalization, 9:16 safe-zone caption design, loudness and ducking mastering, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
 ---
 
 # Voiceover and Synced Captions Method
@@ -26,13 +26,13 @@ dedicated managed venv) and confirm before running it.
 | German native + fast TR/EN draft + auto subtitles | `edge-tts` (isolated install: `uv tool install edge-tts`) | 0 local model weight; supports `--write-media` and `--write-subtitles` in one call | Draft/internal preview only, not a commercial SLA |
 | Commercial SLA final ad delivery | Microsoft Azure AI Speech | Cloud service; paid S0+ tier for formal commercial SLA (`WordBoundary` timestamps); free F0 tier (500K chars/month) for drafts/testing | Paid S0+ for SLA final delivery; F0 for draft/testing |
 | Commercial cloning / emotional direction | ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service | Commercial plan required for client delivery |
-| Local word-level subtitles (TR + DE + EN) | `faster-whisper` (install in an isolated `uv tool` / `pipx` / dedicated venv, never system or GIMP/Krita Python) | CTranslate2 CPU or <=4 GB GPU; `small`/`medium` with `compute_type="int8"`, `word_timestamps=True` | Works on client footage and TTS tracks |
+| Local word-level subtitles (TR + DE + EN) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; `MAKEMYCLIP_WHISPER_MODEL` is set in the `makemyclip-editor` MCP server environment (not the agent shell) and points to `~/.cache/oc-media/whisper/ggml-small.bin` (Linux/macOS) or `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` (Windows) as reported by `oc_doctor`'s `whisper-model` item | Works on client footage and TTS tracks; never download a second Whisper model |
 
 **Isolated environment policy** (matches `oc-local-image-prep`): never install `seslen-tts`,
-`pocket-tts-turkish`, `kokoro-onnx`, `edge-tts`, or `faster-whisper` into global system Python or
-into the embedded Python bundled with GIMP or Krita. Mixing packages into those interpreters can
-break the host applications and their MCP bridges. Use one of these isolated installers instead,
-only after user confirmation:
+`pocket-tts-turkish`, `kokoro-onnx`, or `edge-tts` into global system Python or into the embedded
+Python bundled with GIMP or Krita. Mixing packages into those interpreters can break the host
+applications and their MCP bridges. Use one of these isolated installers instead, only after user
+confirmation:
 
 ```bash
 uv tool install edge-tts                 # or any engine package above
@@ -40,6 +40,15 @@ uv tool install edge-tts                 # or any engine package above
 pipx install edge-tts
 # or a dedicated managed venv (never the system or app-embedded Python)
 ```
+
+The central `whisper.cpp` runtime (`whisper-cli`; `MAKEMYCLIP_WHISPER_PATH` in MakeMyClip/MCP
+configuration) and its single `ggml-small.bin` model are installed and verified through
+`/oc-doctor` / `oc_doctor`, not via Python packages. **`MAKEMYCLIP_WHISPER_MODEL` is set in the
+`makemyclip-editor` MCP server environment, not exported to the general agent shell.** For direct
+`whisper-cli` commands, read the literal path from `oc_doctor`'s `whisper-model` item
+(`~/.cache/oc-media/whisper/ggml-small.bin` on Linux/macOS or
+`%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` on Windows). Reuse this exact shared model
+for all transcription, including MakeMyClip timelines; never download duplicate Whisper models.
 
 `edge-tts` voice examples:
 
@@ -123,22 +132,29 @@ which govern static art and headlines; do not merge the two standards.
 
 Align captions from the synthesis path when possible (`edge-tts --write-subtitles` or Azure
 `WordBoundary` events). For recorded or generated audio without word timing, transcribe locally
-with `faster-whisper` and cache the word timestamps:
+with the central `whisper.cpp` CLI (`whisper-cli`) and cache the word/segment timestamps:
 
-```python
-from faster_whisper import WhisperModel
+```bash
+# 1) Prepare 16 kHz mono PCM WAV when the source is another format or sample rate
+ffmpeg -i vo_track.mp4 -vn -ac 1 -ar 16000 -c:a pcm_s16le vo_track_16k.wav
 
-model = WhisperModel("small", device="cpu", compute_type="int8")
-segments, info = model.transcribe(
-    "vo_track.wav", language="de", word_timestamps=True, vad_filter=True
-)
-for segment in segments:
-    for word in segment.words:
-        print(word.start, word.end, word.word)
+# 2) Transcribe with the single central model shared with MakeMyClip.
+#    Use the literal path reported by oc_doctor's whisper-model item; do NOT assume
+#    $MAKEMYCLIP_WHISPER_MODEL is exported (it is MCP-server-only):
+#    Linux/macOS: ~/.cache/oc-media/whisper/ggml-small.bin
+#    Windows:     %LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin
+#    -l accepts tr | de | en | auto; -ojf/-sow give segment and word timestamps; -osrt writes UTF-8 SRT
+whisper-cli -m "<whisper-model-path>" -f vo_track_16k.wav -l de -ojf -osrt -sow
 ```
 
-Use `small` for fast drafts and `medium` when accents or technical terms need improvement. Fix
-unusual proper nouns in the caption file against the approved script; never ship raw ASR errors.
+Replace `<whisper-model-path>` with the exact path reported by `oc_doctor`'s `whisper-model` item
+(~466 MiB, multilingual TR/DE/EN, CPU-friendly, no GPU or API cost). `MAKEMYCLIP_WHISPER_MODEL` is
+set in the `makemyclip-editor` MCP server environment, **not** in the general agent shell, so never
+rely on `$MAKEMYCLIP_WHISPER_MODEL` in direct shell commands; `whisper-cli` is managed via
+`/oc-doctor` (`MAKEMYCLIP_WHISPER_PATH` in MakeMyClip/MCP configuration). Reuse this exact model
+for every transcription job and never download duplicate Whisper models. Read the JSON timestamp
+sidecars for word boundaries and use the UTF-8 `.srt` as the caption base, fixing unusual proper
+nouns against the approved script; never ship raw ASR errors.
 
 ## 4. Audio mastering, music ducking, and handoff
 
@@ -178,6 +194,10 @@ ffmpeg -i mixed.wav -c:a aac -b:a 192k -ar 48000 -ac 2 mix_delivery.m4a
 
 - Give the upstream HyperFrames timeline the approved voice stem, music stem, caption file, and
   timing cues so scene beats and text reveals can land on spoken words. Never fork HyperFrames.
+- For talking-head or transcript-driven edits, hand the 16 kHz WAV, word timestamps, and `.srt`
+  to MakeMyClip Editor (upstream `editor` skill / `makemyclip-editor` MCP) so transcript cuts,
+  silence/retake removal, and word-highlighted captions reuse the same central model; keep
+  editable timelines in `projects/YYYY-MM-DD-slug/sources/`.
 - Pass rendered scenes or footage plus `vo_master.wav`/`mixed.wav` and the `.srt`/`.ass` file to
   `oc-ffmpeg-production` for final muxing, UTF-8 caption burn-in, H.264/AAC delivery encoding,
   and `ffprobe` QA.
@@ -202,7 +222,7 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 | Check | Expected result |
 | --- | --- |
 | Audio duration and tail integrity | `ffprobe` stream `start_time` aligned and voice ends cleanly within the video with no clipped tail |
-| Speech and caption sync | Caption cue starts/ends verified against `WordBoundary` / `faster-whisper` word timestamps and spot-checked at cue boundary frames |
+| Speech and caption sync | Caption cue starts/ends verified against `WordBoundary` / `whisper-cli` word timestamps and spot-checked at cue boundary frames |
 | Codec and format | 48 kHz stereo AAC 192 kbps; final container verified by `oc-ffmpeg-production` |
 | Loudness | Integrated around -14 LUFS; stem headroom -1.5 dBTP, final delivery container at or below -1.0 dBTP |
 | Glyphs | Burned-in frames render every German and Turkish character with no boxes or garbling |

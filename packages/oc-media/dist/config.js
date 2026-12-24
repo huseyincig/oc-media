@@ -46,7 +46,7 @@ export const DEFAULT_ROLES = {
         description: "Researches audiences, competitors, and positioning, then turns findings into a clear brand strategy brief.",
         defaultEffort: "balanced",
         promptFile: "prompts/brand-strategist.md",
-        defaultSkills: ["oc-brand-strategy-research", "oc-social-growth-research"],
+        defaultSkills: ["oc-brand-strategy-research", "oc-social-growth-research", "oc-scene-analysis"],
     }),
     copywriter: builtinRole({
         name: "Copywriter",
@@ -72,6 +72,7 @@ export const DEFAULT_ROLES = {
         promptFile: "prompts/motion-designer.md",
         defaultSkills: [
             "oc-motion-video-production",
+            "oc-scene-analysis",
             "oc-ffmpeg-production",
             "oc-voiceover-captions",
             "oc-social-growth-research",

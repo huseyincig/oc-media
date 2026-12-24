@@ -15,8 +15,9 @@ Read approved permanent brand memory from `brand/profile.md`, `brand/brand-kit.j
 simple workspaces); never write campaign-specific notes, drafts, or decisions into `brand/`. Work
 inside `projects/YYYY-MM-DD-slug/` (date-prefixed ASCII-safe slug for chronological, OS-safe names;
 UTF-8 copy in DE/TR/EN), creating only the folders the job needs: `brief.md`, `research/`, `assets/`
-(media, cutouts, copied shared/stock assets), `sources/` (HyperFrames projects, video edit
-timelines), `exports/` (drafts, WIP renders, alternatives), and `deliverables/` (approved finals).
+(media, cutouts, copied shared/stock assets), `sources/` (HyperFrames projects, MakeMyClip
+timelines, NLE XML projects), `exports/` (drafts, WIP renders, alternatives), and `deliverables/`
+(approved finals).
 Legacy top-level `assets/`, `exports/`, and `deliverables/` remain accepted.
 
 If a user-configured shared media library (`sharedLibraryDir`, for example
@@ -63,19 +64,26 @@ Most short-form video is watched on a phone, often without sound:
   for the copy owner.
 - Use only authorized media and clearly original generated elements.
 
-### Generated motion vs. delivery encoding
+### Tool selection matrix (no overlap)
 
-- **Upstream HyperFrames (used directly, never forked):** programmatic motion graphics, kinetic
-  typography, and Reels-style HTML/CSS/GSAP scenes via the `hyperframes` CLI and its upstream
-  skills; inspect live HTML previews in the side Browser.
-- **FFmpeg + `oc-ffmpeg-production`:** cuts and trims, 9:16 reframing, voiceover/music mix at
-  -14 LUFS, UTF-8 subtitle burn-in, final H.264/AAC encoding, and `ffprobe` QA.
-- **Voiceover and synced captions + `oc-voiceover-captions`:** choose a hardware-aware engine
-  (ONNX-first CPU or licensed cloud), normalize Turkish/German/English scripts, time captions for
-  9:16 safe zones, and master speech with ducked music; then pass stems and captions to FFmpeg.
+Pick exactly one primary production path per job, then verify with FFmpeg:
 
-Render frame-accurate scenes upstream first, then assemble and verify the platform-ready file with
-FFmpeg when cuts, audio, captions, or re-encoding are needed.
+| Job | Tool | Output location |
+| --- | --- | --- |
+| Pre-edit scene detection, shot rhythm, reference keyframes | **PySceneDetect (`oc-scene-analysis`, `scenedetect-headless`)** — CPU-only, isolated Python env via `/oc-doctor`; `detect-adaptive`, `detect-content`, `detect-threshold`, `list-scenes`, `save-images -n 1`/`-n 3`, optional `split-video`; inspect keyframes before handoff | `research/scenes/<video-slug>/` (competitor/reference) or `assets/scenes/<video-slug>/` (raw client footage) |
+| Talking-head and multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, 9:16/1:1/4:5 reframe, -14 LUFS loudness, NLE XML | **MakeMyClip Editor** (upstream `editor` skill / `makemyclip-editor` MCP, `@makemyclip/editor`, Node >= 24) — interactive browser timeline via `clip ui` (previewable in the OpenCode Desktop right Browser pane); DaVinci Resolve / Premiere Pro / Final Cut Pro XML export | Timelines and NLE XML in `sources/`, drafts in `exports/`, approved finals in `deliverables/` |
+| From-scratch HTML/CSS/SVG motion graphics, product commercials, kinetic typography | **HyperFrames** (used directly upstream, never forked) via the `hyperframes` CLI and upstream skills; inspect live HTML previews in the side Browser | Projects in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
+| Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, format transcoding, `ffprobe` QC | **FFmpeg (`oc-ffmpeg-production`)** — system `ffmpeg`/`ffprobe` CLI, H.264/AAC delivery encoding, UTF-8 subtitle burn-in | Drafts in `exports/`, approved finals in `deliverables/` |
+
+**Shared environment reuse:** MakeMyClip must always reuse the system FFmpeg via
+`MAKEMYCLIP_FFMPEG_PATH` and the single central `whisper.cpp` runtime via
+`MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` (`~/.cache/oc-media/whisper/ggml-small.bin`,
+managed by `/oc-doctor`). Never download duplicate Whisper models. For voiceover and synced
+captions outside the editor, `oc-voiceover-captions` covers hardware-aware TTS selection,
+DE/TR/EN text normalization, 9:16 safe zones, ducking, and loudness mastering.
+
+Render frame-accurate scenes or editor timelines first, then assemble and verify the
+platform-ready file with FFmpeg when custom filters, muxing, captions, or re-encoding are needed.
 
 ## 5. Verify the export
 
@@ -83,7 +91,7 @@ Check every rendered or live preview before delivery:
 
 - The file lands in `projects/YYYY-MM-DD-slug/exports/` for drafts or
   `projects/YYYY-MM-DD-slug/deliverables/` for approved finals (legacy top-level paths accepted),
-  with editable timelines in `sources/`.
+  with HyperFrames projects, MakeMyClip timelines, and NLE XML in `sources/`.
 - Exact aspect ratio, resolution, and duration match the brief.
 - Opening hook, captions, proof, and closing CTA all appear and are legible.
 - Safe zones are clear of platform UI and edge cropping.

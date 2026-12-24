@@ -292,7 +292,7 @@ export function registerDoctorTools(
     {
       name: OC_DOCTOR_TOOL_NAME,
       description:
-        "Read-only environment doctor for oc-media. Checks Inkscape, GIMP 3, Krita 5, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
+        "Read-only environment doctor for oc-media. Checks Inkscape, GIMP 3, Krita 5, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
       input: OC_DOCTOR_INPUT_SCHEMA,
       output: OC_DOCTOR_OUTPUT_SCHEMA,
       options: { codemode: { idempotent: true } },

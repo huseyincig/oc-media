@@ -169,6 +169,7 @@ export {
 } from "./doctor/doctor-config-patch.js";
 export type {
   ApplyOpenCodePatchOptions,
+  MakeMyClipPatchOptions,
   OpenCodeMcpServerName,
   PatchOpenCodeOptions,
   PatchOpenCodeResult,
@@ -222,7 +223,9 @@ export type {
   OcMediaModelsPresetRole,
 } from "./doctor/doctor-models.js";
 export {
+  detectMakeMyClipConfig,
   inspectOpenCodeConfig,
+  isProjectConfigPath,
   normalizeMcpEntries,
   probeEnvironment,
   probeOcMediaConfig,
@@ -238,6 +241,37 @@ export {
   realesrganInstallDir,
   rembgVenvDir,
 } from "./doctor/doctor-local-tools.js";
+export {
+  MAX_WHISPER_CPP_DOWNLOAD_BYTES,
+  MAX_WHISPER_MODEL_DOWNLOAD_BYTES,
+  MAKEMYCLIP_MIN_NODE_MAJOR,
+  WHISPER_CPP_RELEASE_SHA256,
+  WHISPER_CPP_RELEASE_TAG,
+  WHISPER_CPP_RELEASE_URLS,
+  WHISPER_MODEL_MIN_BYTES,
+  WHISPER_MODEL_OVERRIDE_MIN_BYTES,
+  WHISPER_SMALL_MODEL_BYTES,
+  WHISPER_SMALL_MODEL_SHA256,
+  WHISPER_SMALL_MODEL_URL,
+  probeMakeMyClip,
+  probeMakeMyClipSkills,
+  probeScenedetect,
+  probeWhisperCpp,
+  probeWhisperModel,
+  scenedetectVenvDir,
+  whisperCppReleaseSha256,
+  whisperCppReleaseUrl,
+  whisperInstallDir,
+  whisperModelDir,
+  whisperModelPath,
+} from "./doctor/doctor-video-tools.js";
+export {
+  applyWhisperCppInstall,
+  applyWhisperModelInstall,
+  planMakeMyClipInstall,
+  planMakeMyClipSkillsInstall,
+  planScenedetectInstall,
+} from "./doctor/doctor-video-install.js";
 export {
   probeApps,
   probeFfmpeg,

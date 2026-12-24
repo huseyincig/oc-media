@@ -6,19 +6,13 @@ import type { DoctorInstallPlan, DoctorInstallStep } from "./doctor-install-cata
 import { applyRealesrganInstall, planUvPipxToolInstall } from "./doctor-local-tools.js";
 import { pathApiFor } from "./doctor-path.js";
 import { applyOcMediaModels } from "./doctor-models.js";
-import { selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
+import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
+import { applyWhisperCppInstall, applyWhisperModelInstall } from "./doctor-video-install.js";
 import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
 import type {
-  DoctorApplyAction,
-  DoctorApplyResult,
-  DoctorDeps,
-  DoctorErrorCode,
-  DoctorExecResult,
-  DoctorItem,
-  DoctorReport,
-  DoctorScope,
-  DoctorTargetId,
+  DoctorApplyAction, DoctorApplyResult, DoctorDeps, DoctorErrorCode, DoctorExecResult,
+  DoctorItem, DoctorReport, DoctorScope, DoctorTargetId,
 } from "./doctor-types.js";
 
 export { planInstallTarget } from "./doctor-install-catalog.js";
@@ -52,39 +46,30 @@ function failureDetail(result: DoctorExecResult): string {
   return line.trim().slice(0, 220);
 }
 
-async function runCommandStep(
-  deps: DoctorDeps,
-  step: DoctorInstallStep,
-  signal?: AbortSignal,
-): Promise<DoctorExecResult> {
+function mergeCommandEnv(base: NodeJS.ProcessEnv, override: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const keys = new Set(Object.keys(override).map((key) => key.toLowerCase()));
+  const merged = Object.fromEntries(Object.entries(base).filter(([key]) => !keys.has(key.toLowerCase())));
+  return { ...merged, ...override };
+}
+
+async function runCommandStep(deps: DoctorDeps, step: DoctorInstallStep, signal?: AbortSignal): Promise<DoctorExecResult> {
   return deps.exec(step.file, step.args, {
     timeoutMs: step.timeoutMs,
-    env: step.env ? { ...deps.env, ...step.env } : deps.env,
+    env: step.env ? mergeCommandEnv(deps.env, step.env) : deps.env,
     ...(step.cwd ? { cwd: step.cwd } : {}),
     ...(signal ? { signal } : {}),
   });
 }
 
-function failedAction(
-  target: DoctorTargetId,
-  message: string,
-  errorCode: DoctorErrorCode,
-  command?: string[],
-  exitCode?: number | null,
-): DoctorApplyAction {
+function failedAction(target: DoctorTargetId, message: string, errorCode: DoctorErrorCode, command?: string[], exitCode?: number | null): DoctorApplyAction {
   return {
-    target,
-    status: "failed",
-    message,
-    errorCode,
-    ...(command ? { command } : {}),
-    ...(typeof exitCode === "number" ? { exitCode } : {}),
+    target, status: "failed", message, errorCode,
+    ...(command ? { command } : {}), ...(typeof exitCode === "number" ? { exitCode } : {}),
   };
 }
 
-function step(file: string, args: string[], timeoutMs: number, cwd?: string): DoctorInstallStep {
-  return { file, args, timeoutMs, ...(cwd ? { cwd } : {}) };
-}
+const step = (file: string, args: string[], timeoutMs: number, cwd?: string): DoctorInstallStep =>
+  ({ file, args, timeoutMs, ...(cwd ? { cwd } : {}) });
 
 async function applyRepoUpdate(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction> {
   const target: DoctorTargetId = "repo-update";
@@ -125,13 +110,16 @@ async function applyRepoUpdate(deps: DoctorDeps, signal?: AbortSignal): Promise<
 async function applyOpencodeConfig(deps: DoctorDeps, scope: DoctorScope): Promise<DoctorApplyAction> {
   const target: DoctorTargetId = "opencode-config";
   const path = selectOpenCodeConfigPath(deps, scope);
+  const isProjectConfig = isProjectConfigPath(deps, path);
   try {
+    const makeMyClip = await detectMakeMyClipConfig(deps, isProjectConfig);
     const result = applyOpenCodeConfigPatch({
       path,
       packageRoot: deps.packageRoot,
       platform: deps.platform,
       existsSync: deps.existsSync,
       readText: deps.readText,
+      ...(makeMyClip ? { makeMyClip } : {}),
     });
     try { await deps.reloadMcp?.(); } catch { /* best effort */ }
     try { await deps.reloadSkill?.(); } catch { /* best effort */ }
@@ -174,11 +162,15 @@ function nodeGateFailure(before: DoctorReport, target: DoctorTargetId): DoctorAp
   const node = before.items.find((item) => item.id === "node");
   if (node?.status === "ok") return undefined;
   const version = node?.version ? `Node.js ${node.version}` : "Node.js";
-  return failedAction(
-    target,
-    `${version} does not meet the HyperFrames requirement (Node.js >= 22.19).`,
-    "node-too-old",
-  );
+  return failedAction(target, `${version} does not meet the HyperFrames requirement (Node.js >= 22.19).`, "node-too-old");
+}
+
+function makeMyClipNodeGate(before: DoctorReport): DoctorApplyAction | undefined {
+  const node = before.items.find((item) => item.id === "node");
+  const major = node?.version ? Number.parseInt(node.version.split(".")[0] ?? "", 10) : NaN;
+  if (Number.isFinite(major) && major >= 24) return undefined;
+  const detected = node?.version ? `Node.js ${node.version}` : "Node.js";
+  return failedAction("makemyclip", `${detected} does not meet the MakeMyClip Editor requirement (Node.js >= 24). Upgrade Node.js from https://nodejs.org and retry.`, "node-too-old");
 }
 
 function executableName(file: string): string {
@@ -325,12 +317,21 @@ async function applyInstallTarget(
   if (target === "oc-media-models") return applyOcMediaModels(deps, scope);
   if (target === "krita-bridge") return applyKritaBridge(deps);
   if (target === "realesrgan") return applyRealesrganInstall(deps, signal);
+  if (target === "whisper-cpp") return applyWhisperCppInstall(deps, signal);
+  if (target === "whisper-model") return applyWhisperModelInstall(deps, signal);
+  if (target === "makemyclip") {
+    const gate = makeMyClipNodeGate(before);
+    if (gate) return gate;
+  }
   if (target === "hyperframes" || target === "hyperframes-skills") {
     const gate = nodeGateFailure(before, target);
     if (gate) return gate;
   }
   const plan: DoctorInstallPlan = await planInstallTarget(target, deps);
   if (plan.steps.length === 0) {
+    if (target === "makemyclip-skills" && plan.kind === "internal") {
+      return { target, status: "already_ok", message: plan.manualCommand };
+    }
     return failedAction(
       target,
       `No installer is available for ${doctorTargetTitle(target)}. Manual action: ${plan.manualCommand}`,
@@ -422,6 +423,9 @@ export async function applyDoctor(
     }
   }
   for (const target of validated) if (target !== "all") selected.add(target);
+  const beforeMakeMyClipOk = before.items.find((item) => item.target === "makemyclip")?.status === "ok";
+  const makeMyClipInBatch = selected.has("makemyclip") && !beforeMakeMyClipOk;
+  if (makeMyClipInBatch) selected.add("opencode-config");
   const requested = DOCTOR_TARGET_IDS.filter((target) => selected.has(target));
   const actions: DoctorApplyAction[] = [];
   const executedOnce = new Set<string>();
@@ -432,7 +436,8 @@ export async function applyDoctor(
     }
     const current = before.items.find((item) => item.target === target);
     const selfChecksOk = target === "repo-update" || target === "oc-media-models";
-    if (!selfChecksOk && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
+    const forceOpencodeAfterMakeMyClip = makeMyClipInBatch && target === "opencode-config";
+    if (!selfChecksOk && !forceOpencodeAfterMakeMyClip && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
       actions.push({ target, status: "already_ok", message: current?.status === "ok" ? `${doctorTargetTitle(target)} is already up to date.` : `${doctorTargetTitle(target)} needs no automatic change: ${current?.summary}` });
       continue;
     }

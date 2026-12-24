@@ -3,6 +3,8 @@ import { pathApiFor } from "./doctor-path.js";
 import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
 import { REALESRGAN_RELEASE_PAGE_URL, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
+import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
+import { WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
 const WINGET_IDS = {
     inkscape: "Inkscape.Inkscape",
     gimp: "GIMP.GIMP.3",
@@ -212,6 +214,43 @@ export async function planInstallTarget(target, deps) {
     if (target === "rembg") {
         const plan = await planRembgInstall(deps);
         return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+    }
+    if (target === "scenedetect") {
+        const plan = await planScenedetectInstall(deps);
+        return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+    }
+    if (target === "makemyclip") {
+        const plan = await planMakeMyClipInstall(deps);
+        return { target, kind: "command", steps: await resolveWindowsExecutables(deps, plan.steps), manualCommand: plan.manualCommand };
+    }
+    if (target === "makemyclip-skills") {
+        const plan = await planMakeMyClipSkillsInstall(deps);
+        if (plan.steps.length === 0)
+            return { target, kind: "internal", steps: [], manualCommand: plan.manualCommand };
+        return { target, kind: "command", steps: await resolveWindowsExecutables(deps, plan.steps), manualCommand: plan.manualCommand };
+    }
+    if (target === "whisper-cpp") {
+        if (deps.platform === "darwin") {
+            const brew = await resolveBrew(deps);
+            if (brew) {
+                return { target, kind: "command", steps: [commandStep(brew, ["install", "whisper-cpp"])], manualCommand: "brew install whisper-cpp" };
+            }
+            return { target, kind: "internal", steps: [], manualCommand: "Homebrew is not installed. Install Homebrew from https://brew.sh and run: brew install whisper-cpp" };
+        }
+        const url = whisperCppReleaseUrl(deps.platform, process.arch);
+        const page = `https://github.com/ggml-org/whisper.cpp/releases/tag/${WHISPER_CPP_RELEASE_TAG}`;
+        return {
+            target, kind: "internal", steps: [],
+            manualCommand: url
+                ? `Download ${url} and extract it into the managed Whisper.cpp directory.`
+                : `Download a Whisper.cpp ${WHISPER_CPP_RELEASE_TAG} build from ${page} and extract it into the managed Whisper.cpp directory.`,
+        };
+    }
+    if (target === "whisper-model") {
+        return {
+            target, kind: "internal", steps: [],
+            manualCommand: `Download ggml-small.bin from ${WHISPER_SMALL_MODEL_URL} to the central Whisper.cpp cache (SHA-256 ${WHISPER_SMALL_MODEL_SHA256}).`,
+        };
     }
     if (target === "repo-update") {
         const api = pathApiFor(deps.platform, deps.packageRoot);

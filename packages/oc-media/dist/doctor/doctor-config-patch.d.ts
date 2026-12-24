@@ -1,5 +1,7 @@
+import type { MakeMyClipPatchOptions } from "./doctor-makemyclip-config.js";
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
 export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
+export type { MakeMyClipPatchOptions } from "./doctor-makemyclip-config.js";
 export declare const OPENCODE_MCP_SERVERS: readonly ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"];
 export type OpenCodeMcpServerName = (typeof OPENCODE_MCP_SERVERS)[number];
 export interface PatchOpenCodeOptions {
@@ -7,6 +9,7 @@ export interface PatchOpenCodeOptions {
     platform?: NodeJS.Platform;
     existsSync?: (candidatePath: string) => boolean;
     pluginEntry?: string;
+    makeMyClip?: MakeMyClipPatchOptions;
 }
 export interface PatchOpenCodeResult {
     content: string;

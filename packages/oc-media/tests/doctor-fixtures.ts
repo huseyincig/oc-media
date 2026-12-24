@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { createDoctorDeps } from "../src/doctor/doctor-types.js";
 import type { DoctorDeps, DoctorExecResult } from "../src/doctor/doctor-types.js";
 
@@ -81,6 +82,45 @@ export function makeRepoFixture(overrides: Partial<DoctorDeps> = {}): RepoFixtur
     ...overrides,
   });
   return { root, homeDir, workspaceDir, packageRoot, binDir, env, deps };
+}
+
+export interface TestTarEntry {
+  name: string;
+  data?: string | Buffer;
+  mode?: number;
+  type?: string;
+  linkName?: string;
+}
+
+export function buildTestTarGz(entries: TestTarEntry[]): Buffer {
+  const blocks: Buffer[] = [];
+  for (const entry of entries) {
+    const type = entry.type ?? "0";
+    const data = Buffer.from(entry.data ?? "");
+    const header = Buffer.alloc(512, 0);
+    Buffer.from(entry.name, "utf8").copy(header, 0, 0, 100);
+    if (entry.linkName) Buffer.from(entry.linkName, "utf8").copy(header, 157, 0, 100);
+    header.write((entry.mode ?? (type === "0" ? 0o644 : 0o755)).toString(8).padStart(7, "0"), 100, "ascii");
+    header.write("0000000", 108, "ascii");
+    header.write("0000000", 116, "ascii");
+    header.write(data.length.toString(8).padStart(11, "0"), 124, "ascii");
+    header.write("00000000000", 136, "ascii");
+    header.write("        ", 148, "ascii");
+    header[156] = type.charCodeAt(0);
+    header.write("ustar\0", 257, "ascii");
+    header.write("00", 263, "ascii");
+    let checksum = 0;
+    for (const byte of header) checksum += byte;
+    header.write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, "ascii");
+    blocks.push(header);
+    if (data.length > 0) {
+      blocks.push(data);
+      const padding = (512 - (data.length % 512)) % 512;
+      if (padding > 0) blocks.push(Buffer.alloc(padding));
+    }
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks));
 }
 
 export function listTree(root: string): string[] {
