@@ -20,6 +20,10 @@ import { createServerHandlers } from "./server-handlers.js";
 import { resolveDirectorVariant } from "./server-state.js";
 import { loadModelCatalog } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
+import { registerDoctorTools } from "./doctor/doctor-tools.js";
+import type { DoctorToolEditorLike, DoctorToolHostContextLike } from "./doctor/doctor-tools.js";
+import { registerDoctorCommand } from "./doctor/doctor-command.js";
+import type { DoctorCommandContextLike } from "./doctor/doctor-command.js";
 
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export {
@@ -92,6 +96,121 @@ export type {
   OcEffortCommand,
   RegisterCommandsOptions,
 } from "./commands.js";
+export {
+  DOCTOR_ALL_TARGETS,
+  DOCTOR_SCOPES,
+  DOCTOR_TARGET_IDS,
+  createDoctorDeps,
+  doctorTargetTitle,
+} from "./doctor/doctor-types.js";
+export type {
+  DoctorApplyAction,
+  DoctorApplyActionStatus,
+  DoctorApplyDiff,
+  DoctorApplyResult,
+  DoctorDeps,
+  DoctorErrorCode,
+  DoctorExec,
+  DoctorExecOptions,
+  DoctorExecResult,
+  DoctorItem,
+  DoctorReport,
+  DoctorScope,
+  DoctorStatus,
+  DoctorTargetId,
+} from "./doctor/doctor-types.js";
+export {
+  buildWindowsShimInvocation,
+  findOnPath,
+  getEnvValue,
+  refreshWindowsPathDirs,
+  resolveCommandOnPathSync,
+  runCapture,
+  runStream,
+  scrubSecretEnv,
+} from "./doctor/doctor-proc.js";
+export {
+  OPENCODE_MCP_SERVERS,
+  applyOpenCodeConfigPatch,
+  defaultMcpCommand,
+  existingMcpSkillDirs,
+  parseJsonc,
+  patchOpenCodeConfigText,
+  repoRootOf,
+  stripJsonc,
+  writeFileAtomicSync,
+} from "./doctor/doctor-config-patch.js";
+export type {
+  ApplyOpenCodePatchOptions,
+  OpenCodeMcpServerName,
+  PatchOpenCodeOptions,
+  PatchOpenCodeResult,
+} from "./doctor/doctor-config-patch.js";
+export {
+  OC_DOCTOR_APPLY_INPUT_SCHEMA,
+  OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
+  OC_DOCTOR_APPLY_TOOL_NAME,
+  OC_DOCTOR_INPUT_SCHEMA,
+  OC_DOCTOR_OUTPUT_SCHEMA,
+  OC_DOCTOR_TOOL_NAME,
+  formatDoctorApplyResult,
+  formatDoctorReport,
+  registerDoctorTools,
+} from "./doctor/doctor-tools.js";
+export type {
+  DoctorToolContextLike,
+  DoctorToolDefinitionLike,
+  DoctorToolEditorLike,
+  DoctorToolHostContextLike,
+  DoctorToolResultLike,
+  RegisterDoctorToolsOptions,
+} from "./doctor/doctor-tools.js";
+export {
+  OC_DOCTOR_COMMAND_DESCRIPTION,
+  OC_DOCTOR_COMMAND_NAME,
+  buildDoctorCommandText,
+  registerDoctorCommand,
+} from "./doctor/doctor-command.js";
+export type {
+  DoctorCommandContextLike,
+  DoctorCommandSessionLike,
+  RegisterDoctorCommandOptions,
+} from "./doctor/doctor-command.js";
+export {
+  applyDoctor,
+  planInstallTarget,
+} from "./doctor/doctor-installers.js";
+export type {
+  DoctorApplyOptions,
+  DoctorInstallPlan,
+  DoctorInstallStep,
+} from "./doctor/doctor-installers.js";
+export {
+  inspectOpenCodeConfig,
+  normalizeMcpEntries,
+  probeEnvironment,
+  probeOcMediaConfig,
+  probeOpenCodeConfig,
+  probeOpenCodeMcp,
+  runDoctor,
+} from "./doctor/doctor-probes-env.js";
+export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
+export {
+  probeApps,
+  probeFfmpeg,
+  probeGimp,
+  probeHyperframes,
+  probeHyperframesSkills,
+  probeInkscape,
+  probeKrita,
+  probeNode,
+} from "./doctor/doctor-probes-apps.js";
+export {
+  installKritaBridge,
+  probeKritaBridge,
+  resolveBundledPykritaDir,
+  resolveKritaBridgePaths,
+} from "./doctor/doctor-krita-bridge.js";
 
 type HostContext = Plugin.Context;
 
@@ -219,6 +338,11 @@ export default Plugin.define({
       handles.push(
         await ctx.tool.transform((editor) => {
           registerDelegationTool(editor as unknown as ToolEditorLike, config);
+          registerDoctorTools(editor as unknown as DoctorToolEditorLike, {
+            workspaceDir,
+            packageRoot,
+            ctx: ctx as unknown as DoctorToolHostContextLike,
+          });
         }),
       );
       handles.push(
@@ -229,6 +353,11 @@ export default Plugin.define({
             effortState,
             getModelCatalog,
             onStateChange: (sessionID) => emitState(sessionID),
+          });
+          registerDoctorCommand(editor, {
+            ctx: ctx as unknown as DoctorCommandContextLike,
+            workspaceDir,
+            packageRoot,
           });
         }),
       );

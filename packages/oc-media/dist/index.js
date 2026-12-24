@@ -11,6 +11,8 @@ import { OcMediaRpc } from "./rpc.js";
 import { createServerHandlers } from "./server-handlers.js";
 import { resolveDirectorVariant } from "./server-state.js";
 import { loadModelCatalog } from "./variants.js";
+import { registerDoctorTools } from "./doctor/doctor-tools.js";
+import { registerDoctorCommand } from "./doctor/doctor-command.js";
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, } from "./config.js";
 export { formatModelRef, getAvailableVariantIds, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
@@ -20,6 +22,15 @@ export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from 
 export { classifyAssetPath, listWorkspaceAssets, resolveWorkspacePath, } from "./workspace-assets.js";
 export { DELEGATE_TOOL_NAME, SUBAGENT_TOOL_NAME, createBeforeExecuteHook, createContextHook, findModelInfo, registerDelegationTool, resolveModelRefParts, } from "./delegation.js";
 export { OC_EFFORT_COMMANDS, applyEffortMode, registerCommands } from "./commands.js";
+export { DOCTOR_ALL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, createDoctorDeps, doctorTargetTitle, } from "./doctor/doctor-types.js";
+export { buildWindowsShimInvocation, findOnPath, getEnvValue, refreshWindowsPathDirs, resolveCommandOnPathSync, runCapture, runStream, scrubSecretEnv, } from "./doctor/doctor-proc.js";
+export { OPENCODE_MCP_SERVERS, applyOpenCodeConfigPatch, defaultMcpCommand, existingMcpSkillDirs, parseJsonc, patchOpenCodeConfigText, repoRootOf, stripJsonc, writeFileAtomicSync, } from "./doctor/doctor-config-patch.js";
+export { OC_DOCTOR_APPLY_INPUT_SCHEMA, OC_DOCTOR_APPLY_OUTPUT_SCHEMA, OC_DOCTOR_APPLY_TOOL_NAME, OC_DOCTOR_INPUT_SCHEMA, OC_DOCTOR_OUTPUT_SCHEMA, OC_DOCTOR_TOOL_NAME, formatDoctorApplyResult, formatDoctorReport, registerDoctorTools, } from "./doctor/doctor-tools.js";
+export { OC_DOCTOR_COMMAND_DESCRIPTION, OC_DOCTOR_COMMAND_NAME, buildDoctorCommandText, registerDoctorCommand, } from "./doctor/doctor-command.js";
+export { applyDoctor, planInstallTarget, } from "./doctor/doctor-installers.js";
+export { inspectOpenCodeConfig, normalizeMcpEntries, probeEnvironment, probeOcMediaConfig, probeOpenCodeConfig, probeOpenCodeMcp, runDoctor, } from "./doctor/doctor-probes-env.js";
+export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, } from "./doctor/doctor-probes-apps.js";
+export { installKritaBridge, probeKritaBridge, resolveBundledPykritaDir, resolveKritaBridgePaths, } from "./doctor/doctor-krita-bridge.js";
 const EXECUTION_EVENT_TYPES = [
     "session.execution.started",
     "session.execution.succeeded",
@@ -123,6 +134,11 @@ export default Plugin.define({
             }));
             handles.push(await ctx.tool.transform((editor) => {
                 registerDelegationTool(editor, config);
+                registerDoctorTools(editor, {
+                    workspaceDir,
+                    packageRoot,
+                    ctx: ctx,
+                });
             }));
             handles.push(await ctx.command.transform((editor) => {
                 registerCommands(editor, {
@@ -131,6 +147,11 @@ export default Plugin.define({
                     effortState,
                     getModelCatalog,
                     onStateChange: (sessionID) => emitState(sessionID),
+                });
+                registerDoctorCommand(editor, {
+                    ctx: ctx,
+                    workspaceDir,
+                    packageRoot,
                 });
             }));
             handles.push(await ctx.session.hook("context", createContextHook(config)));

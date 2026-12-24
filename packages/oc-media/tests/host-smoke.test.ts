@@ -261,9 +261,17 @@ describe("compiled dist artifacts", () => {
     const host = makeHostMock(tempDirs);
     const cleanup = await pluginDefault.setup(host.ctx);
     expect(host.agents.size).toBe(6);
-    expect(host.skills.size).toBe(6);
-    expect([...host.commands.keys()]).toEqual(["oc-low", "oc-balanced", "oc-deep", "oc-auto"]);
+    expect(host.skills.size).toBe(7);
+    expect([...host.commands.keys()]).toEqual([
+      "oc-low",
+      "oc-balanced",
+      "oc-deep",
+      "oc-auto",
+      "oc-doctor",
+    ]);
     expect(host.tools.has("oc_delegate")).toBe(true);
+    expect(host.tools.has("oc_doctor")).toBe(true);
+    expect(host.tools.has("oc_doctor_apply")).toBe(true);
     expect(host.hooks).toEqual(["session:context", "tool:execute.before"]);
     expect(host.rpcId).toBe("oc-media");
 

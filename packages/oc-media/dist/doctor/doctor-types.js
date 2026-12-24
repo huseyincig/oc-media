@@ -1,0 +1,99 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runCapture } from "./doctor-proc.js";
+/** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
+export const DOCTOR_TARGET_IDS = [
+    "inkscape",
+    "gimp",
+    "krita",
+    "krita-bridge",
+    "ffmpeg",
+    "hyperframes",
+    "hyperframes-skills",
+    "opencode-config",
+    "repo-update",
+];
+/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update`. */
+export const DOCTOR_ALL_TARGETS = DOCTOR_TARGET_IDS.filter((id) => id !== "repo-update");
+/** Which OpenCode config file(s) a doctor run inspects or patches. */
+export const DOCTOR_SCOPES = ["all", "project", "global"];
+function defaultHome(platform, env) {
+    if (platform === "win32") {
+        return env.USERPROFILE?.trim() || env.HOME?.trim() || homedir();
+    }
+    return env.HOME?.trim() || homedir();
+}
+function readTextSafe(candidatePath) {
+    try {
+        return readFileSync(candidatePath, "utf8");
+    }
+    catch (error) {
+        const code = error.code;
+        if (code === "ENOENT" || code === "ENOTDIR")
+            return undefined;
+        const detail = error instanceof Error ? error.message : String(error);
+        const wrapped = new Error(`config-io-error: unable to read ${candidatePath}: ${detail}`);
+        wrapped.code = "config-io-error";
+        throw wrapped;
+    }
+}
+function readDirSafe(candidatePath) {
+    try {
+        return readdirSync(candidatePath);
+    }
+    catch {
+        return [];
+    }
+}
+function mtimeSafe(candidatePath) {
+    try {
+        return statSync(candidatePath).mtimeMs;
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Creates complete doctor dependencies, merging explicit test overrides over host defaults. */
+export function createDoctorDeps(overrides = {}) {
+    const platform = overrides.platform ?? process.platform;
+    const env = overrides.env ?? process.env;
+    const homeDir = overrides.homeDir ?? defaultHome(platform, env);
+    const packageRoot = overrides.packageRoot ?? resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+    const workspaceDir = overrides.workspaceDir ?? process.cwd();
+    const fetchImpl = overrides.fetchImpl ?? ((input, init) => fetch(input, init));
+    return {
+        platform,
+        env,
+        homeDir,
+        workspaceDir,
+        packageRoot,
+        exec: overrides.exec ?? runCapture,
+        existsSync: overrides.existsSync ?? existsSync,
+        readText: overrides.readText ?? readTextSafe,
+        readDir: overrides.readDir ?? readDirSafe,
+        mtimeMs: overrides.mtimeMs ?? mtimeSafe,
+        fetchImpl,
+        ...(overrides.signal ? { signal: overrides.signal } : {}),
+        ...(overrides.mcpList ? { mcpList: overrides.mcpList } : {}),
+        ...(overrides.reloadMcp ? { reloadMcp: overrides.reloadMcp } : {}),
+        ...(overrides.reloadSkill ? { reloadSkill: overrides.reloadSkill } : {}),
+    };
+}
+/** Returns the canonical label for a target, used in reports, prompts, and messages. */
+export function doctorTargetTitle(target) {
+    const titles = {
+        inkscape: "Inkscape",
+        gimp: "GIMP 3",
+        krita: "Krita 5",
+        "krita-bridge": "Krita bridge plugin",
+        ffmpeg: "FFmpeg + ffprobe",
+        hyperframes: "HyperFrames CLI",
+        "hyperframes-skills": "HyperFrames skills",
+        "opencode-config": "OpenCode configuration",
+        "repo-update": "Repository update",
+    };
+    return titles[target];
+}
+//# sourceMappingURL=doctor-types.js.map

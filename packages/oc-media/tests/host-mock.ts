@@ -15,6 +15,10 @@ export interface HostMock {
   disposed: string[];
   emitted: Array<[string, unknown]>;
   switchCalls: unknown[];
+  syntheticCalls: unknown[];
+  promptCalls: unknown[];
+  mcpReloads: number;
+  skillReloads: number;
   rpcId: string | undefined;
   rpcHandlers: Record<string, (input: unknown) => Promise<Record<string, unknown>>> | undefined;
 }
@@ -41,6 +45,8 @@ export function makeHostMock(tempDirs: string[]): HostMock {
   const disposed: string[] = [];
   const emitted: HostMock["emitted"] = [];
   const switchCalls: unknown[] = [];
+  const syntheticCalls: unknown[] = [];
+  const promptCalls: unknown[] = [];
   const mock: HostMock = {
     ctx: undefined as never,
     workspaceDir,
@@ -52,6 +58,10 @@ export function makeHostMock(tempDirs: string[]): HostMock {
     disposed,
     emitted,
     switchCalls,
+    syntheticCalls,
+    promptCalls,
+    mcpReloads: 0,
+    skillReloads: 0,
     rpcId: undefined,
     rpcHandlers: undefined,
   };
@@ -86,7 +96,9 @@ export function makeHostMock(tempDirs: string[]): HostMock {
         cb({ get: (id: string) => skills.get(id), add: (skill: Record<string, unknown>) => skills.set(String(skill.id), skill) });
         return reg("skill.transform");
       },
-      reload: async () => undefined,
+      reload: async () => {
+        mock.skillReloads += 1;
+      },
     },
     tool: {
       transform: async (cb: (editor: unknown) => void) => {
@@ -113,6 +125,18 @@ export function makeHostMock(tempDirs: string[]): HostMock {
       },
       get: async () => ({ model: { providerID: "openai", id: "gpt-test" } }),
       switchModel: async (input: unknown) => { switchCalls.push(input); },
+      synthetic: async (input: unknown) => {
+        syntheticCalls.push(input);
+      },
+      prompt: async (input: unknown) => {
+        promptCalls.push(input);
+      },
+    },
+    mcp: {
+      list: async () => ({ location: { directory: workspaceDir }, data: [] }),
+      reload: async () => {
+        mock.mcpReloads += 1;
+      },
     },
     model: { list: async () => [modelWith(["low", "medium", "high", "xhigh"])] },
     rpc: {

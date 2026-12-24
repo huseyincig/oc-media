@@ -1,0 +1,259 @@
+import { posix, win32 } from "node:path";
+import { getEnvValue } from "./doctor-proc.js";
+import { extraPathDirs, flatpakWrappers, isSupportedNodeVersion, missingItem, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, probeBinary, windowsLocations, windowsUninstallCandidates, } from "./doctor-probe-helper.js";
+import { doctorTargetTitle } from "./doctor-types.js";
+export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, parseVersionParts, } from "./doctor-probe-helper.js";
+/** Probes Inkscape (requires 1.4+). */
+export async function probeInkscape(deps) {
+    const known = [];
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        known.push(win32.join(loc.programFiles, "Inkscape", "bin", "inkscape.com"), win32.join(loc.programFiles, "Inkscape", "bin", "inkscape.exe"), win32.join(loc.programFilesX86, "Inkscape", "bin", "inkscape.exe"), ...(loc.localAppData ? [win32.join(loc.localAppData, "Programs", "Inkscape", "bin", "inkscape.exe")] : []), ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, "inkscape.exe"), win32.join(loc.winGetLinks, "inkscape.com")] : []), ...(await windowsUninstallCandidates(deps, "Inkscape", ["inkscape.exe", "inkscape.com"])));
+    }
+    else if (deps.platform === "darwin") {
+        known.push("/Applications/Inkscape.app/Contents/MacOS/inkscape");
+    }
+    else {
+        known.push("/usr/bin/inkscape", "/usr/local/bin/inkscape", "/snap/bin/inkscape", ...flatpakWrappers(deps, "org.inkscape.Inkscape"));
+    }
+    const inkscapeOverride = getEnvValue(deps.env, "INKSCAPE_BIN")?.trim();
+    const found = await probeBinary(deps, ["inkscape", "inkscape.com"], known, parseInkscapeVersion, {
+        preferredPaths: inkscapeOverride ? [inkscapeOverride] : [],
+        supported: (version) => version.major > 1 || (version.major === 1 && version.minor >= 4),
+    });
+    if (!found?.version) {
+        return missingItem("inkscape", "inkscape", doctorTargetTitle("inkscape"), "Inkscape is not installed.", "Install Inkscape with oc_doctor_apply.");
+    }
+    const base = { id: "inkscape", target: "inkscape", title: doctorTargetTitle("inkscape"), path: found.path, version: found.version.version };
+    const supported = found.version.major > 1 || (found.version.major === 1 && found.version.minor >= 4);
+    return supported
+        ? { ...base, status: "ok", fixable: false, summary: `Inkscape ${found.version.version} is installed.` }
+        : { ...base, status: "outdated", fixable: true, summary: `Inkscape ${found.version.version} is older than 1.4.`, hint: "Update Inkscape with oc_doctor_apply." };
+}
+/** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */
+export async function probeGimp(deps) {
+    const known = [];
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        known.push(win32.join(loc.programFiles, "GIMP 3", "bin", "gimp-console-3.0.exe"), win32.join(loc.programFiles, "GIMP 3", "bin", "gimp-3.0.exe"), win32.join(loc.programFiles, "GIMP 2", "bin", "gimp-console-2.10.exe"), win32.join(loc.programFiles, "GIMP 2", "bin", "gimp-2.10.exe"), ...(loc.localAppData ? [win32.join(loc.localAppData, "Programs", "GIMP 3", "bin", "gimp-3.0.exe")] : []), ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, "gimp-console-3.0.exe"), win32.join(loc.winGetLinks, "gimp-3.0.exe"), win32.join(loc.winGetLinks, "gimp-2.10.exe")] : []), ...(await windowsUninstallCandidates(deps, "GIMP", ["gimp-3.0.exe", "gimp-console-3.0.exe", "gimp-2.10.exe", "gimp-console-2.10.exe"])));
+    }
+    else if (deps.platform === "darwin") {
+        known.push("/Applications/GIMP.app/Contents/MacOS/gimp", "/Applications/GIMP-3.app/Contents/MacOS/gimp");
+    }
+    else {
+        known.push("/usr/bin/gimp", "/usr/local/bin/gimp", ...flatpakWrappers(deps, "org.gimp.GIMP"));
+    }
+    const gimpOverride = getEnvValue(deps.env, "GIMP_BIN")?.trim();
+    const found = await probeBinary(deps, ["gimp-console-3.0", "gimp-3.0", "gimp-console-2.10", "gimp-2.10", "gimp"], known, parseGimpVersion, {
+        preferredPaths: gimpOverride ? [gimpOverride] : [],
+        supported: (version) => version.major >= 3,
+    });
+    if (!found?.version) {
+        return missingItem("gimp", "gimp", doctorTargetTitle("gimp"), "GIMP 3 is not installed.", "Install GIMP 3 with oc_doctor_apply.");
+    }
+    const base = { id: "gimp", target: "gimp", title: doctorTargetTitle("gimp"), path: found.path, version: found.version.version };
+    if (found.version.major < 3) {
+        return { ...base, status: "unsupported", fixable: true, summary: `GIMP ${found.version.version} is unsupported; GIMP 3.x is required.`, hint: "Install GIMP 3 with oc_doctor_apply." };
+    }
+    return { ...base, status: "ok", fixable: false, summary: `GIMP ${found.version.version} is installed.` };
+}
+/** Probes Krita and accepts only 5.x. */
+export async function probeKrita(deps) {
+    const known = [];
+    const override = getEnvValue(deps.env, "KRITA_BIN")?.trim();
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        known.push(win32.join(loc.programFiles, "Krita (x64)", "bin", "krita.exe"), win32.join(loc.programFiles, "Krita", "bin", "krita.exe"), ...(loc.localAppData ? [win32.join(loc.localAppData, "Programs", "Krita", "bin", "krita.exe")] : []), ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, "krita.exe")] : []), ...(await windowsUninstallCandidates(deps, "Krita", ["krita.exe"])));
+    }
+    else if (deps.platform === "darwin") {
+        known.push("/Applications/krita.app/Contents/MacOS/krita");
+    }
+    else {
+        known.push("/usr/bin/krita", "/usr/local/bin/krita", ...flatpakWrappers(deps, "org.kde.krita"));
+    }
+    const found = await probeBinary(deps, ["krita"], known, parseKritaVersion, {
+        preferredPaths: override ? [override] : [],
+        supported: (version) => version.major === 5,
+    });
+    if (!found?.version) {
+        return missingItem("krita", "krita", doctorTargetTitle("krita"), "Krita 5 is not installed.", "Install Krita 5 with oc_doctor_apply.");
+    }
+    const base = { id: "krita", target: "krita", title: doctorTargetTitle("krita"), path: found.path, version: found.version.version };
+    if (found.version.major !== 5) {
+        return { ...base, status: "unsupported", fixable: true, summary: `Krita ${found.version.version} is unsupported; Krita 5.x is required.`, hint: "Install Krita 5 with oc_doctor_apply." };
+    }
+    return { ...base, status: "ok", fixable: false, summary: `Krita ${found.version.version} is installed.` };
+}
+/** Probes FFmpeg and ffprobe together; both are required. */
+export async function probeFfmpeg(deps) {
+    const ffmpegKnown = [];
+    const ffprobeKnown = [];
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        const link = loc.winGetLinks;
+        ffmpegKnown.push(...(link ? [win32.join(link, "ffmpeg.exe")] : []), "C:\\ProgramData\\chocolatey\\bin\\ffmpeg.exe", "C:\\ffmpeg\\bin\\ffmpeg.exe", ...(await windowsUninstallCandidates(deps, "FFmpeg", ["ffmpeg.exe"])));
+        ffprobeKnown.push(...(link ? [win32.join(link, "ffprobe.exe")] : []), "C:\\ProgramData\\chocolatey\\bin\\ffprobe.exe", "C:\\ffmpeg\\bin\\ffprobe.exe", ...(await windowsUninstallCandidates(deps, "FFmpeg", ["ffprobe.exe"])));
+    }
+    else {
+        ffmpegKnown.push("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg");
+        ffprobeKnown.push("/usr/bin/ffprobe", "/usr/local/bin/ffprobe", "/opt/homebrew/bin/ffprobe");
+    }
+    const ffmpeg = await probeBinary(deps, ["ffmpeg"], ffmpegKnown, parseFfmpegVersion);
+    const ffprobe = await probeBinary(deps, ["ffprobe"], ffprobeKnown, parseFfmpegVersion);
+    if (!ffmpeg && !ffprobe) {
+        return missingItem("ffmpeg", "ffmpeg", doctorTargetTitle("ffmpeg"), "FFmpeg and ffprobe are not installed.", "Install FFmpeg with oc_doctor_apply.");
+    }
+    if (!ffmpeg || !ffprobe) {
+        const present = ffmpeg ?? ffprobe;
+        return {
+            id: "ffmpeg",
+            target: "ffmpeg",
+            title: doctorTargetTitle("ffmpeg"),
+            status: "missing",
+            fixable: true,
+            summary: ffmpeg ? "FFmpeg is installed but ffprobe is missing." : "ffprobe is installed but ffmpeg is missing.",
+            path: present.path,
+            ...(present.version ? { version: present.version.version } : {}),
+            hint: "Install FFmpeg (including ffprobe) with oc_doctor_apply.",
+        };
+    }
+    return {
+        id: "ffmpeg",
+        target: "ffmpeg",
+        title: doctorTargetTitle("ffmpeg"),
+        status: "ok",
+        fixable: false,
+        summary: `FFmpeg ${ffmpeg.version?.version ?? "unknown"} and ffprobe are installed.`,
+        path: ffmpeg.path,
+        ...(ffmpeg.version ? { version: ffmpeg.version.version } : {}),
+        detail: `ffprobe=${ffprobe.path}${ffprobe.version ? ` (${ffprobe.version.version})` : ""}`,
+    };
+}
+/** Probes Node.js and requires >= 22.19 for HyperFrames. */
+export async function probeNode(deps) {
+    const known = [];
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        known.push(win32.join(loc.programFiles, "nodejs", "node.exe"), ...(loc.localAppData ? [win32.join(loc.localAppData, "Programs", "nodejs", "node.exe")] : []));
+    }
+    else {
+        known.push("/usr/local/bin/node", "/opt/homebrew/bin/node", "/usr/bin/node");
+    }
+    const found = await probeBinary(deps, ["node"], known, parseNodeVersion, {
+        supported: (version) => isSupportedNodeVersion(version),
+    });
+    if (!found?.version) {
+        return missingItem("node", undefined, "Node.js", "Node.js was not found on PATH; Node.js >= 22.19 is required for HyperFrames.", "Install Node.js 22.19 or newer manually.", false);
+    }
+    if (!isSupportedNodeVersion(found.version)) {
+        return {
+            id: "node",
+            title: "Node.js",
+            status: "outdated",
+            fixable: false,
+            summary: `Node.js ${found.version.version} is older than 22.19 required for HyperFrames.`,
+            path: found.path,
+            version: found.version.version,
+            hint: "Upgrade Node.js to 22.19 or newer, then re-run oc_doctor.",
+        };
+    }
+    return {
+        id: "node",
+        title: "Node.js",
+        status: "ok",
+        fixable: false,
+        summary: `Node.js ${found.version.version} is installed.`,
+        path: found.path,
+        version: found.version.version,
+    };
+}
+/** Probes the upstream HyperFrames CLI. */
+export async function probeHyperframes(deps) {
+    const known = [];
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        known.push(...(loc.appData ? [win32.join(loc.appData, "npm", "hyperframes.cmd")] : []), ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, "hyperframes.exe")] : []));
+    }
+    else {
+        known.push("/usr/local/bin/hyperframes", "/opt/homebrew/bin/hyperframes", posix.join(deps.homeDir, ".npm-global", "bin", "hyperframes"), posix.join(deps.homeDir, ".local", "bin", "hyperframes"));
+    }
+    const found = await probeBinary(deps, ["hyperframes"], known, parseHyperframesVersion);
+    if (!found) {
+        return missingItem("hyperframes", "hyperframes", doctorTargetTitle("hyperframes"), "HyperFrames CLI is not installed.", "Install HyperFrames with oc_doctor_apply (requires Node.js >= 22.19).");
+    }
+    const version = found.version?.version;
+    return {
+        id: "hyperframes",
+        target: "hyperframes",
+        title: doctorTargetTitle("hyperframes"),
+        status: "ok",
+        fixable: false,
+        summary: version ? `HyperFrames ${version} is installed.` : "HyperFrames CLI is installed.",
+        path: found.path,
+        ...(version ? { version } : {}),
+    };
+}
+/** Scans OpenCode and agents skill roots for upstream HyperFrames skills. */
+export async function probeHyperframesSkills(deps) {
+    const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+    const api = deps.platform === "win32" ? win32 : posix;
+    const roots = [
+        api.join(deps.workspaceDir, ".opencode", "skills"),
+        api.join(deps.homeDir, ".config", "opencode", "skills"),
+        ...(xdg ? [api.join(xdg, "opencode", "skills")] : []),
+        api.join(deps.homeDir, ".agents", "skills"),
+    ];
+    const seen = new Set();
+    const matches = [];
+    for (const root of roots) {
+        const key = deps.platform === "win32" ? root.toLowerCase() : root;
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        let exists = false;
+        try {
+            exists = deps.existsSync(root);
+        }
+        catch {
+            exists = false;
+        }
+        if (!exists)
+            continue;
+        for (const entry of deps.readDir(root)) {
+            const entryPath = api.join(root, entry);
+            if (entry.toLowerCase().includes("hyperframes")) {
+                matches.push(entryPath);
+                continue;
+            }
+            const content = deps.readText(api.join(entryPath, "SKILL.md"));
+            if (content && content.toLowerCase().includes("hyperframes"))
+                matches.push(entryPath);
+        }
+    }
+    if (matches.length === 0) {
+        return missingItem("hyperframes-skills", "hyperframes-skills", doctorTargetTitle("hyperframes-skills"), "HyperFrames upstream skills were not found in OpenCode or agents skill directories.", "Run npx --yes hyperframes skills update with oc_doctor_apply.");
+    }
+    return {
+        id: "hyperframes-skills",
+        target: "hyperframes-skills",
+        title: doctorTargetTitle("hyperframes-skills"),
+        status: "ok",
+        fixable: false,
+        summary: `HyperFrames skills found (${matches.length} path${matches.length === 1 ? "" : "s"}).`,
+        path: matches[0],
+        detail: matches.join("; "),
+    };
+}
+/** Runs every application/CLI probe. */
+export async function probeApps(deps) {
+    return [
+        await probeInkscape(deps),
+        await probeGimp(deps),
+        await probeKrita(deps),
+        await probeFfmpeg(deps),
+        await probeNode(deps),
+        await probeHyperframes(deps),
+        await probeHyperframesSkills(deps),
+    ];
+}
+//# sourceMappingURL=doctor-probes-apps.js.map

@@ -4,6 +4,7 @@ import { formatModelRef, parseModelRef, resolveVariantForModel, } from "./varian
 export const DELEGATE_TOOL_NAME = "oc_delegate";
 /** Built-in host tool that `oc_delegate` is rewritten to before execution. */
 export const SUBAGENT_TOOL_NAME = "subagent";
+const DOCTOR_APPLY_TOOL_NAME = "oc_doctor_apply";
 /** Pure JSON Schema for the `oc_delegate` tool input. */
 export const OC_DELEGATE_INPUT_SCHEMA = {
     type: "object",
@@ -229,10 +230,11 @@ export function registerDelegationTool(editor, config) {
     return true;
 }
 /**
- * Creates a session `context` hook that hides `oc_delegate` from every agent
- * except the configured director. The installed host types expose a mutable
- * `tools` record on the context event, so hiding is a plain delete; when the
- * record is absent the hook is a clean no-op.
+ * Creates a session `context` hook that hides director-only tools
+ * (`oc_delegate`, `oc_doctor_apply`) from every agent except the configured
+ * director. The installed host types expose a mutable `tools` record on the
+ * context event, so hiding is a plain delete; when the record is absent the
+ * hook is a clean no-op.
  */
 export function createContextHook(config) {
     const directorId = directorIdOf(unwrapConfig(config));
@@ -244,7 +246,9 @@ export function createContextHook(config) {
             if (!tools || typeof tools !== "object" || Array.isArray(tools))
                 return;
             if (String(event.agent ?? "") !== directorId) {
-                delete tools[DELEGATE_TOOL_NAME];
+                const record = tools;
+                delete record[DELEGATE_TOOL_NAME];
+                delete record[DOCTOR_APPLY_TOOL_NAME];
             }
         }
         catch {

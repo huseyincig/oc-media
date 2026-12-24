@@ -1,0 +1,223 @@
+import { existsSync as fsExistsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
+import { applyDoctor } from "../src/doctor/doctor-installers.js";
+import { distNeedsRebuild, probeOcMediaConfig } from "../src/doctor/doctor-probes-env.js";
+import { formatDoctorApplyResult } from "../src/doctor/doctor-tools.js";
+import type { DoctorDeps, DoctorExecResult } from "../src/doctor/doctor-types.js";
+import { createDoctorDeps } from "../src/doctor/doctor-types.js";
+import { cleanupTempDirs, execFail, execResult, failExec, makeRepoFixture } from "./doctor-fixtures.js";
+
+afterEach(cleanupTempDirs);
+
+function setupApplyWorld(): {
+  fx: ReturnType<typeof makeRepoFixture>;
+  deps: DoctorDeps;
+  calls: Array<{ file: string; args: string[]; cwd?: string }>;
+  reloads: { mcp: number; skill: number };
+} {
+  const fx = makeRepoFixture();
+  const bridge = resolveKritaBridgePaths("linux", fx.env, fx.homeDir);
+  mkdirSync(bridge.pluginDir, { recursive: true });
+  writeFileSync(bridge.desktopFilePath, "[Desktop Entry]\n");
+  writeFileSync(join(bridge.pluginDir, "__init__.py"), "# init\n");
+  writeFileSync(join(bridge.pluginDir, "bridge_server.py"), "# server\n");
+  mkdirSync(dirname(bridge.kritaRcPath), { recursive: true });
+  writeFileSync(bridge.kritaRcPath, "[python]\nenable_oc_krita_bridge=true\n");
+  mkdirSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core"), { recursive: true });
+  writeFileSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core", "SKILL.md"), "# HyperFrames\n");
+  for (const name of ["inkscape", "gimp", "krita", "node", "hyperframes", "apt-get"]) {
+    writeFileSync(join(fx.binDir, name), "#!/bin/sh\n", { mode: 0o755 });
+  }
+  const calls: Array<{ file: string; args: string[]; cwd?: string }> = [];
+  const reloads = { mcp: 0, skill: 0 };
+  const exec = async (file: string, args: string[], options?: { cwd?: string }): Promise<DoctorExecResult> => {
+    calls.push({ file, args: [...args], ...(options?.cwd ? { cwd: options.cwd } : {}) });
+    if (file === "apt-get" && args[0] === "install") {
+      writeFileSync(join(fx.binDir, "ffmpeg"), "#!/bin/sh\n", { mode: 0o755 });
+      writeFileSync(join(fx.binDir, "ffprobe"), "#!/bin/sh\n", { mode: 0o755 });
+      return execResult(file, args, { stdout: "installed" });
+    }
+    if (args[0] === "--version") {
+      const outputs: Record<string, string> = {
+        inkscape: "Inkscape 1.4.2",
+        gimp: "GNU Image Manipulation Program version 3.0.4",
+        krita: "Krita 5.2.9",
+        node: "v22.19.0",
+        hyperframes: "hyperframes 1.2.3",
+        ffmpeg: "ffmpeg version 7.1.1",
+        ffprobe: "ffprobe version 7.1.1",
+      };
+      const output = outputs[basename(file).toLowerCase()];
+      if (output) return execResult(file, args, { stdout: output });
+    }
+    return execFail(file, args);
+  };
+  const deps = createDoctorDeps({
+    platform: "linux",
+    env: { HOME: fx.homeDir, PATH: fx.binDir },
+    homeDir: fx.homeDir,
+    workspaceDir: fx.workspaceDir,
+    packageRoot: fx.packageRoot,
+    exec,
+    existsSync: (candidate) => candidate.startsWith(fx.root) && fsExistsSync(candidate),
+    mcpList: async () => ({
+      location: {},
+      data: ["oc-inkscape", "oc-gimp", "oc-krita"].map((name) => ({ name, status: "connected" })),
+    }),
+    reloadMcp: async () => {
+      reloads.mcp += 1;
+    },
+    reloadSkill: async () => {
+      reloads.skill += 1;
+    },
+    fetchImpl: (async () => new Response("{}")) as typeof fetch,
+  });
+  return { fx, deps, calls, reloads };
+}
+
+describe("oc_doctor_apply orchestration", () => {
+  it("expands all without repo-update, applies sequential fixes, re-probes, and is idempotent", async () => {
+    const { fx, deps, calls, reloads } = setupApplyWorld();
+    const result = await applyDoctor(deps, { confirm: true, targets: ["all"] });
+    expect(result.requested).not.toContain("repo-update");
+    expect(result.requested).toEqual(["ffmpeg", "opencode-config"]);
+    expect(result.actions.find((action) => action.target === "ffmpeg")?.status).toBe("installed");
+    expect(result.actions.find((action) => action.target === "opencode-config")?.status).toBe("fixed");
+    expect(result.diff.fixed).toEqual(["ffmpeg", "opencode-config"]);
+    expect(result.diff.remaining).toEqual([]);
+    expect(result.diff.regressed).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(reloads).toEqual({ mcp: 1, skill: 1 });
+    expect(result.before.items.find((item) => item.target === "ffmpeg")?.status).toBe("missing");
+    expect(result.after.items.find((item) => item.target === "ffmpeg")?.status).toBe("ok");
+    expect(result.after.items.find((item) => item.target === "opencode-config")?.status).toBe("ok");
+    const configPath = join(fx.workspaceDir, ".opencode", "opencode.json");
+    expect(fsExistsSync(configPath)).toBe(true);
+    expect(calls.some((call) => call.file === "apt-get" && call.args.join(" ") === "install -y ffmpeg")).toBe(true);
+
+    const installCalls = calls.filter((call) => call.file === "apt-get").length;
+    const again = await applyDoctor(deps, { confirm: true, targets: ["ffmpeg"] });
+    expect(again.actions[0]?.status).toBe("already_ok");
+    expect(again.ok).toBe(true);
+    expect(calls.filter((call) => call.file === "apt-get").length).toBe(installCalls);
+  });
+
+  it("passes AbortSignal through and skips work when already aborted", async () => {
+    const { deps } = setupApplyWorld();
+    const controller = new AbortController();
+    controller.abort();
+    const result = await applyDoctor(deps, {
+      confirm: true,
+      targets: ["ffmpeg"],
+      signal: controller.signal,
+    });
+    expect(result.actions[0]).toMatchObject({ target: "ffmpeg", status: "skipped", errorCode: "aborted" });
+    expect(result.ok).toBe(false);
+  });
+
+  it("requires clean git tree for repo-update and runs pull/install/build in order", async () => {
+    const fx = makeRepoFixture();
+    mkdirSync(join(fx.root, ".git"));
+    mkdirSync(join(fx.packageRoot, "dist"), { recursive: true });
+    writeFileSync(join(fx.packageRoot, "dist", "index.js"), "// built\n");
+    let dirty = true;
+    const calls: Array<{ file: string; args: string[]; cwd?: string }> = [];
+    const exec = async (file: string, args: string[], options?: { cwd?: string }): Promise<DoctorExecResult> => {
+      calls.push({ file, args: [...args], ...(options?.cwd ? { cwd: options.cwd } : {}) });
+      if (file === "git" && args[0] === "status" && args[1] === "--porcelain") {
+        return execResult(file, args, { stdout: dirty ? " M changed.ts\n" : "" });
+      }
+      if (file === "git" || file === "npm") return execResult(file, args, { stdout: "ok\n" });
+      return execFail(file, args);
+    };
+    const deps = createDoctorDeps({
+      platform: "linux",
+      env: { HOME: fx.homeDir, PATH: fx.binDir },
+      homeDir: fx.homeDir,
+      workspaceDir: fx.workspaceDir,
+      packageRoot: fx.packageRoot,
+      exec,
+      fetchImpl: (async () => new Response("{}")) as typeof fetch,
+    });
+    const blocked = await applyDoctor(deps, { confirm: true, targets: ["repo-update"] });
+    expect(blocked.actions[0]?.status).toBe("failed");
+    expect(blocked.actions[0]?.errorCode).toBe("git-dirty");
+    expect(calls.some((call) => call.file === "git" && call.args[0] === "pull")).toBe(false);
+
+    dirty = false;
+    calls.length = 0;
+    const updated = await applyDoctor(deps, { confirm: true, targets: ["repo-update"] });
+    expect(updated.actions[0]?.status).toBe("fixed");
+    const pull = calls.filter((call) => call.file === "git" && call.args[0] !== "status");
+    expect(pull.map((call) => `${call.file} ${call.args.join(" ")}`)).toEqual(["git pull --ff-only"]);
+    const npmCommands = calls
+      .filter((call) => call.file === "npm")
+      .map((call) => `${call.args.join(" ")} @ ${call.cwd}`);
+    expect(npmCommands).toEqual([`install @ ${fx.root}`, `run build @ ${fx.root}`]);
+  });
+
+  it("detects stale dist output and oc-media.json warnings", () => {
+    const fx = makeRepoFixture();
+    const srcDir = join(fx.packageRoot, "src");
+    const distIndex = join(fx.packageRoot, "dist", "index.js");
+    const mtimes: Record<string, number> = { [distIndex]: 100, [join(srcDir, "index.ts")]: 200 };
+    const staleDeps = createDoctorDeps({
+      platform: "linux",
+      env: { HOME: fx.homeDir },
+      homeDir: fx.homeDir,
+      workspaceDir: fx.workspaceDir,
+      packageRoot: fx.packageRoot,
+      existsSync: () => false,
+      readDir: (candidate) => (candidate === srcDir ? ["index.ts"] : []),
+      mtimeMs: (candidate) => mtimes[candidate],
+    });
+    expect(distNeedsRebuild(staleDeps)).toBe(true);
+    mtimes[join(srcDir, "index.ts")] = 50;
+    expect(distNeedsRebuild(staleDeps)).toBe(false);
+
+    const configDeps = createDoctorDeps({
+      platform: "linux",
+      env: { HOME: fx.homeDir },
+      homeDir: fx.homeDir,
+      workspaceDir: fx.workspaceDir,
+      packageRoot: fx.packageRoot,
+    });
+    const badConfig = join(fx.workspaceDir, ".opencode", "oc-media.json");
+    mkdirSync(dirname(badConfig), { recursive: true });
+    writeFileSync(badConfig, JSON.stringify({ global: { defaultEffort: "bogus" }, roles: { copywriter: { mode: "weird" } } }));
+    const warning = probeOcMediaConfig(configDeps);
+    expect(warning.status).toBe("warning");
+    expect(warning.detail).toContain("invalid global.defaultEffort");
+    expect(warning.detail).toContain("invalid mode");
+  });
+
+  it("reports restart-required Krita bridge warning in diff.remaining and summary", async () => {
+    const fx = makeRepoFixture();
+    const source = join(fx.root, "mcps", "oc-krita", "pykrita");
+    mkdirSync(join(source, "oc_krita_bridge"), { recursive: true });
+    writeFileSync(join(source, "oc_krita_bridge.desktop"), "[Desktop Entry]\n");
+    writeFileSync(join(source, "oc_krita_bridge", "__init__.py"), "# init\n");
+    writeFileSync(join(source, "oc_krita_bridge", "bridge_server.py"), "# server\n");
+    const deps = createDoctorDeps({
+      platform: "linux",
+      env: { HOME: fx.homeDir, PATH: fx.binDir },
+      homeDir: fx.homeDir,
+      workspaceDir: fx.workspaceDir,
+      packageRoot: fx.packageRoot,
+      exec: failExec,
+      fetchImpl: (async () => new Response("{}")) as typeof fetch,
+    });
+    const result = await applyDoctor(deps, { confirm: true, targets: ["krita-bridge"] });
+    expect(result.actions[0]).toMatchObject({
+      target: "krita-bridge",
+      status: "fixed",
+      restartRequired: true,
+    });
+    expect(result.diff.fixed).toEqual([]);
+    expect(result.diff.remaining).toContain("krita-bridge");
+    expect(result.ok).toBe(false);
+    expect(formatDoctorApplyResult(result)).toContain("restart required: krita-bridge");
+  });
+});

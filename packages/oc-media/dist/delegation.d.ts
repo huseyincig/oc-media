@@ -135,10 +135,11 @@ export declare function findModelInfo(catalog: readonly ModelInfoLike[], base: M
  */
 export declare function registerDelegationTool(editor: ToolEditorLike, config?: ConfigLike): boolean;
 /**
- * Creates a session `context` hook that hides `oc_delegate` from every agent
- * except the configured director. The installed host types expose a mutable
- * `tools` record on the context event, so hiding is a plain delete; when the
- * record is absent the hook is a clean no-op.
+ * Creates a session `context` hook that hides director-only tools
+ * (`oc_delegate`, `oc_doctor_apply`) from every agent except the configured
+ * director. The installed host types expose a mutable `tools` record on the
+ * context event, so hiding is a plain delete; when the record is absent the
+ * hook is a clean no-op.
  */
 export declare function createContextHook(config?: ConfigLike): ContextHook;
 /**

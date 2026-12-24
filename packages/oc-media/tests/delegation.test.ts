@@ -448,9 +448,17 @@ describe("plugin setup and dispose lifecycle", () => {
     const cleanup = await plugin.setup(host.ctx);
     expect(plugin.id).toBe("oc-media");
     expect([...host.agents.keys()].sort()).toEqual(["art-director", "brand-guardian", "brand-strategist", "copywriter", "creative-director", "motion-designer"]);
-    expect(host.skills.size).toBe(6);
-    expect([...host.commands.keys()]).toEqual(["oc-low", "oc-balanced", "oc-deep", "oc-auto"]);
+    expect(host.skills.size).toBe(7);
+    expect([...host.commands.keys()]).toEqual([
+      "oc-low",
+      "oc-balanced",
+      "oc-deep",
+      "oc-auto",
+      "oc-doctor",
+    ]);
     expect(host.tools.has("oc_delegate")).toBe(true);
+    expect(host.tools.has("oc_doctor")).toBe(true);
+    expect(host.tools.has("oc_doctor_apply")).toBe(true);
     expect(host.hooks.map((entry) => `${entry.domain}:${entry.name}`)).toEqual([
       "session:context",
       "tool:execute.before",

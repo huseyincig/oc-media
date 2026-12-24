@@ -1,0 +1,254 @@
+import { applyDoctor } from "./doctor-installers.js";
+import { runDoctor } from "./doctor-probes-env.js";
+import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, createDoctorDeps } from "./doctor-types.js";
+export const OC_DOCTOR_TOOL_NAME = "oc_doctor";
+export const OC_DOCTOR_APPLY_TOOL_NAME = "oc_doctor_apply";
+const REPORT_ITEM_SCHEMA = {
+    type: "object",
+    properties: {
+        id: { type: "string" },
+        target: { type: "string" },
+        title: { type: "string" },
+        status: { type: "string", enum: ["ok", "missing", "outdated", "unsupported", "warning", "error", "skipped"] },
+        summary: { type: "string" },
+        fixable: { type: "boolean" },
+        version: { type: "string" },
+        path: { type: "string" },
+        detail: { type: "string" },
+        hint: { type: "string" },
+        errorCode: { type: "string" },
+        installCommand: { type: "string" },
+    },
+    required: ["id", "title", "status", "summary", "fixable"],
+};
+const REPORT_SCHEMA = {
+    type: "object",
+    properties: {
+        ok: { type: "boolean" },
+        platform: { type: "string" },
+        scope: { type: "string", enum: [...DOCTOR_SCOPES] },
+        workspaceDir: { type: "string" },
+        items: { type: "array", items: REPORT_ITEM_SCHEMA },
+        missing: { type: "array", items: { type: "string" } },
+        outdated: { type: "array", items: { type: "string" } },
+        warnings: { type: "array", items: { type: "string" } },
+    },
+    required: ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"],
+};
+const APPLY_ACTION_SCHEMA = {
+    type: "object",
+    properties: {
+        target: { type: "string" },
+        status: { type: "string", enum: ["installed", "fixed", "already_ok", "failed", "skipped"] },
+        message: { type: "string" },
+        command: { type: "array", items: { type: "string" } },
+        errorCode: { type: "string" },
+        exitCode: { type: "number" },
+        restartRequired: { type: "boolean" },
+    },
+    required: ["target", "status", "message"],
+};
+export const OC_DOCTOR_INPUT_SCHEMA = {
+    type: "object",
+    properties: {
+        scope: {
+            type: "string",
+            enum: [...DOCTOR_SCOPES],
+            description: "Which OpenCode config scope to inspect: all, project, or global.",
+        },
+    },
+    additionalProperties: false,
+};
+export const OC_DOCTOR_OUTPUT_SCHEMA = REPORT_SCHEMA;
+export const OC_DOCTOR_APPLY_INPUT_SCHEMA = {
+    type: "object",
+    properties: {
+        confirm: {
+            type: "boolean",
+            description: "Must be true after the user explicitly approved installing or fixing the selected targets.",
+        },
+        targets: {
+            type: "array",
+            minItems: 1,
+            items: { type: "string", enum: ["all", ...DOCTOR_TARGET_IDS] },
+            description: "One or more target ids, or \"all\" for every missing/outdated target except repo-update.",
+        },
+        scope: {
+            type: "string",
+            enum: [...DOCTOR_SCOPES],
+            description: "Which OpenCode config scope opencode-config may patch: all, project, or global.",
+        },
+    },
+    required: ["confirm", "targets"],
+    additionalProperties: false,
+};
+export const OC_DOCTOR_APPLY_OUTPUT_SCHEMA = {
+    type: "object",
+    properties: {
+        ok: { type: "boolean" },
+        scope: { type: "string", enum: [...DOCTOR_SCOPES] },
+        requested: { type: "array", items: { type: "string" } },
+        actions: { type: "array", items: APPLY_ACTION_SCHEMA },
+        before: REPORT_SCHEMA,
+        after: REPORT_SCHEMA,
+        diff: {
+            type: "object",
+            properties: {
+                fixed: { type: "array", items: { type: "string" } },
+                remaining: { type: "array", items: { type: "string" } },
+                regressed: { type: "array", items: { type: "string" } },
+            },
+            required: ["fixed", "remaining", "regressed"],
+        },
+    },
+    required: ["ok", "scope", "requested", "actions", "before", "after", "diff"],
+};
+function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function validateScope(value) {
+    if (value === undefined)
+        return "all";
+    if (typeof value !== "string" || !DOCTOR_SCOPES.includes(value)) {
+        throw new TypeError(`invalid-scope: ${String(value)}`);
+    }
+    return value;
+}
+function validateDoctorInput(input) {
+    if (input === undefined || input === null)
+        return { scope: "all" };
+    if (!isRecord(input))
+        throw new TypeError("invalid-scope: input must be an object.");
+    return { scope: validateScope(input.scope) };
+}
+function validateApplyInput(input) {
+    if (!isRecord(input)) {
+        throw new TypeError("confirmation-required: oc_doctor_apply requires confirm: true.");
+    }
+    if (input.confirm !== true) {
+        throw new TypeError("confirmation-required: oc_doctor_apply requires confirm: true.");
+    }
+    const allowed = new Set(["all", ...DOCTOR_TARGET_IDS]);
+    if (!Array.isArray(input.targets) || input.targets.length === 0) {
+        throw new TypeError("invalid-targets: targets must be a non-empty array of target ids or \"all\".");
+    }
+    for (const target of input.targets) {
+        if (typeof target !== "string" || !allowed.has(target)) {
+            throw new TypeError(`invalid-targets: unknown target ${String(target)}`);
+        }
+    }
+    return {
+        targets: [...new Set(input.targets)],
+        scope: validateScope(input.scope),
+    };
+}
+/** Formats a doctor report for tool content and synthetic command turns. */
+export function formatDoctorReport(report) {
+    const lines = [
+        `oc_doctor (${report.platform}, scope=${report.scope}): ${report.ok ? "environment OK" : "issues found"}`,
+        `workspace: ${report.workspaceDir}`,
+    ];
+    for (const item of report.items) {
+        const version = item.version ? ` ${item.version}` : "";
+        lines.push(`- [${item.status}] ${item.title}${version}: ${item.summary}`);
+        if (item.path)
+            lines.push(`  path: ${item.path}`);
+        if (item.hint)
+            lines.push(`  hint: ${item.hint}`);
+    }
+    if (report.missing.length > 0)
+        lines.push(`missing targets: ${report.missing.join(", ")}`);
+    if (report.outdated.length > 0)
+        lines.push(`outdated/unsupported targets: ${report.outdated.join(", ")}`);
+    if (report.warnings.length > 0)
+        lines.push(`warnings: ${report.warnings.join(" | ")}`);
+    return lines.join("\n");
+}
+/** Formats an apply result for tool content. */
+export function formatDoctorApplyResult(result) {
+    const lines = [
+        `oc_doctor_apply (scope=${result.scope}): ${result.ok ? "ok" : "completed with issues"}`,
+        `requested: ${result.requested.join(", ") || "(none)"}`,
+    ];
+    for (const action of result.actions) {
+        lines.push(`- [${action.status}] ${action.target}: ${action.message}`);
+    }
+    lines.push(`fixed: ${result.diff.fixed.join(", ") || "(none)"}`);
+    lines.push(`remaining: ${result.diff.remaining.join(", ") || "(none)"}`);
+    lines.push(`regressed: ${result.diff.regressed.join(", ") || "(none)"}`);
+    const restart = result.actions.filter((action) => action.restartRequired === true);
+    if (restart.length > 0) {
+        lines.push(`restart required: ${restart
+            .map((action) => `${action.target} (${action.message})`)
+            .join("; ")}`);
+    }
+    lines.push(`after: ${result.after.ok ? "environment OK" : "issues remain"}`);
+    return lines.join("\n");
+}
+function registerOne(editor, tool, registered) {
+    if (typeof editor.get === "function") {
+        try {
+            const existing = editor.get(tool.name);
+            if (existing !== undefined && existing !== null)
+                return;
+        }
+        catch {
+            // A failing lookup must not prevent registration.
+        }
+    }
+    editor.add(tool);
+    registered.push(tool.name);
+}
+/** Registers `oc_doctor` (read-only) and `oc_doctor_apply` (explicit confirmed batch apply). */
+export function registerDoctorTools(editor, options) {
+    const host = options.ctx;
+    const baseOverrides = {
+        workspaceDir: options.workspaceDir,
+        packageRoot: options.packageRoot,
+        ...(host?.mcp && typeof host.mcp.list === "function"
+            ? { mcpList: () => host.mcp.list() }
+            : {}),
+        ...(host?.mcp && typeof host.mcp.reload === "function"
+            ? { reloadMcp: () => host.mcp.reload() }
+            : {}),
+        ...(host?.skill && typeof host.skill.reload === "function"
+            ? { reloadSkill: () => host.skill.reload() }
+            : {}),
+        ...(options.deps ?? {}),
+    };
+    const baseDeps = createDoctorDeps(baseOverrides);
+    const depsFor = (context) => context?.signal ? { ...baseDeps, signal: context.signal } : baseDeps;
+    const registered = [];
+    registerOne(editor, {
+        name: OC_DOCTOR_TOOL_NAME,
+        description: "Read-only environment doctor for oc-media. Checks Inkscape, GIMP 3, Krita 5, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, OpenCode MCP/config, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
+        input: OC_DOCTOR_INPUT_SCHEMA,
+        output: OC_DOCTOR_OUTPUT_SCHEMA,
+        options: { codemode: { idempotent: true } },
+        execute: async (input, context) => {
+            const parsed = validateDoctorInput(input);
+            const report = await runDoctor(depsFor(context), { scope: parsed.scope });
+            return { content: formatDoctorReport(report), output: report };
+        },
+    }, registered);
+    registerOne(editor, {
+        name: OC_DOCTOR_APPLY_TOOL_NAME,
+        description: "Install or fix selected oc-media environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes repo-update). Runs targets sequentially, then re-probes and returns before/after diff.",
+        input: OC_DOCTOR_APPLY_INPUT_SCHEMA,
+        output: OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
+        options: { codemode: false },
+        execute: async (input, context) => {
+            const parsed = validateApplyInput(input);
+            const deps = depsFor(context);
+            const result = await applyDoctor(deps, {
+                confirm: true,
+                targets: parsed.targets,
+                scope: parsed.scope,
+                ...(context?.signal ? { signal: context.signal } : {}),
+            });
+            return { content: formatDoctorApplyResult(result), output: result };
+        },
+    }, registered);
+    return registered;
+}
+//# sourceMappingURL=doctor-tools.js.map

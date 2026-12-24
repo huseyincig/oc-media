@@ -1,0 +1,22 @@
+import type { DoctorDeps, DoctorItem, DoctorReport, DoctorScope } from "./doctor-types.js";
+export { inspectOpenCodeConfig, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
+export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
+export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
+export interface DoctorMcpEntry {
+    name: string;
+    status: string;
+    error?: string;
+}
+/** Normalizes `ctx.mcp.list()` output from verified `{data:[]}` and defensive map/array shapes. */
+export declare function normalizeMcpEntries(raw: unknown): DoctorMcpEntry[];
+/** Probes live `ctx.mcp.list()` status for the three oc-media MCP servers. */
+export declare function probeOpenCodeMcp(deps: DoctorDeps): Promise<DoctorItem>;
+/** Validates `oc-media.json` files and surfaces loader-compatible warnings. */
+export declare function probeOcMediaConfig(deps: DoctorDeps): DoctorItem;
+/** Runs environment/configuration probes in deterministic order. */
+export declare function probeEnvironment(deps: DoctorDeps, scope?: DoctorScope): Promise<DoctorItem[]>;
+/** Runs all doctor probes and builds the normalized report consumed by tools and `/oc-doctor`. */
+export declare function runDoctor(deps: DoctorDeps, options?: {
+    scope?: DoctorScope;
+}): Promise<DoctorReport>;
+//# sourceMappingURL=doctor-probes-env.d.ts.map

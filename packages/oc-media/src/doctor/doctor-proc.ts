@@ -1,0 +1,404 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync as fsExistsSync } from "node:fs";
+import { posix, win32 } from "node:path";
+import type { DoctorExec, DoctorExecOptions, DoctorExecResult } from "./doctor-types.js";
+
+export const MAX_CAPTURE_CHARS = 4096;
+export const DEFAULT_TIMEOUT_MS = 15_000;
+/** Environment keys whose values must never reach child tool processes. */
+export const SECRET_ENV_PATTERN =
+  /TOKEN|SECRET|API_?KEY|(?:^|_)KEY(?:_|$)|PASS(?:WORD|WD)?|_PWD\b|PRIVATE|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL|DSN|BEARER|HOOK/i;
+export interface RunCaptureOptions extends DoctorExecOptions { platform?: NodeJS.Platform; }
+export interface SpawnInvocation {
+  file: string;
+  args: string[];
+  windowsVerbatimArguments?: boolean;
+}
+export interface FindOnPathOptions {
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  existsSync?: (candidatePath: string) => boolean;
+  exec?: DoctorExec;
+  signal?: AbortSignal;
+  includeWindowsRegistryRefresh?: boolean;
+  extraDirs?: string[];
+}
+export type StreamCallback = (stream: "stdout" | "stderr", text: string) => void;
+
+/** Returns a copy of the environment with secret-looking variables removed. */
+export function scrubSecretEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) continue;
+    if (SECRET_ENV_PATTERN.test(key)) continue;
+    result[key] = value;
+  }
+  return result;
+}
+
+/** Case-insensitive environment lookup (Windows commonly exposes `Path` rather than `PATH`). */
+export function getEnvValue(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  if (env[name] !== undefined) return env[name];
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower) return value;
+  }
+  return undefined;
+}
+
+function quoteCmdArg(value: string): string {
+  return value.length === 0 || /[\s"']/u.test(value) ? `"${value}"` : value;
+}
+/**
+ * Builds a safe `ComSpec /d /s /c` invocation for Windows `.cmd`/`.bat` shims.
+ * Arguments are rejected when they contain quoting or cmd.exe metacharacters so
+ * no untrusted string can escape the shim's argument list.
+ */
+export function buildWindowsShimInvocation(
+  file: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): SpawnInvocation {
+  if (!file.trim() || /["\r\n&|<>^%]/.test(file)) {
+    throw new Error("Unsafe Windows shim path.");
+  }
+  for (const arg of args) {
+    if (typeof arg !== "string" || /["\r\n&|<>^%]/.test(arg)) {
+      throw new Error(`Unsafe Windows shim argument: ${String(arg)}`);
+    }
+  }
+  const comSpec =
+    getEnvValue(env, "ComSpec")?.trim() ||
+    (getEnvValue(env, "SystemRoot")?.trim()
+      ? win32.join(getEnvValue(env, "SystemRoot")!.trim(), "System32", "cmd.exe")
+      : "cmd.exe");
+  const commandLine = [`"${file}"`, ...args.map(quoteCmdArg)].join(" ");
+  return {
+    file: comSpec,
+    args: ["/d", "/s", "/c", `"${commandLine}"`],
+    windowsVerbatimArguments: true,
+  };
+}
+
+function windowsExtensions(env: NodeJS.ProcessEnv): string[] {
+  const raw = getEnvValue(env, "PATHEXT") ?? ".COM;.EXE;.BAT;.CMD";
+  const values = raw.split(";").map((entry) => entry.trim()).filter((entry) => entry.length > 0);
+  const list = values.length > 0 ? values : [".CMD", ".BAT", ".EXE"];
+  return [...new Set(list.flatMap((ext) => [ext, ext.toLowerCase()]))];
+}
+function splitPathList(value: string | undefined, platform: NodeJS.Platform): string[] {
+  if (!value) return [];
+  const delimiter = platform === "win32" ? ";" : ":";
+  return value
+    .split(delimiter)
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"))
+    .filter((entry) => entry.length > 0);
+}
+
+/** Synchronous PATH lookup used to turn extensionless commands into Windows shims. */
+export function resolveCommandOnPathSync(
+  command: string,
+  options: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv; existsSync?: (path: string) => boolean; extraDirs?: string[] } = {},
+): string | undefined {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const exists = options.existsSync ?? fsExistsSync;
+  if (/[\\/]/.test(command)) return exists(command) ? command : undefined;
+  const pathApi = platform === "win32" ? win32 : posix;
+  const names =
+    platform === "win32" && !/\.[A-Za-z0-9]+$/.test(command)
+      ? [...windowsExtensions(env).map((ext) => `${command}${ext}`), command]
+      : [command];
+  const dirs = [...splitPathList(getEnvValue(env, "PATH"), platform), ...(options.extraDirs ?? [])];
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = pathApi.join(dir, name);
+      try {
+        if (exists(candidate)) return candidate;
+      } catch {
+        // Ignore inaccessible PATH entries.
+      }
+    }
+  }
+  return undefined;
+}
+
+function parseRegPathOutput(output: string, valueName = "Path"): string | null {
+  let fallback: string | null = null;
+  const wanted = valueName.toLowerCase();
+  for (const rawLine of output.split(/\r?\n/)) {
+    const match = rawLine.match(/^\s*(.+?)\s+REG_(?:SZ|EXPAND_SZ)\s+(.*)$/i);
+    if (!match) continue;
+    const name = (match[1] ?? "").trim();
+    const value = (match[2] ?? "").trim();
+    if (name.toLowerCase() === wanted) return value;
+    if (fallback === null) fallback = value;
+  }
+  return fallback;
+}
+
+export function expandWindowsEnv(value: string, env: NodeJS.ProcessEnv): string {
+  return value.replace(/%([^%]+)%/g, (whole, name: string) => getEnvValue(env, name) ?? whole);
+}
+
+const WINDOWS_PATH_KEYS = ["HKCU\\Environment", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"];
+
+/** Queries Windows HKCU/HKLM Path values so freshly installed tools appear without restarting OpenCode. */
+export async function refreshWindowsPathDirs(
+  exec: DoctorExec,
+  env: NodeJS.ProcessEnv = process.env,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const systemRoot = getEnvValue(env, "SystemRoot")?.trim() || "C:\\Windows";
+  const regExe = win32.join(systemRoot, "System32", "reg.exe");
+  const dirs: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string | undefined): void => {
+    for (const entry of splitPathList(expandWindowsEnv(raw ?? "", env), "win32")) {
+      const key = win32.normalize(entry).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      dirs.push(entry);
+    }
+  };
+  add(getEnvValue(env, "PATH"));
+  for (const key of WINDOWS_PATH_KEYS) {
+    if (signal?.aborted) break;
+    try {
+      const result = await exec(regExe, ["query", key, "/v", "Path"], {
+        env,
+        timeoutMs: 5_000,
+        ...(signal ? { signal } : {}),
+      });
+      if (result.ok) add(parseRegPathOutput(result.stdout) ?? undefined);
+    } catch {
+      // Registry lookup is best-effort; PATH search still works without it.
+    }
+  }
+  return dirs;
+}
+/**
+ * Finds an executable on PATH. On Windows it also refreshes PATH from the
+ * registry and probes PATHEXT variants, so newly winget-installed tools are
+ * found without restarting OpenCode.
+ */
+export async function findOnPath(
+  command: string,
+  options: FindOnPathOptions = {},
+): Promise<string | undefined> {
+  const {
+    platform = process.platform,
+    env = process.env,
+    existsSync: exists = fsExistsSync,
+    extraDirs = [],
+  } = options;
+  if (!command.trim()) return undefined;
+  if (/[\\/]/.test(command)) return exists(command) ? command : undefined;
+  if (platform !== "win32") {
+    return resolveCommandOnPathSync(command, { platform, env, existsSync: exists, ...(options.extraDirs ? { extraDirs: options.extraDirs } : {}) });
+  }
+  let dirs: string[] = [];
+  if (options.includeWindowsRegistryRefresh !== false) {
+    dirs = await refreshWindowsPathDirs(options.exec ?? runCapture, env, options.signal);
+  }
+  const merged = [
+    ...splitPathList(getEnvValue(env, "PATH"), "win32"),
+    ...dirs,
+    ...(options.extraDirs ?? []),
+  ];
+  const seen = new Set<string>();
+  const names = /\.[A-Za-z0-9]+$/.test(command)
+    ? [command]
+    : [...windowsExtensions(env).map((ext) => `${command}${ext}`), command];
+  for (const dir of merged) {
+    const normalizedDir = win32.normalize(dir).toLowerCase();
+    if (seen.has(normalizedDir)) continue;
+    seen.add(normalizedDir);
+    for (const name of names) {
+      const candidate = win32.join(dir, name);
+      try {
+        if (exists(candidate)) return candidate;
+      } catch {
+        // Continue searching remaining entries.
+      }
+    }
+  }
+  return undefined;
+}
+
+function createInitialResult(file: string, args: readonly string[]): DoctorExecResult {
+  return {
+    file,
+    args: [...args],
+    ok: false,
+    status: null,
+    stdout: "",
+    stderr: "",
+    timedOut: false,
+    truncated: false,
+    aborted: false,
+  };
+}
+
+function killChild(child: ChildProcess, platform: NodeJS.Platform): void {
+  const fallbackKill = (): void => {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // Process already exited.
+    }
+  };
+  if (platform === "win32" && typeof child.pid === "number" && child.pid > 0) {
+    try {
+      const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      killer.once("error", () => {
+        fallbackKill();
+      });
+      killer.once("close", (code) => {
+        if (code !== 0 && child.exitCode === null) fallbackKill();
+      });
+      const timer = setTimeout(() => {
+        if (child.exitCode === null) fallbackKill();
+      }, 500);
+      timer.unref?.();
+      return;
+    } catch {
+      fallbackKill();
+      return;
+    }
+  }
+  fallbackKill();
+}
+
+async function executeCapture(
+  file: string,
+  args: readonly string[],
+  options: RunCaptureOptions,
+  onStream?: StreamCallback,
+): Promise<DoctorExecResult> {
+  const result = createInitialResult(file, args);
+  if (options.signal?.aborted) {
+    result.aborted = true;
+    result.error = "Aborted";
+    result.errorCode = "ABORTED";
+    return result;
+  }
+  const platform = options.platform ?? process.platform;
+  const env = scrubSecretEnv(options.env ?? process.env);
+  let invocation: SpawnInvocation;
+  try {
+    let resolvedFile = file;
+    if (platform === "win32" && !/[\\/]/.test(file)) {
+      resolvedFile = resolveCommandOnPathSync(file, { platform, env }) ?? file;
+    }
+    invocation = /\.(?:cmd|bat)$/i.test(resolvedFile)
+      ? buildWindowsShimInvocation(resolvedFile, args, env)
+      : { file: resolvedFile, args: [...args] };
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error);
+    result.errorCode = "UNSAFE_INVOCATION";
+    return result;
+  }
+
+  return await new Promise<DoctorExecResult>((resolve) => {
+    let settled = false;
+    let child: ChildProcess | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    let abortFallback: NodeJS.Timeout | undefined;
+    const settle = (): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (abortFallback) clearTimeout(abortFallback);
+      options.signal?.removeEventListener("abort", onAbort);
+      result.ok =
+        result.status === 0 && !result.timedOut && !result.aborted && result.error === undefined;
+      resolve(result);
+    };
+    const terminate = (): void => {
+      if (settled) return;
+      if (child) killChild(child, platform);
+      abortFallback = setTimeout(settle, 750);
+      abortFallback.unref?.();
+    };
+    const onAbort = (): void => {
+      result.aborted = true;
+      result.error = "Aborted";
+      result.errorCode = "ABORTED";
+      terminate();
+    };
+    const append = (stream: "stdout" | "stderr", chunk: string): void => {
+      if (chunk.length === 0) return;
+      const prior = result[stream];
+      const combined = prior + chunk;
+      if (combined.length > MAX_CAPTURE_CHARS) result.truncated = true;
+      result[stream] = combined.slice(-MAX_CAPTURE_CHARS);
+      if (onStream) {
+        try {
+          onStream(stream, chunk);
+        } catch {
+          // Stream observers must not break child process cleanup.
+        }
+      }
+    };
+    try {
+      child = spawn(invocation.file, invocation.args, {
+        shell: false,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env,
+        ...(options.cwd ? { cwd: options.cwd } : {}),
+        ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+      });
+    } catch (error) {
+      result.error = error instanceof Error ? error.message : String(error);
+      result.errorCode = "SPAWN_FAILED";
+      settle();
+      return;
+    }
+    child.stdout?.on("data", (chunk: Buffer | string) => append("stdout", chunk.toString()));
+    child.stderr?.on("data", (chunk: Buffer | string) => append("stderr", chunk.toString()));
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      if (settled) return;
+      result.error = error.message;
+      if (error.code) result.errorCode = error.code;
+      settle();
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      result.status = typeof code === "number" ? code : null;
+      settle();
+    });
+    timer = setTimeout(() => {
+      if (settled) return;
+      result.timedOut = true;
+      result.error = `Timed out after ${options.timeoutMs ?? DEFAULT_TIMEOUT_MS} ms`;
+      result.errorCode = "ETIMEDOUT";
+      terminate();
+    }, Math.max(1, options.timeoutMs ?? DEFAULT_TIMEOUT_MS));
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    if (options.signal?.aborted) onAbort();
+  });
+}
+
+/** Runs a subprocess without a shell, abort/timeout support, scrubbed env, and bounded tail capture. */
+export function runCapture(
+  file: string,
+  args: readonly string[],
+  options: RunCaptureOptions = {},
+): Promise<DoctorExecResult> {
+  return executeCapture(file, args, options);
+}
+
+/** Same safety contract as {@link runCapture}, also forwarding live output chunks to `onStream`. */
+export function runStream(
+  file: string,
+  args: readonly string[],
+  options: RunCaptureOptions,
+  onStream: StreamCallback,
+): Promise<DoctorExecResult> {
+  return executeCapture(file, args, options, onStream);
+}
