@@ -77,6 +77,7 @@ export function makeRepoFixture(overrides: Partial<DoctorDeps> = {}): RepoFixtur
     workspaceDir,
     packageRoot,
     exec: failExec,
+    fetchImpl: async () => new Response(null, { status: 503 }),
     ...overrides,
   });
   return { root, homeDir, workspaceDir, packageRoot, binDir, env, deps };
