@@ -35,6 +35,8 @@ export interface ProbeBinaryOptions {
     preferredPaths?: readonly string[];
     /** When provided, the first supported candidate wins; unsupported candidates are kept as fallback. */
     supported?: (version: VersionParts) => boolean;
+    /** Version flags passed to the candidate binary (defaults to ["--version"]). */
+    versionArgs?: readonly string[];
 }
 export declare function probeBinary(deps: DoctorDeps, names: string[], knownPaths: string[], parser: (output: string) => VersionParts | undefined, options?: ProbeBinaryOptions): Promise<BinaryProbe | undefined>;
 export declare function missingItem(id: DoctorItem["id"], target: DoctorItem["target"], title: string, summary: string, hint: string, fixable?: boolean): DoctorItem;

@@ -156,14 +156,17 @@ describe("application probes", () => {
         }
         return execResult(file, args, { stdout: "" });
       }
+      if (args[0] === "-version") {
+        const lower = file.toLowerCase();
+        if (lower.includes("ffprobe")) return execResult(file, args, { stdout: "ffprobe version 7.1.1" });
+        if (lower.includes("ffmpeg")) return execResult(file, args, { stdout: "ffmpeg version 7.1.1 Copyright (c) 2000-2024" });
+      }
       if (args[0] === "--version") {
         const lower = file.toLowerCase();
         const versions: Array<[string, string]> = [
           ["inkscape", "Inkscape 1.4.2 (dcaf3da3, 2024-11-17)"],
           ["gimp", "GNU Image Manipulation Program version 3.0.4"],
           ["krita", "Krita 5.2.9"],
-          ["ffprobe", "ffprobe version 7.1.1"],
-          ["ffmpeg", "ffmpeg version 7.1.1 Copyright (c) 2000-2024"],
           ["node", "v22.19.0"],
           ["hyperframes", "hyperframes 1.2.3"],
         ];

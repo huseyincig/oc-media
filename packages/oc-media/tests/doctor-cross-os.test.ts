@@ -6,7 +6,7 @@ import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
 import { planInstallTarget } from "../src/doctor/doctor-install-catalog.js";
 import { applyDoctor } from "../src/doctor/doctor-installers.js";
 import { findOnPath } from "../src/doctor/doctor-proc.js";
-import { parseGimpVersion, probeGimp, probeHyperframes, probeKrita } from "../src/doctor/doctor-probes-apps.js";
+import { parseGimpVersion, probeFfmpeg, probeGimp, probeHyperframes, probeKrita } from "../src/doctor/doctor-probes-apps.js";
 import { windowsLocations } from "../src/doctor/doctor-probe-helper.js";
 import type { DoctorDeps, DoctorExec, DoctorExecResult } from "../src/doctor/doctor-types.js";
 import { cleanupTempDirs, execFail, execResult, makeRepoFixture } from "./doctor-fixtures.js";
@@ -417,5 +417,26 @@ describe("Windows path preservation under simulated linux platform", () => {
       existsSync: () => true,
     });
     expect(patched.content).toContain('"file://server/share/repo/packages/oc-media"');
+  });
+
+  it("probes ffmpeg and ffprobe with single-dash -version so strict exit-0 checks pass", async () => {
+    const seenArgs: Array<[string, string[]]> = [];
+    const deps = linuxProbeDeps(
+      ["/usr/bin/ffmpeg", "/usr/bin/ffprobe"],
+      async (file, args) => {
+        seenArgs.push([file, [...args]]);
+        if (args[0] !== "-version") return execResult(file, args, { ok: false, status: 8, stderr: "Unrecognized option '-version'." });
+        if (file.endsWith("ffmpeg")) return execResult(file, args, { stdout: "ffmpeg version 8.0.1-3ubuntu2" });
+        if (file.endsWith("ffprobe")) return execResult(file, args, { stdout: "ffprobe version 8.0.1-3ubuntu2" });
+        return execFail(file, args);
+      },
+    );
+    const item = await probeFfmpeg(deps);
+    expect(item.status).toBe("ok");
+    expect(item.version).toBe("8.0.1");
+    expect(seenArgs).toEqual([
+      ["/usr/bin/ffmpeg", ["-version"]],
+      ["/usr/bin/ffprobe", ["-version"]],
+    ]);
   });
 });

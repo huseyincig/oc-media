@@ -43,6 +43,10 @@ function setupApplyWorld(): {
       }
       return execResult(file, args, { stdout: "installed" });
     }
+    const baseName = basename(file).toLowerCase();
+    if (args[0] === "-version" && (baseName === "ffmpeg" || baseName === "ffprobe")) {
+      return execResult(file, args, { stdout: `${baseName} version 7.1.1` });
+    }
     if (args[0] === "--version") {
       const outputs: Record<string, string> = {
         inkscape: "Inkscape 1.4.2",
@@ -50,10 +54,8 @@ function setupApplyWorld(): {
         krita: "Krita 5.2.9",
         node: "v22.19.0",
         hyperframes: "hyperframes 1.2.3",
-        ffmpeg: "ffmpeg version 7.1.1",
-        ffprobe: "ffprobe version 7.1.1",
       };
-      const output = outputs[basename(file).toLowerCase()];
+      const output = outputs[baseName];
       if (output) return execResult(file, args, { stdout: output });
     }
     return execFail(file, args);

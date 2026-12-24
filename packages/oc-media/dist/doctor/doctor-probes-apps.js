@@ -157,8 +157,8 @@ export async function probeFfmpeg(deps) {
         ffmpegKnown.push("/usr/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/opt/homebrew/bin/ffmpeg");
         ffprobeKnown.push("/usr/bin/ffprobe", "/usr/local/bin/ffprobe", "/opt/homebrew/bin/ffprobe");
     }
-    const ffmpeg = await probeBinary(deps, ["ffmpeg"], ffmpegKnown, parseFfmpegVersion);
-    const ffprobe = await probeBinary(deps, ["ffprobe"], ffprobeKnown, parseFfmpegVersion);
+    const ffmpeg = await probeBinary(deps, ["ffmpeg"], ffmpegKnown, parseFfmpegVersion, { versionArgs: ["-version"] });
+    const ffprobe = await probeBinary(deps, ["ffprobe"], ffprobeKnown, parseFfmpegVersion, { versionArgs: ["-version"] });
     if (!ffmpeg && !ffprobe) {
         return missingItem("ffmpeg", "ffmpeg", doctorTargetTitle("ffmpeg"), "FFmpeg and ffprobe are not installed.", "Install FFmpeg with oc_doctor_apply.");
     }

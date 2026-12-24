@@ -163,6 +163,8 @@ export interface ProbeBinaryOptions {
   preferredPaths?: readonly string[];
   /** When provided, the first supported candidate wins; unsupported candidates are kept as fallback. */
   supported?: (version: VersionParts) => boolean;
+  /** Version flags passed to the candidate binary (defaults to ["--version"]). */
+  versionArgs?: readonly string[];
 }
 
 function probeEnv(deps: DoctorDeps): NodeJS.ProcessEnv {
@@ -218,7 +220,7 @@ export async function probeBinary(
     if (deps.signal?.aborted) return undefined;
     let result: DoctorExecResult;
     try {
-      result = await deps.exec(candidate, ["--version"], {
+      result = await deps.exec(candidate, options.versionArgs ? [...options.versionArgs] : ["--version"], {
         timeoutMs: 8_000,
         env: execEnv,
         ...(deps.signal ? { signal: deps.signal } : {}),
