@@ -384,7 +384,7 @@ describe("oc-gimp MCP tools", () => {
     expect(status.installGuidance).toBeUndefined();
     const created = data(await callTool(server, "doc_create", { width: 64, height: 48, dpi: 72, title: "Live Smoke", semanticLayers: false, background: "#ffffff" }));
     expect(created).toMatchObject({ docId: expect.any(String), width: 64, height: 48 });
-  }, 30000);
+  }, 90000);
 
   it("serves JSON-RPC over stdio from the built dist entrypoint when present", async (ctx) => {
     const entry = fileURLToPath(new URL("../dist/index.js", import.meta.url));

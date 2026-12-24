@@ -342,7 +342,7 @@ describe("session-store", () => {
       aliasRoot, path.join(aliasRoot, ".oc-krita", "sessions"), "exports/symlink.kra", { overwrite: true },
     );
     expect(out.absolutePath).toBe(saved.path);
-    expect(out.relativePath).toBe("exports/symlink.kra");
+    expect(out.relativePath).toBe(path.join("exports", "symlink.kra"));
   });
   it("supports reversible undo/restore with preRestoreSnapshot and safe atomic saves", () => {
     const root = makeTempDir("oc-krita-ws-");
