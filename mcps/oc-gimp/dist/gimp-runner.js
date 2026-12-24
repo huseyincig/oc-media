@@ -14,7 +14,8 @@ export class GimpRunnerError extends Error {
         this.name = "GimpRunnerError";
     }
 }
-const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_KEY|PASSWORD|PASSWD|PRIVATE_KEY|CREDENTIAL|AUTH)/i, MAX_OUTPUT_BYTES = 1024 * 1024;
+export const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL)/i;
+const MAX_OUTPUT_BYTES = 1024 * 1024;
 const BATCH_ARGS = ["-i", "--quit", "--batch-interpreter=python-fu-eval", "-b", "-"];
 const ACTION_NAMES = new Set(["create", "open", "inspect", "edit_batch", "mask_ops", "selection_ops", "color_grade", "filter_ops", "render_preview", "export"]);
 function safeKill(child, signal = "SIGKILL") { try {
@@ -68,8 +69,27 @@ function killProcessTree(child, platform, env) {
         if (isSafeWindowsAbsolute(exe) && existsSync(exe)) {
             try {
                 const killer = spawn(exe, ["/T", "/F", "/PID", String(child.pid)], { shell: false, windowsHide: true, stdio: "ignore", env });
-                killer.on("error", () => safeKill(child));
-                killer.unref?.();
+                let settled = false, timer;
+                const fallback = () => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    if (timer)
+                        clearTimeout(timer);
+                    safeKill(child);
+                };
+                timer = setTimeout(fallback, 2000);
+                timer.unref?.();
+                killer.once("error", fallback);
+                killer.once("close", (code) => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    if (timer)
+                        clearTimeout(timer);
+                    if (code !== 0)
+                        safeKill(child);
+                });
                 return;
             }
             catch { /* fall through */ }
@@ -103,7 +123,7 @@ function defaultExecutor(inv) {
             else
                 resolve(result);
         };
-        const kill = () => { killProcessTree(child, inv.platform, inv.env); safeKill(child); };
+        const kill = () => { killProcessTree(child, inv.platform, inv.env); };
         const collect = (chunk, isErr) => {
             if (truncated)
                 return;

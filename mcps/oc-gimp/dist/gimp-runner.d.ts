@@ -58,6 +58,7 @@ export declare class GimpRunnerError extends Error {
     readonly details: GimpRunnerErrorDetails;
     constructor(message: string, details?: GimpRunnerErrorDetails);
 }
+export declare const SECRET_ENV_KEY: RegExp;
 export declare function buildGimpEnv(platform: NodeJS.Platform, baseEnv?: NodeJS.ProcessEnv, extraEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export declare function resolveTaskkillPath(env?: NodeJS.ProcessEnv): string;
 export declare function buildGimpBatchArgs(binary: GimpBinary): string[];

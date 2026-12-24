@@ -139,8 +139,8 @@ describe("mcp-stdio", () => {
     input.end(); await served;
     expect(written.trim().split("\n").map((line) => JSON.parse(line))).toEqual([
       { jsonrpc: "2.0", id: 1, result: {} },
-      { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "done" }] } },
       { jsonrpc: "2.0", id: 3, result: { tools: [{ name: "slow", description: "slow", inputSchema: {} }] } },
+      { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "done" }] } },
     ]);
   });
 });

@@ -24,8 +24,10 @@ and never rasterize text in the working master.
   below `04-accents` unless an accent deliberately overlaps type.
 - `doc_inspect` reports `isText`, `text`, `font`, `fontSize`, and `language` per layer: verify the
   live string, exact family, size, and language tag after every text edit.
-- Compose multi-line blocks as separate lines with controlled line spacing rather than relying on
-  automatic wrapping; keep consistent alignment and optical baselines.
+- Use `lineSpacing`, `justification` (`left`, `right`, `center`, `fill`), and `letterSpacing` on
+  `add_text_layer` / `edit_text_layer`. Compose multi-line blocks as separate lines with controlled
+  line spacing rather than relying on automatic wrapping; keep consistent alignment and optical
+  baselines.
 - Verify contrast at final size: >= **4.5:1** for body/proof copy and >= **3:1** for large display
   text. Add a masked scrim or quiet zone on `02-artwork`/`04-accents` when imagery sits behind type.
 

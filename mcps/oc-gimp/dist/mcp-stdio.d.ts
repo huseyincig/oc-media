@@ -8,6 +8,8 @@
  */
 import type { JsonObject, JsonRpcId, ToolDefinition, ToolResult } from "./types.js";
 export declare const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+export declare const SUPPORTED_PROTOCOL_VERSIONS: readonly ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+export declare const MAX_LINE_BYTES: number;
 export declare const PARSE_ERROR = -32700;
 export declare const INVALID_REQUEST = -32600;
 export declare const METHOD_NOT_FOUND = -32601;
@@ -69,7 +71,7 @@ export declare class McpServer {
     private readonly toolsByName;
     private readonly inFlight;
     private readonly log;
-    private input;
+    private closeInput;
     private queue;
     private shuttingDown;
     private stdinIsProcess;
@@ -78,8 +80,9 @@ export declare class McpServer {
     listTools(): ToolDefinition[];
     /** Look up a registered tool by exact name. */
     getTool(name: string): ToolDefinition | undefined;
-    /** Abort an in-flight tool call associated with `requestId`. */
+    /** Abort every in-flight tool call associated with `requestId`. */
     abortRequest(requestId: JsonRpcId, reason?: string): boolean;
+    private abortAllInFlight;
     private errorResponse;
     private successResponse;
     /** Handle one decoded JSON-RPC message. Notifications return `null`. */
@@ -92,15 +95,18 @@ export declare class McpServer {
     private handleToolsCall;
     private dispatch;
     private drain;
+    private drainBounded;
     /**
      * Attach to readable/writable streams and handle newline-delimited messages.
      * Resolves once the input stream closes and all queued responses are drained.
      */
     serve(input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream): Promise<void>;
+    private processInputLine;
+    private isFastLine;
     private handleImmediateCancellation;
     /** Start the stdio server on process.stdin/process.stdout. */
     start(): void;
-    /** Stop reading input, release stdin, and wait for queued responses. */
+    /** Stop reading input, abort in-flight tools, release stdin, and wait briefly for queued responses. */
     close(exitCode?: number): Promise<void>;
 }
 //# sourceMappingURL=mcp-stdio.d.ts.map

@@ -6,14 +6,18 @@
  * CRLF input line endings are accepted. The exported {@link McpServer} can be
  * driven in-memory via `handleLine`/`handleMessage` without spawning a child.
  */
-import { createInterface } from "node:readline";
 import process from "node:process";
+import { attachNdjsonLineReader } from "./ndjson-lines.js";
 export const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+export const MAX_LINE_BYTES = 16 * 1024 * 1024;
 export const PARSE_ERROR = -32700;
 export const INVALID_REQUEST = -32600;
 export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
+const FAST_METHODS = new Set(["ping", "tools/list", "initialize"]);
+const CLOSE_DRAIN_MS = 1000;
 /** Protocol-level failure mapped to a JSON-RPC error response. */
 export class RpcFailure extends Error {
     code;
@@ -58,7 +62,7 @@ export class McpServer {
     toolsByName = new Map();
     inFlight = new Map();
     log;
-    input;
+    closeInput;
     queue = Promise.resolve();
     shuttingDown = false;
     stdinIsProcess = false;
@@ -96,13 +100,20 @@ export class McpServer {
     getTool(name) {
         return this.toolsByName.get(name);
     }
-    /** Abort an in-flight tool call associated with `requestId`. */
+    /** Abort every in-flight tool call associated with `requestId`. */
     abortRequest(requestId, reason = "cancelled") {
-        const controller = this.inFlight.get(requestId);
-        if (!controller)
+        const controllers = this.inFlight.get(requestId);
+        if (!controllers || controllers.size === 0)
             return false;
-        controller.abort(new Error(reason));
+        for (const controller of controllers)
+            controller.abort(new Error(reason));
         return true;
+    }
+    abortAllInFlight(reason = "server closing") {
+        for (const controllers of [...this.inFlight.values()]) {
+            for (const controller of controllers)
+                controller.abort(new Error(reason));
+        }
     }
     errorResponse(id, code, message, data) {
         const error = data === undefined ? { code, message } : { code, message, data };
@@ -156,6 +167,9 @@ export class McpServer {
     }
     /** Process one raw input line and return the serialized response, or `null`. */
     async handleLine(line) {
+        if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+            return JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds the 16 MiB (${MAX_LINE_BYTES} byte) limit.`));
+        }
         const trimmed = line.replace(/^\uFEFF/, "").trim();
         if (trimmed.length === 0)
             return null;
@@ -171,8 +185,10 @@ export class McpServer {
     }
     handleInitialize(params) {
         const requested = isObject(params) && typeof params.protocolVersion === "string" ? params.protocolVersion : undefined;
+        const protocolVersion = requested && SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+            ? requested : this.defaultProtocolVersion;
         return {
-            protocolVersion: requested ?? this.defaultProtocolVersion,
+            protocolVersion,
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: this.name, version: this.version },
             instructions: this.instructions,
@@ -208,11 +224,22 @@ export class McpServer {
             throw new RpcFailure(INVALID_PARAMS, "`arguments` must be an object when provided.");
         }
         const controller = isNotification ? undefined : new AbortController();
-        if (controller && requestId !== null)
-            this.inFlight.set(requestId, controller);
+        if (controller && requestId !== null) {
+            let controllers = this.inFlight.get(requestId);
+            if (!controllers) {
+                controllers = new Set();
+                this.inFlight.set(requestId, controllers);
+            }
+            controllers.add(controller);
+        }
         try {
             const context = { requestId, ...(controller ? { signal: controller.signal } : {}) };
-            return await tool.handler(rawArgs ?? {}, context);
+            const result = await tool.handler(rawArgs ?? {}, context);
+            if (controller?.signal.aborted) {
+                this.log(`tool "${tool.name}" cancelled after completion: ${errorMessage(controller.signal.reason ?? "aborted")}`);
+                return toolError(`Tool "${tool.name}" was cancelled.`);
+            }
+            return result;
         }
         catch (error) {
             if (controller?.signal.aborted) {
@@ -223,8 +250,14 @@ export class McpServer {
             return toolError(`Tool "${tool.name}" failed: ${errorMessage(error)}`);
         }
         finally {
-            if (controller && requestId !== null)
-                this.inFlight.delete(requestId);
+            if (controller && requestId !== null) {
+                const controllers = this.inFlight.get(requestId);
+                if (controllers) {
+                    controllers.delete(controller);
+                    if (controllers.size === 0)
+                        this.inFlight.delete(requestId);
+                }
+            }
         }
     }
     async dispatch(method, params, requestId, isNotification) {
@@ -251,6 +284,16 @@ export class McpServer {
             this.log(`shutdown error: ${errorMessage(error)}`);
         }
     }
+    async drainBounded(timeoutMs = CLOSE_DRAIN_MS) {
+        let timer;
+        try {
+            await Promise.race([this.drain(), new Promise((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+        }
+        finally {
+            if (timer)
+                clearTimeout(timer);
+        }
+    }
     /**
      * Attach to readable/writable streams and handle newline-delimited messages.
      * Resolves once the input stream closes and all queued responses are drained.
@@ -259,25 +302,57 @@ export class McpServer {
         return new Promise((resolve) => {
             this.shuttingDown = false;
             this.stdinIsProcess = input === process.stdin;
-            const rl = createInterface({ input, crlfDelay: Infinity });
-            this.input = rl;
-            rl.on("line", (line) => {
-                const trimmed = line.replace(/^\uFEFF/, "").trim();
-                if (trimmed.length === 0)
+            let finished = false, reader;
+            const finish = () => {
+                if (finished)
                     return;
-                // Cancellation notifications bypass the queue so an in-flight tool can abort.
-                if (this.handleImmediateCancellation(trimmed))
-                    return;
-                this.queue = this.queue
-                    .then(async () => {
-                    const response = await this.handleLine(trimmed);
-                    if (response !== null)
-                        output.write(`${response}\n`);
-                })
-                    .catch((error) => { this.log(`unexpected error: ${errorMessage(error)}`); });
+                finished = true;
+                reader?.stop();
+                this.closeInput = undefined;
+                void this.drain().then(resolve);
+            };
+            this.closeInput = finish;
+            const oversizedResponse = JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds the 16 MiB (${MAX_LINE_BYTES} byte) limit.`));
+            reader = attachNdjsonLineReader(input, MAX_LINE_BYTES, {
+                onLine: (line) => this.processInputLine(line, output),
+                onOversized: () => output.write(`${oversizedResponse}\n`),
+                onError: (error) => { this.log(`stdin error: ${errorMessage(error)}`); finish(); },
+                onClose: () => finish(),
             });
-            rl.on("close", () => { void this.drain().then(resolve); });
         });
+    }
+    processInputLine(line, output) {
+        const trimmed = line.replace(/^\uFEFF/, "").trim();
+        if (trimmed.length === 0)
+            return;
+        // Cancellation notifications bypass the queue so an in-flight tool can abort.
+        if (this.handleImmediateCancellation(trimmed))
+            return;
+        // Lightweight protocol methods bypass the serial queue so ping/list/initialize stay responsive.
+        if (this.isFastLine(trimmed)) {
+            void this.handleLine(trimmed)
+                .then((response) => { if (response !== null)
+                output.write(`${response}\n`); })
+                .catch((error) => { this.log(`unexpected error: ${errorMessage(error)}`); });
+            return;
+        }
+        this.queue = this.queue
+            .then(async () => {
+            const response = await this.handleLine(trimmed);
+            if (response !== null)
+                output.write(`${response}\n`);
+        })
+            .catch((error) => { this.log(`unexpected error: ${errorMessage(error)}`); });
+    }
+    isFastLine(line) {
+        try {
+            const parsed = JSON.parse(line);
+            return isObject(parsed) && parsed.jsonrpc === "2.0"
+                && typeof parsed.method === "string" && FAST_METHODS.has(parsed.method);
+        }
+        catch {
+            return false;
+        }
     }
     handleImmediateCancellation(line) {
         try {
@@ -302,16 +377,18 @@ export class McpServer {
         });
         void this.serve(process.stdin, process.stdout);
     }
-    /** Stop reading input, release stdin, and wait for queued responses. */
+    /** Stop reading input, abort in-flight tools, release stdin, and wait briefly for queued responses. */
     async close(exitCode = 0) {
         if (this.shuttingDown)
             return;
         this.shuttingDown = true;
         process.exitCode = exitCode;
-        this.input?.close();
+        this.abortAllInFlight();
+        this.closeInput?.();
+        this.closeInput = undefined;
         if (this.stdinIsProcess && process.stdin.readable)
             process.stdin.destroy();
-        await this.drain();
+        await this.drainBounded();
     }
 }
 //# sourceMappingURL=mcp-stdio.js.map

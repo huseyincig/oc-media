@@ -139,8 +139,8 @@ export function isDirectExecution(argv: string[] = process.argv, moduleUrl: stri
 export const isMainModule = isDirectExecution;
 
 if (isDirectExecution()) {
-  const { server } = createOcGimpServer();
-  void server.serve();
+  const { start } = createOcGimpServer();
+  start();
 }
 
 export * from "./types.js";

@@ -1,4 +1,5 @@
-import type { GimpBinary, GimpVersionParts, JsonObject } from "./types.js";
+import type { GimpBinary, GimpVersionParts } from "./types.js";
+export { buildGimpInstallGuidance } from "./gimp-install-guidance.js";
 export interface GimpProbeCommandResult {
     status: number | null;
     exitCode?: number | null;
@@ -36,5 +37,4 @@ export interface DetectGimpOptions {
 export declare function parseGimpVersion(output: string): GimpVersionParts | null;
 export declare function pairCliAndGuiExecutable(candidatePath: string, platform?: NodeJS.Platform, fileExists?: (candidatePath: string) => boolean): GimpExecutablePair | null;
 export declare function detectGimp(options?: DetectGimpOptions): Promise<GimpBinary | null>;
-export declare function buildGimpInstallGuidance(platform?: NodeJS.Platform, foundLegacyVersion?: string): JsonObject;
 //# sourceMappingURL=gimp-discovery.d.ts.map

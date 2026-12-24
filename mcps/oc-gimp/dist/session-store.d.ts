@@ -1,8 +1,7 @@
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
 export type { RestoreResult, SaveResult } from "./types.js";
-export declare class WorkspacePathError extends Error {
-    constructor(message: string);
-}
+export { WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
+export type { ResolvedWorkspacePath, SafeOutputPathOptions } from "./session-paths.js";
 export interface SessionStoreOptions {
     sessionsDir?: string;
     now?: () => Date;
@@ -21,18 +20,6 @@ export interface CommitWorkingFileOptions {
     label?: string;
     snapshot?: boolean;
 }
-export interface SafeOutputPathOptions {
-    overwrite?: boolean;
-    allowExisting?: boolean;
-}
-export interface ResolvedWorkspacePath {
-    absolutePath: string;
-    relativePath: string;
-}
-/** Resolve a user path inside `workspaceRoot`, blocking traversal and escaping symlinks. */
-export declare function resolveWorkspacePath(workspaceRoot: string, targetPath: string): ResolvedWorkspacePath;
-/** Canonicalize parent+basename, rejecting git/session paths, escaping symlinks and unapproved overwrites. */
-export declare function resolveSafeOutputPath(workspaceRoot: string, sessionsDir: string, targetPath: string, options?: SafeOutputPathOptions): ResolvedWorkspacePath;
 /** Workspace-confined registry for XCF sessions, binary snapshots, undo/restore and safe saves. */
 export declare class SessionStore {
     readonly workspaceRoot: string;
@@ -46,7 +33,7 @@ export declare class SessionStore {
     /** Create a new session with immutable `original.xcf` and atomic working copy. */
     createSession(options: CreateSessionOptions): DocumentSession;
     createSession(title: string, initialBuffer?: Buffer | Uint8Array, options?: CreateSessionShortOptions): DocumentSession;
-    /** Load a session by id (and remember it as the active convenience session). */
+    /** Load a session by id without mutating the active convenience session. */
     getSession(sessionId: string): DocumentSession;
     /** List all persisted sessions in deterministic id order. */
     listSessions(): DocumentSession[];

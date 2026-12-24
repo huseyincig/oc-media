@@ -124,8 +124,8 @@ export function isDirectExecution(argv = process.argv, moduleUrl = import.meta.u
 /** Backwards-compatible alias for {@link isDirectExecution}. */
 export const isMainModule = isDirectExecution;
 if (isDirectExecution()) {
-    const { server } = createOcGimpServer();
-    void server.serve();
+    const { start } = createOcGimpServer();
+    start();
 }
 export * from "./types.js";
 export * from "./mcp-stdio.js";

@@ -1,149 +1,60 @@
 /** Workspace-confined binary XCF session registry with reversible snapshots and safe saves. */
 import { randomBytes } from "node:crypto";
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync,
-  realpathSync, renameSync, unlinkSync, writeFileSync, type Stats,
+  chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  renameSync, unlinkSync, writeFileSync, type Stats,
 } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
+import { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError } from "./session-paths.js";
 
 export type { RestoreResult, SaveResult } from "./types.js";
-export class WorkspacePathError extends Error {
-  constructor(message: string) { super(message); this.name = "WorkspacePathError"; }
-}
+export { WorkspacePathError, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
+export type { ResolvedWorkspacePath, SafeOutputPathOptions } from "./session-paths.js";
 export interface SessionStoreOptions { sessionsDir?: string; now?: () => Date; }
 export interface CreateSessionOptions { title?: string; id?: string; initialBuffer?: Buffer | Uint8Array; sourcePath?: string; }
 export interface CreateSessionShortOptions { id?: string; sourcePath?: string; }
 export interface CommitWorkingFileOptions { label?: string; snapshot?: boolean; }
-export interface SafeOutputPathOptions { overwrite?: boolean; allowExisting?: boolean; }
-export interface ResolvedWorkspacePath { absolutePath: string; relativePath: string; }
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-
-function isInside(root: string, candidate: string): boolean {
-  const rel = path.relative(root, candidate);
-  return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep));
-}
-function canonicalizePotential(targetPath: string): string {
-  let current = path.resolve(targetPath);
-  const suffix: string[] = [], done = () => (suffix.length > 0 ? path.join(current, ...suffix.reverse()) : current);
-  while (true) {
-    try { const real = realpathSync(current); return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real; }
-    catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if ((code !== "ENOENT" && code !== "ENOTDIR") || path.dirname(current) === current) return done();
-      suffix.push(path.basename(current));
-      current = path.dirname(current);
-    }
-  }
-}
-function assertConfinedResolvedPath(root: string, absolutePath: string, targetPath: string): void {
-  let realRoot = root;
-  try { realRoot = realpathSync(root); } catch { /* workspace may not exist yet */ }
-  let queue = path.relative(root, absolutePath).split(path.sep).filter((segment) => segment.length > 0);
-  let current = realRoot, hops = 0;
-  while (queue.length > 0) {
-    const segment = queue.shift() as string;
-    if (segment === ".") continue;
-    if (segment === "..") {
-      current = path.dirname(current);
-      if (!isInside(realRoot, current)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-      continue;
-    }
-    const next = path.join(current, segment);
-    let info: Stats;
-    try { info = lstatSync(next); } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === "ENOENT" || code === "ENOTDIR") break;
-      throw new WorkspacePathError(`Refusing path that cannot be verified inside workspace root: ${targetPath}`);
-    }
-    if (!info.isSymbolicLink()) { current = next; continue; }
-    hops += 1;
-    if (hops > 40) throw new WorkspacePathError(`Refusing symlink chain that is too deep: ${targetPath}`);
-    let linkTarget: string;
-    try { linkTarget = readlinkSync(next); } catch { throw new WorkspacePathError(`Refusing unreadable symlink: ${targetPath}`); }
-    const targetAbsolute = path.resolve(current, linkTarget);
-    let targetRelative: string;
-    if (isInside(realRoot, targetAbsolute)) targetRelative = path.relative(realRoot, targetAbsolute);
-    else if (isInside(root, targetAbsolute)) targetRelative = path.relative(root, targetAbsolute);
-    else throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
-    queue = [...targetRelative.split(path.sep).filter((part) => part.length > 0), ...queue];
-    current = realRoot;
-  }
-  if (!isInside(realRoot, current)) throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
-}
-
-/** Resolve a user path inside `workspaceRoot`, blocking traversal and escaping symlinks. */
-export function resolveWorkspacePath(workspaceRoot: string, targetPath: string): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot);
-  if (typeof targetPath !== "string" || targetPath.includes("\0")) {
-    throw new WorkspacePathError("Target path must be a string without NUL bytes.");
-  }
-  const normalizedInput = path.sep === "/" ? targetPath.replace(/\\/g, "/") : targetPath;
-  const absolutePath = path.resolve(root, normalizedInput), relativePath = path.relative(root, absolutePath);
-  if (relativePath === "" || !isInside(root, absolutePath)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-  assertConfinedResolvedPath(root, absolutePath, targetPath);
-  return { absolutePath, relativePath: relativePath || path.basename(absolutePath) };
-}
-
-/** Canonicalize parent+basename, rejecting git/session paths, escaping symlinks and unapproved overwrites. */
-export function resolveSafeOutputPath(
-  workspaceRoot: string, sessionsDir: string, targetPath: string, options: SafeOutputPathOptions = {},
-): ResolvedWorkspacePath {
-  const root = path.resolve(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
-  const absolute = resolved.absolutePath, base = path.basename(absolute);
-  if (!base || base === "." || base === "..") throw new WorkspacePathError(`Invalid output path: ${targetPath}`);
-  const realRoot = canonicalizePotential(root), canonicalTarget = path.join(canonicalizePotential(path.dirname(absolute)), base);
-  const relativeCanonical = path.relative(realRoot, canonicalTarget);
-  if (relativeCanonical === "" || !isInside(realRoot, canonicalTarget)) throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-  const normalizeSegment = (segment: string): string => segment.replace(/[. ]+$/, "").toLowerCase();
-  const lowerSegments = relativeCanonical.split(path.sep).map(normalizeSegment);
-  const logicalSegments = resolved.relativePath.split(path.sep).map(normalizeSegment);
-  const realGit = canonicalizePotential(path.join(realRoot, ".git"));
-  if (lowerSegments.includes(".git") || logicalSegments.includes(".git")
-    || canonicalTarget === realGit || isInside(realGit, canonicalTarget)) throw new WorkspacePathError(`Refusing to write inside .git: ${targetPath}`);
-  if ((lowerSegments[0] === ".oc-gimp" && lowerSegments[1] === "sessions")
-    || (logicalSegments[0] === ".oc-gimp" && logicalSegments[1] === "sessions")) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
-  const sessionsAbsolute = path.isAbsolute(sessionsDir) ? path.resolve(sessionsDir) : path.resolve(root, sessionsDir);
-  const realSessions = canonicalizePotential(sessionsAbsolute);
-  if (canonicalTarget === realSessions || isInside(realSessions, canonicalTarget)) throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
-  let existing: Stats | undefined;
-  try { existing = lstatSync(absolute); } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "ENOTDIR") throw new WorkspacePathError(`Refusing unreadable output path: ${targetPath}`);
-    existing = undefined;
-  }
-  if (existing?.isSymbolicLink()) throw new WorkspacePathError(`Refusing symlink output path: ${targetPath}`);
-  if (existing?.isDirectory()) throw new WorkspacePathError(`Save target is a directory: ${targetPath}`);
-  if (existing) {
-    if (!existing.isFile()) throw new WorkspacePathError(`Refusing non-regular output file: ${targetPath}`);
-    if (options.overwrite === false || (options.overwrite !== true && options.allowExisting !== true)) throw new WorkspacePathError(`Refusing to overwrite existing file without overwrite: ${targetPath}`);
-  }
-  return { absolutePath: canonicalTarget, relativePath: relativeCanonical };
-}
 
 function validateSessionId(sessionId: string): string {
   if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId)) throw new Error(`Invalid session id: ${String(sessionId)}`);
   return sessionId;
 }
+function sweepStaleTempFiles(directory: string, depth = 0): void {
+  if (depth > 8) return;
+  let entries;
+  try { entries = readdirSync(directory, { withFileTypes: true }); } catch { return; }
+  for (const entry of entries) {
+    const candidate = path.join(directory, entry.name);
+    if (entry.isDirectory()) { sweepStaleTempFiles(candidate, depth + 1); continue; }
+    if (entry.isFile() && entry.name.toLowerCase().endsWith(".tmp")) {
+      try { unlinkSync(candidate); } catch { /* best effort cleanup */ }
+    }
+  }
+}
 function atomicWriteBufferSync(filePath: string, content: Buffer): void {
   const directory = path.dirname(filePath);
   mkdirSync(directory, { recursive: true });
   const tempPath = path.join(directory, `.${path.basename(filePath)}.${process.pid}.${randomBytes(16).toString("hex")}.tmp`);
-  let created = false;
+  let created = false, fd: number | undefined;
   try {
-    writeFileSync(tempPath, content, { flag: "wx", mode: 0o600 });
+    fd = openSync(tempPath, "wx", 0o600);
     created = true;
+    writeFileSync(fd, content);
+    closeSync(fd); fd = undefined;
     renameSync(tempPath, filePath);
   } catch (error) {
+    if (fd !== undefined) { try { closeSync(fd); } catch { /* descriptor may already be closed */ } }
     if (created) { try { unlinkSync(tempPath); } catch { /* temp may not exist */ } }
     throw error;
   }
 }
 function writeImmutableBufferSync(filePath: string, content: Buffer): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(filePath, content, { flag: "wx", mode: 0o600 });
-  try { chmodSync(filePath, 0o444); } catch { /* best effort on Windows */ }
+  writeFileSync(filePath, content, { flag: "wx", mode: 0o400 });
+  try { chmodSync(filePath, 0o400); } catch { /* best effort on Windows */ }
 }
 function toPosixRelative(relativePath: string): string { return relativePath.split(path.sep).join("/"); }
 function slugify(value: string): string {
@@ -164,6 +75,7 @@ export class SessionStore {
     this.workspaceRoot = path.resolve(workspaceRoot);
     this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-gimp/sessions").absolutePath;
     this.now = options.now ?? (() => new Date());
+    sweepStaleTempFiles(this.sessionsDir);
   }
   private generateSessionId(title: string): string {
     const base = slugify(title);
@@ -245,14 +157,12 @@ export class SessionStore {
     this.activeSessionId = id;
     return session;
   }
-  /** Load a session by id (and remember it as the active convenience session). */
+  /** Load a session by id without mutating the active convenience session. */
   getSession(sessionId: string): DocumentSession {
     validateSessionId(sessionId);
     const sessionDir = path.join(this.sessionsDir, sessionId), metadataPath = path.join(sessionDir, "session.json");
     if (!existsSync(metadataPath)) throw new Error(`Session not found: ${sessionId}`);
-    const session = this.normalizeLoadedSession(sessionId, readFileSync(metadataPath, "utf8"));
-    this.activeSessionId = sessionId;
-    return session;
+    return this.normalizeLoadedSession(sessionId, readFileSync(metadataPath, "utf8"));
   }
   /** List all persisted sessions in deterministic id order. */
   listSessions(): DocumentSession[] {
@@ -375,6 +285,7 @@ export class SessionStore {
       sessionId = validateSessionId(sessionIdOrPath); targetInput = undefined;
     } else { sessionId = this.requireActiveOr(undefined); targetInput = sessionIdOrPath; }
     const session = this.getSession(sessionId), chosenTarget = targetInput ?? session.savedPath ?? `${session.id}.xcf`;
+    // doc_save can repeat to session.savedPath (or an explicit target) without requiring an overwrite flag.
     const { absolutePath, relativePath } = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, chosenTarget, { overwrite: true });
     if (!absolutePath.toLowerCase().endsWith(".xcf")) throw new WorkspacePathError(`Save target must use the .xcf extension: ${chosenTarget}`);
     const content = readFileSync(session.workingPath);

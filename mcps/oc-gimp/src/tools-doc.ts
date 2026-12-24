@@ -8,7 +8,7 @@ import { GIMP_CANVAS_PRESETS, MAX_DIM, PRESET_ALIASES } from "./types.js";
 import { errorMessage, isObject, textResult } from "./mcp-stdio.js";
 import { buildGimpInstallGuidance } from "./gimp-discovery.js";
 import { runGimpJob, type GimpRunOptions, type LaunchGimpGuiResult } from "./gimp-runner.js";
-import { checkGlyphCoverage, discoverSystemFonts, findFontFamily, NAMED_GLYPH_SETS } from "./fonts-cmap.js";
+import { checkGlyphCoverage, discoverSystemFonts, findFontFamily, fontFamilyCandidates, NAMED_GLYPH_SETS } from "./fonts-cmap.js";
 import { resolveWorkspacePath, type SessionStore } from "./session-store.js";
 import { inspectPngFile } from "./png-inspect.js";
 
@@ -101,8 +101,14 @@ function buildFontAudit(runtime: OcGimpRuntime, data: JsonObject, glyphSet: Name
       warnings.push({ code: "font_not_installed", severity: "error", layer: layerName, layerId, message: `Text layer "${layerName}" has no font family assigned.` });
       continue;
     }
-    const needle = family.toLowerCase();
-    const font = findFontFamily(fonts, family) ?? fonts.find((item) => item.fullName.trim().toLowerCase() === needle || item.postScriptName.trim().toLowerCase() === needle);
+    let font = findFontFamily(fonts, family);
+    if (!font) {
+      for (const candidate of fontFamilyCandidates(family)) {
+        const needle = candidate.toLowerCase();
+        font = fonts.find((item) => item.fullName.trim().toLowerCase() === needle || item.postScriptName.trim().toLowerCase() === needle);
+        if (font) break;
+      }
+    }
     if (!font) {
       fontChecks.push({ layerId, layerName, layer: layerName, family, installed: false, complete: false, ok: false, missing: [], missingCodePoints: [] });
       warnings.push({ code: "font_not_installed", severity: "error", layer: layerName, layerId, family, message: `Font family "${family}" is not installed on this host.` });
@@ -130,7 +136,8 @@ export function createDocTools(runtime: OcGimpRuntime): ToolDefinition[] {
     description: "Probe local GIMP 3.x binary/version/platform, report install guidance when missing or unsupported, and optionally inspect system fonts and cmap coverage.",
     inputSchema: { type: "object", properties: { refresh: { type: "boolean" }, includeFonts: { type: "boolean" }, fontQuery: { type: "string" }, glyphSet: { type: "string", enum: GLYPH_SET_NAMES }, checkText: { type: "string" } } },
     async handler(args) {
-      const info = await runtime.resolveBinary(argBool(args, "refresh") === true), glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
+      const refresh = argBool(args, "refresh");
+      const info = await runtime.resolveBinary(refresh === true), glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
       const query = (argString(args, "fontQuery") ?? "").trim().toLowerCase();
       const wantFonts = argBool(args, "includeFonts") === true || query.length > 0 || glyphSet !== undefined || checkText !== undefined;
       const platform = info?.platform ?? process.platform;
@@ -138,7 +145,7 @@ export function createDocTools(runtime: OcGimpRuntime): ToolDefinition[] {
       if (info) Object.assign(payload, { cliPath: info.cliPath, guiPath: info.guiPath, version: info.version, versionParts: info.versionParts, source: info.source, pythonFuAvailable: info.pythonFuAvailable, rawVersion: info.rawVersion });
       if (!info || !info.supported) payload.installGuidance = buildGimpInstallGuidance(platform, info?.version);
       if (wantFonts) {
-        const all = discoverSystemFonts(runtime.fontDirs ?? []), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : "");
+        const all = discoverSystemFonts(runtime.fontDirs ?? [], { forceRefresh: refresh === true }), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : "");
         const wantsCheck = checkText !== undefined || glyphSet !== undefined;
         const matched = query ? all.filter((font) => [font.family, font.subfamily, font.fullName, font.postScriptName, font.fileName, font.path].some((value) => typeof value === "string" && value.toLowerCase().includes(query))) : all;
         const fonts = matched.map((font) => {

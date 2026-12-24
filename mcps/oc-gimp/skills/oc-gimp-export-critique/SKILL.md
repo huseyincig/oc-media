@@ -1,6 +1,6 @@
 ---
 name: oc-gimp-export-critique
-description: Run a closed render-inspect-fix critique loop in GIMP with full-canvas and 100% region zoom previews, clipping and histogram review, before/after snapshot comparison, agency export profile selection, resize-and-sharpen-last discipline, and preservation of the untouched XCF master.
+description: Run a closed render-inspect-fix critique loop in GIMP with full-canvas and 100% region zoom previews, clipping and histogram review, before/after snapshot comparison, delivery export profile selection, resize-and-sharpen-last discipline, and preservation of the untouched XCF master.
 ---
 
 # GIMP Export & Critique
@@ -57,7 +57,7 @@ returned PNGs.
 ## Format and delivery profile selection
 
 `doc_export` supports `format` values `png`, `jpg`, `jpeg`, `webp`, `tiff`, `pdf`, and `xcf`, plus
-these named agency profiles:
+these named delivery profiles:
 
 | Profile | Typical format | Intended use |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ these named agency profiles:
 | `social_webp` | WebP | Modern web delivery with small file size and alpha support |
 | `print_tiff_300dpi` | TIFF | Print handoff at 300 DPI with full tonal detail |
 | `print_pdf_300dpi` | PDF | Print-ready PDF at 300 DPI |
-| `layers_png` | PNG set | Separate aligned transparent layer PNGs for downstream compositing/motion tools |
+| `layers_png` | PNG set | Separate aligned transparent PNGs for visible **top-level layers only**; colliding sanitized names get numeric suffixes (`-2`, `-3`, ...) |
 
 Selection rules:
 
@@ -74,8 +74,9 @@ Selection rules:
   web delivery where file size dominates and no alpha is needed.
 - Use `print_tiff_300dpi` or `print_pdf_300dpi` for `a4_print_300dpi` and other 300 DPI print work;
   confirm DPI and dimensions on the exported file.
-- Use `layers_png` to hand off editable layers to downstream tools; ensure the semantic layer stack
-  is clean and that no guide or scratch layers are visible.
+- Use `layers_png` to hand off editable layers to downstream tools; it exports visible top-level
+  layers only (flatten or split groups first if children are needed), so ensure the semantic layer
+  stack is clean and that no guide or scratch layers are visible.
 - Always write exports to a separate `outputPath` from the XCF master; verify every exported file
   exists, has the expected dimensions/alpha, and matches the approved preview.
 

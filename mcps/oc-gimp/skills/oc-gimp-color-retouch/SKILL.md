@@ -50,6 +50,9 @@ By default (`merge: false`), GEGL-backed ops — `levels`, `exposure`, `brightne
 `doc_inspect` as `layers[].filters`). `curves` and `auto_white_balance` apply directly to the
 target layer's pixels, so duplicate the layer or rely on the automatic pre-mutation
 `doc_history` snapshot first. Pass `merge: true` on GEGL-backed ops to bake the filter into pixels.
+Grade results report `filtered: true` when a non-destructive filter was attached and
+`filtered: false` for direct pixel operations or fallbacks; a zero-value `color_balance` is a no-op
+(`noop: true`, `filtered: false`).
 
 Follow the Basic Color Curves and Tone Mapping with Exposure tutorials:
 

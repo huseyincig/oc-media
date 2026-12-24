@@ -193,7 +193,7 @@ export function createExportTools(runtime: OcGimpRuntime): ToolDefinition[] {
 
   const exportTool: ToolDefinition = {
     name: "doc_export",
-    description: "Export verified PNG, JPG, WebP, TIFF, PDF or XCF deliverables via six named profiles, confining every output path inside the workspace and verifying files on disk.",
+    description: "Export verified PNG, JPG, WebP, TIFF, PDF or XCF deliverables via six named profiles, confining every output path inside the workspace and verifying files on disk. layers_png exports one PNG per visible top-level layer only; colliding sanitized names get numeric suffixes.",
     inputSchema: { type: "object", properties: { docId: { type: "string" }, format: { type: "string", enum: EXPORT_FORMATS }, profile: { type: "string", enum: Object.keys(PROFILES) }, outputPath: { type: "string" }, path: { type: "string" }, outputDir: { type: "string" }, filename: { type: "string" }, overwrite: { type: "boolean" }, quality: { type: "number" }, dpi: { type: "number" }, width: { type: "number" }, height: { type: "number" }, flatten: { type: "boolean" } }, required: ["docId"] },
     async handler(args, context: ToolContext) {
       const docId = reqString(args, "docId"), session = runtime.store.getSession(docId), binary = await requireGimpBinary(runtime);

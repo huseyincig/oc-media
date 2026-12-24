@@ -1,5 +1,5 @@
 /** Layer, mask, selection, color-grading and GEGL filter editing MCP tools for oc-gimp with pre-mutation snapshots and atomic XCF commits. */
-import { copyFileSync, unlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { MAX_DIM } from "./types.js";
@@ -130,6 +130,10 @@ async function executeMutation(runtime, docId, action, params, label, context) {
     const tempPath = path.join(session.sessionDir, `.${action}-${process.pid}-${Date.now()}-${++mutationSequence}.xcf`);
     copyFileSync(session.workingPath, tempPath);
     try {
+        chmodSync(tempPath, 0o600);
+    }
+    catch { /* best effort on Windows */ }
+    try {
         const options = runtime.runOptions ? runtime.runOptions(context?.signal) : (context?.signal ? { signal: context.signal } : {});
         const result = await runGimpJob(binary, { action, workingXcfPath: tempPath, params }, options);
         if (!result.ok)
@@ -156,7 +160,7 @@ export function createEditTools(runtime) {
     const editBatch = {
         name: "doc_edit_batch",
         description: "Apply 1..64 typed layer, canvas, transform, fill and text operations in one GIMP batch with snapshot rollback and workspace-confined imports.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, ops: { type: "array", items: { type: "object" } }, label: { type: "string" } }, required: ["docId", "ops"] },
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, ops: { type: "array", items: { type: "object", properties: { kind: { type: "string", enum: EDIT_OP_KINDS }, lineSpacing: { type: "number" }, justification: { type: "string", enum: ["left", "right", "center", "fill"] }, letterSpacing: { type: "number" } } } }, label: { type: "string" } }, required: ["docId", "ops"] },
         async handler(args, context) {
             const docId = reqString(args, "docId");
             if (!Array.isArray(args.ops))
@@ -207,7 +211,7 @@ export function createEditTools(runtime) {
     const selectionOps = {
         name: "doc_selection_ops",
         description: "Create geometric or color selections, grow/shrink/feather/sharpen them, clear or fill selections, and convert selections to layer masks.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: SELECTION_OP_KINDS }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, geometry: { type: "object" }, region: { type: "object" }, color: { type: "string" }, threshold: { type: "number" }, radius: { type: "number" }, steps: { type: "number" }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, operation: { type: "string" }, fillType: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: SELECTION_OP_KINDS }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, geometry: { type: "object" }, region: { type: "object" }, color: { type: "string" }, threshold: { type: "number" }, sampleMerged: { type: "boolean" }, selectTransparent: { type: "boolean" }, diagonal: { type: "boolean" }, antialias: { type: "boolean" }, radius: { type: "number" }, steps: { type: "number" }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, operation: { type: "string" }, fillType: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), op = requireOp(reqString(args, "op"), SELECTION_OP_KINDS, "selection operation");
             const params = paramRecord(args);

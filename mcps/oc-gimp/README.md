@@ -56,12 +56,16 @@ in `src/types.ts`; build the server to produce `dist/index.js`.
    You can also register the server via the V2 CLI:
 
    ```powershell
-   opencode mcp add oc-gimp -- node C:/.../oc-media/mcps/oc-gimp/dist/index.js
+   opencode mcp add oc-gimp --global -- node C:/.../oc-media/mcps/oc-gimp/dist/index.js
    ```
 
    OpenCode V2 defaults `protocol` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
    `initialize`), which connects cleanly with `oc-gimp`. You may optionally add
    `"protocol": "legacy"` to skip the initial discovery probe.
+
+   OpenCode V2.6.7 exposes MCP tools through Code Mode (`execute` scripts; discover unpinned tools
+   with `search()` such as `search("oc-gimp")`). Add `"codemode": false` to the `oc-gimp` server
+   entry when you want direct tool calls without Code Mode.
 
 4. Reload OpenCode Desktop and confirm the 14 tools appear as `oc-gimp_<tool>` in a session.
 5. Run a non-destructive smoke check: call `oc-gimp_gimp_status`, then `oc-gimp_doc_create` with a
@@ -121,7 +125,7 @@ no scriptable undo; `doc_save` persists the editable `.xcf` master), and visuall
 | `doc_save` | Persists the editable `.xcf` master (does not create a history checkpoint) |
 | `doc_history` | Lists, compares, or restores document history snapshots |
 | `doc_open_in_gimp` | Opens the working document in the desktop GIMP application |
-| `doc_edit_batch` | Applies batched layer, canvas, transform, fill, and text ops (`add_text_layer`, `edit_text_layer`, `import_layer`, `set_layer_props`, `crop`, `scale_image`, and more) |
+| `doc_edit_batch` | Applies batched layer, canvas, transform, fill, and text ops (`add_text_layer`, `edit_text_layer` with `lineSpacing`/`justification`/`letterSpacing`, `import_layer`, `set_layer_props`, `crop`, `scale_image`, and more) |
 | `doc_mask_ops` | Layer masks (`white`, `black`, `alpha`, `selection`, `grayscale_copy`), `luminosity_lights`/`midtones`/`darks`, `feather_mask`, `levels_mask`, `apply_mask`, `knockout_color` |
 | `doc_selection_ops` | Geometric/color selections, `grow`/`shrink`/`feather`/`sharpen`, fill, `mask_from_selection` |
 | `doc_color_grade` | `levels`, `curves`, `exposure`, `brightness_contrast`, `hue_saturation`, `color_balance`, `color_temperature`, `desaturate`, `auto_white_balance`, `stretch_contrast`, `invert` |
@@ -138,7 +142,9 @@ no scriptable undo; `doc_save` persists the editable `.xcf` master), and visuall
 [Typography & Social](./skills/oc-gimp-typography-social/SKILL.md) for DPI, margins, and aliases.
 
 `doc_export` profiles: `social_png_2x`, `social_jpg_web`, `social_webp`, `print_tiff_300dpi`,
-`print_pdf_300dpi`, and `layers_png`. See
+`print_pdf_300dpi`, and `layers_png`. The `layers_png` profile exports one PNG per visible
+top-level layer only (group children are not exported separately); colliding sanitized layer names
+receive numeric suffixes (`-2`, `-3`, ...). See
 [Export & Critique](./skills/oc-gimp-export-critique/SKILL.md) for selection rules and master
 preservation.
 

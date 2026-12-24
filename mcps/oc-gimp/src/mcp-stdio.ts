@@ -7,19 +7,23 @@
  * driven in-memory via `handleLine`/`handleMessage` without spawning a child.
  */
 
-import { createInterface, type Interface } from "node:readline";
 import process from "node:process";
 import type {
   ImageContent, JsonObject, JsonRpcId, TextContent, ToolContext,
   ToolDefinition, ToolResult,
 } from "./types.js";
+import { attachNdjsonLineReader, type NdjsonLineReader } from "./ndjson-lines.js";
 
 export const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+export const SUPPORTED_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] as const;
+export const MAX_LINE_BYTES = 16 * 1024 * 1024;
 export const PARSE_ERROR = -32700;
 export const INVALID_REQUEST = -32600;
 export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
+const FAST_METHODS = new Set(["ping", "tools/list", "initialize"]);
+const CLOSE_DRAIN_MS = 1000;
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -104,9 +108,9 @@ export class McpServer {
 
   private readonly toolList: ToolDefinition[];
   private readonly toolsByName = new Map<string, ToolDefinition>();
-  private readonly inFlight = new Map<JsonRpcId, AbortController>();
+  private readonly inFlight = new Map<JsonRpcId, Set<AbortController>>();
   private readonly log: (message: string) => void;
-  private input: Interface | undefined;
+  private closeInput: (() => void) | undefined;
   private queue: Promise<void> = Promise.resolve();
   private shuttingDown = false;
   private stdinIsProcess = false;
@@ -148,12 +152,18 @@ export class McpServer {
     return this.toolsByName.get(name);
   }
 
-  /** Abort an in-flight tool call associated with `requestId`. */
+  /** Abort every in-flight tool call associated with `requestId`. */
   abortRequest(requestId: JsonRpcId, reason = "cancelled"): boolean {
-    const controller = this.inFlight.get(requestId);
-    if (!controller) return false;
-    controller.abort(new Error(reason));
+    const controllers = this.inFlight.get(requestId);
+    if (!controllers || controllers.size === 0) return false;
+    for (const controller of controllers) controller.abort(new Error(reason));
     return true;
+  }
+
+  private abortAllInFlight(reason = "server closing"): void {
+    for (const controllers of [...this.inFlight.values()]) {
+      for (const controller of controllers) controller.abort(new Error(reason));
+    }
   }
 
   private errorResponse(id: JsonRpcId, code: number, message: string, data?: unknown): JsonRpcErrorResponse {
@@ -210,6 +220,9 @@ export class McpServer {
 
   /** Process one raw input line and return the serialized response, or `null`. */
   async handleLine(line: string): Promise<string | null> {
+    if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+      return JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds the 16 MiB (${MAX_LINE_BYTES} byte) limit.`));
+    }
     const trimmed = line.replace(/^\uFEFF/, "").trim();
     if (trimmed.length === 0) return null;
     let parsed: unknown;
@@ -225,8 +238,10 @@ export class McpServer {
   private handleInitialize(params: unknown): unknown {
     const requested =
       isObject(params) && typeof params.protocolVersion === "string" ? params.protocolVersion : undefined;
+    const protocolVersion = requested && (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
+      ? requested : this.defaultProtocolVersion;
     return {
-      protocolVersion: requested ?? this.defaultProtocolVersion,
+      protocolVersion,
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: this.name, version: this.version },
       instructions: this.instructions,
@@ -263,10 +278,19 @@ export class McpServer {
     }
 
     const controller = isNotification ? undefined : new AbortController();
-    if (controller && requestId !== null) this.inFlight.set(requestId, controller);
+    if (controller && requestId !== null) {
+      let controllers = this.inFlight.get(requestId);
+      if (!controllers) { controllers = new Set(); this.inFlight.set(requestId, controllers); }
+      controllers.add(controller);
+    }
     try {
       const context: ToolContext = { requestId, ...(controller ? { signal: controller.signal } : {}) };
-      return await tool.handler(rawArgs ?? {}, context);
+      const result = await tool.handler(rawArgs ?? {}, context);
+      if (controller?.signal.aborted) {
+        this.log(`tool "${tool.name}" cancelled after completion: ${errorMessage(controller.signal.reason ?? "aborted")}`);
+        return toolError(`Tool "${tool.name}" was cancelled.`);
+      }
+      return result;
     } catch (error) {
       if (controller?.signal.aborted) {
         this.log(`tool "${tool.name}" cancelled: ${errorMessage(error)}`);
@@ -275,7 +299,13 @@ export class McpServer {
       this.log(`tool "${tool.name}" failed: ${errorMessage(error)}`);
       return toolError(`Tool "${tool.name}" failed: ${errorMessage(error)}`);
     } finally {
-      if (controller && requestId !== null) this.inFlight.delete(requestId);
+      if (controller && requestId !== null) {
+        const controllers = this.inFlight.get(requestId);
+        if (controllers) {
+          controllers.delete(controller);
+          if (controllers.size === 0) this.inFlight.delete(requestId);
+        }
+      }
     }
   }
 
@@ -299,6 +329,13 @@ export class McpServer {
     try { await this.queue; } catch (error) { this.log(`shutdown error: ${errorMessage(error)}`); }
   }
 
+  private async drainBounded(timeoutMs = CLOSE_DRAIN_MS): Promise<void> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([this.drain(), new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
   /**
    * Attach to readable/writable streams and handle newline-delimited messages.
    * Resolves once the input stream closes and all queued responses are drained.
@@ -307,22 +344,51 @@ export class McpServer {
     return new Promise((resolve) => {
       this.shuttingDown = false;
       this.stdinIsProcess = input === process.stdin;
-      const rl = createInterface({ input, crlfDelay: Infinity });
-      this.input = rl;
-      rl.on("line", (line: string) => {
-        const trimmed = line.replace(/^\uFEFF/, "").trim();
-        if (trimmed.length === 0) return;
-        // Cancellation notifications bypass the queue so an in-flight tool can abort.
-        if (this.handleImmediateCancellation(trimmed)) return;
-        this.queue = this.queue
-          .then(async () => {
-            const response = await this.handleLine(trimmed);
-            if (response !== null) output.write(`${response}\n`);
-          })
-          .catch((error: unknown) => { this.log(`unexpected error: ${errorMessage(error)}`); });
+      let finished = false, reader: NdjsonLineReader | undefined;
+      const finish = (): void => {
+        if (finished) return;
+        finished = true;
+        reader?.stop();
+        this.closeInput = undefined;
+        void this.drain().then(resolve);
+      };
+      this.closeInput = finish;
+      const oversizedResponse = JSON.stringify(this.errorResponse(null, INVALID_REQUEST, `Input line exceeds the 16 MiB (${MAX_LINE_BYTES} byte) limit.`));
+      reader = attachNdjsonLineReader(input, MAX_LINE_BYTES, {
+        onLine: (line) => this.processInputLine(line, output),
+        onOversized: () => output.write(`${oversizedResponse}\n`),
+        onError: (error) => { this.log(`stdin error: ${errorMessage(error)}`); finish(); },
+        onClose: () => finish(),
       });
-      rl.on("close", () => { void this.drain().then(resolve); });
     });
+  }
+
+  private processInputLine(line: string, output: NodeJS.WritableStream): void {
+    const trimmed = line.replace(/^\uFEFF/, "").trim();
+    if (trimmed.length === 0) return;
+    // Cancellation notifications bypass the queue so an in-flight tool can abort.
+    if (this.handleImmediateCancellation(trimmed)) return;
+    // Lightweight protocol methods bypass the serial queue so ping/list/initialize stay responsive.
+    if (this.isFastLine(trimmed)) {
+      void this.handleLine(trimmed)
+        .then((response) => { if (response !== null) output.write(`${response}\n`); })
+        .catch((error: unknown) => { this.log(`unexpected error: ${errorMessage(error)}`); });
+      return;
+    }
+    this.queue = this.queue
+      .then(async () => {
+        const response = await this.handleLine(trimmed);
+        if (response !== null) output.write(`${response}\n`);
+      })
+      .catch((error: unknown) => { this.log(`unexpected error: ${errorMessage(error)}`); });
+  }
+
+  private isFastLine(line: string): boolean {
+    try {
+      const parsed: unknown = JSON.parse(line);
+      return isObject(parsed) && parsed.jsonrpc === "2.0"
+        && typeof parsed.method === "string" && FAST_METHODS.has(parsed.method);
+    } catch { return false; }
   }
 
   private handleImmediateCancellation(line: string): boolean {
@@ -351,13 +417,15 @@ export class McpServer {
     void this.serve(process.stdin, process.stdout);
   }
 
-  /** Stop reading input, release stdin, and wait for queued responses. */
+  /** Stop reading input, abort in-flight tools, release stdin, and wait briefly for queued responses. */
   async close(exitCode = 0): Promise<void> {
     if (this.shuttingDown) return;
     this.shuttingDown = true;
     process.exitCode = exitCode;
-    this.input?.close();
+    this.abortAllInFlight();
+    this.closeInput?.();
+    this.closeInput = undefined;
     if (this.stdinIsProcess && process.stdin.readable) process.stdin.destroy();
-    await this.drain();
+    await this.drainBounded();
   }
 }
