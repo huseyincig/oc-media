@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
@@ -10,7 +10,7 @@ import {
 } from "../src/index";
 
 const tempDirs: string[] = [];
-function makeTempDir(): string { const dir = mkdtempSync(path.join(tmpdir(), "oc-krita-media-")); tempDirs.push(dir); return dir; }
+function makeTempDir(): string { const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "oc-krita-media-"))); tempDirs.push(dir); return dir; }
 afterEach(() => { for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 const runningStatus: KritaBridgeStatus = {

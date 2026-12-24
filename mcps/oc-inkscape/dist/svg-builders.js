@@ -10,7 +10,15 @@ export const CANVAS_PRESETS = {
     a4_landscape: { name: "a4_landscape", label: "A4 Landscape", width: 1123, height: 794, ratio: "297:210", dpi: 300, safeMarginPx: 40, description: "A4 landscape print 297 x 210 mm" },
     hd_16x9: { name: "hd_16x9", label: "HD 16:9", width: 1920, height: 1080, ratio: "16:9", dpi: 96, safeMarginPx: 96, description: "Full HD 1920 x 1080 frame" },
 };
-export const CANVAS_PRESET_ALIASES = { logo_1024: "logo_1024", fb_ad: "facebook_feed_ad", a4_print: "a4_portrait" };
+export const CANVAS_PRESET_ALIASES = {
+    logo_1024: "logo_1024",
+    fb_ad: "facebook_feed_ad",
+    a4_print: "a4_portrait",
+    ig_post_1x1: "ig_square_1x1",
+    square: "ig_square_1x1",
+    story: "ig_story_9x16",
+    reels: "ig_story_9x16",
+};
 const LOGO_1024 = { name: "custom", label: "Logo 1024 x 1024", width: 1024, height: 1024, ratio: "1:1", dpi: 96, safeMarginPx: 51, description: "Square 1024 px brand mark / logo canvas" };
 /** Resolve a canonical preset or alias (`logo_1024`, `fb_ad`, `a4_print`). */
 export function resolveCanvasPreset(name) {

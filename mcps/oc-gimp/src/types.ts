@@ -158,6 +158,7 @@ export const PRESET_ALIASES: Record<string, Exclude<CanvasPresetName, "custom">>
   story: "ig_story_9x16",
   reels: "ig_story_9x16",
   square: "ig_square_1x1",
+  ig_post_1x1: "ig_square_1x1",
 };
 
 export type GimpEditOpKind =
