@@ -151,8 +151,13 @@ export function resolveWorkspaceTarget(
     throw new Error("Workspace path must stay inside assets/ or projects/<slug>/assets/.");
   }
   const assetSegments = segments.slice(prefixSegments.length);
-  if (assetSegments.some((segment) => segment.toLowerCase() === "attribution.md")) {
-    throw new Error("Workspace path must not target ATTRIBUTION.md.");
+  for (const segment of assetSegments) {
+    if (segment.includes(":") || /[. ]$/.test(segment) || /~\d/.test(segment)) {
+      throw new Error("Workspace path contains unsupported Windows-normalized path segment.");
+    }
+    if (segment.replace(/[. ]+$/, "").toLowerCase() === "attribution.md") {
+      throw new Error("Workspace path must not target ATTRIBUTION.md.");
+    }
   }
   const assetsRoot = path.resolve(root, ...prefixSegments);
   assertRealConfined(realRoot, target);

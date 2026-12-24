@@ -196,7 +196,7 @@ Doctor-managed local CLI targets also include `yt-dlp` (public metadata and auth
 `uv tool` / `pipx` / managed venv, never global system or app-embedded Python),
 `scenedetect-headless` (CPU-only PySceneDetect in an isolated Python environment), central
 `whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24). If a
-local image CLI is missing, fall back to GIMP 3 masks and Lanczos scaling; if `scenedetect` is
+local image CLI is missing, fall back to GIMP 3 masks and LoHalo/NoHalo scaling; if `scenedetect` is
 missing, `oc-scene-analysis` falls back to FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
 `/oc-doctor` also probes an optional, explicit-only `oc-media-models` recommendation. It reads the

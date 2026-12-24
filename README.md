@@ -193,7 +193,7 @@ Doctor-managed local CLI targets also include `yt-dlp` (public metadata and auth
 `whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24);
 `rembg` and `scenedetect-headless` are installed via `uv tool` / `pipx` / a managed venv, never into
 system or app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3
-masks and Lanczos scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
+masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
 The optional `oc-media-models` target is explicit-only and is never included in `targets: ["all"]`.

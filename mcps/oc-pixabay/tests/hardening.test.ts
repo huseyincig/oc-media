@@ -234,6 +234,10 @@ describe("review hardening regressions", () => {
       "src/hack.js",
       "assets/stock/ATTRIBUTION.md",
       "assets/stock/attribution.MD",
+      "assets/stock/ATTRIBUTION.md.",
+      "assets/stock/ATTRIBUTION.md ",
+      "assets/stock/ATTRIBUTION.md:hidden",
+      "assets/stock/ATTRIB~1.MD",
       "assets/.hidden/pic.jpg",
     ];
     for (const workspacePath of rejected) {
