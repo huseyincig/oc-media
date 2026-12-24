@@ -1,0 +1,37 @@
+{
+  "global": {
+    "defaultEffort": "auto",
+    "directorId": "creative-director"
+  },
+  "roles": {
+    "creative-director": {
+      "model": "opencode-go/muse-ember-1.1",
+      "defaultEffort": "balanced",
+      "variantsByEffort": { "low": "medium", "balanced": "high", "deep": "max" }
+    },
+    "brand-strategist": {
+      "model": "opencode-go/muse-ember-1.1",
+      "defaultEffort": "balanced",
+      "variantsByEffort": { "low": "medium", "balanced": "xhigh", "deep": "max" }
+    },
+    "copywriter": {
+      "model": "opencode-go/hy4-flash",
+      "defaultEffort": "balanced",
+      "variantsByEffort": { "low": "none", "balanced": "high", "deep": "high" }
+    },
+    "art-director": {
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "defaultEffort": "balanced",
+      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+    },
+    "motion-designer": {
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "defaultEffort": "deep",
+      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+    },
+    "brand-guardian": {
+      "model": "opencode-go/mimo-v2.6-flash",
+      "defaultEffort": "balanced"
+    }
+  }
+}

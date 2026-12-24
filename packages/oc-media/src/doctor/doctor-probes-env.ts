@@ -4,6 +4,7 @@ import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { probeApps } from "./doctor-probes-apps.js";
 import { probeKritaBridge } from "./doctor-krita-bridge.js";
+import { probeOcMediaModels } from "./doctor-models.js";
 import { probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
@@ -269,6 +270,7 @@ export async function runDoctor(
     ...(await probeApps(deps)),
     await probeKritaBridge(deps),
     ...(await probeEnvironment(deps, scope)),
+    await probeOcMediaModels(deps, scope),
   ];
   const missing: DoctorTargetId[] = [];
   const outdated: DoctorTargetId[] = [];

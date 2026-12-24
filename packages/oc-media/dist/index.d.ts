@@ -27,6 +27,8 @@ export { OC_DOCTOR_COMMAND_DESCRIPTION, OC_DOCTOR_COMMAND_NAME, buildDoctorComma
 export type { DoctorCommandContextLike, DoctorCommandSessionLike, RegisterDoctorCommandOptions, } from "./doctor/doctor-command.js";
 export { applyDoctor, planInstallTarget, } from "./doctor/doctor-installers.js";
 export type { DoctorApplyOptions, DoctorInstallPlan, DoctorInstallStep, } from "./doctor/doctor-installers.js";
+export { applyOcMediaModels, loadOcMediaModelsPreset, probeOcMediaModels, } from "./doctor/doctor-models.js";
+export type { OcMediaModelsPreset, OcMediaModelsPresetRole, } from "./doctor/doctor-models.js";
 export { inspectOpenCodeConfig, normalizeMcpEntries, probeEnvironment, probeOcMediaConfig, probeOpenCodeConfig, probeOpenCodeMcp, runDoctor, } from "./doctor/doctor-probes-env.js";
 export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
 export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, } from "./doctor/doctor-probes-apps.js";

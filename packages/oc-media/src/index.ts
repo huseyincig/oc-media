@@ -186,6 +186,15 @@ export type {
   DoctorInstallStep,
 } from "./doctor/doctor-installers.js";
 export {
+  applyOcMediaModels,
+  loadOcMediaModelsPreset,
+  probeOcMediaModels,
+} from "./doctor/doctor-models.js";
+export type {
+  OcMediaModelsPreset,
+  OcMediaModelsPresetRole,
+} from "./doctor/doctor-models.js";
+export {
   inspectOpenCodeConfig,
   normalizeMcpEntries,
   probeEnvironment,
@@ -292,6 +301,11 @@ export default Plugin.define({
       const bundledSkills = loadBundledSkills(packageRoot);
       const getModelCatalog = async (): Promise<ModelInfoLike[]> => loadModelCatalog(ctx);
       const commandCtx: CommandContextLike = ctx;
+      const doctorModelHost = ctx as unknown as {
+        model?: { list?: () => Promise<unknown> | unknown };
+      };
+      const listDoctorModels = (): Promise<unknown> | unknown =>
+        typeof doctorModelHost.model?.list === "function" ? doctorModelHost.model.list() : [];
 
       const emitState = async (sessionID: string): Promise<void> => {
         if (!rpcEmit) return;
@@ -342,6 +356,7 @@ export default Plugin.define({
             workspaceDir,
             packageRoot,
             ctx: ctx as unknown as DoctorToolHostContextLike,
+            deps: { listModels: listDoctorModels },
           });
         }),
       );
@@ -358,6 +373,7 @@ export default Plugin.define({
             ctx: ctx as unknown as DoctorCommandContextLike,
             workspaceDir,
             packageRoot,
+            deps: { listModels: listDoctorModels },
           });
         }),
       );

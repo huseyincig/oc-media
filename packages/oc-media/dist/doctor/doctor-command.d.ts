@@ -19,6 +19,9 @@ export interface DoctorCommandContextLike {
     mcp?: {
         list?: () => Promise<unknown> | unknown;
     };
+    model?: {
+        list?: () => Promise<unknown> | unknown;
+    };
 }
 export interface RegisterDoctorCommandOptions {
     ctx: DoctorCommandContextLike;

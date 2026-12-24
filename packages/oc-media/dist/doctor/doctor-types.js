@@ -13,10 +13,11 @@ export const DOCTOR_TARGET_IDS = [
     "hyperframes",
     "hyperframes-skills",
     "opencode-config",
+    "oc-media-models",
     "repo-update",
 ];
-/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update`. */
-export const DOCTOR_ALL_TARGETS = DOCTOR_TARGET_IDS.filter((id) => id !== "repo-update");
+/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update` and `oc-media-models`. */
+export const DOCTOR_ALL_TARGETS = DOCTOR_TARGET_IDS.filter((id) => id !== "repo-update" && id !== "oc-media-models");
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
 export const DOCTOR_SCOPES = ["all", "project", "global"];
 function defaultHome(platform, env) {
@@ -77,6 +78,7 @@ export function createDoctorDeps(overrides = {}) {
         fetchImpl,
         ...(overrides.signal ? { signal: overrides.signal } : {}),
         ...(overrides.mcpList ? { mcpList: overrides.mcpList } : {}),
+        ...(overrides.listModels ? { listModels: overrides.listModels } : {}),
         ...(overrides.reloadMcp ? { reloadMcp: overrides.reloadMcp } : {}),
         ...(overrides.reloadSkill ? { reloadSkill: overrides.reloadSkill } : {}),
     };
@@ -92,6 +94,7 @@ export function doctorTargetTitle(target) {
         hyperframes: "HyperFrames CLI",
         "hyperframes-skills": "HyperFrames skills",
         "opencode-config": "OpenCode configuration",
+        "oc-media-models": "Role Model & Variant Preset",
         "repo-update": "Repository update",
     };
     return titles[target];

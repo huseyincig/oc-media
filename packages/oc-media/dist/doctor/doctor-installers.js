@@ -3,6 +3,7 @@ import { applyOpenCodeConfigPatch } from "./doctor-config-patch.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
 import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./doctor-install-catalog.js";
 import { pathApiFor } from "./doctor-path.js";
+import { applyOcMediaModels } from "./doctor-models.js";
 import { selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
 import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
@@ -244,6 +245,8 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
         return applyRepoUpdate(deps, signal);
     if (target === "opencode-config")
         return applyOpencodeConfig(deps, scope);
+    if (target === "oc-media-models")
+        return applyOcMediaModels(deps, scope);
     if (target === "krita-bridge")
         return applyKritaBridge(deps);
     if (target === "hyperframes" || target === "hyperframes-skills") {
@@ -318,7 +321,7 @@ export async function applyDoctor(deps, options) {
     const selected = new Set();
     if (validated.includes("all")) {
         for (const item of before.items) {
-            if (!item.target || item.target === "repo-update")
+            if (!item.target || item.target === "repo-update" || item.target === "oc-media-models")
                 continue;
             if (item.status === "missing" || item.status === "outdated" || item.status === "unsupported") {
                 selected.add(item.target);
@@ -337,7 +340,8 @@ export async function applyDoctor(deps, options) {
             continue;
         }
         const current = before.items.find((item) => item.target === target);
-        if (target !== "repo-update" && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
+        const selfChecksOk = target === "repo-update" || target === "oc-media-models";
+        if (!selfChecksOk && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
             actions.push({ target, status: "already_ok", message: current?.status === "ok" ? `${doctorTargetTitle(target)} is already up to date.` : `${doctorTargetTitle(target)} needs no automatic change: ${current?.summary}` });
             continue;
         }

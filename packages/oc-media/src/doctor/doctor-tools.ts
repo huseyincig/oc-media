@@ -84,7 +84,7 @@ export const OC_DOCTOR_APPLY_INPUT_SCHEMA = {
       type: "array",
       minItems: 1,
       items: { type: "string", enum: ["all", ...DOCTOR_TARGET_IDS] },
-      description: "One or more target ids, or \"all\" for every missing/outdated target except repo-update.",
+      description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update and oc-media-models.",
     },
     scope: {
       type: "string",
@@ -145,6 +145,9 @@ export interface DoctorToolHostContextLike {
   mcp?: {
     list?: () => Promise<unknown> | unknown;
     reload?: () => Promise<void> | void;
+  };
+  model?: {
+    list?: () => Promise<unknown> | unknown;
   };
   skill?: {
     reload?: () => Promise<void> | void;
@@ -271,6 +274,9 @@ export function registerDoctorTools(
     ...(host?.mcp && typeof host.mcp.reload === "function"
       ? { reloadMcp: () => host.mcp!.reload!() }
       : {}),
+    ...(host?.model && typeof host.model.list === "function"
+      ? { listModels: () => host.model!.list!() }
+      : {}),
     ...(host?.skill && typeof host.skill.reload === "function"
       ? { reloadSkill: () => host.skill!.reload!() }
       : {}),
@@ -286,7 +292,7 @@ export function registerDoctorTools(
     {
       name: OC_DOCTOR_TOOL_NAME,
       description:
-        "Read-only environment doctor for oc-media. Checks Inkscape, GIMP 3, Krita 5, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, OpenCode MCP/config, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
+        "Read-only environment doctor for oc-media. Checks Inkscape, GIMP 3, Krita 5, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, OpenCode MCP/config, optional role model presets, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
       input: OC_DOCTOR_INPUT_SCHEMA,
       output: OC_DOCTOR_OUTPUT_SCHEMA,
       options: { codemode: { idempotent: true } },
@@ -304,7 +310,7 @@ export function registerDoctorTools(
     {
       name: OC_DOCTOR_APPLY_TOOL_NAME,
       description:
-        "Install or fix selected oc-media environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes repo-update). Runs targets sequentially, then re-probes and returns before/after diff.",
+        "Install or fix selected oc-media environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes explicit-only repo-update and oc-media-models). Runs targets sequentially, then re-probes and returns before/after diff.",
       input: OC_DOCTOR_APPLY_INPUT_SCHEMA,
       output: OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
       options: { codemode: false },

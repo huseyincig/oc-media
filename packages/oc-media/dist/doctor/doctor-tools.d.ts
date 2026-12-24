@@ -107,9 +107,9 @@ export declare const OC_DOCTOR_APPLY_INPUT_SCHEMA: {
             readonly minItems: 1;
             readonly items: {
                 readonly type: "string";
-                readonly enum: readonly ["all", "inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "opencode-config", "repo-update"];
+                readonly enum: readonly ["all", "inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "opencode-config", "oc-media-models", "repo-update"];
             };
-            readonly description: "One or more target ids, or \"all\" for every missing/outdated target except repo-update.";
+            readonly description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update and oc-media-models.";
         };
         readonly scope: {
             readonly type: "string";
@@ -395,6 +395,9 @@ export interface DoctorToolHostContextLike {
     mcp?: {
         list?: () => Promise<unknown> | unknown;
         reload?: () => Promise<void> | void;
+    };
+    model?: {
+        list?: () => Promise<unknown> | unknown;
     };
     skill?: {
         reload?: () => Promise<void> | void;

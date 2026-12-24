@@ -28,6 +28,7 @@ export { OPENCODE_MCP_SERVERS, applyOpenCodeConfigPatch, defaultMcpCommand, exis
 export { OC_DOCTOR_APPLY_INPUT_SCHEMA, OC_DOCTOR_APPLY_OUTPUT_SCHEMA, OC_DOCTOR_APPLY_TOOL_NAME, OC_DOCTOR_INPUT_SCHEMA, OC_DOCTOR_OUTPUT_SCHEMA, OC_DOCTOR_TOOL_NAME, formatDoctorApplyResult, formatDoctorReport, registerDoctorTools, } from "./doctor/doctor-tools.js";
 export { OC_DOCTOR_COMMAND_DESCRIPTION, OC_DOCTOR_COMMAND_NAME, buildDoctorCommandText, registerDoctorCommand, } from "./doctor/doctor-command.js";
 export { applyDoctor, planInstallTarget, } from "./doctor/doctor-installers.js";
+export { applyOcMediaModels, loadOcMediaModelsPreset, probeOcMediaModels, } from "./doctor/doctor-models.js";
 export { inspectOpenCodeConfig, normalizeMcpEntries, probeEnvironment, probeOcMediaConfig, probeOpenCodeConfig, probeOpenCodeMcp, runDoctor, } from "./doctor/doctor-probes-env.js";
 export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, } from "./doctor/doctor-probes-apps.js";
 export { installKritaBridge, probeKritaBridge, resolveBundledPykritaDir, resolveKritaBridgePaths, } from "./doctor/doctor-krita-bridge.js";
@@ -98,6 +99,8 @@ export default Plugin.define({
             const bundledSkills = loadBundledSkills(packageRoot);
             const getModelCatalog = async () => loadModelCatalog(ctx);
             const commandCtx = ctx;
+            const doctorModelHost = ctx;
+            const listDoctorModels = () => typeof doctorModelHost.model?.list === "function" ? doctorModelHost.model.list() : [];
             const emitState = async (sessionID) => {
                 if (!rpcEmit)
                     return;
@@ -138,6 +141,7 @@ export default Plugin.define({
                     workspaceDir,
                     packageRoot,
                     ctx: ctx,
+                    deps: { listModels: listDoctorModels },
                 });
             }));
             handles.push(await ctx.command.transform((editor) => {
@@ -152,6 +156,7 @@ export default Plugin.define({
                     ctx: ctx,
                     workspaceDir,
                     packageRoot,
+                    deps: { listModels: listDoctorModels },
                 });
             }));
             handles.push(await ctx.session.hook("context", createContextHook(config)));

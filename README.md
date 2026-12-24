@@ -124,6 +124,14 @@ newly installed CLI may require a PATH refresh or new session before it is visib
 PyKrita bridge requires restarting Krita before its plugin is active. Follow any restart or
 elevation notice returned by the doctor and re-run the check before tool-dependent work.
 
+The optional `oc-media-models` target is explicit-only and is never included in `targets: ["all"]`.
+When the live model catalog supports the recommended models, `/oc-doctor` can suggest the
+declarative role model & variant preset in
+[`packages/oc-media/examples/oc-media.opencode-go.json`](packages/oc-media/examples/oc-media.opencode-go.json)
+and ask whether to apply it to project (`.opencode/oc-media.json`) or global
+(`~/.config/opencode/oc-media.json`) `oc-media.json`; existing role model assignments and custom
+roles are preserved, and unsupported variants are filtered out.
+
 ## OpenCode Desktop installation (Windows, Linux, macOS)
 
 Prerequisites: OpenCode Desktop v2.6.x (the workspace targets host 2.6.7). Node.js with npm is only

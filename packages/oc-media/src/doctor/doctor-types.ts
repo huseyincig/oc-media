@@ -14,14 +14,15 @@ export const DOCTOR_TARGET_IDS = [
   "hyperframes",
   "hyperframes-skills",
   "opencode-config",
+  "oc-media-models",
   "repo-update",
 ] as const;
 
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
 
-/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update`. */
+/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update` and `oc-media-models`. */
 export const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[] = DOCTOR_TARGET_IDS.filter(
-  (id) => id !== "repo-update",
+  (id) => id !== "repo-update" && id !== "oc-media-models",
 );
 
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
@@ -155,6 +156,7 @@ export interface DoctorDeps {
   fetchImpl: typeof fetch;
   signal?: AbortSignal;
   mcpList?: () => Promise<unknown> | unknown;
+  listModels?: () => Promise<unknown> | unknown;
   reloadMcp?: () => Promise<void> | void;
   reloadSkill?: () => Promise<void> | void;
 }
@@ -221,6 +223,7 @@ export function createDoctorDeps(overrides: Partial<DoctorDeps> = {}): DoctorDep
     fetchImpl,
     ...(overrides.signal ? { signal: overrides.signal } : {}),
     ...(overrides.mcpList ? { mcpList: overrides.mcpList } : {}),
+    ...(overrides.listModels ? { listModels: overrides.listModels } : {}),
     ...(overrides.reloadMcp ? { reloadMcp: overrides.reloadMcp } : {}),
     ...(overrides.reloadSkill ? { reloadSkill: overrides.reloadSkill } : {}),
   };
@@ -237,6 +240,7 @@ export function doctorTargetTitle(target: DoctorTargetId): string {
     hyperframes: "HyperFrames CLI",
     "hyperframes-skills": "HyperFrames skills",
     "opencode-config": "OpenCode configuration",
+    "oc-media-models": "Role Model & Variant Preset",
     "repo-update": "Repository update",
   };
   return titles[target];

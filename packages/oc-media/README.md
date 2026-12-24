@@ -100,6 +100,16 @@ and automatically re-verifies the environment. On Windows, allow any UAC elevati
 PATH refresh or new session for newly installed CLIs, and restart Krita so the PyKrita bridge becomes
 active; re-check with `oc_doctor` before starting tool-dependent work.
 
+`/oc-doctor` also probes an optional, explicit-only `oc-media-models` recommendation. It reads the
+declarative recommended preset from
+[`examples/oc-media.opencode-go.json`](examples/oc-media.opencode-go.json), matches it against the
+live model catalog, and only marks it fixable when at least one unconfigured role's model is
+available (filtering `variantsByEffort` to advertised variants). Apply it explicitly with
+`oc_doctor_apply` (`targets: ["oc-media-models"], confirm: true`) to project
+(`.opencode/oc-media.json`) or global (`~/.config/opencode/oc-media.json`) `oc-media.json`; existing
+global settings, custom roles, and already-configured role models are preserved. `"all"` never
+includes `oc-media-models`.
+
 ## Configuration schema
 
 `oc-media.json` is resolved in layers, with later layers overriding earlier ones: bundled defaults
@@ -119,7 +129,8 @@ variant such as `"low"`, `"medium"`, or `"high"`. Optional MCP modules are regis
 
 The JSON below is an abbreviated excerpt of
 [`examples/oc-media.example.json`](examples/oc-media.example.json), which contains the full
-six-role default configuration:
+six-role default configuration. A directly copyable recommended provider preset is also available
+in [`examples/oc-media.opencode-go.json`](examples/oc-media.opencode-go.json):
 
 ```json
 {

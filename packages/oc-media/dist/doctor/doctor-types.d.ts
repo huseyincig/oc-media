@@ -1,7 +1,7 @@
 /** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
-export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "opencode-config", "repo-update"];
+export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "opencode-config", "oc-media-models", "repo-update"];
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
-/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update`. */
+/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update` and `oc-media-models`. */
 export declare const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[];
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
 export declare const DOCTOR_SCOPES: readonly ["all", "project", "global"];
@@ -91,6 +91,7 @@ export interface DoctorDeps {
     fetchImpl: typeof fetch;
     signal?: AbortSignal;
     mcpList?: () => Promise<unknown> | unknown;
+    listModels?: () => Promise<unknown> | unknown;
     reloadMcp?: () => Promise<void> | void;
     reloadSkill?: () => Promise<void> | void;
 }
