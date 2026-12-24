@@ -55,6 +55,7 @@ toolchain for the whole engagement:
 | Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, and `rembg` |
 | Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/brand-kit.json` / `brand/brand-voice.md`, growth format architecture, DE/TR/EN copy hygiene |
 | Low-res client photo upscale and product cutout | `oc-local-image-prep`: `realesrgan-ncnn-vulkan` 4x upscale before `rembg` background removal -> `assets/clean/*.png` |
+| Stock photography, illustrations, vectors, and B-roll video | Pixabay via `oc-pixabay` (`oc-pixabay-stock` skill): download locally into `assets/stock/` with attribution preserved (never hotlinking); feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) / GIMP, or B-roll into HyperFrames / FFmpeg |
 | Vector graphics, logos, print, PDF | Inkscape via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` |

@@ -320,10 +320,25 @@ describe("OpenCode status, tools, and /oc-doctor", () => {
           { name: "oc-inkscape", status: "connected" },
           { name: "oc-gimp", status: "connected" },
           { name: "oc-krita", status: "connected" },
+          { name: "oc-pixabay", status: "connected" },
         ],
       }),
     }).deps;
     expect((await probeOpenCodeMcp(connected)).status).toBe("ok");
+    const missingPixabay = makeRepoFixture({
+      mcpList: async () => ({
+        location: { directory: "/w" },
+        data: [
+          { name: "oc-inkscape", status: "connected" },
+          { name: "oc-gimp", status: "connected" },
+          { name: "oc-krita", status: "connected" },
+        ],
+      }),
+    }).deps;
+    const missingItem = await probeOpenCodeMcp(missingPixabay);
+    expect(missingItem.status).toBe("warning");
+    expect(missingItem.summary).toContain("oc-pixabay");
+    expect(missingItem.detail).toContain("oc-pixabay: not registered");
     const unavailable = makeRepoFixture().deps;
     expect((await probeOpenCodeMcp(unavailable)).status).toBe("warning");
   });

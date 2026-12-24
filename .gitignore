@@ -8,6 +8,8 @@ dist/
 !mcps/oc-gimp/dist/**
 !mcps/oc-krita/dist/
 !mcps/oc-krita/dist/**
+!mcps/oc-pixabay/dist/
+!mcps/oc-pixabay/dist/**
 __pycache__/
 *.pyc
 coverage/

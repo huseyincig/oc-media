@@ -5,11 +5,11 @@ bundle or install external applications; each module connects to a tool that is 
 the user's machine, and is activated only when registered in `opencode.json`.
 
 This design keeps the core agency role prompts and methodology skills portable across studios with
-different toolchains. Inkscape, GIMP 3, and Krita 5 use modular `mcps/oc-*` servers here. HyperFrames
-and FFmpeg are deliberately **not** forked into `mcps/`: HyperFrames
-(`heygen-com/hyperframes`) runs directly via its upstream CLI and skills (refresh with
-`npx hyperframes skills update`), and FFmpeg/ffprobe run directly as system CLIs guided by the
-bundled `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md`.
+different toolchains. Inkscape, GIMP 3, Krita 5, and Pixabay stock sourcing use modular
+`mcps/oc-*` servers here. HyperFrames and FFmpeg are deliberately **not** forked into `mcps/`:
+HyperFrames runs directly via its CLI and skills (refresh with `npx hyperframes skills update`),
+and FFmpeg/ffprobe run directly as system CLIs guided by the bundled
+`packages/oc-media/skills/oc-ffmpeg-production/SKILL.md`.
 
 ### Which tool for which job
 
@@ -18,7 +18,8 @@ bundled `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md`.
 | Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3.x via `oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `oc-krita` |
-| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
+| Stock photos, illustrations, vectors, B-roll video | Pixabay via `oc-pixabay` (24h cache, workspace download, attribution) |
+| Programmatic motion graphics, kinetic typography, Reels scenes | HyperFrames CLI + skills |
 | Cuts, 9:16 reframe, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe + `oc-ffmpeg-production` |
 
 HyperFrames exports frame-accurate HTML/CSS/GSAP motion scenes; FFmpeg handles final assembly,
@@ -66,6 +67,7 @@ The root `package.json` includes `mcps/*` in `workspaces` and excludes `mcps/_te
 | [`oc-inkscape/`](./oc-inkscape/README.md) | Zero-dependency Inkscape 1.4.x/1.5+ MCP server (14 tools) plus 5 role-agnostic vector design skills: core loop, social/ad formats, logo and brand marks, multilingual typography, and visual polish. |
 | [`oc-gimp/`](./oc-gimp/README.md) | Zero-dependency GIMP 3.x headless Python-Fu MCP server (14 tools) plus 5 role-agnostic raster/photo skills: core loop, masks & compositing, color grading & retouch, typography & social, and export critique. |
 | [`oc-krita/`](./oc-krita/README.md) | Zero-dependency Krita 5.x hybrid MCP server (14 tools) + authenticated loopback PyKrita bridge plugin + offline `.kra` inspector plus 5 role-agnostic illustration/animation skills: core loop, illustration & painting, concept art, vector text, and 2D animation & color management. |
+| [`oc-pixabay/`](./oc-pixabay/README.md) | 8-tool stock sourcing MCP server (photos, illustrations, vectors, B-roll video) + role-agnostic `oc-pixabay-stock` skill: token-lean slim hits, 24h disk cache, free pagination/detail, `assets/stock/` download with attribution compliance. |
 
 See each module's README for OpenCode V2 `mcp.servers` + `skills` registration, multilingual font
 verification, and Windows 11 notes.
@@ -109,19 +111,26 @@ package name from its documentation before use.
       "oc-krita": {
         "type": "local",
         "command": ["node", "C:/path/to/oc-media/mcps/oc-krita/dist/index.js"]
+      },
+      "oc-pixabay": {
+        "type": "local",
+        "command": ["node", "C:/path/to/oc-media/mcps/oc-pixabay/dist/index.js"],
+        "protocol": "legacy"
       }
     }
   },
   "skills": [
     "C:/path/to/oc-media/mcps/oc-inkscape/skills",
     "C:/path/to/oc-media/mcps/oc-gimp/skills",
-    "C:/path/to/oc-media/mcps/oc-krita/skills"
+    "C:/path/to/oc-media/mcps/oc-krita/skills",
+    "C:/path/to/oc-media/mcps/oc-pixabay/skills"
   ]
 }
 ```
 
-Register only the `oc-*` modules you actually use. HyperFrames and FFmpeg are invoked as CLIs
-rather than as forked MCP servers in this repository.
+Register only the `oc-*` modules you actually use. `oc-pixabay` takes its key from
+`PIXABAY_API_KEY` or `~/.config/opencode/oc-pixabay.json` (see its README). HyperFrames and FFmpeg
+are invoked as CLIs rather than as forked MCP servers in this repository.
 
 OpenCode V2 defaults `"protocol"` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
 `initialize`). You can optionally add `"protocol": "legacy"` for classic MCP servers to skip the

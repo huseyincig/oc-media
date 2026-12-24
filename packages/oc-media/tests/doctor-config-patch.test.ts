@@ -32,7 +32,7 @@ function makeRepoFixture(): { root: string; packageRoot: string } {
   const root = makeTempDir("oc-doctor-patch-");
   const packageRoot = join(root, "packages", "oc-media");
   mkdirSync(packageRoot, { recursive: true });
-  for (const name of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
+  for (const name of ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]) {
     mkdirSync(join(root, "mcps", name, "skills"), { recursive: true });
   }
   return { root, packageRoot };
@@ -145,8 +145,13 @@ describe("JSONC parsing and comment-preserving patching", () => {
       command: ["node", join(root, "mcps", "oc-krita", "dist", "index.js").replace(/\\/g, "/")],
       protocol: "legacy",
     });
+    expect(parsed.mcp.servers["oc-pixabay"]).toEqual({
+      type: "local",
+      command: ["node", join(root, "mcps", "oc-pixabay", "dist", "index.js").replace(/\\/g, "/")],
+      protocol: "legacy",
+    });
     expect(parsed.skills).toContain("C:\\custom\\skills");
-    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
+    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]) {
       expect(parsed.skills).toContain(join(root, "mcps", server, "skills").replace(/\\/g, "/"));
     }
     const again = patchOpenCodeConfigText(result.content, {
@@ -166,6 +171,7 @@ describe("JSONC parsing and comment-preserving patching", () => {
         mcp: {
           servers: {
             "oc-krita": { type: "local", command: ["custom"], enabled: false },
+            "oc-pixabay": { type: "local", command: ["custom-pixabay"], enabled: false },
             "someone-else": { type: "local", command: ["x"], enabled: true },
           },
         },
@@ -184,6 +190,11 @@ describe("JSONC parsing and comment-preserving patching", () => {
     expect(parsed.mcp.servers["oc-krita"]).toEqual({
       type: "local",
       command: ["custom"],
+      disabled: true,
+    });
+    expect(parsed.mcp.servers["oc-pixabay"]).toEqual({
+      type: "local",
+      command: ["custom-pixabay"],
       disabled: true,
     });
     expect(parsed.mcp.servers["someone-else"]).toEqual({
@@ -231,8 +242,8 @@ describe("JSONC parsing and comment-preserving patching", () => {
     expect(findings.legacyEnabled).toEqual([
       { server: "oc-inkscape", file: join(workspaceDir, ".opencode", "opencode.json") },
     ]);
-    expect(findings.missingServers).toEqual(["oc-gimp", "oc-krita"]);
-    expect(findings.missingSkills.length).toBe(3);
+    expect(findings.missingServers).toEqual(["oc-gimp", "oc-krita", "oc-pixabay"]);
+    expect(findings.missingSkills.length).toBe(4);
     expect(findings.ok).toBe(false);
     expect(root).toContain("oc-doctor-patch-");
   });
@@ -244,6 +255,7 @@ describe("JSONC parsing and comment-preserving patching", () => {
         plugins: ["oc-media"],
         mcp: {
           "oc-inkscape": { type: "local", command: ["legacy-wrapper"], enabled: true },
+          "oc-pixabay": { type: "local", command: ["legacy-pixabay"], enabled: true },
           "unrelated": { type: "local", command: ["keep-me"] },
         },
       },
@@ -255,10 +267,15 @@ describe("JSONC parsing and comment-preserving patching", () => {
       mcp: Record<string, unknown> & { servers: Record<string, Record<string, unknown>> };
     };
     expect(parsed.mcp["oc-inkscape"]).toBeUndefined();
+    expect(parsed.mcp["oc-pixabay"]).toBeUndefined();
     expect(parsed.mcp["unrelated"]).toEqual({ type: "local", command: ["keep-me"] });
     expect(parsed.mcp.servers["oc-inkscape"]).toEqual({
       type: "local",
       command: ["legacy-wrapper"],
+    });
+    expect(parsed.mcp.servers["oc-pixabay"]).toEqual({
+      type: "local",
+      command: ["legacy-pixabay"],
     });
     expect(parsed.mcp.servers["oc-gimp"]?.type).toBe("local");
     expect(parsed.mcp.servers["oc-krita"]?.type).toBe("local");
@@ -310,7 +327,7 @@ describe("atomic config writes", () => {
     };
     expect(parsed.plugins).toHaveLength(1);
     expect(parsed.plugins[0]).toContain("oc-media");
-    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
+    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]) {
       expect(parsed.mcp.servers[server]?.type).toBe("local");
       const expectedCommand = join(root, "mcps", server, "dist", "index.js").replace(/\\/g, "/");
       expect(parsed.mcp.servers[server]?.command).toEqual(["node", expectedCommand]);
@@ -318,6 +335,7 @@ describe("atomic config writes", () => {
       expect(parsed.skills).toContain(join(root, "mcps", server, "skills").replace(/\\/g, "/"));
     }
     expect(parsed.mcp).not.toHaveProperty("oc-inkscape");
+    expect(parsed.mcp).not.toHaveProperty("oc-pixabay");
   });
 
   it("cleans up the temp file when atomic rename fails and never creates .bak files", () => {

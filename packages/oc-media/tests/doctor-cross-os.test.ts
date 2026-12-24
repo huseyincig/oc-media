@@ -435,8 +435,14 @@ describe("Windows path preservation under simulated linux platform", () => {
     expect(defaultMcpCommand(pkg, "oc-krita", "linux")).toBe(
       "C:/Users/Alice/repo/mcps/oc-krita/dist/index.js",
     );
+    expect(defaultMcpCommand(pkg, "oc-pixabay", "linux")).toBe(
+      "C:/Users/Alice/repo/mcps/oc-pixabay/dist/index.js",
+    );
     expect(existingMcpSkillDirs(pkg, (candidate) => candidate.includes("oc-krita/skills"), "linux")).toEqual(
       ["C:/Users/Alice/repo/mcps/oc-krita/skills"],
+    );
+    expect(existingMcpSkillDirs(pkg, (candidate) => candidate.includes("oc-pixabay/skills"), "linux")).toEqual(
+      ["C:/Users/Alice/repo/mcps/oc-pixabay/skills"],
     );
 
     const env = { HOME: "C:\\Users\\Alice", PATH: "C:\\Tools\\bin" };

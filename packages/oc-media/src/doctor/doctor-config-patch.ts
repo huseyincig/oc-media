@@ -30,7 +30,7 @@ import { fileUrlFor, isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
 export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 
-export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita"] as const;
+export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"] as const;
 export type OpenCodeMcpServerName = (typeof OPENCODE_MCP_SERVERS)[number];
 
 export interface PatchOpenCodeOptions {

@@ -1,0 +1,29 @@
+{
+  "name": "oc-pixabay",
+  "version": "0.1.0",
+  "description": "Zero-dependency Pixabay media search and library MCP server for OC-Media",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "oc-pixabay": "./dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

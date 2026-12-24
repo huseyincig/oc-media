@@ -81,7 +81,7 @@ describe("review regression: command contract and tool schemas", () => {
     const host = makeHostMock(tempDirs);
     const connected = async () => ({
       location: { directory: host.workspaceDir },
-      data: ["oc-inkscape", "oc-gimp", "oc-krita"].map((name) => ({
+      data: ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"].map((name) => ({
         name,
         status: "connected",
       })),

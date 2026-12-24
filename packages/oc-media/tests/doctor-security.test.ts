@@ -104,6 +104,7 @@ describe("review regression: probes and installers", () => {
             "oc-inkscape": { type: "", command: [] },
             "oc-gimp": { type: "local", command: [] },
             "oc-krita": { type: "", command: ["custom/krita"] },
+            "oc-pixabay": { type: "", command: [] },
           },
         },
       },
@@ -119,11 +120,15 @@ describe("review regression: probes and installers", () => {
     const parsed = parseJsonc(result.content) as {
       mcp: { servers: Record<string, { type: string; command: string[] }> };
     };
-    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
+    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]) {
       expect(parsed.mcp.servers[server]?.type).toBe("local");
       expect(parsed.mcp.servers[server]?.command.length).toBeGreaterThan(0);
     }
     expect(parsed.mcp.servers["oc-krita"]?.command).toEqual(["custom/krita"]);
+    expect(parsed.mcp.servers["oc-pixabay"]?.command).toEqual([
+      "node",
+      join(fx.root, "mcps", "oc-pixabay", "dist", "index.js").replace(/\\/g, "/"),
+    ]);
 
     const workspaceDir = makeTempDir("oc-doctor-broken-ws-");
     const configPath = join(workspaceDir, ".opencode", "opencode.json");
@@ -137,7 +142,7 @@ describe("review regression: probes and installers", () => {
       packageRoot: fx.packageRoot,
     });
     const findings = inspectOpenCodeConfig(deps, "all");
-    expect(findings.missingServers).toEqual(["oc-inkscape", "oc-gimp", "oc-krita"]);
+    expect(findings.missingServers).toEqual(["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]);
   });
 
   it("uses a neutral cwd for hyperframes skills and resolves win32 installers via registry PATH", async () => {

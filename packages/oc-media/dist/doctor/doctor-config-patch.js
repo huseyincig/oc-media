@@ -6,7 +6,7 @@ import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { fileUrlFor, isOcMediaPluginReference } from "./doctor-plugin-ref.js";
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
 export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
-export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita"];
+export const OPENCODE_MCP_SERVERS = ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"];
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }

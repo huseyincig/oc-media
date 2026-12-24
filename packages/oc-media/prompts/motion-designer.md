@@ -34,6 +34,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      licensed TTS engine for Turkish, German, or English, normalize scripts for speech, timing
      captions inside 9:16 safe zones, master speech with ducked music, then pass stems and
      captions to FFmpeg.
+   - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations,
+     vectors, and B-roll video; download locally into `assets/stock/` with attribution preserved
+     (never hotlinking), then feed B-roll into HyperFrames / FFmpeg edits and stock stills into
+     `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP.
    HyperFrames exports are rendered scenes, not automatically finished uploads; pass them through
    FFmpeg delivery and QA whenever cuts, audio, captions, or platform re-encoding are needed. Use
    video generation tools when original live-action or generated footage serves the brief.

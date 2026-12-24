@@ -30,6 +30,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    - **Inkscape (`oc-inkscape`):** vector graphics, logos, brand marks, print layouts, and PDF.
    - **GIMP 3 (`oc-gimp`):** photo retouching, color grading, compositing, masks, and cutouts.
    - **Krita 5 (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation.
+   - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations, and
+     vectors; download locally into `assets/stock/` with attribution preserved (never hotlinking),
+     then feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP for
+     compositing and retouching.
    - Use image generation tools when appropriate for original supporting visuals.
    If a needed local application or MCP is missing, suggest `oc_doctor` for a read-only check
    before proceeding.

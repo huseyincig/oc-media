@@ -23,11 +23,12 @@ describe("doctor MCP config hardening", () => {
       existsSync: () => true,
     });
     const parsed = parseJsonc(result.content) as {
-      mcp: { servers: Record<string, { type: string; protocol?: string }> };
+      mcp: { servers: Record<string, { type: string; protocol?: string; command?: string[] }> };
     };
-    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
-      expect(parsed.mcp.servers[server]).toMatchObject({
+    for (const server of ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]) {
+      expect(parsed.mcp.servers[server]).toEqual({
         type: "local",
+        command: ["node", join(fx.root, "mcps", server, "dist", "index.js").replace(/\\/g, "/")],
         protocol: "legacy",
       });
     }
@@ -115,6 +116,7 @@ describe("doctor MCP config hardening", () => {
     );
     const findings = inspectOpenCodeConfig(fx.deps, "all");
     expect(findings.missingServers).toContain("oc-inkscape");
+    expect(findings.missingServers).toContain("oc-pixabay");
   });
 });
 

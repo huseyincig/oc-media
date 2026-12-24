@@ -1,4 +1,4 @@
-import { existsSync as fsExistsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync as fsExistsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
@@ -94,7 +94,10 @@ function setupApplyWorld(): {
       candidate.replace(/\\/g, "/").startsWith(normalizedRoot) && fsExistsSync(candidate),
     mcpList: async () => ({
       location: {},
-      data: ["oc-inkscape", "oc-gimp", "oc-krita"].map((name) => ({ name, status: "connected" })),
+      data: ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"].map((name) => ({
+        name,
+        status: "connected",
+      })),
     }),
     reloadMcp: async () => {
       reloads.mcp += 1;
@@ -125,6 +128,19 @@ describe("oc_doctor_apply orchestration", () => {
     expect(result.after.items.find((item) => item.target === "opencode-config")?.status).toBe("ok");
     const configPath = join(fx.workspaceDir, ".opencode", "opencode.json");
     expect(fsExistsSync(configPath)).toBe(true);
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as {
+      mcp: { servers: Record<string, { type: string; command: string[]; protocol?: string }> };
+      skills: string[];
+    };
+    expect(config.mcp.servers["oc-pixabay"]).toEqual({
+      type: "local",
+      command: [
+        "node",
+        join(fx.root, "mcps", "oc-pixabay", "dist", "index.js").replace(/\\/g, "/"),
+      ],
+      protocol: "legacy",
+    });
+    expect(config.skills).toContain(join(fx.root, "mcps", "oc-pixabay", "skills").replace(/\\/g, "/"));
     const fallbackApt = join(fx.binDir, "apt-get");
     const fallbackSudo = join(fx.binDir, "sudo");
     expect(

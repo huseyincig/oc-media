@@ -1,6 +1,6 @@
 export { parseJsonc, stripJsonc } from "./doctor-jsonc.js";
 export { isOcMediaPluginReference } from "./doctor-plugin-ref.js";
-export declare const OPENCODE_MCP_SERVERS: readonly ["oc-inkscape", "oc-gimp", "oc-krita"];
+export declare const OPENCODE_MCP_SERVERS: readonly ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"];
 export type OpenCodeMcpServerName = (typeof OPENCODE_MCP_SERVERS)[number];
 export interface PatchOpenCodeOptions {
     packageRoot: string;

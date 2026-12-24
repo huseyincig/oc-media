@@ -63,7 +63,7 @@ export function makeRepoFixture(overrides: Partial<DoctorDeps> = {}): RepoFixtur
   for (const dir of [homeDir, workspaceDir, packageRoot, binDir]) {
     mkdirSync(dir, { recursive: true });
   }
-  for (const name of ["oc-inkscape", "oc-gimp", "oc-krita"]) {
+  for (const name of ["oc-inkscape", "oc-gimp", "oc-krita", "oc-pixabay"]) {
     mkdirSync(join(root, "mcps", name, "skills"), { recursive: true });
     mkdirSync(join(root, "mcps", name, "dist"), { recursive: true });
     writeFileSync(join(root, "mcps", name, "dist", "index.js"), "// fixture\n");
