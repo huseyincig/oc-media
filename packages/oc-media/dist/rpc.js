@@ -53,9 +53,73 @@ const assetSchema = {
         kind: { type: "string", enum: [...ASSET_KIND_VALUES] },
         sizeBytes: { type: "number" },
         modifiedAt: stringSchema,
+        companionPreview: stringSchema,
+        assetRole: { type: "string", enum: ["master", "export", "brand"] },
+        directory: stringSchema,
     },
     required: ["path", "kind"],
     additionalProperties: true,
+};
+const workerDetailSchema = {
+    type: "object",
+    properties: {
+        id: stringSchema,
+        roleId: stringSchema,
+        label: stringSchema,
+        status: stringSchema,
+        childSessionID: stringSchema,
+        startedAt: stringSchema,
+        taskSummary: stringSchema,
+    },
+    required: ["id", "roleId", "label", "status"],
+    additionalProperties: false,
+};
+const activitySchema = {
+    type: "object",
+    properties: {
+        id: stringSchema,
+        kind: { type: "string", enum: ["delegation", "preview", "export", "effort"] },
+        label: stringSchema,
+        path: stringSchema,
+        roleId: stringSchema,
+        status: stringSchema,
+        timestamp: stringSchema,
+    },
+    required: ["id", "kind", "label", "timestamp"],
+    additionalProperties: false,
+};
+const brandSummarySchema = {
+    type: "object",
+    properties: {
+        hasKit: { type: "boolean" },
+        hasVoice: { type: "boolean" },
+        kitPath: stringSchema,
+        voicePath: stringSchema,
+        brandName: stringSchema,
+        colors: { type: "array", items: stringSchema },
+    },
+    required: ["hasKit", "hasVoice"],
+    additionalProperties: false,
+};
+const toolHealthSchema = {
+    type: "object",
+    properties: {
+        checkedAt: stringSchema,
+        stale: { type: "boolean" },
+        configLoaded: { type: "number" },
+        assetDirCount: { type: "number" },
+        mcpServers: {
+            type: "array",
+            items: {
+                type: "object",
+                properties: { name: stringSchema, status: stringSchema },
+                required: ["name", "status"],
+                additionalProperties: false,
+            },
+        },
+    },
+    required: ["checkedAt", "configLoaded", "assetDirCount"],
+    additionalProperties: false,
 };
 /**
  * Pure JSON-Schema RPC contract for the oc-media plugin. It carries no
@@ -93,6 +157,10 @@ export const OcMediaRpc = Rpc.define({
                     roles: { type: "array", items: roleSchema },
                     activeWorkers: { type: "array", items: stringSchema },
                     recentPreviews: { type: "array", items: recentPreviewSchema },
+                    workerDetails: { type: "array", items: workerDetailSchema },
+                    activity: { type: "array", items: activitySchema },
+                    brandSummary: brandSummarySchema,
+                    toolHealth: toolHealthSchema,
                 },
                 required: [
                     "effortMode",

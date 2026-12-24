@@ -1,0 +1,307 @@
+"use strict";
+
+// Pure state normalizers shared by studio-refresh.js and studio-host.js.
+// Keeping these transformations separate keeps the stateful host small and
+// makes recent-preview records, asset rows and server summaries consistent.
+
+var helpers = require("./rpc-helpers.js");
+
+/**
+ * Deep-clone plain snapshot data (objects, arrays, primitives) safely.
+ * @param {any} value
+ * @returns {any}
+ */
+function clonePlain(value) {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(clonePlain);
+  /** @type {any} */
+  var out = {};
+  Object.keys(value).forEach(function (key) {
+    if (typeof value[key] !== "function") out[key] = clonePlain(value[key]);
+  });
+  return out;
+}
+
+/**
+ * Normalize recent-preview rows into `{ path, mode?, compareWith? }` objects
+ * so the Team tab can reopen compare or studio previews accurately.
+ * @param {any} rows
+ * @returns {any[]}
+ */
+function normalizeRecentPreviews(rows) {
+  if (!Array.isArray(rows)) return [];
+  /** @type {any[]} */
+  var result = [];
+  rows.forEach(function (/** @type {any} */ row) {
+    if (typeof row === "string") {
+      var text = row.trim();
+      if (text) result.push({ path: text });
+      return;
+    }
+    if (!row || typeof row !== "object") return;
+    var path = helpers.assetPathOf(row);
+    if (!path) return;
+    /** @type {any} */
+    var entry = { path: path };
+    if (row.mode) entry.mode = String(row.mode);
+    if (row.compareWith) entry.compareWith = String(row.compareWith);
+    result.push(entry);
+  });
+  return result;
+}
+
+/**
+ * @param {any} value
+ * @returns {any}
+ */
+function companionValue(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "object") return clonePlain(value);
+  return value;
+}
+
+/**
+ * Normalize server asset rows for the Assets tab.
+ * @param {any} rows
+ * @returns {any[]}
+ */
+function normalizeAssetRows(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.map(function (/** @type {any} */ asset) {
+    var r = asset && typeof asset === "object" ? asset : {};
+    return {
+      path: helpers.assetPathOf(asset),
+      kind: helpers.assetKindOf(asset),
+      label: helpers.assetLabelOf(asset),
+      absolutePath: typeof r.absolutePath === "string" ? r.absolutePath : "",
+      directory: typeof r.directory === "string" ? r.directory : "",
+      sizeBytes: typeof r.sizeBytes === "number" ? r.sizeBytes : 0,
+      modifiedAt: typeof r.modifiedAt === "string" ? r.modifiedAt : "",
+      assetRole: typeof r.assetRole === "string" ? r.assetRole : "",
+      companionPreview: companionValue(r.companionPreview),
+      raw: asset
+    };
+  }).filter(function (/** @type {any} */ a) { return a.path; });
+}
+
+/**
+ * Normalize detailed worker rows for the Team/activity surfaces.
+ * @param {any} rows
+ * @returns {any[]}
+ */
+function normalizeWorkerDetails(rows) {
+  if (!Array.isArray(rows)) return [];
+  /** @type {any[]} */
+  var result = [];
+  rows.forEach(function (/** @type {any} */ row) {
+    if (typeof row === "string") {
+      result.push({
+        id: row, label: row, role: "", roleId: "", status: "active",
+        task: "", taskSummary: "", model: "", effort: "",
+        childSessionId: "", childSessionID: "", updatedAt: "", startedAt: ""
+      });
+      return;
+    }
+    if (!row || typeof row !== "object") return;
+    var id = String(row.id || row.workerId || row.sessionId || row.role || row.name || "");
+    var label = String(row.label || row.name || row.title || row.role || id);
+    if (!id && !label) return;
+    result.push({
+      id: id || label,
+      label: label || id,
+      role: String(row.role || row.roleId || row.agent || ""),
+      roleId: String(row.roleId || row.role || row.agent || ""),
+      status: String(row.status || row.state || "active"),
+      task: String(row.task || row.taskSummary || row.description || ""),
+      taskSummary: String(row.taskSummary || row.task || row.description || ""),
+      model: String(row.model || ""),
+      effort: String(row.effortMode || row.effort || ""),
+      childSessionId: String(row.childSessionId || row.childSessionID || row.sessionId || ""),
+      childSessionID: String(row.childSessionID || row.childSessionId || row.sessionId || ""),
+      updatedAt: String(row.updatedAt || row.startedAt || row.lastActivityAt || ""),
+      startedAt: String(row.startedAt || row.updatedAt || row.lastActivityAt || "")
+    });
+  });
+  return result;
+}
+
+/**
+ * Normalize activity timeline rows for the Activity surface.
+ * @param {any} rows
+ * @returns {any[]}
+ */
+function normalizeActivity(rows) {
+  if (!Array.isArray(rows)) return [];
+  /** @type {any[]} */
+  var result = [];
+  rows.forEach(function (/** @type {any} */ row, /** @type {number} */ index) {
+    if (typeof row === "string") {
+      var text = row.trim();
+      if (text) result.push({ id: "activity-" + index, kind: "info", text: text, detail: "", timestamp: "", path: "", workerId: "", roleId: "" });
+      return;
+    }
+    if (!row || typeof row !== "object") return;
+    var text = String(row.text || row.message || row.summary || row.title || row.label || row.action || "");
+    if (!text) return;
+    var roleId = String(row.roleId || row.role || "");
+    result.push({
+      id: String(row.id || row.eventId || "activity-" + index),
+      kind: String(row.kind || row.type || "info"),
+      text: text,
+      detail: String(row.detail || row.description || ""),
+      timestamp: String(row.timestamp || row.time || row.at || row.createdAt || ""),
+      path: String(row.path || row.assetPath || ""),
+      roleId: roleId,
+      workerId: String(row.workerId || row.worker || roleId || "")
+    });
+  });
+  return result;
+}
+
+/**
+ * Normalize the optional brand summary payload.
+ * @param {any} value
+ * @returns {any}
+ */
+function normalizeBrandSummary(value) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    var text = value.trim();
+    return text ? { summary: text } : null;
+  }
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  return clonePlain(value);
+}
+
+/**
+ * @param {any} row
+ * @returns {any}
+ */
+function normalizeToolRow(row) {
+  if (typeof row === "string") return { id: row, label: row, status: "unknown", detail: "" };
+  if (!row || typeof row !== "object") return null;
+  var id = String(row.id || row.name || row.tool || row.key || "");
+  if (!id) return null;
+  var status = String(
+    row.status ||
+    (row.ok === true || row.healthy === true ? "ok" : row.ok === false || row.healthy === false ? "error" : "unknown")
+  );
+  return {
+    id: id,
+    label: String(row.label || row.name || row.tool || id),
+    status: status,
+    detail: String(row.detail || row.message || row.version || row.error || "")
+  };
+}
+
+/**
+ * @param {any} value
+ * @returns {boolean}
+ */
+function isToolHealthSummary(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (Array.isArray(value.tools) || Array.isArray(value.items)) return false;
+  return ["checkedAt", "stale", "configLoaded", "assetDirCount", "mcpServers"].some(function (/** @type {string} */ key) {
+    return Object.prototype.hasOwnProperty.call(value, key);
+  });
+}
+
+/**
+ * Validate and preserve the server ToolHealthSummary shape instead of
+ * flattening it into bogus key-value tool rows.
+ * @param {any} value
+ * @returns {any}
+ */
+function normalizeToolHealthSummary(value) {
+  /** @type {any} */
+  var out = {
+    checkedAt: typeof value.checkedAt === "string" ? value.checkedAt : "",
+    configLoaded: typeof value.configLoaded === "number" && Number.isFinite(value.configLoaded) ? value.configLoaded : 0,
+    assetDirCount: typeof value.assetDirCount === "number" && Number.isFinite(value.assetDirCount) ? value.assetDirCount : 0
+  };
+  if (typeof value.stale === "boolean") out.stale = value.stale;
+  if (Array.isArray(value.mcpServers)) {
+    out.mcpServers = value.mcpServers.reduce(function (/** @type {any[]} */ list, /** @type {any} */ entry) {
+      if (typeof entry === "string") {
+        var text = entry.trim();
+        if (text) list.push({ name: text, status: "" });
+        return list;
+      }
+      if (!entry || typeof entry !== "object") return list;
+      var name = typeof entry.name === "string" ? entry.name.trim() : (typeof entry.id === "string" ? entry.id.trim() : "");
+      if (name) list.push({ name: name, status: typeof entry.status === "string" ? entry.status : "" });
+      return list;
+    }, []);
+  }
+  return out;
+}
+
+/**
+ * Normalize tool health entries (array, `{ tools }`, name-keyed map, or the
+ * server ToolHealthSummary object, which is preserved structurally).
+ * @param {any} value
+ * @returns {any}
+ */
+function normalizeToolHealth(value) {
+  if (value === null || value === undefined) return [];
+  if (Array.isArray(value)) {
+    return value.map(normalizeToolRow).filter(Boolean);
+  }
+  if (typeof value !== "object") return [];
+  if (Array.isArray(value.tools)) return normalizeToolHealth(value.tools);
+  if (Array.isArray(value.items)) return normalizeToolHealth(value.items);
+  if (isToolHealthSummary(value)) return normalizeToolHealthSummary(value);
+  /** @type {any[]} */
+  var rows = [];
+  Object.keys(value).forEach(function (key) {
+    var entry = value[key];
+    if (typeof entry === "string") {
+      rows.push({ id: key, label: key, status: "unknown", detail: entry });
+    } else if (typeof entry === "boolean") {
+      rows.push({ id: key, label: key, status: entry ? "ok" : "error", detail: "" });
+    } else if (entry && typeof entry === "object") {
+      var row = normalizeToolRow({ id: key, name: key, label: key, ...entry });
+      if (row) rows.push(row);
+    }
+  });
+  return rows;
+}
+
+/**
+ * Apply a getState payload onto the shared studio state. Omitted
+ * appliedModel/resolvedDirectorVariant values reset instead of keeping a
+ * stale variant from a previous effort mode.
+ * @param {any} state
+ * @param {any} data
+ * @param {number} now
+ * @param {(key: string, args?: any) => string} translate
+ */
+function applyServerState(state, data, now, translate) {
+  if (data.effortMode) state.effortMode = String(data.effortMode);
+  state.appliedModel = data.appliedModel ? String(data.appliedModel) : "";
+  if (data.directorId) state.directorId = String(data.directorId);
+  state.resolvedDirectorVariant = data.resolvedDirectorVariant
+    ? String(data.resolvedDirectorVariant)
+    : "";
+  if (data.configPaths) state.configPaths = data.configPaths;
+  state.roles = helpers.normalizeRoles(data.roles, translate);
+  state.customRoles = state.roles.filter(function (/** @type {any} */ r) { return r.custom; });
+  state.activeWorkers = helpers.normalizeWorkers(data.activeWorkers);
+  state.workerDetails = normalizeWorkerDetails(data.workerDetails);
+  state.activity = normalizeActivity(data.activity);
+  state.brandSummary = normalizeBrandSummary(data.brandSummary);
+  state.toolHealth = normalizeToolHealth(data.toolHealth);
+  state.recentPreviews = normalizeRecentPreviews(data.recentPreviews);
+  state.refreshedAt = now;
+}
+
+module.exports = {
+  normalizeRecentPreviews: normalizeRecentPreviews,
+  normalizeAssetRows: normalizeAssetRows,
+  normalizeWorkerDetails: normalizeWorkerDetails,
+  normalizeActivity: normalizeActivity,
+  normalizeBrandSummary: normalizeBrandSummary,
+  normalizeToolHealth: normalizeToolHealth,
+  applyServerState: applyServerState
+};

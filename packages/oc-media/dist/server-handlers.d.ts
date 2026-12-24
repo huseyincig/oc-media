@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin";
 import type { LoadedConfig, OcMediaConfig } from "./config.js";
 import type { EffortStateManager } from "./effort-state.js";
+import type { BrandSummary, ToolHealthSummary } from "./rpc.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { AssetKind } from "./workspace-assets.js";
 type HostContext = Plugin.Context;
@@ -37,6 +38,22 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
             compareWith?: string | undefined;
             requestedAt: string;
         }[];
+        workerDetails: {
+            id: string;
+            roleId: string;
+            label: string;
+            status: string;
+        }[];
+        activity: import("./worker-activity.js").ActivityEntry[] | {
+            id: string;
+            kind: "preview";
+            label: string;
+            path: string;
+            status?: string | undefined;
+            timestamp: string;
+        }[];
+        brandSummary: BrandSummary;
+        toolHealth: ToolHealthSummary;
     }>;
     setEffort: (input: unknown) => Promise<{
         effortMode: import("./config.js").EffortMode;
@@ -52,6 +69,9 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
             kind: AssetKind;
             sizeBytes: number;
             modifiedAt?: string | undefined;
+            companionPreview?: string | undefined;
+            assetRole?: import("./workspace-assets.js").AssetRole | undefined;
+            directory?: string | undefined;
         }[];
     }>;
     requestPreview: (input: unknown) => Promise<{

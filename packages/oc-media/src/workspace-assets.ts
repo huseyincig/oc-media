@@ -10,6 +10,9 @@ import {
 /** Media and document kinds recognized in workspace asset listings. */
 export type AssetKind = "image" | "video" | "audio" | "web" | "document";
 
+/** Semantic role used to present workspace assets in the Studio. */
+export type AssetRole = "master" | "export" | "brand";
+
 /** A file discovered inside the workspace. */
 export interface WorkspaceAsset {
   /** Workspace-relative path with forward slashes. */
@@ -19,6 +22,12 @@ export interface WorkspaceAsset {
   kind: AssetKind;
   sizeBytes: number;
   modifiedAt?: string;
+  /** Path of a paired previewable export or source master. */
+  companionPreview?: string;
+  /** Role of the asset within source/export pairing. */
+  assetRole?: AssetRole;
+  /** Parent directory relative to the workspace root, or `.` at the root. */
+  directory?: string;
 }
 
 /** Extension (without dot, lowercase) to asset kind mapping. */
@@ -36,6 +45,8 @@ export const ASSET_EXTENSIONS: Readonly<Record<string, AssetKind>> = {
   tiff: "image",
   heic: "image",
   heif: "image",
+  xcf: "image",
+  kra: "image",
   mp4: "video",
   webm: "video",
   mov: "video",
@@ -66,6 +77,10 @@ export const ASSET_EXTENSIONS: Readonly<Record<string, AssetKind>> = {
   rtf: "document",
   odt: "document",
   epub: "document",
+  srt: "document",
+  ass: "document",
+  vtt: "document",
+  json: "document",
 };
 
 /** Directory names skipped at every recursion depth during asset scans. */
@@ -281,6 +296,87 @@ function canonicalDirKey(dirPath: string): string {
     : resolved;
 }
 
+const MASTER_EXTENSIONS: ReadonlySet<string> = new Set(["svg", "xcf", "kra"]);
+const EXPORT_PRIORITY: Readonly<Record<string, number>> = { png: 0, webp: 1, pdf: 2, jpg: 3 };
+
+function baseNameOf(relativePath: string): string {
+  const slash = relativePath.lastIndexOf("/");
+  return slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
+}
+
+function extensionOf(relativePath: string): string {
+  const base = baseNameOf(relativePath);
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+}
+
+function stemOf(relativePath: string): string {
+  const base = baseNameOf(relativePath);
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(0, dot) : base;
+}
+
+function directoryOf(relativePath: string): string {
+  const slash = relativePath.lastIndexOf("/");
+  return slash >= 0 && slash > 0 ? relativePath.slice(0, slash) : ".";
+}
+
+function exportSearchDirs(directory: string): string[] {
+  const dirs = [directory];
+  if (directory !== ".") {
+    const slash = directory.lastIndexOf("/");
+    const parent = slash >= 0 ? directory.slice(0, slash) : "";
+    dirs.push(parent ? `${parent}/exports` : "exports", parent ? `${parent}/deliverables` : "deliverables");
+  }
+  dirs.push("exports", "deliverables");
+  return [...new Set(dirs)];
+}
+
+/** Marks brand files, pairs source masters with exports, and sets directories. */
+function enrichAssets(assets: WorkspaceAsset[]): void {
+  const bySlot = new Map<string, WorkspaceAsset[]>();
+  for (const asset of assets) {
+    asset.directory = directoryOf(asset.path);
+    if (asset.path.toLowerCase().startsWith("brand/")) {
+      asset.assetRole = "brand";
+    } else if (MASTER_EXTENSIONS.has(extensionOf(asset.path))) {
+      asset.assetRole = "master";
+    }
+    const slot = `${asset.directory}\0${stemOf(asset.path)}`;
+    const list = bySlot.get(slot) ?? [];
+    list.push(asset);
+    bySlot.set(slot, list);
+  }
+  const masters = assets
+    .filter((asset) => asset.assetRole === "master")
+    .sort((a, b) => a.path.localeCompare(b.path));
+  const claimed = new Set<string>();
+  for (const master of masters) {
+    const stem = stemOf(master.path);
+    const candidates: WorkspaceAsset[] = [];
+    for (const dir of exportSearchDirs(master.directory ?? ".")) {
+      for (const candidate of bySlot.get(`${dir}\0${stem}`) ?? []) {
+        const ext = extensionOf(candidate.path);
+        if (candidate.assetRole !== undefined || claimed.has(candidate.path)) continue;
+        if (typeof EXPORT_PRIORITY[ext] !== "number") continue;
+        candidates.push(candidate);
+      }
+    }
+    candidates.sort((a, b) => {
+      const extDiff = (EXPORT_PRIORITY[extensionOf(a.path)] ?? 99) - (EXPORT_PRIORITY[extensionOf(b.path)] ?? 99);
+      if (extDiff !== 0) return extDiff;
+      const timeDiff = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
+      return timeDiff !== 0 ? timeDiff : a.path.localeCompare(b.path);
+    });
+    const chosen = candidates[0];
+    if (!chosen) continue;
+    claimed.add(chosen.path);
+    chosen.assetRole = "export";
+    chosen.companionPreview = master.path;
+    master.companionPreview = chosen.path;
+  }
+}
+
 /**
  * Recursively lists recognized assets under the given workspace-relative
  * directories. Missing directories and paths escaping the workspace are
@@ -384,7 +480,9 @@ export function listWorkspaceAssets(
     visit(resolved, 0);
   }
 
-  return [...found.values()]
+  const enriched = [...found.values()];
+  enrichAssets(enriched);
+  return enriched
     .sort((a, b) => {
       const timeCompare = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
       return timeCompare !== 0 ? timeCompare : a.path.localeCompare(b.path);

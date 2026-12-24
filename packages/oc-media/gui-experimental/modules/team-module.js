@@ -1,0 +1,352 @@
+"use strict";
+// Team module: roles, structured workers, production activity, tool health, effort and config.
+var ui = require("@opencode/ui");
+var helpers = require("../rpc-helpers.js");
+/** @type {string[]} */
+var CANONICAL_ROLE_IDS = ["creative-director", "brand-strategist", "copywriter", "art-director", "motion-designer", "brand-guardian"];
+/** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
+function safeT(host, key, args, fallback) {
+  var raw = ""; try { if (host && typeof host.t === "function") raw = String(args === undefined ? host.t(key) : host.t(key, args)); } catch (ignored) { raw = ""; }
+  if ((!raw || raw === key) && fallback !== undefined) return String(fallback);
+  return raw || String(fallback !== undefined ? fallback : key);
+}
+/** @param {any} host @param {string} text @param {boolean} [mono] @param {string} [key] @returns {any} */
+function configRow(host, text, mono, key) {
+  return ui.text(text, { key: key || "team-config-value", size: 12, mono: Boolean(mono), selectable: true, truncate: true });
+}
+/** @param {any} host @param {any} role @param {number} index @returns {any} */
+function roleRow(host, role, index) {
+  var custom = Boolean(role.custom), label = String(role.label || role.id || ""), id = String(role.id || "");
+  /** @type {any[]} */
+  var trailing = [];
+  if (custom) trailing.push(ui.badge({ key: "role-custom-badge-" + index, text: safeT(host, "team.customRoles"), variant: "accent" }));
+  if (role.disabled) trailing.push(ui.badge({ key: "role-disabled-badge-" + index, text: safeT(host, "team.disabled"), variant: "subtle" }));
+  return ui.row({ key: "role-row-" + index, gap: 8, align: "center" }, [
+    ui.icon(custom ? "sparkles" : "brain", { key: "role-icon-" + index, size: 16 }),
+    ui.text(label, { key: "role-label-" + index, size: 13, weight: "medium" }),
+    id && id !== label ? ui.text(id, { key: "role-id-" + index, size: 11, mono: true }) : null,
+    trailing.length ? ui.row({ key: "role-badges-" + index, gap: 4 }, trailing) : null
+  ]);
+}
+/** @param {any} host @param {string} sessionId @returns {any} */
+function effortSelector(host, sessionId) {
+  var state = host.state || {};
+  return ui.col({ key: "team-effort-col", gap: 6 }, [
+    ui.text(safeT(host, "effort.label"), { key: "team-effort-label", size: 13, weight: "semibold" }),
+    ui.segmented({
+      key: "team-effort", value: state.effortMode, showLabels: true,
+      items: helpers.EFFORT_MODES.map(function (/** @type {string} */ mode) { return { id: mode, label: safeT(host, "effort." + mode) }; }),
+      onChange: async function (/** @type {any} */ event) {
+        var mode = event && event.value ? String(event.value) : "";
+        if (mode && typeof host.setEffortMode === "function") await host.setEffortMode(sessionId, mode);
+      }
+    }),
+    state.appliedModel ? ui.text(state.appliedModel, { key: "team-effort-model", size: 12, mono: true, truncate: true }) : null
+  ]);
+}
+/** @param {any} state @returns {any[]} */
+function workerEntries(state) {
+  var details = state && Array.isArray(state.workerDetails) ? state.workerDetails : [];
+  if (details.length) return details;
+  var active = state && Array.isArray(state.activeWorkers) ? state.activeWorkers : [];
+  return active.map(function (/** @type {any} */ row) {
+    if (typeof row === "string") return { id: row, label: row, status: "active" };
+    var worker = row && typeof row === "object" ? row : {};
+    return { id: String(worker.id || worker.workerId || worker.label || ""), label: String(worker.label || worker.name || worker.id || ""),
+      role: String(worker.role || worker.roleId || ""), status: String(worker.status || worker.state || "active") };
+  });
+}
+/** @param {any} state @returns {number} */
+function workerCount(state) {
+  if (state && Array.isArray(state.workerDetails) && state.workerDetails.length) return state.workerDetails.length;
+  return state && Array.isArray(state.activeWorkers) ? state.activeWorkers.length : 0;
+}
+/** @param {any} host @param {string} childId @returns {any} */
+function openSubagent(host, childId) {
+  if (!childId) return null;
+  if (typeof host.openSubagentSession === "function") { try { return host.openSubagentSession(childId); } catch (ignored) { /* fall through */ } }
+  try { var tabs = typeof host.svc === "function" ? host.svc("Tabs") : null; if (tabs && typeof tabs.Open === "function") return tabs.Open({ sessionId: childId, focus: true }); } catch (ignored) { /* Tabs unavailable */ }
+  return null;
+}
+/** @param {string} status @returns {"success" | "danger" | "warning" | "subtle"} */
+function statusVariant(status) {
+  var lower = String(status || "").toLowerCase();
+  if (/active|running|working|queued/.test(lower)) return "success";
+  if (/error|failed|blocked/.test(lower)) return "danger";
+  if (/wait|pause|stalled/.test(lower)) return "warning";
+  return "subtle";
+}
+/** @param {any} host @param {any} worker @param {number} index @returns {any} */
+function workerRow(host, worker, index) {
+  var item = worker && typeof worker === "object" ? worker : { id: String(worker || ""), label: String(worker || "") };
+  var id = String(item.id || item.workerId || item.label || ""), label = String(item.label || item.name || id || "Worker");
+  var role = String(item.roleId || item.role || ""), status = String(item.status || item.state || "active");
+  var child = String(item.childSessionID || item.childSessionId || "");
+  var started = String(item.startedAt || item.updatedAt || ""), task = String(item.taskSummary || item.task || item.description || "");
+  /** @type {any[]} */
+  var actions = [ui.button({ key: "worker-inspect-" + index, text: "Inspect", icon: "eye", size: "small", variant: "ghost",
+    onPress: function () { if (typeof host.openInspect === "function") host.openInspect({ kind: "worker", workerId: id, label: label }); } })];
+  if (child) actions.push(ui.button({ key: "worker-subagent-" + index, text: "Open Subagent", icon: "branch", size: "small", variant: "ghost",
+    onPress: function () { openSubagent(host, child); } }));
+  /** @type {any[]} */
+  var children = [ui.row({ key: "worker-head-" + index, gap: 6, align: "center", wrap: true }, [
+    ui.icon(statusVariant(status) === "success" ? "status-active" : "status", { key: "worker-icon-" + index, size: 16 }),
+    ui.text(label, { key: "worker-label-" + index, size: 13, weight: "medium", grow: 1, truncate: true }),
+    role ? ui.badge({ key: "worker-role-" + index, text: role, variant: "accent" }) : null,
+    ui.badge({ key: "worker-status-" + index, text: status, variant: statusVariant(status) })
+  ])];
+  if (task) children.push(ui.text(task, { key: "worker-task-" + index, size: 12, truncate: true }));
+  if (started) children.push(ui.text(safeT(host, "team.started", undefined, "Started") + ": " + started, { key: "worker-started-" + index, size: 11, mono: true, truncate: true, selectable: true }));
+  children.push(ui.row({ key: "worker-actions-" + index, gap: 4, wrap: true }, actions));
+  return ui.col({ key: "worker-" + index, gap: 4, pad: 6 }, children);
+}
+/** @param {any} host @param {string} sessionId @param {any} entry @param {number} index @returns {any} */
+function activityRow(host, sessionId, entry, index) {
+  var item = entry && typeof entry === "object" ? entry : { text: String(entry || "") };
+  var kind = String(item.kind || "info").toLowerCase();
+  var text = String(item.label || item.text || item.message || item.summary || item.title || kind);
+  var path = String(item.path || item.assetPath || ""), timestamp = String(item.timestamp || item.time || item.at || item.createdAt || "");
+  var icon = kind === "delegation" ? "brain" : kind === "export" ? "download" : kind === "effort" ? "sliders" : kind === "preview" ? "eye" : "clock";
+  var body = path
+    ? ui.button({ key: "activity-" + index, text: text, label: safeT(host, "team.openActivityPreview", undefined, "Open in Stage Preview") + ": " + path,
+      icon: icon, size: "small", variant: "ghost",
+      onPress: async function () { if (typeof host.requestOpen === "function") await host.requestOpen({ sessionId: sessionId, path: path, mode: "studio" }); } })
+    : ui.row({ key: "activity-" + index, gap: 6, align: "center" }, [ui.icon(icon, { key: "activity-icon-" + index, size: 14 }),
+      ui.text(text, { key: "activity-text-" + index, size: 12, grow: 1, truncate: true })]);
+  /** @type {any[]} */
+  var meta = [ui.badge({
+    key: "activity-kind-" + index, text: kind, icon: icon,
+    variant: kind === "export" ? "success" : kind === "preview" ? "subtle" : kind === "delegation" || kind === "effort" ? "accent" : "neutral"
+  })];
+  if (path) meta.push(ui.text(path, { key: "activity-path-" + index, size: 11, mono: true, truncate: true, selectable: true }));
+  if (timestamp) meta.push(ui.text(timestamp, { key: "activity-time-" + index, size: 10, mono: true, truncate: true }));
+  return ui.col({ key: "activity-row-" + index, gap: 3 }, [body, ui.row({ key: "activity-meta-" + index, gap: 4, align: "center", wrap: true }, meta)]);
+}
+/** @param {any} host @param {string} sessionId @param {any} state @returns {any} */
+function activityFeed(host, sessionId, state) {
+  var activity = state && Array.isArray(state.activity) ? state.activity : [];
+  /** @type {any[]} */
+  var children = [ui.row({ key: "team-activity-head", gap: 8, align: "center" }, [
+    ui.text(safeT(host, "team.activity", undefined, "Production activity"), { key: "team-activity-label", size: 13, weight: "semibold" }),
+    ui.badge({ key: "team-activity-count", text: String(activity.length), variant: "subtle" })
+  ])];
+  if (!activity.length) {
+    children.push(ui.text(safeT(host, "team.noActivity", undefined, "No production activity yet."), { key: "team-activity-empty", size: 12 }));
+  } else if (ui && typeof ui.virtualList === "function") {
+    var version = String(activity.length) + "|" + String(state.refreshedAt || 0) + "|" + activity.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
+      return entry && (entry.id || entry.timestamp || entry.label || entry.text) || index;
+    }).join("~");
+    children.push(ui.virtualList({ key: "team-activity-list", count: activity.length, estimatedRowHeight: 52, version: version, scrollY: false, gap: 4,
+      rowKey: function (/** @type {number} */ index) { var entry = activity[index]; return entry && entry.id ? String(entry.id) : "activity-" + index; },
+      renderRow: function (/** @type {number} */ index) { return activityRow(host, sessionId, activity[index], index); } }));
+  } else {
+    children.push(ui.col({ key: "team-activity-list", gap: 4 }, activity.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
+      return activityRow(host, sessionId, entry, index);
+    })));
+  }
+  return ui.col({ key: "team-activity-col", gap: 6 }, children);
+}
+/** @param {string} status @returns {boolean} */
+function isConnectedStatus(status) {
+  var value = String(status || "").toLowerCase();
+  return !value || /^(connected|ready|ok|active|online|running|healthy)$/.test(value);
+}
+/** @param {any} state @returns {{ mcpNames: string[], stale: boolean, configLoaded: number, present: boolean }} */
+function toolHealthSnapshot(state) {
+  var raw = state ? state.toolHealth : null;
+  /** @type {string[]} */
+  var mcpNames = [];
+  var stale = false, configLoaded = null;
+  var present = raw !== null && raw !== undefined && !(Array.isArray(raw) && raw.length === 0);
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    stale = Boolean(raw.stale);
+    if (typeof raw.configLoaded === "number" && Number.isFinite(raw.configLoaded)) configLoaded = raw.configLoaded;
+    (Array.isArray(raw.mcpServers) ? raw.mcpServers : []).forEach(function (/** @type {any} */ server) {
+      if (typeof server === "string") { if (server) mcpNames.push(server); return; }
+      var name = server && typeof server === "object" ? String(server.name || server.id || "").trim() : "";
+      if (name && isConnectedStatus(server.status)) mcpNames.push(name);
+    });
+  } else if (Array.isArray(raw)) {
+    raw.forEach(function (/** @type {any} */ row) {
+      var name = row && typeof row === "object" ? String(row.name || row.id || row.label || "").trim() : "";
+      if (name && /^oc-/i.test(name) && isConnectedStatus(row.status)) mcpNames.push(name);
+    });
+  }
+  if (configLoaded === null) {
+    var paths = state && state.configPaths ? state.configPaths : {};
+    var loaded = Array.isArray(paths.loaded) ? paths.loaded : (typeof paths.loaded === "string" && paths.loaded ? [paths.loaded] : []);
+    configLoaded = loaded.filter(Boolean).length;
+  }
+  return { mcpNames: mcpNames, stale: stale, configLoaded: configLoaded, present: present };
+}
+/** @param {any} host @param {any} state @returns {any} */
+function toolHealthStrip(host, state) {
+  var snap = toolHealthSnapshot(state);
+  if (!snap.present && !snap.mcpNames.length && !(snap.configLoaded > 0)) return null;
+  /** @type {any[]} */
+  var badges = [];
+  var names = snap.mcpNames.join(", ");
+  if (names) badges.push(ui.badge({ key: "team-tool-health-mcp", variant: "success", icon: "mcp",
+    text: safeT(host, "team.toolHealth.mcp", { count: snap.mcpNames.length, names: names }, "MCP: " + snap.mcpNames.length + " connected (" + names + ")") }));
+  else if (snap.present) badges.push(ui.badge({ key: "team-tool-health-mcp", variant: "subtle", icon: "mcp", text: safeT(host, "team.toolHealth.mcpNone", undefined, "MCP: none connected") }));
+  badges.push(ui.badge({ key: "team-tool-health-config", variant: "subtle",
+    text: safeT(host, "team.toolHealth.config", { count: snap.configLoaded }, "Config: " + snap.configLoaded + " loaded") }));
+  if (snap.stale) badges.push(ui.badge({ key: "team-tool-health-stale", variant: "warning", icon: "warning", text: safeT(host, "team.toolHealth.stale", undefined, "Stale") }));
+  return ui.col({ key: "team-tool-health-col", gap: 4 }, [
+    ui.text(safeT(host, "team.toolHealth", undefined, "Tool & MCP health"), { key: "team-tool-health-label", size: 12, weight: "semibold" }),
+    ui.row({ key: "team-tool-health-strip", gap: 4, wrap: true, align: "center" }, badges)
+  ]);
+}
+/**
+ * Render the Team tab for a session.
+ * @param {any} view render View (Handler/Memo)
+ * @param {any} host studio host from studio-host.createHost
+ * @param {string} sessionId routed session id
+ * @param {any} [layout] layout props
+ * @returns {any}
+ */
+function renderTeam(view, host, sessionId, layout) {
+  var state = host.state || {}, config = state.configPaths || {}, none = safeT(host, "team.configNone");
+  var serverRoles = Array.isArray(state.roles) ? state.roles : [];
+  /** @type {string[]} */
+  var loadedPaths = Array.isArray(config.loaded) ? config.loaded.map(String).filter(Boolean) : typeof config.loaded === "string" && config.loaded ? [config.loaded] : [];
+  /** @type {any[]} */
+  var roleRows = [];
+  /** @type {any[]} */
+  var customRows = [];
+  var rolesUnavailable = !serverRoles.length && Boolean(state.error);
+  if (rolesUnavailable) {
+    roleRows.push(ui.col({ key: "team-offline-card", gap: 8, pad: 10 }, [
+      ui.row({ key: "team-offline-head", gap: 8, align: "center" }, [
+        ui.icon("warning", { key: "team-offline-icon", size: 16 }),
+        ui.text(safeT(host, "team.offlineTitle"), { key: "team-offline-title", size: 13, weight: "semibold" })
+      ]),
+      ui.text(safeT(host, "team.offlineBody"), { key: "team-offline-body", size: 12 }),
+      ui.text(state.error, { key: "team-offline-detail", size: 12 }),
+      ui.button({
+        key: "team-offline-retry", text: safeT(host, "status.retry"), icon: "refresh", size: "small", variant: "ghost", loading: Boolean(state.loading),
+        onPress: async function () { if (typeof host.refresh === "function") await host.refresh(sessionId); }
+      })
+    ]));
+  } else if (!serverRoles.length) {
+    CANONICAL_ROLE_IDS.forEach(function (/** @type {string} */ id, /** @type {number} */ index) {
+      var key = helpers.ROLE_I18N_KEYS[id];
+      roleRows.push(ui.row({ key: "role-fallback-" + id, gap: 8, align: "center" }, [
+        ui.icon("brain", { key: "role-icon-fallback-" + index, size: 16 }),
+        ui.text(key ? safeT(host, key) : id, { key: "role-label-fallback-" + index, size: 13, weight: "medium" }),
+        ui.text(id, { key: "role-id-fallback-" + index, size: 11, mono: true })
+      ]));
+    });
+  } else {
+    serverRoles.forEach(function (/** @type {any} */ role, /** @type {number} */ index) {
+      if (role && role.custom) customRows.push(roleRow(host, role, index)); else roleRows.push(roleRow(host, role || {}, index));
+    });
+  }
+  var workers = workerEntries(state);
+  var workerRows = workers.map(function (/** @type {any} */ worker, /** @type {number} */ index) { return workerRow(host, worker, index); });
+  /** @type {any[]} */
+  var recentRows = [];
+  (Array.isArray(state.recentPreviews) ? state.recentPreviews : []).slice(0, 8).forEach(function (/** @type {any} */ entry, /** @type {number} */ index) {
+    var item = typeof entry === "string" ? { path: entry } : (entry || {});
+    var path = String(item.path || "");
+    if (!path) return;
+    var mode = item.mode ? String(item.mode) : "studio", compareWith = item.compareWith ? String(item.compareWith) : undefined;
+    recentRows.push(ui.button({
+      key: "recent-" + index, text: path, icon: "eye", size: "small", variant: "ghost", label: safeT(host, "team.recentPreviews") + ": " + path,
+      onPress: async function () {
+        await host.requestOpen({ sessionId: sessionId, path: path, mode: mode, ...(compareWith ? { compareWith: compareWith } : {}) });
+      }
+    }));
+  });
+  var count = workers.length, compact = Boolean(layout && layout.isCompact);
+  return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [
+    ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold" }),
+    effortSelector(host, sessionId),
+    ui.divider({ key: "team-divider-1" }),
+    toolHealthStrip(host, state),
+    ui.col({ key: "team-director-col", gap: 4 }, [
+      ui.row({ key: "team-director-row", gap: 8, align: "center" }, [
+        ui.icon("brain", { key: "team-director-icon", size: 16 }),
+        ui.text(safeT(host, "team.director"), { key: "team-director-label", size: 13, weight: "semibold" }),
+        state.directorId ? ui.text(state.directorId, { key: "team-director-id", size: 11, mono: true }) : null
+      ]),
+      ui.text(safeT(host, "team.directorVariant") + ": " + (state.resolvedDirectorVariant || none), { key: "team-director-variant", size: 12, selectable: true }),
+      ui.text(safeT(host, "team.directorId") + ": " + (state.directorId || none), { key: "team-director-id-text", size: 12, mono: true, selectable: true, truncate: true })
+    ]),
+    ui.col({ key: "team-config-col", gap: 4 }, [
+      ui.text(safeT(host, "team.configLoaded"), { key: "team-config-heading", size: 13, weight: "semibold" }),
+      ui.row({ key: "team-config-global-row", gap: 6 }, [
+        ui.text(safeT(host, "team.configGlobal") + ":", { key: "team-config-global-label", size: 12 }),
+        configRow(host, config.global || none, true, "team-config-global-value")
+      ]),
+      ui.row({ key: "team-config-project-row", gap: 6 }, [
+        ui.text(safeT(host, "team.configProject") + ":", { key: "team-config-project-label", size: 12 }),
+        configRow(host, config.project || none, true, "team-config-project-value")
+      ]),
+      ui.col({ key: "team-config-loaded-row", gap: 3 }, [
+        ui.text(safeT(host, "team.configLoaded") + ":", { key: "team-config-loaded-label", size: 12 }),
+        loadedPaths.length ? ui.col({ key: "team-config-loaded-list", gap: 2 }, loadedPaths.map(function (/** @type {string} */ path, /** @type {number} */ index) {
+          return configRow(host, path, true, "team-config-loaded-path-" + index);
+        })) : configRow(host, none, true, "team-config-loaded-none")
+      ])
+    ]),
+    ui.col({ key: "team-workers-col", gap: 6 }, [
+      ui.row({ key: "team-workers-head", gap: 8, align: "center" }, [
+        ui.text(safeT(host, "team.activeWorkers"), { key: "team-workers-label", size: 13, weight: "semibold" }),
+        ui.badge({ key: "team-workers-count", text: safeT(host, "worker.active", { count: count }), variant: count ? "success" : "subtle" }),
+        ui.button({
+          key: "team-refresh", text: safeT(host, "status.refresh"), icon: "refresh", size: "small", variant: "ghost", loading: Boolean(state.loading),
+          onPress: async function () { if (typeof host.refresh === "function") await host.refresh(sessionId); }
+        })
+      ])
+    ].concat(workerRows.length ? workerRows : [ui.text(safeT(host, "team.noWorkers"), { key: "workers-empty", size: 13 })])),
+    activityFeed(host, sessionId, state),
+    ui.col({ key: "team-roles-col", gap: 6 }, [
+      ui.text(safeT(host, "team.roles"), { key: "team-roles-heading", size: 13, weight: "semibold" })
+    ].concat(roleRows).concat(customRows.length ? [
+      ui.text(safeT(host, "team.customRoles"), { key: "team-custom-heading", size: 13, weight: "semibold", pt: 6 })
+    ].concat(customRows) : [])),
+    recentRows.length ? ui.col({ key: "team-recent-col", gap: 6 }, [
+      ui.text(safeT(host, "team.recentPreviews"), { key: "team-recent-heading", size: 13, weight: "semibold" }),
+      ui.row({ key: "team-recent-row", gap: 6, wrap: true }, recentRows)
+    ]) : null,
+    state.error && !rolesUnavailable ? ui.text(state.error, { key: "team-error", size: 12 }) : null
+  ]);
+}
+/** @param {any} registry @param {any} host @returns {any} */
+function registerTeamModule(registry, host) {
+  if (!registry) return null;
+  var handle = null;
+  if (typeof registry.registerTab === "function") {
+    handle = registry.registerTab({
+      id: "team", order: 40, icon: "brain", titleKey: "tab.team",
+      badge: function (/** @type {any} */ ctx) {
+        var target = ctx && ctx.state ? ctx : host;
+        var count = workerCount(target && target.state ? target.state : {});
+        return count > 0 ? safeT(target, "worker.active", { count: count }) : "";
+      },
+      render: function (/** @type {any} */ view, /** @type {any} */ ctx, /** @type {string} */ sessionId, /** @type {any} */ layout) {
+        return renderTeam(view, ctx && ctx.state ? ctx : host, sessionId, layout);
+      }
+    });
+  }
+  if (typeof registry.registerStatusProvider === "function") {
+    registry.registerStatusProvider({
+      id: "team-health", order: 40,
+      provide: function (/** @type {any} */ ctx) {
+        var target = ctx && (ctx.state || typeof ctx.t === "function") ? ctx : host;
+        var state = target && target.state ? target.state : {};
+        /** @type {any[]} */
+        var items = [];
+        var count = workerCount(state);
+        if (count > 0) items.push({ id: "team-workers", text: safeT(target, "worker.active", { count: count }), variant: "success" });
+        var health = toolHealthSnapshot(state);
+        if (health.mcpNames.length) items.push({ id: "team-mcp", text: "MCP: " + health.mcpNames.length, variant: "success" });
+        if (health.stale) items.push({ id: "team-stale", text: "Stale", variant: "warning" });
+        return items;
+      }
+    });
+  }
+  return handle;
+}
+module.exports = { renderTeam: renderTeam, registerTeamModule: registerTeamModule };

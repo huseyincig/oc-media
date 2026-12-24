@@ -360,6 +360,8 @@ describe("locally installed opencode V2 binary", () => {
 
     const password = "oc-media-smoke-pass";
     const authHeader = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
+    const childEnv: NodeJS.ProcessEnv = { ...process.env };
+    delete childEnv.OPENCODE_PASSWORD;
     const child = spawn(
       resolved.candidate.command,
       ["serve", "--hostname", "127.0.0.1", "--port", "0"],
@@ -368,7 +370,7 @@ describe("locally installed opencode V2 binary", () => {
         shell: resolved.candidate.shell,
         stdio: ["ignore", "pipe", "pipe"],
         env: {
-          ...process.env,
+          ...childEnv,
           OPENCODE_SERVER_PASSWORD: password,
           XDG_CONFIG_HOME: xdgConfig,
           XDG_DATA_HOME: xdgData,

@@ -16,6 +16,8 @@ export const ASSET_EXTENSIONS = {
     tiff: "image",
     heic: "image",
     heif: "image",
+    xcf: "image",
+    kra: "image",
     mp4: "video",
     webm: "video",
     mov: "video",
@@ -46,6 +48,10 @@ export const ASSET_EXTENSIONS = {
     rtf: "document",
     odt: "document",
     epub: "document",
+    srt: "document",
+    ass: "document",
+    vtt: "document",
+    json: "document",
 };
 /** Directory names skipped at every recursion depth during asset scans. */
 export const SKIP_DIRS = new Set([
@@ -237,6 +243,85 @@ function canonicalDirKey(dirPath) {
         ? resolved.toLowerCase()
         : resolved;
 }
+const MASTER_EXTENSIONS = new Set(["svg", "xcf", "kra"]);
+const EXPORT_PRIORITY = { png: 0, webp: 1, pdf: 2, jpg: 3 };
+function baseNameOf(relativePath) {
+    const slash = relativePath.lastIndexOf("/");
+    return slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
+}
+function extensionOf(relativePath) {
+    const base = baseNameOf(relativePath);
+    const dot = base.lastIndexOf(".");
+    return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+}
+function stemOf(relativePath) {
+    const base = baseNameOf(relativePath);
+    const dot = base.lastIndexOf(".");
+    return dot > 0 ? base.slice(0, dot) : base;
+}
+function directoryOf(relativePath) {
+    const slash = relativePath.lastIndexOf("/");
+    return slash >= 0 && slash > 0 ? relativePath.slice(0, slash) : ".";
+}
+function exportSearchDirs(directory) {
+    const dirs = [directory];
+    if (directory !== ".") {
+        const slash = directory.lastIndexOf("/");
+        const parent = slash >= 0 ? directory.slice(0, slash) : "";
+        dirs.push(parent ? `${parent}/exports` : "exports", parent ? `${parent}/deliverables` : "deliverables");
+    }
+    dirs.push("exports", "deliverables");
+    return [...new Set(dirs)];
+}
+/** Marks brand files, pairs source masters with exports, and sets directories. */
+function enrichAssets(assets) {
+    const bySlot = new Map();
+    for (const asset of assets) {
+        asset.directory = directoryOf(asset.path);
+        if (asset.path.toLowerCase().startsWith("brand/")) {
+            asset.assetRole = "brand";
+        }
+        else if (MASTER_EXTENSIONS.has(extensionOf(asset.path))) {
+            asset.assetRole = "master";
+        }
+        const slot = `${asset.directory}\0${stemOf(asset.path)}`;
+        const list = bySlot.get(slot) ?? [];
+        list.push(asset);
+        bySlot.set(slot, list);
+    }
+    const masters = assets
+        .filter((asset) => asset.assetRole === "master")
+        .sort((a, b) => a.path.localeCompare(b.path));
+    const claimed = new Set();
+    for (const master of masters) {
+        const stem = stemOf(master.path);
+        const candidates = [];
+        for (const dir of exportSearchDirs(master.directory ?? ".")) {
+            for (const candidate of bySlot.get(`${dir}\0${stem}`) ?? []) {
+                const ext = extensionOf(candidate.path);
+                if (candidate.assetRole !== undefined || claimed.has(candidate.path))
+                    continue;
+                if (typeof EXPORT_PRIORITY[ext] !== "number")
+                    continue;
+                candidates.push(candidate);
+            }
+        }
+        candidates.sort((a, b) => {
+            const extDiff = (EXPORT_PRIORITY[extensionOf(a.path)] ?? 99) - (EXPORT_PRIORITY[extensionOf(b.path)] ?? 99);
+            if (extDiff !== 0)
+                return extDiff;
+            const timeDiff = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
+            return timeDiff !== 0 ? timeDiff : a.path.localeCompare(b.path);
+        });
+        const chosen = candidates[0];
+        if (!chosen)
+            continue;
+        claimed.add(chosen.path);
+        chosen.assetRole = "export";
+        chosen.companionPreview = master.path;
+        master.companionPreview = chosen.path;
+    }
+}
 /**
  * Recursively lists recognized assets under the given workspace-relative
  * directories. Missing directories and paths escaping the workspace are
@@ -346,7 +431,9 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit) {
         }
         visit(resolved, 0);
     }
-    return [...found.values()]
+    const enriched = [...found.values()];
+    enrichAssets(enriched);
+    return enriched
         .sort((a, b) => {
         const timeCompare = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
         return timeCompare !== 0 ? timeCompare : a.path.localeCompare(b.path);

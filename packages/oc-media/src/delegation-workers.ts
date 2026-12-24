@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
+import type { ActivityEntryInput, WorkerDetailInput } from "./worker-activity.js";
 
 /** Minimal effort-state surface needed for active delegated worker tracking. */
 export interface DelegationWorkerStateLike {
   addWorker?(sessionID: string, workerID: string): unknown;
   trackWorker?(sessionID: string, workerID: string): unknown;
   removeWorker?(sessionID: string, workerID: string): unknown;
+  upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
+  removeWorkerDetail?(sessionID: string, workerID: string): unknown;
+  recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
 
 /** Structural view of an event that starts or ends a delegated tool call. */
@@ -12,6 +16,7 @@ export interface DelegationCallEventLike {
   sessionID: string;
   id?: string;
   callID?: string;
+  status?: string;
   input?: unknown;
 }
 
@@ -19,6 +24,9 @@ interface PendingWorker {
   sessionID: string;
   workerKey: string;
   callKey?: string;
+  agent: string;
+  childSessionID?: string;
+  startedAt: string;
 }
 
 interface WorkerTracker {
@@ -44,6 +52,27 @@ function callIDOf(event: DelegationCallEventLike): string | undefined {
     : undefined;
 }
 
+function safeCall(action: (() => unknown) | undefined): void {
+  if (!action) return;
+  try {
+    action();
+  } catch {
+    // Worker tracking is observability only; it must never fail the call.
+  }
+}
+
+function taskSummaryOf(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
+  const record = input as Record<string, unknown>;
+  for (const key of ["description", "task", "prompt"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim().slice(0, 200);
+    }
+  }
+  return undefined;
+}
+
 /** Builds a unique worker key so parallel same-role workers never collapse. */
 export function createWorkerKey(agent: string, childSessionID?: string, callID?: string): string {
   if (childSessionID) return childSessionID;
@@ -62,19 +91,31 @@ export function trackDelegatedWorker(
   const callID = callIDOf(event);
   const workerKey = createWorkerKey(agent, childSessionID, callID);
   const state = effortState as DelegationWorkerStateLike;
+  const startedAt = new Date().toISOString();
+  let tracked = false;
   try {
     if (typeof state.addWorker === "function") {
       state.addWorker(sessionID, workerKey);
+      tracked = true;
     } else if (typeof state.trackWorker === "function") {
       state.trackWorker(sessionID, workerKey);
-    } else {
-      return workerKey;
+      tracked = true;
     }
   } catch {
     return undefined;
   }
+  const hasDetailHooks =
+    typeof state.upsertWorkerDetail === "function" ||
+    typeof state.recordActivity === "function";
+  if (!tracked && !hasDetailHooks) return workerKey;
   const tracker = trackerFor(effortState);
-  const entry: PendingWorker = { sessionID, workerKey };
+  const entry: PendingWorker = {
+    sessionID,
+    workerKey,
+    agent,
+    startedAt,
+    ...(childSessionID ? { childSessionID } : {}),
+  };
   const list = tracker.bySession.get(sessionID) ?? [];
   if (callID) {
     const callKey = `${sessionID}:${callID}`;
@@ -83,6 +124,33 @@ export function trackDelegatedWorker(
   }
   list.push(entry);
   tracker.bySession.set(sessionID, list);
+  const taskSummary = taskSummaryOf(event.input);
+  safeCall(
+    typeof state.upsertWorkerDetail === "function"
+      ? () =>
+          state.upsertWorkerDetail!(sessionID, {
+            id: workerKey,
+            roleId: agent,
+            label: agent,
+            status: "running",
+            ...(childSessionID ? { childSessionID } : {}),
+            startedAt,
+            ...(taskSummary ? { taskSummary } : {}),
+          })
+      : undefined,
+  );
+  safeCall(
+    typeof state.recordActivity === "function"
+      ? () =>
+          state.recordActivity!(sessionID, {
+            kind: "delegation",
+            label: `Delegated to ${agent}`,
+            roleId: agent,
+            status: "running",
+            timestamp: startedAt,
+          })
+      : undefined,
+  );
   return workerKey;
 }
 
@@ -116,13 +184,29 @@ export function releaseDelegatedWorker(
     if (callID) removeEntry(list, entry);
     if (list.length === 0) tracker.bySession.delete(sessionID);
   }
-  try {
-    const state = effortState as DelegationWorkerStateLike;
-    if (typeof state.removeWorker === "function") {
-      state.removeWorker(entry.sessionID, entry.workerKey);
-    }
-  } catch {
-    // Worker tracking is observability only; it must never fail the call.
-  }
+  const state = effortState as DelegationWorkerStateLike;
+  safeCall(
+    typeof state.removeWorker === "function"
+      ? () => state.removeWorker!(entry.sessionID, entry.workerKey)
+      : undefined,
+  );
+  safeCall(
+    typeof state.removeWorkerDetail === "function"
+      ? () => state.removeWorkerDetail!(entry.sessionID, entry.workerKey)
+      : undefined,
+  );
+  const failed = event.status === "error";
+  safeCall(
+    typeof state.recordActivity === "function"
+      ? () =>
+          state.recordActivity!(entry.sessionID, {
+            kind: "delegation",
+            label: `${failed ? "Delegation failed" : "Delegation completed"}: ${entry.agent}`,
+            roleId: entry.agent,
+            status: failed ? "failed" : "completed",
+            timestamp: new Date().toISOString(),
+          })
+      : undefined,
+  );
   return entry.workerKey;
 }

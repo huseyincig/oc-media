@@ -1,4 +1,5 @@
 import { isEffortMode, isEffortTier } from "./config.js";
+import { WorkerActivityTracker } from "./worker-activity.js";
 /** Maximum previews retained per session. */
 export const MAX_RECENT_PREVIEWS = 20;
 /** Storage key holding the effort mode for a session. */
@@ -22,6 +23,7 @@ export class EffortStateManager {
     generations = new Map();
     workers = new Map();
     previews = new Map();
+    workerActivity = new WorkerActivityTracker();
     constructor(storage, defaultMode = "auto") {
         this.storage = storage ?? undefined;
         this.defaultMode = isEffortMode(defaultMode) ? defaultMode : "auto";
@@ -98,7 +100,16 @@ export class EffortStateManager {
         }
         this.modes.set(sessionID, mode);
         this.bumpGeneration(sessionID);
+        this.recordActivity(sessionID, {
+            kind: "effort",
+            label: `Effort set to ${mode}`,
+            status: mode,
+        });
         return mode;
+    }
+    /** Sets and persists an explicit session mode, recording effort activity. */
+    async setExplicitEffort(sessionID, mode) {
+        return this.setEffort(sessionID, mode);
     }
     /**
      * Sets and persists the session mode. The cache is updated even when
@@ -182,10 +193,34 @@ export class EffortStateManager {
             total += set.size;
         return total;
     }
-    /** Clears all active workers for a session. */
+    /** Clears all active workers and details for a session. */
     clearWorkers(sessionID) {
         requireSessionID(sessionID, "clearWorkers");
         this.workers.delete(sessionID);
+        this.workerActivity.clearDetails(sessionID);
+    }
+    /** Creates or updates a worker detail entry for a session. */
+    upsertWorkerDetail(sessionID, detail) {
+        requireSessionID(sessionID, "upsertWorkerDetail");
+        return this.workerActivity.upsertDetail(sessionID, detail);
+    }
+    /** Removes one worker detail entry and returns the remaining details. */
+    removeWorkerDetail(sessionID, workerID) {
+        requireSessionID(sessionID, "removeWorkerDetail");
+        return this.workerActivity.removeDetail(sessionID, workerID);
+    }
+    /** Returns a copy of the tracked worker details for a session. */
+    getWorkerDetails(sessionID) {
+        return this.workerActivity.getDetails(sessionID);
+    }
+    /** Records one bounded activity entry for a session (newest first). */
+    recordActivity(sessionID, entry) {
+        requireSessionID(sessionID, "recordActivity");
+        return this.workerActivity.record(sessionID, entry);
+    }
+    /** Returns a copy of the bounded activity feed, newest first. */
+    getActivity(sessionID) {
+        return this.workerActivity.getActivity(sessionID);
     }
     /**
      * Records a preview at the front of the session history, de-duplicating by
@@ -201,6 +236,13 @@ export class EffortStateManager {
         const filtered = existing.filter((entry) => identity(entry) !== identity(record));
         const next = [record, ...filtered].slice(0, MAX_RECENT_PREVIEWS);
         this.previews.set(sessionID, next);
+        this.recordActivity(sessionID, {
+            kind: "preview",
+            label: `Preview requested: ${record.path}`,
+            path: record.path,
+            ...(record.mode ? { status: record.mode } : {}),
+            timestamp: record.requestedAt,
+        });
         return [...next];
     }
     /** Alias for {@link addRecentPreview}. */
@@ -223,6 +265,7 @@ export class EffortStateManager {
         this.modes.delete(sessionID);
         this.workers.delete(sessionID);
         this.previews.delete(sessionID);
+        this.workerActivity.clearSession(sessionID);
         if (this.storage) {
             try {
                 await this.storage.remove(effortStorageKey(sessionID));

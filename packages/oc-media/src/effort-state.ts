@@ -1,5 +1,19 @@
 import { isEffortMode, isEffortTier } from "./config.js";
 import type { EffortMode, EffortTier } from "./config.js";
+import { WorkerActivityTracker } from "./worker-activity.js";
+import type {
+  ActivityEntry,
+  ActivityEntryInput,
+  WorkerDetail,
+  WorkerDetailInput,
+} from "./worker-activity.js";
+
+export type {
+  ActivityEntry,
+  ActivityEntryInput,
+  WorkerDetail,
+  WorkerDetailInput,
+} from "./worker-activity.js";
 
 /** Minimal storage surface compatible with the host `ctx.storage` domain. */
 export interface StorageLike {
@@ -47,6 +61,7 @@ export class EffortStateManager {
   private readonly generations = new Map<string, number>();
   private readonly workers = new Map<string, Set<string>>();
   private readonly previews = new Map<string, RecentPreview[]>();
+  private readonly workerActivity = new WorkerActivityTracker();
 
   constructor(storage?: StorageLike | null, defaultMode: EffortMode = "auto") {
     this.storage = storage ?? undefined;
@@ -131,7 +146,17 @@ export class EffortStateManager {
     }
     this.modes.set(sessionID, mode);
     this.bumpGeneration(sessionID);
+    this.recordActivity(sessionID, {
+      kind: "effort",
+      label: `Effort set to ${mode}`,
+      status: mode,
+    });
     return mode;
+  }
+
+  /** Sets and persists an explicit session mode, recording effort activity. */
+  async setExplicitEffort(sessionID: string, mode: EffortMode): Promise<EffortMode> {
+    return this.setEffort(sessionID, mode);
   }
 
   /**
@@ -220,10 +245,39 @@ export class EffortStateManager {
     return total;
   }
 
-  /** Clears all active workers for a session. */
+  /** Clears all active workers and details for a session. */
   clearWorkers(sessionID: string): void {
     requireSessionID(sessionID, "clearWorkers");
     this.workers.delete(sessionID);
+    this.workerActivity.clearDetails(sessionID);
+  }
+
+  /** Creates or updates a worker detail entry for a session. */
+  upsertWorkerDetail(sessionID: string, detail: WorkerDetailInput): WorkerDetail[] {
+    requireSessionID(sessionID, "upsertWorkerDetail");
+    return this.workerActivity.upsertDetail(sessionID, detail);
+  }
+
+  /** Removes one worker detail entry and returns the remaining details. */
+  removeWorkerDetail(sessionID: string, workerID: string): WorkerDetail[] {
+    requireSessionID(sessionID, "removeWorkerDetail");
+    return this.workerActivity.removeDetail(sessionID, workerID);
+  }
+
+  /** Returns a copy of the tracked worker details for a session. */
+  getWorkerDetails(sessionID: string): WorkerDetail[] {
+    return this.workerActivity.getDetails(sessionID);
+  }
+
+  /** Records one bounded activity entry for a session (newest first). */
+  recordActivity(sessionID: string, entry: ActivityEntryInput): ActivityEntry[] {
+    requireSessionID(sessionID, "recordActivity");
+    return this.workerActivity.record(sessionID, entry);
+  }
+
+  /** Returns a copy of the bounded activity feed, newest first. */
+  getActivity(sessionID: string): ActivityEntry[] {
+    return this.workerActivity.getActivity(sessionID);
   }
 
   /**
@@ -240,6 +294,13 @@ export class EffortStateManager {
     const filtered = existing.filter((entry) => identity(entry) !== identity(record));
     const next = [record, ...filtered].slice(0, MAX_RECENT_PREVIEWS);
     this.previews.set(sessionID, next);
+    this.recordActivity(sessionID, {
+      kind: "preview",
+      label: `Preview requested: ${record.path}`,
+      path: record.path,
+      ...(record.mode ? { status: record.mode } : {}),
+      timestamp: record.requestedAt,
+    });
     return [...next];
   }
 
@@ -266,6 +327,7 @@ export class EffortStateManager {
     this.modes.delete(sessionID);
     this.workers.delete(sessionID);
     this.previews.delete(sessionID);
+    this.workerActivity.clearSession(sessionID);
     if (this.storage) {
       try {
         await this.storage.remove(effortStorageKey(sessionID));

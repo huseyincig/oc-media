@@ -1,5 +1,7 @@
 /** Media and document kinds recognized in workspace asset listings. */
 export type AssetKind = "image" | "video" | "audio" | "web" | "document";
+/** Semantic role used to present workspace assets in the Studio. */
+export type AssetRole = "master" | "export" | "brand";
 /** A file discovered inside the workspace. */
 export interface WorkspaceAsset {
     /** Workspace-relative path with forward slashes. */
@@ -9,6 +11,12 @@ export interface WorkspaceAsset {
     kind: AssetKind;
     sizeBytes: number;
     modifiedAt?: string;
+    /** Path of a paired previewable export or source master. */
+    companionPreview?: string;
+    /** Role of the asset within source/export pairing. */
+    assetRole?: AssetRole;
+    /** Parent directory relative to the workspace root, or `.` at the root. */
+    directory?: string;
 }
 /** Extension (without dot, lowercase) to asset kind mapping. */
 export declare const ASSET_EXTENSIONS: Readonly<Record<string, AssetKind>>;

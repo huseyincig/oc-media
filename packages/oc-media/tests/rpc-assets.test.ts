@@ -1,38 +1,60 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createDefaultConfig } from "../src/config.js";
 import { EffortStateManager, effortStorageKey, MAX_RECENT_PREVIEWS } from "../src/effort-state.js";
 import { OcMediaRpc } from "../src/rpc.js";
+import { createServerHandlers } from "../src/server-handlers.js";
+import { MAX_ACTIVITY_ENTRIES } from "../src/worker-activity.js";
 import {
-  MAX_ASSET_LIST_LIMIT,
-  SKIP_DIRS,
-  classifyAssetPath,
-  isPathInsideWorkspace,
-  listWorkspaceAssets,
-  resolveWorkspacePath,
+  MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, isPathInsideWorkspace, listWorkspaceAssets, resolveWorkspacePath,
 } from "../src/workspace-assets.js";
 
 const tempDirs: string[] = [];
-
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
 }
-
 function writeFile(path: string, content = "x"): void {
   mkdirSync(join(path, ".."), { recursive: true });
   writeFileSync(path, content, "utf8");
 }
-
 function writeFileAt(path: string, timestamp: string, content = "x"): void {
   writeFile(path, content);
   const when = new Date(timestamp);
   utimesSync(path, when, when);
 }
-
+function makeStorage(store = new Map<string, unknown>()) {
+  const storage = {
+    get: async (key: string) => store.get(key),
+    set: async (key: string, value: unknown) => { store.set(key, value); },
+    remove: async (key: string) => { store.delete(key); },
+  };
+  return { store, storage };
+}
+function makeHandlers(
+  workspace: string,
+  options: { ctx?: unknown; effortState?: EffortStateManager } = {},
+) {
+  const config = createDefaultConfig();
+  const path = "/global/oc-media.json";
+  return createServerHandlers({
+    ctx: (options.ctx ?? { session: { get: async () => ({}) } }) as never,
+    config,
+    loaded: {
+      config, warnings: [], configPaths: { global: path, loaded: [path] }, globalPath: path, loadedPaths: [path],
+    },
+    effortState: options.effortState ?? new EffortStateManager(),
+    getModelCatalog: async () => [],
+    workspaceDir: workspace,
+    emitState: async () => undefined,
+    emitPreview: async () => undefined,
+  });
+}
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
@@ -43,7 +65,6 @@ interface SchemaLike {
   required?: string[];
   properties?: Record<string, { enum?: unknown; maximum?: unknown }>;
 }
-
 function schemaOf(value: unknown): SchemaLike {
   return value as SchemaLike;
 }
@@ -52,71 +73,36 @@ describe("OcMediaRpc contract", () => {
   it("defines the oc-media contract with four methods and two events", () => {
     expect(OcMediaRpc.id).toBe("oc-media");
     expect(Object.keys(OcMediaRpc.methods).sort()).toEqual([
-      "getState",
-      "listAssets",
-      "requestPreview",
-      "setEffort",
+      "getState", "listAssets", "requestPreview", "setEffort",
     ]);
-    expect(Object.keys(OcMediaRpc.events).sort()).toEqual([
-      "preview.requested",
-      "state.updated",
-    ]);
+    expect(Object.keys(OcMediaRpc.events).sort()).toEqual(["preview.requested", "state.updated"]);
   });
 
   it("declares object schemas with the documented required fields", () => {
     const getState = OcMediaRpc.methods.getState;
     expect(schemaOf(getState.input).type).toBe("object");
     expect(schemaOf(getState.input).required).toEqual(["sessionID"]);
-    expect(schemaOf(getState.output).required).toEqual(
-      expect.arrayContaining([
-        "effortMode",
-        "directorId",
-        "configPaths",
-        "roles",
-        "activeWorkers",
-        "recentPreviews",
-      ]),
-    );
-
+    expect(schemaOf(getState.output).required).toEqual(expect.arrayContaining([
+      "effortMode", "directorId", "configPaths", "roles", "activeWorkers", "recentPreviews",
+    ]));
     const setEffort = OcMediaRpc.methods.setEffort;
-    expect(schemaOf(setEffort.input).required).toEqual(
-      expect.arrayContaining(["sessionID", "mode"]),
-    );
+    expect(schemaOf(setEffort.input).required).toEqual(expect.arrayContaining(["sessionID", "mode"]));
     expect(schemaOf(setEffort.output).required).toEqual(["effortMode"]);
-
     const listAssets = OcMediaRpc.methods.listAssets;
     expect(schemaOf(listAssets.output).required).toEqual(["workspaceRoot", "assets"]);
     expect(schemaOf(listAssets.input).properties?.limit?.maximum).toBe(100);
-
     const requestPreview = OcMediaRpc.methods.requestPreview;
-    expect(schemaOf(requestPreview.input).required).toEqual(
-      expect.arrayContaining(["sessionID", "path", "mode"]),
-    );
+    expect(schemaOf(requestPreview.input).required).toEqual(expect.arrayContaining(["sessionID", "path", "mode"]));
     expect(schemaOf(requestPreview.output).required).toEqual(["ok", "normalizedPath"]);
   });
 
   it("constrains effort modes and preview modes without persistent", () => {
     const setEffortInput = schemaOf(OcMediaRpc.methods.setEffort.input);
-    expect(setEffortInput.properties?.mode?.enum).toEqual([
-      "auto",
-      "low",
-      "balanced",
-      "deep",
-    ]);
+    expect(setEffortInput.properties?.mode?.enum).toEqual(["auto", "low", "balanced", "deep"]);
     const previewInput = schemaOf(OcMediaRpc.methods.requestPreview.input);
-    expect(previewInput.properties?.mode?.enum).toEqual([
-      "preview",
-      "compare",
-      "browser",
-      "studio",
-    ]);
+    expect(previewInput.properties?.mode?.enum).toEqual(["preview", "compare", "browser", "studio"]);
     const previewEvent = schemaOf(OcMediaRpc.events["preview.requested"].schema);
-    expect(previewEvent.properties?.mode?.enum).toEqual([
-      "preview",
-      "compare",
-      "browser",
-      "studio",
-    ]);
+    expect(previewEvent.properties?.mode?.enum).toEqual(["preview", "compare", "browser", "studio"]);
     const serialized = JSON.stringify(OcMediaRpc);
     expect(serialized).not.toContain("persistent");
   });
@@ -137,22 +123,14 @@ describe("OcMediaRpc contract", () => {
 describe("resolveWorkspacePath", () => {
   it("handles backslashes and spaces on Windows-style paths", () => {
     const workspace = "C:\\Users\\Test User\\Proj";
-    expect(resolveWorkspacePath(workspace, "assets\\hero banner.png")).toBe(
-      "C:/Users/Test User/Proj/assets/hero banner.png",
-    );
-    expect(resolveWorkspacePath(workspace, "./outputs/../assets/clip.mp4")).toBe(
-      "C:/Users/Test User/Proj/assets/clip.mp4",
-    );
+    expect(resolveWorkspacePath(workspace, "assets\\hero banner.png")).toBe("C:/Users/Test User/Proj/assets/hero banner.png");
+    expect(resolveWorkspacePath(workspace, "./outputs/../assets/clip.mp4")).toBe("C:/Users/Test User/Proj/assets/clip.mp4");
   });
 
   it("accepts absolute paths inside the workspace across drive-letter case", () => {
     const workspace = "C:\\Work\\Proj";
-    expect(resolveWorkspacePath(workspace, "c:/work/proj/outputs/a.mp4")).toBe(
-      "c:/work/proj/outputs/a.mp4",
-    );
-    expect(resolveWorkspacePath(workspace, "C:\\Work\\Proj\\assets\\x.png")).toBe(
-      "C:/Work/Proj/assets/x.png",
-    );
+    expect(resolveWorkspacePath(workspace, "c:/work/proj/outputs/a.mp4")).toBe("c:/work/proj/outputs/a.mp4");
+    expect(resolveWorkspacePath(workspace, "C:\\Work\\Proj\\assets\\x.png")).toBe("C:/Work/Proj/assets/x.png");
   });
 
   it("rejects traversal outside the workspace", () => {
@@ -166,33 +144,24 @@ describe("resolveWorkspacePath", () => {
   });
 
   it("handles POSIX workspaces and the workspace root itself", () => {
-    expect(resolveWorkspacePath("/tmp/ws", "assets/../outputs/x.png")).toBe(
-      "/tmp/ws/outputs/x.png",
-    );
+    expect(resolveWorkspacePath("/tmp/ws", "assets/../outputs/x.png")).toBe("/tmp/ws/outputs/x.png");
     expect(resolveWorkspacePath("/tmp/ws", ".")).toBe("/tmp/ws");
-    expect(resolveWorkspacePath("/tmp/ws/", "/tmp/ws/assets/x.png")).toBe(
-      "/tmp/ws/assets/x.png",
-    );
+    expect(resolveWorkspacePath("/tmp/ws/", "/tmp/ws/assets/x.png")).toBe("/tmp/ws/assets/x.png");
     expect(resolveWorkspacePath("", "assets/x.png")).toBeUndefined();
   });
 });
 
 describe("asset classification and listing", () => {
   it("classifies by extension case-insensitively", () => {
-    expect(classifyAssetPath("a/photo.PNG")).toBe("image");
-    expect(classifyAssetPath("clip.webm")).toBe("video");
-    expect(classifyAssetPath("song.MP3")).toBe("audio");
-    expect(classifyAssetPath("page.html")).toBe("web");
-    expect(classifyAssetPath("page.htm")).toBe("web");
-    expect(classifyAssetPath("styles.css")).toBeUndefined();
-    expect(classifyAssetPath("app.js")).toBeUndefined();
-    expect(classifyAssetPath("app.mjs")).toBeUndefined();
-    expect(classifyAssetPath("app.ts")).toBeUndefined();
-    expect(classifyAssetPath("app.tsx")).toBeUndefined();
-    expect(classifyAssetPath("app.jsx")).toBeUndefined();
-    expect(classifyAssetPath("notes.md")).toBe("document");
-    expect(classifyAssetPath("archive.tar.gz")).toBeUndefined();
-    expect(classifyAssetPath("no-extension")).toBeUndefined();
+    const cases: Array<[string, string | undefined]> = [
+      ["a/photo.PNG", "image"], ["clip.webm", "video"], ["song.MP3", "audio"], ["page.html", "web"],
+      ["page.htm", "web"], ["styles.css", undefined], ["app.js", undefined], ["app.mjs", undefined],
+      ["app.ts", undefined], ["app.tsx", undefined], ["app.jsx", undefined], ["notes.md", "document"],
+      ["archive.tar.gz", undefined], ["no-extension", undefined], ["art.xcf", "image"],
+      ["art.kra", "image"], ["subs.srt", "document"], ["subs.ass", "document"],
+      ["subs.vtt", "document"], ["brand.json", "document"],
+    ];
+    for (const [file, kind] of cases) expect(classifyAssetPath(file)).toBe(kind);
   });
 
   it("lists, classifies, sorts, and de-duplicates workspace assets", () => {
@@ -204,7 +173,6 @@ describe("asset classification and listing", () => {
     writeFileAt(join(workspace, "index.html"), "2024-01-05T00:00:00.000Z");
     writeFileAt(join(workspace, "notes.md"), "2024-01-06T00:00:00.000Z");
     writeFile(join(workspace, "data.unknownext"));
-
     const assets = listWorkspaceAssets(workspace, ["assets", "outputs", "."]);
     const kinds = new Map(assets.map((asset) => [asset.path, asset.kind]));
     expect(kinds.get("assets/cat.png")).toBe("image");
@@ -216,12 +184,7 @@ describe("asset classification and listing", () => {
     expect([...kinds.keys()].some((path) => path.includes("unknownext"))).toBe(false);
     expect(new Set(assets.map((asset) => asset.absolutePath)).size).toBe(assets.length);
     expect(assets.map((asset) => asset.path)).toEqual([
-      "notes.md",
-      "index.html",
-      "outputs/song.mp3",
-      "assets/clip.mp4",
-      "assets/nested/dog.webp",
-      "assets/cat.png",
+      "notes.md", "index.html", "outputs/song.mp3", "assets/clip.mp4", "assets/nested/dog.webp", "assets/cat.png",
     ]);
     for (const asset of assets) {
       expect(asset.sizeBytes).toBeGreaterThanOrEqual(0);
@@ -235,11 +198,7 @@ describe("asset classification and listing", () => {
     writeFileAt(join(workspace, "assets", "b-new.png"), "2024-02-01T00:00:00.000Z");
     writeFileAt(join(workspace, "assets", "a-new.png"), "2024-02-01T00:00:00.000Z");
     const assets = listWorkspaceAssets(workspace, ["assets"]);
-    expect(assets.map((asset) => asset.path)).toEqual([
-      "assets/a-new.png",
-      "assets/b-new.png",
-      "assets/z-old.png",
-    ]);
+    expect(assets.map((asset) => asset.path)).toEqual(["assets/a-new.png", "assets/b-new.png", "assets/z-old.png"]);
   });
 
   it("skips excluded directories at every depth and overlapping roots", () => {
@@ -252,10 +211,7 @@ describe("asset classification and listing", () => {
     }
     writeFile(join(workspace, "node_modules", "code.ts"));
     const assets = listWorkspaceAssets(workspace, ["assets", ".", "assets"]);
-    expect(assets.map((asset) => asset.path).sort()).toEqual([
-      "assets/keep.png",
-      "assets/nested/keep2.png",
-    ]);
+    expect(assets.map((asset) => asset.path).sort()).toEqual(["assets/keep.png", "assets/nested/keep2.png"]);
     expect(listWorkspaceAssets(workspace, ["node_modules"])).toEqual([]);
   });
 
@@ -263,11 +219,7 @@ describe("asset classification and listing", () => {
     const workspace = makeTempDir("oc-media-cap-");
     const base = Date.parse("2024-01-01T00:00:00.000Z");
     for (let index = 0; index < 105; index += 1) {
-      const path = join(
-        workspace,
-        "assets",
-        `asset-${String(index).padStart(3, "0")}.png`,
-      );
+      const path = join(workspace, "assets", `asset-${String(index).padStart(3, "0")}.png`);
       writeFile(path);
       const when = new Date(base + index * 60_000);
       utimesSync(path, when, when);
@@ -278,9 +230,7 @@ describe("asset classification and listing", () => {
     expect(defaults[0]?.path).toBe("assets/asset-104.png");
     expect(defaults[99]?.path).toBe("assets/asset-005.png");
     expect(listWorkspaceAssets(workspace, ["assets"], undefined, 500)).toHaveLength(100);
-    expect(listWorkspaceAssets(workspace, ["assets"], undefined, 5)[0]?.path).toBe(
-      "assets/asset-104.png",
-    );
+    expect(listWorkspaceAssets(workspace, ["assets"], undefined, 5)[0]?.path).toBe("assets/asset-104.png");
   });
 
   it("filters by kind and honors the limit", () => {
@@ -288,9 +238,7 @@ describe("asset classification and listing", () => {
     writeFile(join(workspace, "assets", "a.png"));
     writeFile(join(workspace, "assets", "b.jpg"));
     writeFile(join(workspace, "assets", "movie.mp4"));
-    expect(listWorkspaceAssets(workspace, ["assets"], "video").map((a) => a.path)).toEqual([
-      "assets/movie.mp4",
-    ]);
+    expect(listWorkspaceAssets(workspace, ["assets"], "video").map((a) => a.path)).toEqual(["assets/movie.mp4"]);
     expect(listWorkspaceAssets(workspace, ["assets"], "image")).toHaveLength(2);
     expect(listWorkspaceAssets(workspace, ["assets"], undefined, 1)).toHaveLength(1);
     expect(listWorkspaceAssets(workspace, ["assets"], undefined, 0)).toEqual([]);
@@ -304,20 +252,139 @@ describe("asset classification and listing", () => {
     const assets = listWorkspaceAssets(workspace, ["missing", "../", "assets"]);
     expect(assets.map((asset) => asset.path)).toEqual(["assets/ok.png"]);
   });
+
+  it("discovers design sources, captions, and JSON documents", () => {
+    const workspace = makeTempDir("oc-media-exts-");
+    const names = ["art.xcf", "art.kra", "subs.srt", "subs.ass", "subs.vtt", "brand.json"];
+    for (const name of names) writeFile(join(workspace, "assets", name));
+    const kinds = Object.fromEntries(
+      listWorkspaceAssets(workspace, ["assets"]).map((asset) => [asset.path, asset.kind]),
+    );
+    const expected = Object.fromEntries(
+      names.map((name) => [
+        `assets/${name}`,
+        name.endsWith(".xcf") || name.endsWith(".kra") ? "image" : "document",
+      ]),
+    );
+    expect(kinds).toEqual(expected);
+  });
+
+  it("enriches directories, brand roles, and master-export pairs", () => {
+    const workspace = makeTempDir("oc-media-pairs-");
+    const files = [
+      "assets/hero.svg", "assets/hero.png", "exports/hero.jpg", "assets/logo.kra",
+      "assets/logo.webp", "assets/poster.xcf", "deliverables/poster.pdf", "brand/brand-kit.json",
+    ];
+    for (const file of files) writeFile(join(workspace, file));
+    const byPath = new Map(
+      listWorkspaceAssets(workspace, ["assets", "exports", "deliverables", "brand"]).map((asset) => [asset.path, asset]),
+    );
+    expect(byPath.get("assets/hero.svg")).toMatchObject({
+      directory: "assets", assetRole: "master", companionPreview: "assets/hero.png",
+    });
+    expect(byPath.get("assets/hero.png")).toMatchObject({
+      directory: "assets", assetRole: "export", companionPreview: "assets/hero.svg",
+    });
+    expect(byPath.get("exports/hero.jpg")?.assetRole).toBeUndefined();
+    expect(byPath.get("assets/logo.kra")?.companionPreview).toBe("assets/logo.webp");
+    expect(byPath.get("assets/logo.webp")?.companionPreview).toBe("assets/logo.kra");
+    expect(byPath.get("assets/poster.xcf")?.companionPreview).toBe("deliverables/poster.pdf");
+    expect(byPath.get("deliverables/poster.pdf")?.assetRole).toBe("export");
+    expect(byPath.get("brand/brand-kit.json")).toMatchObject({ directory: "brand", assetRole: "brand" });
+  });
+});
+
+describe("state enrichment and worker activity", () => {
+  it("summarizes workspace brand kits and tolerates invalid JSON", async () => {
+    const workspace = makeTempDir("oc-media-brand-");
+    const kitPath = join(workspace, "brand", "brand-kit.json");
+    writeFile(kitPath, JSON.stringify({
+      name: "Acme",
+      palette: {
+        primary: ["#111111", "#222222"], supporting: ["#333333"],
+        accent: ["#444444"], text: ["#555555", "#666666", "#777777"],
+      },
+    }));
+    writeFile(join(workspace, "brand", "brand-voice.md"), "Voice");
+    const ok = await makeHandlers(workspace).getState({ sessionID: "s1" });
+    expect(ok.brandSummary).toEqual({
+      hasKit: true, hasVoice: true, kitPath: "brand/brand-kit.json", voicePath: "brand/brand-voice.md",
+      brandName: "Acme", colors: ["#111111", "#222222", "#333333", "#444444", "#555555", "#666666"],
+    });
+    writeFile(kitPath, "{invalid json");
+    const bad = await makeHandlers(workspace).getState({ sessionID: "s1" });
+    expect(bad.brandSummary).toMatchObject({
+      hasKit: true, hasVoice: true, kitPath: "brand/brand-kit.json", voicePath: "brand/brand-voice.md",
+    });
+    expect(bad.brandSummary?.brandName).toBeUndefined();
+    expect(bad.brandSummary?.colors).toBeUndefined();
+  });
+
+  it("tracks worker details, bounds activity, and clears sessions", async () => {
+    const manager = new EffortStateManager();
+    manager.upsertWorkerDetail("s1", { id: "w1", roleId: "copywriter", label: "Copywriter", status: "running" });
+    expect(manager.getWorkerDetails("s1")).toEqual([
+      { id: "w1", roleId: "copywriter", label: "Copywriter", status: "running" },
+    ]);
+    manager.upsertWorkerDetail("s1", { id: "w1", status: "done" });
+    expect(manager.getWorkerDetails("s1")[0]?.status).toBe("done");
+    manager.removeWorkerDetail("s1", "w1");
+    expect(manager.getWorkerDetails("s1")).toEqual([]);
+    manager.setEffortSync("s1", "deep");
+    manager.addRecentPreview("s1", "assets/a.png");
+    expect(manager.getActivity("s1").slice(0, 2).map((entry) => entry.kind)).toEqual(["preview", "effort"]);
+    for (let index = 0; index < MAX_ACTIVITY_ENTRIES + 10; index += 1) {
+      manager.recordActivity("s1", { kind: "export", label: `Export ${index}`, path: `out-${index}.png` });
+    }
+    const activity = manager.getActivity("s1");
+    expect(activity).toHaveLength(MAX_ACTIVITY_ENTRIES);
+    expect(activity[0]).toMatchObject({
+      kind: "export", label: `Export ${MAX_ACTIVITY_ENTRIES + 9}`, path: `out-${MAX_ACTIVITY_ENTRIES + 9}.png`,
+    });
+    manager.upsertWorkerDetail("s1", { id: "w2", roleId: "art-director", label: "AD", status: "running" });
+    const state = await makeHandlers(makeTempDir("oc-media-state-"), { effortState: manager }).getState({ sessionID: "s1" });
+    expect(state.workerDetails?.[0]?.id).toBe("w2");
+    expect(state.activity).toHaveLength(MAX_ACTIVITY_ENTRIES);
+    await manager.clearSession("s1");
+    expect(manager.getWorkerDetails("s1")).toEqual([]);
+    expect(manager.getActivity("s1")).toEqual([]);
+    expect(manager.getRecentPreviews("s1")).toEqual([]);
+  });
+
+  it("caches tool health and tolerates MCP failures", async () => {
+    const workspace = makeTempDir("oc-media-health-");
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let listCalls = 0;
+    const handlers = makeHandlers(workspace, {
+      ctx: {
+        session: { get: async () => ({}) },
+        mcp: { list: async () => { listCalls += 1; return { data: [{ name: "oc-gimp", status: "connected" }] }; } },
+      },
+    });
+    const first = await handlers.getState({ sessionID: "s1" });
+    const second = await handlers.getState({ sessionID: "s1" });
+    expect(first.toolHealth).toMatchObject({
+      checkedAt: expect.any(String), configLoaded: 1, assetDirCount: 5,
+      mcpServers: [{ name: "oc-gimp", status: "connected" }],
+    });
+    expect(second.toolHealth).toEqual(first.toolHealth);
+    expect(listCalls).toBe(1);
+    now += 300_001;
+    await handlers.getState({ sessionID: "s1" });
+    expect(listCalls).toBe(2);
+    const failing = makeHandlers(workspace, {
+      ctx: { session: { get: async () => ({}) }, mcp: { list: async () => { throw new Error("mcp down"); } } },
+    });
+    const degraded = await failing.getState({ sessionID: "s1" });
+    expect(degraded.toolHealth).toMatchObject({ configLoaded: 1, assetDirCount: 5 });
+    expect(degraded.toolHealth).not.toHaveProperty("mcpServers");
+  });
 });
 
 describe("EffortStateManager", () => {
   it("persists effort through storage keys and caches synchronously", async () => {
-    const store = new Map<string, unknown>();
-    const storage = {
-      get: async (key: string) => store.get(key),
-      set: async (key: string, value: unknown) => {
-        store.set(key, value);
-      },
-      remove: async (key: string) => {
-        store.delete(key);
-      },
-    };
+    const { store, storage } = makeStorage();
     const manager = new EffortStateManager(storage);
     expect(effortStorageKey("s1")).toBe("effort:s1");
     expect(manager.getEffortSync("s1")).toBe("auto");
@@ -325,7 +392,6 @@ describe("EffortStateManager", () => {
     expect(store.get("effort:s1")).toBe("deep");
     expect(manager.getEffortSync("s1")).toBe("deep");
     expect(manager.resolveTier("s1", "low")).toBe("deep");
-
     const fresh = new EffortStateManager(storage);
     await expect(fresh.getEffort("s1")).resolves.toBe("deep");
     expect(() => manager.setEffortSync("s1", "turbo" as never)).toThrow(TypeError);
@@ -338,28 +404,17 @@ describe("EffortStateManager", () => {
   });
 
   it("distinguishes explicit locks from the configured fallback default", async () => {
-    const store = new Map<string, unknown>();
-    const storage = {
-      get: async (key: string) => store.get(key),
-      set: async (key: string, value: unknown) => {
-        store.set(key, value);
-      },
-      remove: async (key: string) => {
-        store.delete(key);
-      },
-    };
+    const { storage } = makeStorage();
     const manager = new EffortStateManager(storage, "deep");
     expect(manager.getEffortSync("s3")).toBe("deep");
     await expect(manager.getExplicitEffort("s3")).resolves.toBeUndefined();
     await expect(manager.getEffort("s3")).resolves.toBe("deep");
     expect(manager.resolveTier("s3", "low")).toBe("low");
-
     await manager.setEffort("s3", "low");
     const restarted = new EffortStateManager(storage, "deep");
     await expect(restarted.getExplicitEffort("s3")).resolves.toBe("low");
     await expect(restarted.getEffort("s3")).resolves.toBe("low");
     expect(restarted.resolveTier("s3")).toBe("low");
-
     const fallbackOnly = new EffortStateManager(storage, "deep");
     await expect(fallbackOnly.getEffort("s4")).resolves.toBe("deep");
     await expect(fallbackOnly.getExplicitEffort("s4")).resolves.toBeUndefined();
@@ -374,7 +429,6 @@ describe("EffortStateManager", () => {
     expect(manager.activeWorkerCount()).toBe(2);
     manager.removeWorker("s1", "worker-a");
     expect(manager.getActiveWorkers("s1")).toEqual(["worker-b"]);
-
     for (let index = 0; index < MAX_RECENT_PREVIEWS + 5; index += 1) {
       manager.addRecentPreview("s1", `assets/p${index}.png`);
     }
@@ -382,23 +436,11 @@ describe("EffortStateManager", () => {
     expect(previews).toHaveLength(MAX_RECENT_PREVIEWS);
     expect(previews[0]?.path).toBe(`assets/p${MAX_RECENT_PREVIEWS + 4}.png`);
     manager.addRecentPreview("s1", { path: "assets/top.png", mode: "compare" });
-    expect(manager.getRecentPreviews("s1")[0]).toMatchObject({
-      path: "assets/top.png",
-      mode: "compare",
-    });
+    expect(manager.getRecentPreviews("s1")[0]).toMatchObject({ path: "assets/top.png", mode: "compare" });
   });
 
   it("clears session state", async () => {
-    const store = new Map<string, unknown>();
-    const storage = {
-      get: async (key: string) => store.get(key),
-      set: async (key: string, value: unknown) => {
-        store.set(key, value);
-      },
-      remove: async (key: string) => {
-        store.delete(key);
-      },
-    };
+    const { store, storage } = makeStorage();
     const manager = new EffortStateManager(storage);
     await manager.setEffort("s2", "low");
     manager.addWorker("s2", "w1");
@@ -406,10 +448,6 @@ describe("EffortStateManager", () => {
     await manager.clearSession("s2");
     expect(store.has("effort:s2")).toBe(false);
     expect(manager.getEffortSync("s2")).toBe("auto");
-    expect(manager.snapshot("s2")).toEqual({
-      effortMode: "auto",
-      activeWorkers: [],
-      recentPreviews: [],
-    });
+    expect(manager.snapshot("s2")).toEqual({ effortMode: "auto", activeWorkers: [], recentPreviews: [] });
   });
 });

@@ -14,6 +14,28 @@ function callIDOf(event) {
         ? candidate.trim()
         : undefined;
 }
+function safeCall(action) {
+    if (!action)
+        return;
+    try {
+        action();
+    }
+    catch {
+        // Worker tracking is observability only; it must never fail the call.
+    }
+}
+function taskSummaryOf(input) {
+    if (typeof input !== "object" || input === null || Array.isArray(input))
+        return undefined;
+    const record = input;
+    for (const key of ["description", "task", "prompt"]) {
+        const value = record[key];
+        if (typeof value === "string" && value.trim().length > 0) {
+            return value.trim().slice(0, 200);
+        }
+    }
+    return undefined;
+}
 /** Builds a unique worker key so parallel same-role workers never collapse. */
 export function createWorkerKey(agent, childSessionID, callID) {
     if (childSessionID)
@@ -28,22 +50,33 @@ export function trackDelegatedWorker(effortState, event, agent, childSessionID) 
     const callID = callIDOf(event);
     const workerKey = createWorkerKey(agent, childSessionID, callID);
     const state = effortState;
+    const startedAt = new Date().toISOString();
+    let tracked = false;
     try {
         if (typeof state.addWorker === "function") {
             state.addWorker(sessionID, workerKey);
+            tracked = true;
         }
         else if (typeof state.trackWorker === "function") {
             state.trackWorker(sessionID, workerKey);
-        }
-        else {
-            return workerKey;
+            tracked = true;
         }
     }
     catch {
         return undefined;
     }
+    const hasDetailHooks = typeof state.upsertWorkerDetail === "function" ||
+        typeof state.recordActivity === "function";
+    if (!tracked && !hasDetailHooks)
+        return workerKey;
     const tracker = trackerFor(effortState);
-    const entry = { sessionID, workerKey };
+    const entry = {
+        sessionID,
+        workerKey,
+        agent,
+        startedAt,
+        ...(childSessionID ? { childSessionID } : {}),
+    };
     const list = tracker.bySession.get(sessionID) ?? [];
     if (callID) {
         const callKey = `${sessionID}:${callID}`;
@@ -52,6 +85,27 @@ export function trackDelegatedWorker(effortState, event, agent, childSessionID) 
     }
     list.push(entry);
     tracker.bySession.set(sessionID, list);
+    const taskSummary = taskSummaryOf(event.input);
+    safeCall(typeof state.upsertWorkerDetail === "function"
+        ? () => state.upsertWorkerDetail(sessionID, {
+            id: workerKey,
+            roleId: agent,
+            label: agent,
+            status: "running",
+            ...(childSessionID ? { childSessionID } : {}),
+            startedAt,
+            ...(taskSummary ? { taskSummary } : {}),
+        })
+        : undefined);
+    safeCall(typeof state.recordActivity === "function"
+        ? () => state.recordActivity(sessionID, {
+            kind: "delegation",
+            label: `Delegated to ${agent}`,
+            roleId: agent,
+            status: "running",
+            timestamp: startedAt,
+        })
+        : undefined);
     return workerKey;
 }
 function removeEntry(list, entry) {
@@ -89,15 +143,23 @@ export function releaseDelegatedWorker(effortState, event) {
         if (list.length === 0)
             tracker.bySession.delete(sessionID);
     }
-    try {
-        const state = effortState;
-        if (typeof state.removeWorker === "function") {
-            state.removeWorker(entry.sessionID, entry.workerKey);
-        }
-    }
-    catch {
-        // Worker tracking is observability only; it must never fail the call.
-    }
+    const state = effortState;
+    safeCall(typeof state.removeWorker === "function"
+        ? () => state.removeWorker(entry.sessionID, entry.workerKey)
+        : undefined);
+    safeCall(typeof state.removeWorkerDetail === "function"
+        ? () => state.removeWorkerDetail(entry.sessionID, entry.workerKey)
+        : undefined);
+    const failed = event.status === "error";
+    safeCall(typeof state.recordActivity === "function"
+        ? () => state.recordActivity(entry.sessionID, {
+            kind: "delegation",
+            label: `${failed ? "Delegation failed" : "Delegation completed"}: ${entry.agent}`,
+            roleId: entry.agent,
+            status: failed ? "failed" : "completed",
+            timestamp: new Date().toISOString(),
+        })
+        : undefined);
     return entry.workerKey;
 }
 //# sourceMappingURL=delegation-workers.js.map

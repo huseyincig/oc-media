@@ -1,11 +1,20 @@
-import { existsSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import type { Plugin } from "@opencode/plugin";
 import { applyEffortMode } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
 import { isEffortMode } from "./config.js";
 import type { LoadedConfig, OcMediaConfig } from "./config.js";
+import { normalizeMcpEntries } from "./doctor/doctor-probes-env.js";
 import type { EffortStateManager } from "./effort-state.js";
 import { ASSET_FILTER_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
+import type { BrandSummary, ToolHealthSummary } from "./rpc.js";
 import { isHttpUrl, resolveSessionWorkspaceRoot } from "./session-workspace.js";
 import { resolveDirectorVariant, roleSummaries } from "./server-state.js";
 import type { ModelInfoLike } from "./variants.js";
@@ -43,6 +52,132 @@ function previewFileError(filePath: string): string | undefined {
   return undefined;
 }
 
+const MAX_BRAND_KIT_BYTES = 64 * 1024;
+const BRAND_KIT_PATH = "brand/brand-kit.json";
+const BRAND_VOICE_PATH = "brand/brand-voice.md";
+const TOOL_HEALTH_TTL_MS = 300_000;
+const MCP_LIST_TIMEOUT_MS = 1_500;
+const BRAND_COLOR_PATTERN =
+  /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.,%\s/]+\))$/i;
+const NAMED_COLORS: ReadonlySet<string> = new Set(
+  "black white red green blue yellow orange purple pink gray grey brown cyan magenta navy teal lime gold silver maroon olive aqua fuchsia".split(" "),
+);
+
+function workspaceFile(workspaceDir: string, relativePath: string): string | undefined {
+  const resolved = resolveWorkspacePath(workspaceDir, relativePath);
+  if (resolved === undefined) return undefined;
+  try {
+    return statSync(resolved).isFile() ? resolved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readCappedText(filePath: string, maxBytes: number): string | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(filePath, "r");
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > maxBytes) return undefined;
+    const buffer = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const bytes = readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (bytes <= 0) break;
+      offset += bytes;
+    }
+    return buffer.subarray(0, offset).toString("utf8");
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        closeSync(fd);
+      } catch {
+        // Best-effort close only.
+      }
+    }
+  }
+}
+
+function collectBrandColors(
+  value: unknown,
+  output: string[],
+  seen: Set<string>,
+  depth = 0,
+): void {
+  if (output.length >= 6 || depth > 4) return;
+  if (typeof value === "string") {
+    const candidate = value.trim();
+    if (
+      candidate.length > 0 &&
+      candidate.length <= 40 &&
+      (BRAND_COLOR_PATTERN.test(candidate) || NAMED_COLORS.has(candidate.toLowerCase())) &&
+      !seen.has(candidate)
+    ) {
+      seen.add(candidate);
+      output.push(candidate);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectBrandColors(item, output, seen, depth + 1);
+    return;
+  }
+  if (!isRecord(value)) return;
+  const keys = ["hex", "value", "color"];
+  if (keys.some((key) => key in value)) {
+    for (const key of keys) collectBrandColors(value[key], output, seen, depth + 1);
+    return;
+  }
+  for (const item of Object.values(value)) collectBrandColors(item, output, seen, depth + 1);
+}
+
+function brandSummaryFor(workspaceDir: string): BrandSummary {
+  const summary: BrandSummary = { hasKit: false, hasVoice: false };
+  if (workspaceFile(workspaceDir, BRAND_VOICE_PATH)) {
+    summary.hasVoice = true;
+    summary.voicePath = BRAND_VOICE_PATH;
+  }
+  const kitPath = workspaceFile(workspaceDir, BRAND_KIT_PATH);
+  if (!kitPath) return summary;
+  summary.hasKit = true;
+  summary.kitPath = BRAND_KIT_PATH;
+  const text = readCappedText(kitPath, MAX_BRAND_KIT_BYTES);
+  if (text === undefined) return summary;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!isRecord(parsed)) return summary;
+    const name = [parsed.name, parsed.brandName].find(
+      (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+    );
+    if (name !== undefined) summary.brandName = name.trim();
+    const colors: string[] = [];
+    const seen = new Set<string>();
+    for (const key of ["colors", "palette", "colorPalette"]) {
+      collectBrandColors(parsed[key], colors, seen);
+      if (colors.length >= 6) break;
+    }
+    if (colors.length > 0) summary.colors = colors;
+  } catch {
+    // Invalid or oversized brand kits degrade to a presence-only summary.
+  }
+  return summary;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Tool health check timed out.")), ms);
+      timer.unref?.();
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 /**
  * Builds the RPC handler surface for the oc-media contract. Handlers are
  * session-scoped, validate input before mutating persisted state, and record
@@ -51,9 +186,71 @@ function previewFileError(filePath: string): string | undefined {
 export function createServerHandlers(options: ServerHandlerOptions) {
   const { ctx, config, loaded, effortState, getModelCatalog, workspaceDir, emitState } = options;
   const commandCtx: CommandContextLike = ctx;
+  let toolHealthCache: { value: ToolHealthSummary; expiresAt: number } | undefined;
+  let toolHealthInFlight: Promise<ToolHealthSummary> | undefined;
+
+  const computeToolHealth = async (): Promise<ToolHealthSummary> => {
+    let mcpServers: Array<{ name: string; status: string }> | undefined;
+    const mcpDomain = (
+      ctx as unknown as { mcp?: { list?: () => unknown | Promise<unknown> } }
+    ).mcp;
+    if (mcpDomain && typeof mcpDomain.list === "function") {
+      try {
+        const raw = await withTimeout(
+          Promise.resolve().then(() => mcpDomain.list!()),
+          MCP_LIST_TIMEOUT_MS,
+        );
+        mcpServers = normalizeMcpEntries(raw).map(({ name, status }) => ({ name, status }));
+      } catch {
+        // Live MCP status is optional; omit it on failure or timeout.
+      }
+    }
+    const configLoaded = Array.isArray(loaded.configPaths?.loaded)
+      ? loaded.configPaths.loaded.length
+      : Array.isArray(loaded.loadedPaths)
+        ? loaded.loadedPaths.length
+        : 0;
+    const assetDirCount = Array.isArray(config.global?.assetDirs)
+      ? config.global.assetDirs.length
+      : 0;
+    return {
+      checkedAt: new Date().toISOString(),
+      configLoaded,
+      assetDirCount,
+      ...(mcpServers !== undefined ? { mcpServers } : {}),
+    };
+  };
+
+  const getToolHealth = async (): Promise<ToolHealthSummary> => {
+    if (toolHealthCache && Date.now() < toolHealthCache.expiresAt) {
+      return toolHealthCache.value;
+    }
+    if (toolHealthInFlight) return toolHealthInFlight;
+    const previous = toolHealthCache?.value;
+    const refresh = (async () => {
+      try {
+        const value = await computeToolHealth();
+        toolHealthCache = { value, expiresAt: Date.now() + TOOL_HEALTH_TTL_MS };
+        return value;
+      } catch {
+        if (previous) return { ...previous, stale: true };
+        return {
+          checkedAt: new Date().toISOString(),
+          stale: true,
+          configLoaded: 0,
+          assetDirCount: 0,
+        };
+      } finally {
+        toolHealthInFlight = undefined;
+      }
+    })();
+    toolHealthInFlight = refresh;
+    return refresh;
+  };
 
   const getState = async (input: unknown) => {
     const sessionID = isRecord(input) ? textOf(input.sessionID) : "";
+    const toolHealthPromise = getToolHealth();
     const effortMode = await effortState.getEffort(sessionID);
     const variant = await resolveDirectorVariant(
       ctx,
@@ -62,6 +259,37 @@ export function createServerHandlers(options: ServerHandlerOptions) {
       getModelCatalog,
       sessionID,
     );
+    const activeWorkers = effortState.getActiveWorkers(sessionID);
+    const recentPreviews = effortState.getRecentPreviews(sessionID);
+    const storedDetails =
+      typeof effortState.getWorkerDetails === "function"
+        ? effortState.getWorkerDetails(sessionID)
+        : [];
+    const storedActivity =
+      typeof effortState.getActivity === "function"
+        ? effortState.getActivity(sessionID)
+        : [];
+    const workerDetails =
+      storedDetails.length > 0
+        ? storedDetails
+        : activeWorkers.map((id) => {
+            const roleId = id.split(":")[0] || id;
+            return { id, roleId, label: roleId, status: "running" };
+          });
+    const activity =
+      storedActivity.length > 0
+        ? storedActivity
+        : recentPreviews.map((preview, index) => ({
+            id: `preview-${index}-${preview.requestedAt}`,
+            kind: "preview" as const,
+            label: `Preview requested: ${preview.path}`,
+            path: preview.path,
+            ...(preview.mode ? { status: preview.mode } : {}),
+            timestamp: preview.requestedAt,
+          }));
+    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+    const brandSummary = brandSummaryFor(sessionWorkspace);
+    const toolHealth = await toolHealthPromise;
     return {
       effortMode,
       ...(variant ? { resolvedDirectorVariant: variant } : {}),
@@ -72,13 +300,17 @@ export function createServerHandlers(options: ServerHandlerOptions) {
         loaded: [...loaded.configPaths.loaded],
       },
       roles: roleSummaries(config),
-      activeWorkers: effortState.getActiveWorkers(sessionID),
-      recentPreviews: effortState.getRecentPreviews(sessionID).map((preview) => ({
+      activeWorkers,
+      recentPreviews: recentPreviews.map((preview) => ({
         path: preview.path,
         ...(preview.mode ? { mode: preview.mode } : {}),
         ...(preview.compareWith ? { compareWith: preview.compareWith } : {}),
         requestedAt: preview.requestedAt,
       })),
+      workerDetails,
+      activity,
+      brandSummary,
+      toolHealth,
     };
   };
 
@@ -134,6 +366,9 @@ export function createServerHandlers(options: ServerHandlerOptions) {
         kind: asset.kind,
         sizeBytes: asset.sizeBytes,
         ...(asset.modifiedAt ? { modifiedAt: asset.modifiedAt } : {}),
+        ...(asset.companionPreview ? { companionPreview: asset.companionPreview } : {}),
+        ...(asset.assetRole ? { assetRole: asset.assetRole } : {}),
+        ...(asset.directory ? { directory: asset.directory } : {}),
       })),
     };
   };

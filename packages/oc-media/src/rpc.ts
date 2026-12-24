@@ -1,4 +1,5 @@
 import { Rpc } from "@opencode/plugin/rpc";
+import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
 
 /** Effort modes accepted over RPC. */
 export const EFFORT_MODE_VALUES = ["auto", "low", "balanced", "deep"] as const;
@@ -63,14 +64,101 @@ const assetSchema = {
     kind: { type: "string", enum: [...ASSET_KIND_VALUES] },
     sizeBytes: { type: "number" },
     modifiedAt: stringSchema,
+    companionPreview: stringSchema,
+    assetRole: { type: "string", enum: ["master", "export", "brand"] },
+    directory: stringSchema,
   },
   required: ["path", "kind"],
   additionalProperties: true,
 } as const;
 
+const workerDetailSchema = {
+  type: "object",
+  properties: {
+    id: stringSchema,
+    roleId: stringSchema,
+    label: stringSchema,
+    status: stringSchema,
+    childSessionID: stringSchema,
+    startedAt: stringSchema,
+    taskSummary: stringSchema,
+  },
+  required: ["id", "roleId", "label", "status"],
+  additionalProperties: false,
+} as const;
+
+const activitySchema = {
+  type: "object",
+  properties: {
+    id: stringSchema,
+    kind: { type: "string", enum: ["delegation", "preview", "export", "effort"] },
+    label: stringSchema,
+    path: stringSchema,
+    roleId: stringSchema,
+    status: stringSchema,
+    timestamp: stringSchema,
+  },
+  required: ["id", "kind", "label", "timestamp"],
+  additionalProperties: false,
+} as const;
+
+const brandSummarySchema = {
+  type: "object",
+  properties: {
+    hasKit: { type: "boolean" },
+    hasVoice: { type: "boolean" },
+    kitPath: stringSchema,
+    voicePath: stringSchema,
+    brandName: stringSchema,
+    colors: { type: "array", items: stringSchema },
+  },
+  required: ["hasKit", "hasVoice"],
+  additionalProperties: false,
+} as const;
+
+const toolHealthSchema = {
+  type: "object",
+  properties: {
+    checkedAt: stringSchema,
+    stale: { type: "boolean" },
+    configLoaded: { type: "number" },
+    assetDirCount: { type: "number" },
+    mcpServers: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { name: stringSchema, status: stringSchema },
+        required: ["name", "status"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["checkedAt", "configLoaded", "assetDirCount"],
+  additionalProperties: false,
+} as const;
+
 /** Input for the `getState` method. */
 export interface GetStateInput {
   sessionID: string;
+}
+
+/** Brand kit presence and summary extracted from the workspace. */
+export interface BrandSummary {
+  hasKit: boolean;
+  hasVoice: boolean;
+  kitPath?: string;
+  voicePath?: string;
+  brandName?: string;
+  colors?: string[];
+}
+
+/** Lightweight cached tool-health summary for the Studio state view. */
+export interface ToolHealthSummary {
+  checkedAt: string;
+  stale?: boolean;
+  configLoaded: number;
+  assetDirCount: number;
+  mcpServers?: Array<{ name: string; status: string }>;
 }
 
 /** Output for the `getState` method. */
@@ -82,6 +170,10 @@ export interface GetStateOutput {
   roles: Record<string, unknown>[];
   activeWorkers: string[];
   recentPreviews: Record<string, unknown>[];
+  workerDetails?: WorkerDetail[];
+  activity?: ActivityEntry[];
+  brandSummary?: BrandSummary;
+  toolHealth?: ToolHealthSummary;
 }
 
 /** Input for the `setEffort` method. */
@@ -179,6 +271,10 @@ export const OcMediaRpc = Rpc.define({
           roles: { type: "array", items: roleSchema },
           activeWorkers: { type: "array", items: stringSchema },
           recentPreviews: { type: "array", items: recentPreviewSchema },
+          workerDetails: { type: "array", items: workerDetailSchema },
+          activity: { type: "array", items: activitySchema },
+          brandSummary: brandSummarySchema,
+          toolHealth: toolHealthSchema,
         },
         required: [
           "effortMode",

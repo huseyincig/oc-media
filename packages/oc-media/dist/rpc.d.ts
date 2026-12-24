@@ -1,3 +1,4 @@
+import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
 /** Effort modes accepted over RPC. */
 export declare const EFFORT_MODE_VALUES: readonly ["auto", "low", "balanced", "deep"];
 /** Effort tiers accepted over RPC. */
@@ -12,6 +13,26 @@ export declare const ASSET_FILTER_VALUES: readonly ["image", "video", "audio", "
 export interface GetStateInput {
     sessionID: string;
 }
+/** Brand kit presence and summary extracted from the workspace. */
+export interface BrandSummary {
+    hasKit: boolean;
+    hasVoice: boolean;
+    kitPath?: string;
+    voicePath?: string;
+    brandName?: string;
+    colors?: string[];
+}
+/** Lightweight cached tool-health summary for the Studio state view. */
+export interface ToolHealthSummary {
+    checkedAt: string;
+    stale?: boolean;
+    configLoaded: number;
+    assetDirCount: number;
+    mcpServers?: Array<{
+        name: string;
+        status: string;
+    }>;
+}
 /** Output for the `getState` method. */
 export interface GetStateOutput {
     effortMode: string;
@@ -25,6 +46,10 @@ export interface GetStateOutput {
     roles: Record<string, unknown>[];
     activeWorkers: string[];
     recentPreviews: Record<string, unknown>[];
+    workerDetails?: WorkerDetail[];
+    activity?: ActivityEntry[];
+    brandSummary?: BrandSummary;
+    toolHealth?: ToolHealthSummary;
 }
 /** Input for the `setEffort` method. */
 export interface SetEffortInput {
@@ -204,6 +229,132 @@ export declare const OcMediaRpc: {
                             readonly additionalProperties: true;
                         };
                     };
+                    readonly workerDetails: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly id: {
+                                    readonly type: "string";
+                                };
+                                readonly roleId: {
+                                    readonly type: "string";
+                                };
+                                readonly label: {
+                                    readonly type: "string";
+                                };
+                                readonly status: {
+                                    readonly type: "string";
+                                };
+                                readonly childSessionID: {
+                                    readonly type: "string";
+                                };
+                                readonly startedAt: {
+                                    readonly type: "string";
+                                };
+                                readonly taskSummary: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly required: readonly ["id", "roleId", "label", "status"];
+                            readonly additionalProperties: false;
+                        };
+                    };
+                    readonly activity: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly id: {
+                                    readonly type: "string";
+                                };
+                                readonly kind: {
+                                    readonly type: "string";
+                                    readonly enum: readonly ["delegation", "preview", "export", "effort"];
+                                };
+                                readonly label: {
+                                    readonly type: "string";
+                                };
+                                readonly path: {
+                                    readonly type: "string";
+                                };
+                                readonly roleId: {
+                                    readonly type: "string";
+                                };
+                                readonly status: {
+                                    readonly type: "string";
+                                };
+                                readonly timestamp: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly required: readonly ["id", "kind", "label", "timestamp"];
+                            readonly additionalProperties: false;
+                        };
+                    };
+                    readonly brandSummary: {
+                        readonly type: "object";
+                        readonly properties: {
+                            readonly hasKit: {
+                                readonly type: "boolean";
+                            };
+                            readonly hasVoice: {
+                                readonly type: "boolean";
+                            };
+                            readonly kitPath: {
+                                readonly type: "string";
+                            };
+                            readonly voicePath: {
+                                readonly type: "string";
+                            };
+                            readonly brandName: {
+                                readonly type: "string";
+                            };
+                            readonly colors: {
+                                readonly type: "array";
+                                readonly items: {
+                                    readonly type: "string";
+                                };
+                            };
+                        };
+                        readonly required: readonly ["hasKit", "hasVoice"];
+                        readonly additionalProperties: false;
+                    };
+                    readonly toolHealth: {
+                        readonly type: "object";
+                        readonly properties: {
+                            readonly checkedAt: {
+                                readonly type: "string";
+                            };
+                            readonly stale: {
+                                readonly type: "boolean";
+                            };
+                            readonly configLoaded: {
+                                readonly type: "number";
+                            };
+                            readonly assetDirCount: {
+                                readonly type: "number";
+                            };
+                            readonly mcpServers: {
+                                readonly type: "array";
+                                readonly items: {
+                                    readonly type: "object";
+                                    readonly properties: {
+                                        readonly name: {
+                                            readonly type: "string";
+                                        };
+                                        readonly status: {
+                                            readonly type: "string";
+                                        };
+                                    };
+                                    readonly required: readonly ["name", "status"];
+                                    readonly additionalProperties: false;
+                                };
+                            };
+                        };
+                        readonly required: readonly ["checkedAt", "configLoaded", "assetDirCount"];
+                        readonly additionalProperties: false;
+                    };
                 };
                 readonly required: readonly ["effortMode", "directorId", "configPaths", "roles", "activeWorkers", "recentPreviews"];
                 readonly additionalProperties: false;
@@ -290,6 +441,16 @@ export declare const OcMediaRpc: {
                                     readonly type: "number";
                                 };
                                 readonly modifiedAt: {
+                                    readonly type: "string";
+                                };
+                                readonly companionPreview: {
+                                    readonly type: "string";
+                                };
+                                readonly assetRole: {
+                                    readonly type: "string";
+                                    readonly enum: readonly ["master", "export", "brand"];
+                                };
+                                readonly directory: {
                                     readonly type: "string";
                                 };
                             };

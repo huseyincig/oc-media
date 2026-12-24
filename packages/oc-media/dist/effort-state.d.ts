@@ -1,4 +1,6 @@
 import type { EffortMode, EffortTier } from "./config.js";
+import type { ActivityEntry, ActivityEntryInput, WorkerDetail, WorkerDetailInput } from "./worker-activity.js";
+export type { ActivityEntry, ActivityEntryInput, WorkerDetail, WorkerDetailInput, } from "./worker-activity.js";
 /** Minimal storage surface compatible with the host `ctx.storage` domain. */
 export interface StorageLike {
     get(key: string): Promise<unknown>;
@@ -34,6 +36,7 @@ export declare class EffortStateManager {
     private readonly generations;
     private readonly workers;
     private readonly previews;
+    private readonly workerActivity;
     constructor(storage?: StorageLike | null, defaultMode?: EffortMode);
     /** The configured fallback mode used when a session has no stored value. */
     getDefaultMode(): EffortMode;
@@ -60,6 +63,8 @@ export declare class EffortStateManager {
     getModeAsync(sessionID: string): Promise<EffortMode>;
     /** Primes the synchronous cache without touching storage. */
     setEffortSync(sessionID: string, mode: EffortMode): EffortMode;
+    /** Sets and persists an explicit session mode, recording effort activity. */
+    setExplicitEffort(sessionID: string, mode: EffortMode): Promise<EffortMode>;
     /**
      * Sets and persists the session mode. The cache is updated even when
      * storage is unavailable or fails, so the session keeps working offline.
@@ -85,8 +90,18 @@ export declare class EffortStateManager {
     getActiveWorkers(sessionID: string): string[];
     /** Returns the number of active workers, optionally for one session. */
     activeWorkerCount(sessionID?: string): number;
-    /** Clears all active workers for a session. */
+    /** Clears all active workers and details for a session. */
     clearWorkers(sessionID: string): void;
+    /** Creates or updates a worker detail entry for a session. */
+    upsertWorkerDetail(sessionID: string, detail: WorkerDetailInput): WorkerDetail[];
+    /** Removes one worker detail entry and returns the remaining details. */
+    removeWorkerDetail(sessionID: string, workerID: string): WorkerDetail[];
+    /** Returns a copy of the tracked worker details for a session. */
+    getWorkerDetails(sessionID: string): WorkerDetail[];
+    /** Records one bounded activity entry for a session (newest first). */
+    recordActivity(sessionID: string, entry: ActivityEntryInput): ActivityEntry[];
+    /** Returns a copy of the bounded activity feed, newest first. */
+    getActivity(sessionID: string): ActivityEntry[];
     /**
      * Records a preview at the front of the session history, de-duplicating by
      * path/mode/compareWith and keeping at most {@link MAX_RECENT_PREVIEWS}.

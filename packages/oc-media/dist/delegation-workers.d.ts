@@ -1,14 +1,19 @@
+import type { ActivityEntryInput, WorkerDetailInput } from "./worker-activity.js";
 /** Minimal effort-state surface needed for active delegated worker tracking. */
 export interface DelegationWorkerStateLike {
     addWorker?(sessionID: string, workerID: string): unknown;
     trackWorker?(sessionID: string, workerID: string): unknown;
     removeWorker?(sessionID: string, workerID: string): unknown;
+    upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
+    removeWorkerDetail?(sessionID: string, workerID: string): unknown;
+    recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
 /** Structural view of an event that starts or ends a delegated tool call. */
 export interface DelegationCallEventLike {
     sessionID: string;
     id?: string;
     callID?: string;
+    status?: string;
     input?: unknown;
 }
 /** Builds a unique worker key so parallel same-role workers never collapse. */
