@@ -82,6 +82,7 @@ function setupApplyWorld(): {
     }
     return execFail(file, args);
   };
+  const normalizedRoot = fx.root.replace(/\\/g, "/");
   const deps = createDoctorDeps({
     platform: "linux",
     env: { HOME: fx.homeDir, PATH: fx.binDir },
@@ -89,7 +90,8 @@ function setupApplyWorld(): {
     workspaceDir: fx.workspaceDir,
     packageRoot: fx.packageRoot,
     exec,
-    existsSync: (candidate) => candidate.startsWith(fx.root) && fsExistsSync(candidate),
+    existsSync: (candidate) =>
+      candidate.replace(/\\/g, "/").startsWith(normalizedRoot) && fsExistsSync(candidate),
     mcpList: async () => ({
       location: {},
       data: ["oc-inkscape", "oc-gimp", "oc-krita"].map((name) => ({ name, status: "connected" })),

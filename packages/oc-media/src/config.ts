@@ -214,11 +214,17 @@ export function getGlobalConfigPath(
   platform: string = process.platform,
   homeDir: string = homedir(),
 ): string {
-  const pathApi = platform === "win32" ? win32 : posix;
+  const isWinRoot = (value: string | undefined): boolean =>
+    Boolean(value && (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")));
+  const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
+  const base =
+    userConfigDir && userConfigDir.trim().length > 0
+      ? userConfigDir.trim()
+      : xdgConfigHome || homeDir;
+  const pathApi = platform === "win32" || isWinRoot(base) ? win32 : posix;
   if (userConfigDir && userConfigDir.trim().length > 0) {
     return pathApi.join(userConfigDir.trim(), "oc-media.json");
   }
-  const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
   if (xdgConfigHome) {
     return pathApi.join(xdgConfigHome, "opencode", "oc-media.json");
   }

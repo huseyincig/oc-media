@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { planInstallTarget } from "../src/doctor/doctor-install-catalog.js";
 import {
@@ -215,7 +215,7 @@ describe("local tool probes", () => {
     expect((await probeRembg(fakeDeps("linux"))).status).toBe("missing");
 
     const linux = fakeDeps("linux");
-    const venvBin = join(rembgVenvDir(linux), "bin", "rembg");
+    const venvBin = posix.join(rembgVenvDir(linux), "bin", "rembg");
     const found = await probeRembg(
       fakeDeps("linux", {
         files: [venvBin],
@@ -346,7 +346,7 @@ describe("local tool install planning", () => {
       args: ["-m", "venv", venvDir],
     });
     expect(venvPlan.steps[1]).toMatchObject({
-      file: join(venvDir, "bin", "python"),
+      file: posix.join(venvDir, "bin", "python"),
       args: ["-m", "pip", "install", "--upgrade", "rembg[cpu,cli]"],
     });
     expect(venvPlan.steps.every((step) => step.file !== "pip")).toBe(true);
