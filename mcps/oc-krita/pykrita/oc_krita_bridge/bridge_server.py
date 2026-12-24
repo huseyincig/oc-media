@@ -1,6 +1,7 @@
 """Loopback-only authenticated HTTP server and Qt main-thread dispatcher for Krita 5.x."""
 import hmac
 import json
+import math
 import os
 import secrets
 import sys
@@ -66,6 +67,29 @@ PORT_END = 19820
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 TOKEN_HEADER = "X-OC-Krita-Token"
 DISCOVERY_FILE_NAME = "oc_krita_bridge.json"
+DEFAULT_BRIDGE_TIMEOUT_SECONDS = 30.0
+MAX_BRIDGE_TIMEOUT_SECONDS = 600.0
+EPOCH_MILLISECONDS_THRESHOLD = 100000000000.0
+
+
+def _payload_timeout_seconds(payload, now=None):
+    if not isinstance(payload, dict): return DEFAULT_BRIDGE_TIMEOUT_SECONDS
+    now = time.time() if now is None else now
+    candidates = []
+    raw_timeout = payload.get("timeoutMs")
+    if raw_timeout is not None:
+        try: value = float(raw_timeout)
+        except (TypeError, ValueError): value = None
+        if value is not None and math.isfinite(value) and value > 0: candidates.append(value / 1000.0)
+    raw_deadline = payload.get("deadlineMs")
+    if raw_deadline is not None:
+        try: value = float(raw_deadline)
+        except (TypeError, ValueError): value = None
+        if value is not None and math.isfinite(value):
+            remaining = value / 1000.0 - now if value > EPOCH_MILLISECONDS_THRESHOLD else value / 1000.0
+            candidates.append(max(0.0, remaining))
+    if not candidates: return DEFAULT_BRIDGE_TIMEOUT_SECONDS
+    return max(0.0, min(min(candidates), MAX_BRIDGE_TIMEOUT_SECONDS))
 
 
 def resolve_discovery_path():
@@ -102,7 +126,7 @@ def _qt_event_loop_ready():
 
 
 class MainThreadDispatcher(QObject):
-    """Serializes libkis calls onto the Qt main thread with a single-flight lock."""
+    """Serializes libkis calls onto the Qt main thread with a single-flight lock and deadline fence."""
 
     _request = pyqtSignal(object)
 
@@ -113,55 +137,99 @@ class MainThreadDispatcher(QObject):
             pass
         self._handler = handler
         self._lock = threading.Lock()
+        self._state_lock = threading.Lock()
         queued = getattr(getattr(Qt, "ConnectionType", Qt), "QueuedConnection", 1)
         try:
             self._request.connect(self._run_on_main, queued)
         except Exception:
             self._request.connect(self._run_on_main)
 
-    def _run_on_main(self, envelope):
+    def _release_lock_once(self, envelope):
+        with self._state_lock:
+            if envelope.get("lock_released"): return False
+            envelope["lock_released"] = True
         try:
+            self._lock.release()
+        except RuntimeError:
+            pass
+        return True
+
+    def _run_on_main(self, envelope):
+        result = {"ok": False, "code": "BRIDGE_TIMEOUT", "error": "Request was retired before dispatch."}
+        started = False
+        try:
+            with self._state_lock:
+                if envelope.get("cancelled") or envelope.get("expired"):
+                    if envelope.get("result") is None: envelope["result"] = result
+                    return
+                if time.monotonic() >= envelope.get("deadline", float("inf")):
+                    envelope["expired"] = True
+                    envelope["cancelled"] = True
+                    if envelope.get("result") is None: envelope["result"] = result
+                    return
+                envelope["started"] = True
+                started = True
             try:
-                result = self._handler(envelope.get("payload"))
-                if not isinstance(result, dict):
-                    result = {"value": result}
-                envelope["result"] = {"ok": True, "data": result}
+                value = self._handler(envelope.get("payload"))
+                if not isinstance(value, dict): value = {"value": value}
+                result = {"ok": True, "data": value}
             except Exception as exc:
-                code = str(getattr(exc, "code", "BRIDGE_ERROR"))
-                envelope["result"] = {
-                    "ok": False,
-                    "code": code,
-                    "error": "%s: %s" % (type(exc).__name__, exc),
-                }
+                result = {"ok": False, "code": str(getattr(exc, "code", "BRIDGE_ERROR")), "error": "%s: %s" % (type(exc).__name__, exc)}
         finally:
+            with self._state_lock:
+                if started and not envelope.get("cancelled"):
+                    envelope["result"] = result
+                elif envelope.get("result") is None:
+                    envelope["result"] = result
+                envelope["done"] = True
             try:
                 envelope["event"].set()
             except Exception:
                 pass
-            try:
-                self._lock.release()
-            except Exception:
-                pass
+            self._release_lock_once(envelope)
 
-    def invoke(self, payload, timeout=120.0):
+    def invoke(self, payload, timeout=None):
         if not self._lock.acquire(False):
             return {"ok": False, "code": "BRIDGE_BUSY", "error": "Krita bridge is busy processing another request."}
+        timeout_seconds = _payload_timeout_seconds(payload) if timeout is None else max(0.0, min(float(timeout), MAX_BRIDGE_TIMEOUT_SECONDS))
         event = threading.Event()
-        envelope = {"payload": payload, "event": event, "result": None}
+        envelope = {"payload": payload, "event": event, "result": None, "deadline": time.monotonic() + timeout_seconds, "cancelled": False, "expired": False, "started": False, "done": False, "lock_released": False}
         try:
             if _qt_event_loop_ready():
                 self._request.emit(envelope)
             else:
                 self._run_on_main(envelope)
         except Exception:
-            try:
-                self._lock.release()
-            except Exception:
-                pass
+            with self._state_lock:
+                envelope["cancelled"] = True
+                envelope["expired"] = True
+                if envelope.get("result") is None:
+                    envelope["result"] = {"ok": False, "code": "BRIDGE_TIMEOUT", "error": "Request could not be queued and was retired."}
+            self._release_lock_once(envelope)
+            try: event.set()
+            except Exception: pass
             raise
-        if not event.wait(max(0.05, float(timeout)) + 0.5):
-            return {"ok": False, "code": "BRIDGE_TIMEOUT", "error": "Timed out waiting for Krita main thread."}
-        result = envelope.get("result")
+        if not event.wait(timeout_seconds):
+            timeout_result = {"ok": False, "code": "BRIDGE_TIMEOUT", "error": "Timed out waiting for Krita main thread."}
+            release = False
+            with self._state_lock:
+                if not envelope.get("done"):
+                    envelope["cancelled"] = True
+                    envelope["expired"] = True
+                    if envelope.get("result") is None: envelope["result"] = timeout_result
+                    if not envelope.get("started") and not envelope.get("lock_released"):
+                        envelope["lock_released"] = True
+                        release = True
+                else:
+                    event.set()
+            if release:
+                try: self._lock.release()
+                except RuntimeError: pass
+            result = envelope.get("result")
+            if isinstance(result, dict): return result
+            return timeout_result
+        with self._state_lock:
+            result = envelope.get("result")
         if not isinstance(result, dict):
             return {"ok": False, "code": "BRIDGE_ERROR", "error": "Dispatcher returned no result."}
         return result
@@ -311,7 +379,7 @@ def _make_handler(bridge):
     class BridgeRequestHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
         server_version = "OcKritaBridge/" + BRIDGE_VERSION
-        timeout = 30
+        timeout = MAX_BRIDGE_TIMEOUT_SECONDS + 60.0
 
         def log_message(self, format, *args):
             return None
@@ -343,7 +411,14 @@ def _make_handler(bridge):
             port = int(bridge.port) if bridge.port is not None else -1
             return host in ("127.0.0.1:%d" % port, "localhost:%d" % port)
 
+        def _reject_origin(self):
+            if self.headers.get("Origin") is not None:
+                self._error(403, "ORIGIN_NOT_ALLOWED", "Requests carrying an Origin header are not allowed.")
+                return True
+            return False
+
         def do_POST(self):
+            if self._reject_origin(): return
             if not self._host_ok():
                 self._error(403, "INVALID_HOST", "Host header must be 127.0.0.1:<port> or localhost:<port>.")
                 return
@@ -380,10 +455,11 @@ def _make_handler(bridge):
             if not isinstance(payload, dict):
                 self._error(400, "BAD_REQUEST", "Request body must be a JSON object.")
                 return
-            result = bridge.dispatcher.invoke(payload)
+            result = bridge.dispatcher.invoke(payload, timeout=_payload_timeout_seconds(payload))
             self._send_json(200, result)
 
         def do_GET(self):
+            if self._reject_origin(): return
             self._error(405, "METHOD_NOT_ALLOWED", "Only POST /v1/rpc is supported.")
 
     return BridgeRequestHandler

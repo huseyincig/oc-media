@@ -1,16 +1,22 @@
 """Allowlisted Krita 5.x libkis ops for oc_krita_bridge (no dynamic code; never closes documents)."""
-import os, re, unicodedata
+import html, os, re, sys, unicodedata
 BRIDGE_VERSION = "1.0.0"
 _ACTIVE = {"doc": None}
-FILTER_IDS = {"levels": "levels", "curves": "curves", "hsv_adjustment": "hsvadjustment", "color_balance": "colorbalance", "gaussian_blur": "blur", "unsharp_mask": "unsharpmask", "sharpen": "sharpen", "desaturate": "desaturate", "invert": "invert", "convert_color_space": "colorspaceconversion"}
+FILTER_IDS = {"levels": "levels", "curves": "curves", "hsv_adjustment": "hsvadjustment", "color_balance": "colorbalance", "gaussian_blur": "gaussian blur", "unsharp_mask": "unsharp", "sharpen": "sharpen", "desaturate": "desaturate", "invert": "invert", "convert_color_space": "colorspaceconversion"}
 MAX_CANVAS_DIMENSION = 16384
 MAX_CANVAS_PIXELS = 64000000
 MAX_STROKE_POINTS = 4096
 MAX_FPS = 120
 MAX_FRAME = 10000
+MAX_SVG_DATA_CHARS = 2 * 1024 * 1024
 SEMANTIC_LAYERS = ("01-background", "02-sketch", "03-flats", "04-shading", "05-lineart", "06-vector-text", "07-effects")
 class OpError(ValueError):
     def __init__(self, message, code="OP_FAILED"): super().__init__(message); self.code = code
+def _qt_enum(owner, enum_name, member):
+    holder = getattr(owner, enum_name, None)
+    if holder is not None and hasattr(holder, member): return getattr(holder, member)
+    if hasattr(owner, member): return getattr(owner, member)
+    raise OpError("Qt enum unavailable: %s.%s" % (enum_name, member), "QT_API_UNAVAILABLE")
 def _arg(args, *names, **kw):
     for name in names:
         if name in args and args[name] is not None: return args[name]
@@ -152,31 +158,111 @@ def _timeline_info(doc):
     end = start + max(1, length) - 1
     current = _int_round(_call(doc, "currentTime", default=_call(doc, "currentFrame", default=0)))
     return {"fps": fps, "startFrame": start, "endFrame": end, "currentFrame": current}
+_FONT_FAMILY_RE = re.compile(r"font-family\s*[:=]\s*(?:\"([^\"]*)\"|'([^']*)'|([^;\"'<>]+))", re.IGNORECASE)
+def _extract_svg_families(svg):
+    families = []
+    for match in _FONT_FAMILY_RE.finditer(str(svg or "")):
+        raw = next((group for group in match.groups() if group is not None), "")
+        for part in html.unescape(raw).split(","):
+            family = part.strip().strip("\"'").strip()
+            if family and family not in families: families.append(family)
+    return families
+def _vector_svgs(node, out):
+    if node is None: return
+    shapes_fn = getattr(node, "shapes", None) if str(_call(node, "type", default="")).lower() == "vectorlayer" or getattr(node, "shapes", None) is not None else None
+    if callable(shapes_fn):
+        try: shapes = shapes_fn() or []
+        except Exception: shapes = []
+        for shape in shapes:
+            to_svg = getattr(shape, "toSvg", None) if shape is not None else None
+            if callable(to_svg):
+                try: svg = to_svg()
+                except Exception: svg = None
+                if svg: out.append(str(svg))
+    node_svg = getattr(node, "toSvg", None)
+    if callable(node_svg):
+        try: svg = node_svg()
+        except Exception: svg = None
+        if svg: out.append(str(svg))
+    for child in _call(node, "childNodes", default=[]) or []: _vector_svgs(child, out)
+def _font_families_referenced(doc):
+    svgs = []; root = _call(doc, "rootNode", default=None)
+    if root is not None: _vector_svgs(root, svgs)
+    families = []
+    for svg in svgs:
+        for family in _extract_svg_families(svg):
+            if family not in families: families.append(family)
+    return families
 def _doc_info(doc):
     dpi = float(_call(doc, "resolution", default=72.0)); layers = [_node_info(child) for child in (_call(doc.rootNode(), "childNodes", default=[]) or [])]
     info = {"source": "bridge", "width": int(_call(doc, "width", default=0)), "height": int(_call(doc, "height", default=0)), "dpiX": float(_call(doc, "xRes", default=dpi)), "dpiY": float(_call(doc, "yRes", default=dpi)), "colorModel": str(_call(doc, "colorModel", default="")), "colorDepth": str(_call(doc, "colorDepth", default="")), "colorProfile": str(_call(doc, "colorProfile", default="")), "layers": layers, "layerCount": len(layers)}
-    info.update(_timeline_info(doc))
+    info.update(_timeline_info(doc)); families = _font_families_referenced(doc)
+    if families: info["fontFamiliesReferenced"] = families
     return info
 def _qt():
-    try:
-        from PyQt5 import QtCore, QtGui
+    try: from PyQt5 import QtCore, QtGui
     except Exception: from PyQt6 import QtCore, QtGui
     return QtCore, QtGui
 def _require_rgba_u8(doc):
     model = str(_call(doc, "colorModel", default="")).strip().upper(); depth = str(_call(doc, "colorDepth", default="")).strip().upper()
     if model != "RGBA" or depth != "U8":
         raise OpError("Pixel operations require an RGBA/U8 document (current: %s/%s)." % (model or "unknown", depth or "unknown"), "UNSUPPORTED_COLOR_DEPTH")
+def _image_raw(image, core):
+    ptr = image.constBits()
+    if hasattr(ptr, "setsize"): ptr.setsize(image.byteCount())
+    return bytes(ptr.asstring(image.sizeInBytes()) if hasattr(ptr, "asstring") else ptr)
 def _canvas_image(doc, node):
-    _require_rgba_u8(doc)
-    core, gui = _qt(); width, height = int(doc.width()), int(doc.height()); raw = _call(node, "pixelData", 0, 0, width, height, default=b""); raw = bytes(raw) if raw else b""; fmt = gui.QImage.Format_ARGB32
+    _require_rgba_u8(doc); core, gui = _qt(); width, height = int(doc.width()), int(doc.height()); raw = _call(node, "pixelData", 0, 0, width, height, default=b""); raw = bytes(raw) if raw else b""; fmt = _qt_enum(gui.QImage, "Format", "Format_ARGB32")
     if len(raw) >= width * height * 4: return core, gui, gui.QImage(raw, width, height, fmt).copy()
     image = gui.QImage(width, height, fmt); image.fill(gui.QColor(0, 0, 0, 0)); return core, gui, image
 def _commit_image(doc, node, image):
-    _require_rgba_u8(doc)
-    core, _gui = _qt(); ptr = image.constBits()
-    if hasattr(ptr, "setsize"): ptr.setsize(image.byteCount())
-    raw = ptr.asstring(image.sizeInBytes()) if hasattr(ptr, "asstring") else bytes(ptr)
-    node.setPixelData(core.QByteArray(raw), 0, 0, image.width(), image.height()); _refresh(doc)
+    _require_rgba_u8(doc); core, _gui = _qt(); raw = _image_raw(image, core); setter = getattr(node, "setPixelData", None)
+    if not callable(setter): raise OpError("Krita node cannot receive pixel data.", "OP_FAILED")
+    try: result = setter(core.QByteArray(raw), 0, 0, image.width(), image.height())
+    except Exception as exc: raise OpError("Krita setPixelData failed: %s" % exc, "OP_FAILED") from exc
+    if result is False: raise OpError("Krita setPixelData returned false.", "OP_FAILED")
+    _refresh(doc)
+def _selection_mask(doc, width, height):
+    selection = _call(doc, "selection", default=None); sw = _int_round(_call(selection, "width", default=0)) if selection is not None else 0; sh = _int_round(_call(selection, "height", default=0)) if selection is not None else 0
+    if selection is None or sw <= 0 or sh <= 0 or width * height <= 0: return None
+    sx = _int_round(_call(selection, "x", default=0)); sy = _int_round(_call(selection, "y", default=0)); raw = _call(selection, "pixelData", 0, 0, width, height, default=b"") or _call(selection, "pixelData", sx, sy, sw, sh, default=b"")
+    try: raw = bytes(raw)
+    except Exception: return None
+    if len(raw) >= width * height: return raw[:width * height]
+    if len(raw) < sw * sh: return None
+    mask = bytearray(width * height); start_x = max(0, sx); count = min(sw, width - start_x)
+    if count <= 0: return bytes(width * height)
+    for row in range(sh):
+        y = sy + row; src_x = max(0, -sx); src_end = min(sw, width - sx)
+        if y < 0 or y >= height or src_end <= src_x: continue
+        dst = y * width + start_x; mask[dst:dst + (src_end - src_x)] = raw[row * sw + src_x:row * sw + src_end]
+    return bytes(mask)
+def _apply_pixel_guards(doc, node, width, height, before_raw, after_raw, gui):
+    mask = _selection_mask(doc, width, height)
+    if mask is not None and mask.count(255) == width * height: mask = None
+    alpha_locked = bool(_call(node, "alphaLocked", default=False))
+    if mask is None and not alpha_locked: return after_raw
+    expected = width * height * 4
+    if len(before_raw) < expected or len(after_raw) < expected: return after_raw
+    out = bytearray(after_raw)
+    if mask is not None:
+        for index in range(width * height):
+            factor = mask[index]
+            if factor == 255: continue
+            base = index * 4
+            if factor == 0: out[base:base + 4] = before_raw[base:base + 4]; continue
+            inv = 255 - factor
+            for channel in range(4): out[base + channel] = (before_raw[base + channel] * inv + after_raw[base + channel] * factor + 127) // 255
+    if alpha_locked:
+        alpha_offset = 3 if sys.byteorder == "little" else 0
+        out[alpha_offset:expected:4] = before_raw[alpha_offset:expected:4]
+    return bytes(out)
+def _image_from_raw(gui, raw, width, height): return gui.QImage(raw, width, height, _qt_enum(gui.QImage, "Format", "Format_ARGB32")).copy()
+def _finish_pixel_edit(doc, node, core, gui, image, before_raw):
+    after_raw = _image_raw(image, core); width = image.width(); height = image.height()
+    final_raw = _apply_pixel_guards(doc, node, width, height, before_raw, after_raw, gui)
+    if final_raw != after_raw: image = _image_from_raw(gui, final_raw, width, height)
+    _commit_image(doc, node, image)
 def _parse_points(args):
     raw = _arg(args, "points", "path", "stroke", default=[]); raw = raw if isinstance(raw, (list, tuple)) else []
     if len(raw) > MAX_STROKE_POINTS: raise OpError("Stroke exceeds the %d point limit." % MAX_STROKE_POINTS, "INVALID_ARGUMENT")
@@ -184,22 +270,22 @@ def _parse_points(args):
     if not points: raise OpError("At least one stroke point is required.", "INVALID_ARGUMENT")
     return points
 def _paint_stroke(args, erase=False):
-    doc = _active_document(args); node = _layer_from_args(args, doc); _core, gui, image = _canvas_image(doc, node); points = _parse_points(args); color = str(_arg(args, "color", "hex", default="#000000")); size = max(1.0, _float_arg(args, ("size", "brushSize", "width"), 8.0)); opacity = max(0.0, min(1.0, _float_arg(args, ("opacity", "flow"), 1.0))); painter = gui.QPainter(image)
-    if erase: _call(painter, "setCompositionMode", getattr(gui.QPainter, "CompositionMode_DestinationOut", None))
-    _call(painter, "setRenderHint", gui.QPainter.Antialiasing, True)
+    doc = _active_document(args); node = _layer_from_args(args, doc); core, gui, image = _canvas_image(doc, node); before_raw = _image_raw(image, core); points = _parse_points(args); color = str(_arg(args, "color", "hex", default="#000000")); size = max(1.0, _float_arg(args, ("size", "brushSize", "width"), 8.0)); opacity = max(0.0, min(1.0, _float_arg(args, ("opacity", "flow"), 1.0))); painter = gui.QPainter(image)
+    if erase: _call(painter, "setCompositionMode", _qt_enum(gui.QPainter, "CompositionMode", "CompositionMode_DestinationOut"))
+    _call(painter, "setRenderHint", _qt_enum(gui.QPainter, "RenderHint", "Antialiasing"), True)
     try:
         pen_color = gui.QColor(color)
         if not pen_color.isValid(): pen_color = gui.QColor("#000000")
         for index in range(max(1, len(points) - 1)):
-            start = points[index]; end = points[index + 1] if index + 1 < len(points) else points[index]; pen = gui.QPen(pen_color, size * max(0.05, min(1.0, end[2] if end[2] > 0 else 1.0))); _call(pen, "setCapStyle", gui.Qt.RoundCap); _call(pen, "setJoinStyle", gui.Qt.RoundJoin); painter.setPen(pen); painter.setOpacity(opacity)
+            start = points[index]; end = points[index + 1] if index + 1 < len(points) else points[index]; pen = gui.QPen(pen_color, size * max(0.05, min(1.0, end[2] if end[2] > 0 else 1.0))); _call(pen, "setCapStyle", _qt_enum(core.Qt, "PenCapStyle", "RoundCap")); _call(pen, "setJoinStyle", _qt_enum(core.Qt, "PenJoinStyle", "RoundJoin")); painter.setPen(pen); painter.setOpacity(opacity)
             if start[:2] == end[:2]: painter.drawPoint(gui.QPointF(start[0], start[1]))
             else: painter.drawLine(gui.QPointF(start[0], start[1]), gui.QPointF(end[0], end[1]))
     finally: painter.end()
-    _commit_image(doc, node, image); return {"op": "erase_stroke" if erase else "paint_stroke", "layer": str(node.name()), "points": len(points), "color": color, "size": size}
+    _finish_pixel_edit(doc, node, core, gui, image, before_raw); return {"op": "erase_stroke" if erase else "paint_stroke", "layer": str(node.name()), "points": len(points), "color": color, "size": size}
 def _paint_shape(args):
     doc = _active_document(args); node = _layer_from_args(args, doc); _core, gui, image = _canvas_image(doc, node); shape = str(_arg(args, "shape", "kind", default="rect")).lower(); fill = _arg(args, "fill", "fillColor", "color"); stroke = _arg(args, "stroke", "strokeColor", "borderColor"); width = max(1.0, _float_arg(args, ("strokeWidth", "lineWidth", "width"), 4.0)); painter = gui.QPainter(image)
     try:
-        painter.setBrush(gui.QColor(str(fill)) if fill else gui.Qt.NoBrush); painter.setPen(gui.QPen(gui.QColor(str(stroke)), width) if stroke else gui.Qt.NoPen); points = _parse_points(args) if _arg(args, "points") is not None else []
+        painter.setBrush(gui.QColor(str(fill)) if fill else _qt_enum(_core.Qt, "BrushStyle", "NoBrush")); painter.setPen(gui.QPen(gui.QColor(str(stroke)), width) if stroke else _qt_enum(_core.Qt, "PenStyle", "NoPen")); points = _parse_points(args) if _arg(args, "points") is not None else []
         if shape in ("rect", "rectangle", "ellipse", "circle"):
             if len(points) >= 2: x0, y0 = points[0][0], points[0][1]; x1, y1 = points[1][0], points[1][1]; rect = gui.QRectF(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
             else: rect = gui.QRectF(_float_arg(args, ("x", "left"), 0.0), _float_arg(args, ("y", "top"), 0.0), _float_arg(args, ("width", "w"), 100.0), _float_arg(args, ("height", "h"), 100.0))
@@ -210,18 +296,20 @@ def _paint_shape(args):
     finally: painter.end()
     _commit_image(doc, node, image); return {"op": "paint_shape", "shape": shape, "layer": str(node.name())}
 def _fill_image(args, gradient=False):
-    doc = _active_document(args); node = _layer_from_args(args, doc); _core, gui, image = _canvas_image(doc, node); painter = gui.QPainter(image)
+    doc = _active_document(args); node = _layer_from_args(args, doc); core, gui, image = _canvas_image(doc, node); before_raw = _image_raw(image, core); painter = gui.QPainter(image); result = None
     try:
         if gradient:
             start = _arg(args, "from", "start", default={"x": 0, "y": 0}); end = _arg(args, "to", "end", default={"x": image.width(), "y": image.height()}); sx = float(start.get("x", 0)) if isinstance(start, dict) else float(start[0]); sy = float(start.get("y", 0)) if isinstance(start, dict) else float(start[1]); ex = float(end.get("x", image.width())) if isinstance(end, dict) else float(end[0]); ey = float(end.get("y", image.height())) if isinstance(end, dict) else float(end[1]); colors = _arg(args, "colors", "stops")
             first = gui.QColor(str(colors[0])) if isinstance(colors, list) and colors else gui.QColor(str(_arg(args, "startColor", "colorFrom", default="#ffffff"))); second = gui.QColor(str(colors[-1])) if isinstance(colors, list) and colors else gui.QColor(str(_arg(args, "endColor", "colorTo", "color", default="#000000")))
-            grad = gui.QRadialGradient(gui.QPointF(sx, sy), max(1.0, ((ex - sx) ** 2 + (ey - sy) ** 2) ** 0.5)) if str(_arg(args, "type", "gradientType", default="linear")).lower() == "radial" else gui.QLinearGradient(gui.QPointF(sx, sy), gui.QPointF(ex, ey)); grad.setColorAt(0.0, first); grad.setColorAt(1.0, second); painter.fillRect(image.rect(), gui.QBrush(grad)); return {"op": "gradient_fill", "layer": str(node.name())}
-        color = gui.QColor(str(_arg(args, "color", "fill", default="#ffffff"))); bounds = _arg(args, "bounds", "rect")
-        if isinstance(bounds, dict): rect = gui.QRectF(float(bounds.get("x", 0)), float(bounds.get("y", 0)), float(bounds.get("width", image.width())), float(bounds.get("height", image.height())))
-        elif isinstance(bounds, (list, tuple)) and len(bounds) >= 4: rect = gui.QRectF(float(bounds[0]), float(bounds[1]), float(bounds[2]), float(bounds[3]))
-        else: rect = image.rect()
-        painter.fillRect(rect, color); return {"op": "flood_fill", "layer": str(node.name()), "color": color.name()}
-    finally: painter.end(); _commit_image(doc, node, image)
+            grad = gui.QRadialGradient(gui.QPointF(sx, sy), max(1.0, ((ex - sx) ** 2 + (ey - sy) ** 2) ** 0.5)) if str(_arg(args, "type", "gradientType", default="linear")).lower() == "radial" else gui.QLinearGradient(gui.QPointF(sx, sy), gui.QPointF(ex, ey)); grad.setColorAt(0.0, first); grad.setColorAt(1.0, second); painter.fillRect(image.rect(), gui.QBrush(grad)); result = {"op": "gradient_fill", "layer": str(node.name())}
+        else:
+            color = gui.QColor(str(_arg(args, "color", "fill", default="#ffffff"))); bounds = _arg(args, "bounds", "rect")
+            if isinstance(bounds, dict): rect = gui.QRectF(float(bounds.get("x", 0)), float(bounds.get("y", 0)), float(bounds.get("width", image.width())), float(bounds.get("height", image.height())))
+            elif isinstance(bounds, (list, tuple)) and len(bounds) >= 4: rect = gui.QRectF(float(bounds[0]), float(bounds[1]), float(bounds[2]), float(bounds[3]))
+            else: rect = image.rect()
+            painter.fillRect(rect, color); result = {"op": "flood_fill", "layer": str(node.name()), "color": color.name()}
+    finally: painter.end()
+    _finish_pixel_edit(doc, node, core, gui, image, before_raw); return result
 def _clear_layer(args):
     doc = _active_document(args); node = _layer_from_args(args, doc); _core, gui, image = _canvas_image(doc, node); image.fill(gui.QColor(0, 0, 0, 0)); _commit_image(doc, node, image); return {"op": "clear_layer", "layer": str(node.name())}
 def _set_selection(args):
@@ -237,6 +325,22 @@ def _clear_selection(args):
     doc = _active_document(args); selection = _call(doc, "selection")
     if selection is None: raise OpError("Krita selection API is unavailable.", "SELECTION_UNAVAILABLE")
     selection.clear(); _refresh(doc); return {"op": "clear_selection"}
+def _is_allowed_svg_ref(value):
+    text = html.unescape(str(value or "")).strip()
+    if text.startswith("#"): return len(text) > 1
+    if len(text) > MAX_SVG_DATA_CHARS: return False
+    lower = text.lower()
+    if not lower.startswith("data:image/"): return False
+    return not lower.startswith("data:image/svg+xml")
+_SVG_ATTR_RE = re.compile(r'''(\s+)([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))''')
+def _strip_unsafe_refs(svg):
+    def repl(match):
+        name = match.group(2).lower()
+        if name == "href" or name.endswith(":href") or name == "src":
+            value = match.group(3) if match.group(3) is not None else match.group(4) if match.group(4) is not None else match.group(5)
+            if not _is_allowed_svg_ref(value or ""): return ""
+        return match.group(0)
+    return _SVG_ATTR_RE.sub(repl, svg)
 def _sanitize_svg(svg):
     if not isinstance(svg, str): raise OpError("SVG markup must be a string.", "INVALID_ARGUMENT")
     out = re.sub(r"<!\s*(?:DOCTYPE|ENTITY)\b(?:[^\[\]>]|\[[\s\S]*?\])*>", "", svg, flags=re.IGNORECASE)
@@ -249,20 +353,17 @@ def _sanitize_svg(svg):
         out = re.sub(r"<\s*/?\s*%s\b[^>]*>" % tag, "", out, flags=re.IGNORECASE)
     out = re.sub(r"\s+on[a-zA-Z0-9_:-]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", "", out, flags=re.IGNORECASE)
     out = re.sub(r"(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t|f\s*i\s*l\s*e)\s*:", "", out, flags=re.IGNORECASE)
-    out = re.sub(r"(<\s*style\b[^>]*>)([\s\S]*?)(<\s*/\s*style\s*>)", lambda m: m.group(1) + re.sub(r"url\s*\([^)]*\)", "none", m.group(2), flags=re.IGNORECASE) + m.group(3), out, flags=re.IGNORECASE)
-    return out
+    out = _strip_unsafe_refs(out)
+    return re.sub(r"(<\s*style\b[^>]*>)([\s\S]*?)(<\s*/\s*style\s*>)", lambda m: m.group(1) + re.sub(r"url\s*\([^)]*\)", "none", m.group(2), flags=re.IGNORECASE) + m.group(3), out, flags=re.IGNORECASE)
 def _create_semantic_layers(doc):
     for name in SEMANTIC_LAYERS:
-        if name == "06-vector-text":
-            node = _call(doc, "createVectorLayer", name, default=None) or _call(doc, "createNode", name, "vectorlayer", default=None)
-        else:
-            node = _call(doc, "createNode", name, "paintlayer", default=None)
+        if name == "06-vector-text": node = _call(doc, "createVectorLayer", name, default=None) or _call(doc, "createNode", name, "vectorlayer", default=None)
+        elif name == "04-shading": node = _call(doc, "createGroupLayer", name, default=None) or _call(doc, "createNode", name, "grouplayer", default=None)
+        else: node = _call(doc, "createNode", name, "paintlayer", default=None)
         if node is not None: _attach_node(doc, node)
 def _op_doc_create(args, allowed_root=None):
-    width = _int_arg(args, ("width",), 1080); height = _int_arg(args, ("height",), 1080)
-    if width <= 0 or height <= 0 or width > MAX_CANVAS_DIMENSION or height > MAX_CANVAS_DIMENSION or width * height > MAX_CANVAS_PIXELS:
-        raise OpError("Canvas dimensions must be 1..%d per side and <= %d total pixels." % (MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS), "INVALID_ARGUMENT")
-    name = str(_arg(args, "name", "title", default="Untitled")); model = str(_arg(args, "colorModel", "color_model", default="RGBA")); depth = str(_arg(args, "colorDepth", "color_depth", default="U8")); profile = str(_arg(args, "colorProfile", "color_profile", "profile", default="")); dpi = _float_arg(args, ("dpi", "resolution"), 72.0)
+    width = _int_arg(args, ("width",), 1080); height = _int_arg(args, ("height",), 1080); name = str(_arg(args, "name", "title", default="Untitled")); model = str(_arg(args, "colorModel", "color_model", default="RGBA")); depth = str(_arg(args, "colorDepth", "color_depth", default="U8")); profile = str(_arg(args, "colorProfile", "color_profile", "profile", default="")); dpi = _float_arg(args, ("dpi", "resolution"), 72.0)
+    if width <= 0 or height <= 0 or width > MAX_CANVAS_DIMENSION or height > MAX_CANVAS_DIMENSION or width * height > MAX_CANVAS_PIXELS: raise OpError("Canvas dimensions must be 1..%d per side and <= %d total pixels." % (MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS), "INVALID_ARGUMENT")
     doc = _krita().createDocument(width, height, name, model, depth, profile, float(dpi))
     if doc is None: raise OpError("Krita could not create the document.", "DOCUMENT_CREATE_FAILED")
     _remember(doc); _refresh(doc)
@@ -271,27 +372,41 @@ def _op_doc_create(args, allowed_root=None):
     if fps is not None:
         fps_value = _int_round(fps)
         if fps_value < 1 or fps_value > MAX_FPS: raise OpError("fps must be between 1 and %d." % MAX_FPS, "INVALID_ARGUMENT")
-        if not _set_first(doc, ("setFramesPerSecond", "setPlaybackSpeed"), fps_value):
-            raise OpError("Krita does not support setFramesPerSecond.", "UNSUPPORTED_OP")
+        if not _set_first(doc, ("setFramesPerSecond", "setPlaybackSpeed"), fps_value): raise OpError("Krita does not support setFramesPerSecond.", "UNSUPPORTED_OP")
     _refresh(doc); return _doc_info(doc)
 def _op_doc_open(args, allowed_root=None):
-    path = resolve_confined_path(str(_arg(args, "path", "filePath", "file", default="")), allowed_root)
+    path = resolve_confined_path(str(_arg(args, "path", "filePath", "file", default="")), allowed_root); doc = _krita().openDocument(path) if os.path.isfile(path) else None
     if not os.path.isfile(path): raise OpError("File not found: " + path, "FILE_NOT_FOUND")
-    doc = _krita().openDocument(path)
     if doc is None: raise OpError("Krita could not open the document: " + path, "DOCUMENT_OPEN_FAILED")
     _remember(doc); _refresh(doc); info = _doc_info(doc); info["path"] = path; return info
 def _op_doc_inspect(args, allowed_root=None): return _doc_info(_active_document(args))
 def _op_doc_save(args, allowed_root=None):
     path = resolve_confined_path(str(_arg(args, "path", "filePath", "outputPath", default="")), allowed_root); doc = _active_document(args); parent = os.path.dirname(path)
     if parent: os.makedirs(parent, exist_ok=True)
+    save_as = getattr(doc, "saveAs", None)
+    if not callable(save_as): raise OpError("Krita document saveAs API is unavailable.", "SAVE_FAILED")
     _refresh(doc); _call(doc, "setBatchmode", True)
     try:
-        saved = doc.saveAs(path) if hasattr(doc, "saveAs") else None
+        try: saved = save_as(path)
+        except Exception as exc: raise OpError("Krita saveAs failed: %s" % exc, "SAVE_FAILED") from exc
         if saved is False: raise OpError("Krita could not save the document: " + path, "SAVE_FAILED")
         _call(doc, "waitForDone")
-    finally:
-        _call(doc, "setBatchmode", False)
-    return {"path": path, "sizeBytes": os.path.getsize(path) if os.path.isfile(path) else 0}
+    finally: _call(doc, "setBatchmode", False)
+    if not os.path.isfile(path) or os.path.getsize(path) <= 0: raise OpError("Krita did not write a non-empty document: " + path, "SAVE_FAILED")
+    return {"path": path, "sizeBytes": os.path.getsize(path)}
+def _ensure_selection(doc):
+    selection = _call(doc, "selection", default=None); width = int(_call(doc, "width", default=0) or 0); height = int(_call(doc, "height", default=0) or 0)
+    if selection is not None and int(_call(selection, "width", default=0) or 0) > 0 and int(_call(selection, "height", default=0) or 0) > 0: return selection
+    if width <= 0 or height <= 0: raise OpError("Document dimensions are invalid.", "INVALID_DOCUMENT")
+    try:
+        from krita import Selection
+        fresh = Selection()
+    except Exception:
+        if selection is None: raise OpError("Krita Selection API is unavailable.", "SELECTION_UNAVAILABLE")
+        fresh = selection
+    try: fresh.select(0, 0, width, height, 255)
+    except Exception as exc: raise OpError("Krita could not create a full-canvas selection: %s" % exc, "SELECTION_FAILED") from exc
+    return fresh
 def _layer_props(node, args):
     for key, setter in (("visible", "setVisible"), ("inheritAlpha", "setInheritAlpha"), ("alphaLocked", "setAlphaLocked"), ("locked", "setLocked"), ("animated", "setAnimated")):
         value = _arg(args, key)
@@ -305,11 +420,8 @@ def _filter_by_id(filter_id):
     if filt is None: raise OpError("Krita filter unavailable: " + str(filter_id), "FILTER_UNAVAILABLE")
     return filt
 def _create_filter_node(doc, kind, name, filter_id, filt=None):
-    filt = filt or _filter_by_id(filter_id); selection = _call(doc, "selection", default=None)
-    method = "createFilterLayer" if kind == "layer" else "createFilterMask"
-    fn = getattr(doc, method, None)
-    if fn is None:
-        node = _call(doc, "createNode", name, "filterlayer" if kind == "layer" else "filtermask", default=None)
+    filt = filt or _filter_by_id(filter_id); selection = _ensure_selection(doc); fn = getattr(doc, "createFilterLayer" if kind == "layer" else "createFilterMask", None)
+    if fn is None: node = _call(doc, "createNode", name, "filterlayer" if kind == "layer" else "filtermask", default=None)
     else:
         try: node = fn(name, filt, selection)
         except TypeError:

@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import type { KritaBinary } from "./types.js";
 export declare const DEFAULT_KRITA_EXPORT_TIMEOUT_MS = 120000;
 export declare const MAX_KRITA_OUTPUT_BYTES: number;
+export declare const SECRET_ENV_KEY: RegExp;
 export interface KritaCommandResult {
     exitCode: number | null;
     status?: number | null;

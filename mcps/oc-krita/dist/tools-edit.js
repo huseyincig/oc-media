@@ -4,7 +4,7 @@ import { checkGlyphCoverage, discoverSystemFonts } from "./fonts-cmap.js";
 import { sanitizeKritaSvg } from "./kra-inspect.js";
 import { isObject } from "./mcp-stdio.js";
 import { resolveWorkspacePath } from "./session-store.js";
-import { argBool, argNumber, argString, callBridgeChecked, describeSnapshot, findInstalledFont, jsonResult, longGermanCompounds, mergeGlyphTarget, parseGlyphSet, persistBridgeWorkingCopy, reqString, requireRunningBridge, } from "./tools-doc.js";
+import { argBool, argNumber, argString, callBridgeChecked, describeSnapshot, findInstalledFont, jsonResult, longGermanCompounds, mergeGlyphTarget, parseGlyphSet, persistBridgeWorkingCopy, reqString, requireRunningBridge, throwIfAborted, } from "./tools-doc.js";
 const LAYER_OP_KINDS = [
     "add_paint_layer", "add_vector_layer", "add_group_layer", "add_filter_layer", "add_transparency_mask",
     "add_filter_mask", "import_file_layer", "duplicate_layer", "delete_layer", "reorder_layer", "set_layer_props",
@@ -229,10 +229,11 @@ function buildVectorFontCheck(runtime, families, text, glyphSet) {
 }
 /** Build the four editing tools bound to one runtime. */
 export function createEditTools(runtime) {
-    const layerOps = { name: "doc_layer_ops", description: "Apply one layer operation or 1..64 operation batch: paint/vector/group/filter layers, masks, confined file import, duplicate, delete, reorder, properties, merge_down, flatten. Snapshots before mutation.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: LAYER_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, label: { type: "string" } }, required: ["docId"] },
+    const layerOps = { name: "doc_layer_ops", description: "Apply one layer operation or 1..64 operation batch: paint/vector/group/filter layers, masks, confined file import, duplicate, delete, reorder, properties, merge_down, flatten. add_filter_layer/add_filter_mask honor explicit `filter` (for example gaussian_blur, unsharp_mask, or libkis IDs \"gaussian blur\"/\"unsharp\"). Snapshots before mutation.",
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: LAYER_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, filter: { type: "string", description: "Explicit filter ID/name for add_filter_layer and add_filter_mask (gaussian_blur/gaussian blur, unsharp_mask/unsharp, levels, curves, ...)." }, label: { type: "string" } }, required: ["docId"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), ops = normalizeOps(args, LAYER_OP_KINDS, "layer operation");
+            throwIfAborted(context?.signal);
             const normalized = ops.map((op, index) => op.op === "import_file_layer" ? resolveImportLayerPaths(runtime, op, ops.length > 1 ? `ops[${index}] ` : "") : op);
             const label = argString(args, "label") ?? `doc_layer_ops:${normalized.length === 1 ? String(normalized[0].op) : "batch"}`;
             const { client } = await requireRunningBridge(runtime, context?.signal), snapshot = runtime.store.snapshotWorkingCopy(docId, label);
@@ -249,6 +250,7 @@ export function createEditTools(runtime) {
         inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: PAINT_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, brush: { type: "string" }, preset: { type: "string" }, size: { type: "number" }, opacity: { type: "number" }, flow: { type: "number" }, color: { type: "string" }, points: { type: "array", maxItems: MAX_STROKE_POINTS }, shape: { type: "string" }, rect: {}, ellipse: {}, query: { type: "string" }, limit: { type: "number" }, label: { type: "string" } }, required: ["docId"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), ops = normalizeOps(args, PAINT_OP_KINDS, "paint operation");
+            throwIfAborted(context?.signal);
             ops.forEach((op, index) => validatePaintParams(op, ops.length > 1 ? `ops[${index}] ` : ""));
             const label = argString(args, "label") ?? `doc_paint_ops:${ops.length === 1 ? String(ops[0].op) : "batch"}`;
             const { client } = await requireRunningBridge(runtime, context?.signal);
@@ -269,6 +271,7 @@ export function createEditTools(runtime) {
         inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: ["addShapesFromSvg"] }, layerName: { type: "string" }, layer: { type: "string" }, svg: { type: "string" }, text: { type: "string" }, x: { type: "number" }, y: { type: "number" }, fontFamily: { type: "string" }, fontSize: { type: "number" }, fill: { type: "string" }, align: { type: "string", enum: ["left", "center", "right", "start", "middle", "end"] }, glyphSet: { type: "string", enum: ["german", "turkish", "latin_ext"] }, label: { type: "string" } }, required: ["docId"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), layerName = argString(args, "layerName") ?? argString(args, "layer"), glyphSet = parseGlyphSet(argString(args, "glyphSet"));
+            throwIfAborted(context?.signal);
             const opName = (argString(args, "op") ?? "addShapesFromSvg").trim();
             if (opName !== "addShapesFromSvg")
                 throw new Error(`Unsupported doc_vector_text operation: ${opName}. Use addShapesFromSvg.`);
@@ -302,6 +305,7 @@ export function createEditTools(runtime) {
         inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: FILTER_OP_KINDS }, layer: { type: "string" }, nonDestructive: { type: "boolean" }, levels: {}, curves: {}, hsv: {}, balance: {}, blur: {}, sharpen: {}, colorSpace: {}, colorModel: { type: "string" }, colorDepth: { type: "string", enum: COLOR_DEPTHS }, colorProfile: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), op = reqString(args, "op").trim();
+            throwIfAborted(context?.signal);
             if (!FILTER_OP_KINDS.includes(op))
                 throw new Error(`Unsupported doc_filter_color operation: ${op}. Allowed: ${FILTER_OP_KINDS.join(", ")}.`);
             const session = runtime.store.getSession(docId);

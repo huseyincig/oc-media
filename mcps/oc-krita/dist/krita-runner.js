@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 export const DEFAULT_KRITA_EXPORT_TIMEOUT_MS = 120_000;
 export const MAX_KRITA_OUTPUT_BYTES = 1024 * 1024;
-const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASSWORD|PASSWD|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE)/i;
+export const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API[_-]?KEY|PASSWORD|PASSWD|PRIVATE[_-]?KEY|CREDENTIAL|AUTH|ACCESS[_-]?KEY|SESSION|COOKIE|BEARER|OAUTH|SIGNING[_-]?KEY)/i;
 export class KritaRunnerError extends Error {
     details;
     constructor(message, details = {}) {
@@ -38,21 +38,41 @@ export function resolveTaskkillPath(env = process.env) {
     const candidate = typeof raw === "string" ? raw.trim() : "";
     return path.win32.join(candidate && isSafeWindowsAbsolute(candidate) ? candidate : "C:\\Windows", "System32", "taskkill.exe");
 }
-function killProcessTree(child, platform, env) {
+async function killProcessTree(child, platform, env) {
     if (!child.pid)
         return;
     if (platform === "win32") {
         const exe = resolveTaskkillPath(env);
         if (isSafeWindowsAbsolute(exe) && existsSync(exe)) {
+            let killer;
             try {
-                const killer = spawn(exe, ["/T", "/F", "/PID", String(child.pid)], {
+                killer = spawn(exe, ["/T", "/F", "/PID", String(child.pid)], {
                     shell: false, windowsHide: true, stdio: "ignore", env,
                 });
-                killer.on("error", () => safeKill(child));
-                killer.unref?.();
-                return;
+                await new Promise((resolve) => {
+                    let finished = false;
+                    const finish = () => {
+                        if (finished)
+                            return;
+                        finished = true;
+                        clearTimeout(timer);
+                        resolve();
+                    };
+                    const timer = setTimeout(() => {
+                        try {
+                            killer?.kill("SIGKILL");
+                        }
+                        catch { /* taskkill already gone */ }
+                        finish();
+                    }, 2000);
+                    killer?.once("error", finish);
+                    killer?.once("exit", finish);
+                    killer?.once("close", finish);
+                });
+                if (child.exitCode !== null || child.signalCode !== null)
+                    return;
             }
-            catch { /* fall through to direct kill */ }
+            catch { /* fall through to direct SIGKILL fallback */ }
         }
     }
     safeKill(child);
@@ -121,8 +141,7 @@ function defaultExecutor(invocation) {
             action();
         };
         const kill = () => {
-            killProcessTree(child, invocation.platform, invocation.env);
-            safeKill(child);
+            void killProcessTree(child, invocation.platform, invocation.env).catch(() => safeKill(child));
         };
         const collect = (chunk, isError) => {
             if (truncated)
@@ -238,7 +257,6 @@ export async function exportWithKritaCli(binary, inputPath, outputPath, options 
         ...(flatpak ? ["run", "org.kde.krita"] : []),
         inputPath, "--export", "--export-filename", outputPath,
         ...(sequence ? ["--export-sequence"] : []),
-        ...(pdf ? ["--export-pdf"] : []),
     ];
     const env = buildKritaEnv(effectivePlatform, { ...process.env, ...(options.env ?? {}) });
     const invocation = {

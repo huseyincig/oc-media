@@ -277,6 +277,10 @@ describe("oc-krita MCP tools", () => {
     const saved = data(await callTool(server, "doc_save", { docId, path: "exports/final.kra", label: "final save" }));
     expect(saved).toMatchObject({ ok: true, docId, relativePath: "exports/final.kra", savedPath: path.join(workspaceRoot, "exports", "final.kra"), bridgeSaved: false, snapshot: { label: "final save" } });
     expect(runtime.store.getSession(docId).savedPath).toBe("exports/final.kra"); expect(existsSync(saved.savedPath)).toBe(true);
+    writeFileSync(created.workingPath, makeKra(1080, 1920, 9));
+    const resaved = data(await callTool(server, "doc_save", { docId, label: "repeat save" }));
+    expect(resaved).toMatchObject({ ok: true, docId, relativePath: "exports/final.kra", savedPath: saved.savedPath });
+    expect(readFileSync(saved.savedPath).length).toBeGreaterThan(0);
     const escapePath = `../${path.basename(workspaceRoot)}-escape.kra`;
     const blockedSave = await callTool(server, "doc_save", { docId, path: escapePath });
     expect(blockedSave.isError).toBe(true); expect(textOf(blockedSave)).toMatch(/outside workspace root/i); expect(existsSync(path.join(workspaceRoot, escapePath))).toBe(false);
@@ -316,8 +320,9 @@ describe("oc-krita MCP tools", () => {
     const { server } = createOcKritaServer({ workspaceRoot, detect: async () => null, bridgeClient: bridge, fontDirs: [fontsDir] });
     const status = data(await callTool(server, "krita_status"));
     expect(status).toMatchObject({ installed: false, available: false, supported: false, binary: null, installGuidance: { required: true, requiresUserApproval: true, recommendedCommand: expect.any(String), downloadUrl: "https://krita.org/en/download/" } });
-    expect(status.installGuidance.availableWithoutKrita).toEqual(expect.arrayContaining(["krita_status", "doc_inspect", "doc_history"]));
-    expect(status.installGuidance.requiresKrita).toEqual(expect.arrayContaining(["doc_create", "doc_render_export"]));
+    expect(status.installGuidance.availableWithoutKrita).toEqual(expect.arrayContaining(["krita_status", "doc_open", "doc_inspect", "doc_save", "doc_history", "doc_render_export"]));
+    expect(status.installGuidance.requiresKrita).toEqual(expect.arrayContaining(["doc_create", "doc_layer_ops", "doc_paint_ops"]));
+    expect(status.installGuidance.requiresKrita).not.toContain("doc_render_export");
     const opened = data(await callTool(server, "doc_open", { path: "sources/offline.kra" }));
     expect(opened).toMatchObject({ mode: "offline-kra", offline: true, sourcePath: "sources/offline.kra", width: 320, height: 240, hasMergedPreview: true });
     const inspected = data(await callTool(server, "doc_inspect", { docId: opened.docId, checkFonts: true, glyphSet: "german", includeHistogram: true }));

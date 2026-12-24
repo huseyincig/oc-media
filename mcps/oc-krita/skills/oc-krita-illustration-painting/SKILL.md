@@ -8,7 +8,8 @@ description: Paint illustrated artwork in Krita 5.x through the oc-krita MCP ser
 Use this skill for finished illustration, character and scene painting, inking, flat coloring, and
 paint-over work in Krita through `oc-krita`. Start with [Krita Core](../oc-krita-core/SKILL.md)
 for the five-stage loop, semantic layer stack, snapshot undo, truth table, and missing-app/bridge
-setup. Load [Vector & Text](../oc-krita-vector-text/SKILL.md) when adding on-canvas copy and
+setup (including offline `.kra` `doc_open`/`doc_inspect`/`doc_save`/`doc_history` and offline
+preview). Load [Vector & Text](../oc-krita-vector-text/SKILL.md) when adding on-canvas copy and
 [Animation & Color](../oc-krita-animation-color/SKILL.md) for color-space and print/web delivery.
 
 **Naming convention:** Tool names are bare MCP names; OpenCode prefixes them with `oc-krita_`.
@@ -76,9 +77,11 @@ Krita's Flat Coloring workflow separates lineart from color so flats stay clean 
 
 Use `04-shading` as a clipping group so every light and shadow pass stays inside the flats:
 
-1. Create `04-shading` with `doc_layer_ops { op: "add_group_layer" }`.
+1. Create `04-shading` with `doc_layer_ops { op: "add_group_layer" }` (Krita `createGroupLayer`).
 2. Add child paint layers for key shadow, ambient occlusion, core shadow, bounce light, and rim
-   light (`add_paint_layer`), and set `inheritAlpha: true` on each via `set_layer_props`.
+   light (`add_paint_layer`), and set `inheritAlpha: true` on each via `set_layer_props`. Paint
+   strokes and fills respect the active document selection and preserve alpha on `alphaLocked`
+   layers.
 3. Paint broad shadows on a `Multiply` child, lift lit planes with `Screen` or `Overlay` children,
    and vary opacity per pass; Alpha Inheritance clips all children to the group's combined alpha
    without baking a destructive mask.
@@ -123,23 +126,28 @@ For interactive GUI paint-over, choose a preset from these Krita brush engines:
 Keep atmospheric effects non-destructive on `07-effects`:
 
 - `doc_layer_ops { op: "add_filter_layer" }` for adjustable grading; `add_filter_mask` or
-  `add_transparency_mask` to localize an effect to a light source or region.
+  `add_transparency_mask` to localize an effect to a light source or region. Pass explicit
+  `filter` (for example `gaussian_blur`/`"gaussian blur"` or `unsharp_mask`/`"unsharp"`) when you
+  need a specific libkis filter; missing/empty selections are expanded to the full canvas by the
+  bridge so the filter layer/mask applies.
 - For atmospheric glow: duplicate the light-source shapes onto a separate layer, apply
   `doc_filter_color { op: "gaussian_blur" }`, and set a `Screen` or `Addition` blend mode with low
   opacity; mask it so it does not wash out silhouettes.
 - For final grading: `levels`, `curves`, `color_balance`, `hsv_adjustment`, and `unsharp_mask` via
   `doc_filter_color`, keeping the `.kra` master editable and checking for new highlight/shadow
   clipping in preview diagnostics (`clippedHighlightsRatio`, `clippedShadowsRatio`, `meanLuma`).
+- Direct `paint_stroke`/`flood_fill` respects the active document selection (outside pixels stay
+  unchanged) and `alphaLocked: true` preserves existing layer alpha while updating color.
 
 ## 7. Mirror-view balance & silhouette QA
 
 1. `doc_render_export { mode: "preview" }` full canvas to judge composition, value grouping, and
    color harmony; inspect `allBlank`, `meanLuma`, `transparentRatio`, and clipping ratios.
 2. **Mirror-balance check:** compare the preview against a horizontally mirrored copy, or call
-   `doc_open_in_krita` to open the `.kra` file in the desktop Krita GUI where a human can press `M`
-   to mirror-check (`doc_open_in_krita` only opens the file; it does not toggle mirroring
-   automatically). Use either check to expose lopsided mass, awkward gaze direction, and off-center
-   focal weight; correct on the affected layer, not by flipping the finished master.
+   `doc_open_in_krita` to open the `.kra` file in the desktop Krita UI and use the mirror-view
+   shortcut (`M`) for a manual check (`doc_open_in_krita` only opens the file; it does not toggle
+   mirroring automatically). Use either check to expose lopsided mass, awkward gaze direction, and
+   off-center focal weight; correct on the affected layer, not by flipping the finished master.
 3. **Silhouette check:** on a temporary duplicate, apply `doc_filter_color { op: "desaturate" }` and
    preview at thumbnail scale; the subject and focal gesture must read in two or three value groups
    without internal line detail. Delete the temporary duplicate after review (snapshot first).

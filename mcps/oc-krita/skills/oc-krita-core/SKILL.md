@@ -1,9 +1,9 @@
 ---
 name: oc-krita-core
-description: Load for any digital painting or illustration task in Krita 5.x through the oc-krita MCP server; provides the five-stage human painting loop, KRA master vs export separation, semantic layer stack with Alpha Inheritance clipping groups, doc_history snapshot undo, the Krita 5.x offline/bridge truth table, mandatory missing-app and bridge setup workflows, and links to the four companion skills.
+description: Load for any digital painting or illustration task in Krita 5.x through the oc-krita MCP server; provides the five-stage painting loop, KRA master vs export separation, semantic layer stack with Alpha Inheritance clipping groups, doc_history snapshot undo, the Krita 5.x offline/bridge truth table, mandatory missing-app and bridge setup workflows, and links to the four companion skills.
 ---
 
-# Krita Core: Human Digital Painting & Illustration Loop
+# Krita Core: Digital Painting & Illustration Loop
 
 Use this skill whenever you create, paint, inspect, or export artwork in Krita through `oc-krita`.
 It is role-agnostic: any agent working in Krita can follow it. Load the relevant companion skill for
@@ -32,14 +32,14 @@ Inheritance, Working with Text, Soft Proofing, Animation). Tool contracts are gr
 | `doc_save` | Save the editable `.kra` master and a snapshot checkpoint |
 | `doc_history` | `list`, `snapshot`, `undo`, `restore`, `diff` on document history snapshots |
 | `doc_open_in_krita` | Open the working document in the desktop Krita application |
-| `doc_layer_ops` | Paint/vector/group/filter layers, transparency and filter masks, import, duplicate, delete, reorder, properties, `merge_down`, `flatten` |
+| `doc_layer_ops` | Paint/vector/group/filter layers (filter layers/masks honor explicit `filter`, using fixed libkis IDs `gaussian blur`/`unsharp`), transparency and filter masks, import, duplicate, delete, reorder, properties, `merge_down`, `flatten`; `04-shading` via `add_group_layer` |
 | `doc_paint_ops` | `list_brush_presets`, `set_brush`, `paint_stroke`, `paint_shape`, `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`, `set_selection`, `clear_selection` |
 | `doc_vector_text` | `addShapesFromSvg` for editable SVG vector shapes and text on vector layers |
 | `doc_filter_color` | `levels`, `curves`, `hsv_adjustment`, `color_balance`, `gaussian_blur`, `unsharp_mask`, `sharpen`, `desaturate`, `invert`, `convert_color_space`, `list_filters` |
 | `doc_animation_ops` | `configure_timeline`, `set_current_frame`, `add_blank_frame`, `duplicate_frame`, `remove_frame`, `toggle_onion_skin`, `export_frame_sequence` |
 | `doc_render_export` | `mode: "preview"` PNG previews with diagnostics, and delivery exports via formats/profiles |
 
-## The 5-Stage Human Digital Painting & Illustration Loop
+## The 5-Stage Digital Painting & Illustration Loop
 
 Treat each stage as a gate. Never trust `ok: true` or an exit code alone; visually inspect every
 rendered PNG returned by `doc_render_export { mode: "preview" }`.
@@ -66,7 +66,7 @@ semantic stack with `doc_layer_ops` and verify order with `doc_inspect`:
 | `01-background` | Backdrop fields, gradients, atmosphere, base color |
 | `02-sketch` | Loose construction and gesture studies; lower opacity or hidden before delivery |
 | `03-flats` | Flat color blocking and color key |
-| `04-shading` | Group layer holding clipped light, shadow, and form-modeling passes |
+| `04-shading` | Group layer (created with `add_group_layer` / Krita `createGroupLayer`) holding clipped light, shadow, and form-modeling passes |
 | `05-lineart` | Inking, contours, and interior detail lines |
 | `06-vector-text` | Editable vector shapes, speech bubbles, callouts, and SVG text |
 | `07-effects` | Non-destructive filter layers/masks, glow, grain, final grading |
@@ -149,8 +149,9 @@ authoritative undo mechanism.
 
 | Tempting assumption | Actual behavior | Correct response |
 | --- | --- | --- |
-| All 14 tools need a live Krita bridge | Only live PyKrita operations need it; offline `.kra` metadata inspection, font/cmap checks, snapshot/history reads, and CLI preview/export work when Krita 5.x is installed | Use `krita_status` to see `installed` and `bridge` state; choose offline or live path explicitly |
+| All 14 tools need a live Krita bridge | Offline `.kra` paths work without the live bridge: `doc_open` for `.kra`, `doc_inspect`, `doc_save`, `doc_history`, font/cmap discovery and offline merged preview extraction in `doc_render_export { mode: "preview" }`; live painting, layer ops, vector text, filters, animation and bridge previews need `oc_krita_bridge` | Use `krita_status` to see `installed` and `bridge` state; choose offline `.kra` work or the live bridge path explicitly |
 | Krita 5.x alone enables painting | Live painting, brush presets, layer ops, vector text, filters, and animation need the bundled authenticated `oc_krita_bridge` PyKrita plugin running over loopback | Follow the bridge setup workflow below; ask the user to start/restart Krita |
+| A filter layer or filter mask works on any selection | Krita `createFilterLayer`/`createFilterMask` need a non-empty selection; an empty selection silently skips the effect | The bridge creates a full-canvas selection when the active one is missing/empty; use `set_selection` for local effects and pass explicit `filter` when needed |
 | Documents can be closed programmatically | Upstream Krita/Qt timer crash on programmatic document close | **Never close documents programmatically**; leave the document open and let the user close Krita |
 | Repeated destructive direct transforms are safe in one process | Repeated destructive direct transforms in a single Krita process can destabilize state or compound quality loss | Snapshot with `doc_history`, batch purposeful edits, and verify between passes; avoid repeated destructive transforms |
 | A successful tool call proves visual correctness | Pixel writes can land on the wrong layer, with wrong pressure/blend mode, or bypass native undo | Verify with `doc_inspect` and visually inspect `doc_render_export { mode: "preview" }` |
@@ -163,10 +164,11 @@ authoritative undo mechanism.
 
 1. **Proactively inform the user** that Krita 5.x is not installed on this machine before attempting
    painting or export.
-2. Explain what still works: **offline `.kra` inspection** (dimensions, DPI, color model/depth,
-   layer tree, frame metadata) and **font/cmap inspection** (`includeFonts: true`, `checkFonts: true`),
-   plus session/history metadata reads. Painting, brush strokes, live layer/animation operations,
-   previews, and exports **require Krita 5.x**.
+2. Explain what still works **offline without Krita**: `.kra` sessions via `doc_open` (`.kra` only),
+   `doc_inspect`, `doc_save`, `doc_history`, font/cmap inspection (`includeFonts: true`,
+   `checkFonts: true`), and offline merged preview extraction via
+   `doc_render_export { mode: "preview" }`. Painting, brush strokes, live layer/animation
+   operations, vector text, filters, and CLI exports/renders **require Krita 5.x**.
 3. **Offer to install Krita using `installGuidance.recommendedCommand` ONLY after explicit user
    approval**, never silently (`winget install --id KDE.Krita -e` on Windows). You may also share
    `installGuidance.downloadUrl` for a manual install.
@@ -177,7 +179,8 @@ authoritative undo mechanism.
 
 1. Explain that live painting, layer operations, vector text, filters, and animation use the bundled
    **authenticated `oc_krita_bridge` PyKrita plugin** (loopback only, `X-OC-Krita-Token`). Offline
-   `.kra` inspection and CLI preview/export remain available while it is absent.
+   `.kra` `doc_open`/`doc_inspect`/`doc_save`/`doc_history` and offline merged preview extraction
+   remain available when it is absent, as do font/cmap checks.
 2. **Offer to install it via `krita_bridge_setup { action: "install", confirmInstall: true }` ONLY
    after explicit user approval**, never silently.
 3. After installation, **ask the user to start or restart Krita** so the plugin loads and registers

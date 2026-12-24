@@ -58,6 +58,8 @@ export declare function findInstalledFont(fonts: FontFaceRecord[], family: strin
 export declare function bridgeNotRunningMessage(status: KritaBridgeStatus | null): string;
 /** Return the injected bridge client or a default loopback client bound to resource paths. */
 export declare function getRuntimeBridge(runtime: OcKritaRuntime): OcKritaBridgeClient;
+export declare function abortError(signal?: AbortSignal): Error;
+export declare function throwIfAborted(signal?: AbortSignal): void;
 export declare function bridgeStatus(runtime: OcKritaRuntime, signal?: AbortSignal): Promise<KritaBridgeStatus | null>;
 export interface RunningBridge {
     client: OcKritaBridgeClient;
@@ -70,7 +72,7 @@ export declare function persistBridgeWorkingCopy(runtime: OcKritaRuntime, client
 export declare function syncLiveDocumentToWorkingCopy(runtime: OcKritaRuntime, client: OcKritaBridgeClient, session: DocumentSession, signal?: AbortSignal): Promise<JsonObject | null>;
 /** Resolve a supported Krita 5.x binary or fail with actionable krita_status/install guidance. */
 export declare function requireKritaBinary(runtime: OcKritaRuntime): Promise<KritaBinary>;
-export declare function auditDocumentFonts(runtime: OcKritaRuntime, data: JsonObject, glyphSet: NamedGlyphSet | undefined): {
+export declare function auditDocumentFonts(runtime: OcKritaRuntime, data: JsonObject, glyphSet: NamedGlyphSet | undefined, refresh?: boolean): {
     fontChecks: Record<string, unknown>[];
     warnings: Record<string, unknown>[];
 };

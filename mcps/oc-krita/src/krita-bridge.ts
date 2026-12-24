@@ -181,7 +181,7 @@ export async function callKritaBridge(discovery: KritaBridgeDiscovery, requestOr
   const signal = options.signal;
   if (signal?.aborted) throw createAbortError(signal);
   const url = `http://127.0.0.1:${port}${KRITA_BRIDGE_RPC_PATH}`;
-  const body = JSON.stringify({ op: request.op, args, ...(allowedRoot ? { allowedRoot } : {}) });
+  const body = JSON.stringify({ op: request.op, args, ...(allowedRoot ? { allowedRoot } : {}), timeoutMs });
   return await new Promise<KritaBridgeResponse>((resolve, reject) => {
     const controller = new AbortController();
     let settled = false, timer: NodeJS.Timeout | undefined;
@@ -227,22 +227,33 @@ export async function callKritaBridge(discovery: KritaBridgeDiscovery, requestOr
 
 /** Ping the loopback bridge to determine whether the plugin server is live. */
 export async function isBridgeRunning(discoveryOrOptions?: KritaBridgeDiscovery | string | null | IsBridgeRunningOptions, maybeOptions: IsBridgeRunningOptions = {}): Promise<boolean> {
+  let options: IsBridgeRunningOptions;
+  if (typeof discoveryOrOptions === "string") options = maybeOptions;
+  else if (isObject(discoveryOrOptions) && "token" in discoveryOrOptions && "port" in discoveryOrOptions) options = maybeOptions;
+  else options = (discoveryOrOptions ?? maybeOptions) as IsBridgeRunningOptions;
+  if (options.signal?.aborted) throw createAbortError(options.signal);
   try {
-    let discovery: KritaBridgeDiscovery | null, options: IsBridgeRunningOptions;
-    if (typeof discoveryOrOptions === "string") { discovery = readBridgeDiscovery(discoveryOrOptions, maybeOptions); options = maybeOptions; }
+    let discovery: KritaBridgeDiscovery | null;
+    if (typeof discoveryOrOptions === "string") discovery = readBridgeDiscovery(discoveryOrOptions, maybeOptions);
     else if (isObject(discoveryOrOptions) && "token" in discoveryOrOptions && "port" in discoveryOrOptions) {
-      discovery = discoveryOrOptions as unknown as KritaBridgeDiscovery; options = maybeOptions;
-    } else { options = (discoveryOrOptions ?? maybeOptions) as IsBridgeRunningOptions; discovery = readBridgeDiscovery(options); }
+      discovery = discoveryOrOptions as unknown as KritaBridgeDiscovery;
+    } else discovery = readBridgeDiscovery(options);
+    if (options.signal?.aborted) throw createAbortError(options.signal);
     if (!discovery) return false;
     const response = await callKritaBridge(discovery, { op: "ping", args: {} }, {
       timeoutMs: options.timeoutMs ?? 2000, ...(options.signal ? { signal: options.signal } : {}),
       ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     });
+    if (options.signal?.aborted) throw createAbortError(options.signal);
     return response.ok || response.code === "BRIDGE_BUSY";
-  } catch { return false; }
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw createAbortError(options.signal);
+    return false;
+  }
 }
 /** Report plugin installation, kritarc enablement, discovery state, and live reachability. */
 export async function getBridgeStatus(options: GetBridgeStatusOptions = {}): Promise<KritaBridgeStatus> {
+  if (options.signal?.aborted) throw createAbortError(options.signal);
   const paths = resolvePaths(options), exists = options.existsSync ?? existsSync;
   const installed = safeExists(exists, paths.desktopFilePath)
     && (safeExists(exists, path.join(paths.pluginDir, "__init__.py")) || safeExists(exists, path.join(paths.pluginDir, "bridge_server.py")));
@@ -262,15 +273,23 @@ export async function getBridgeStatus(options: GetBridgeStatusOptions = {}): Pro
   if (!discovery) return status;
   status.url = discovery.url; status.port = discovery.port; status.pid = discovery.pid;
   if (discovery.kritaVersion) status.kritaVersion = discovery.kritaVersion;
-  if (options.checkRunning === false) return status;
+  if (options.checkRunning === false) {
+    if (options.signal?.aborted) throw createAbortError(options.signal);
+    return status;
+  }
+  if (options.signal?.aborted) throw createAbortError(options.signal);
   try {
     const response = await callKritaBridge(discovery, { op: "ping", args: {} }, {
       timeoutMs: options.pingTimeoutMs ?? options.timeoutMs ?? 2000,
       ...(options.signal ? { signal: options.signal } : {}), ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
     });
+    if (options.signal?.aborted) throw createAbortError(options.signal);
     status.running = response.ok || response.code === "BRIDGE_BUSY";
     if (!status.running && response.error) status.error = response.error;
-  } catch (error) { status.error = error instanceof Error ? error.message : String(error); }
+  } catch (error) {
+    if (options.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw createAbortError(options.signal);
+    status.error = error instanceof Error ? error.message : String(error);
+  }
   return status;
 }
 const makeBridgeError = (message: string, code: string): Error => new KritaBridgeError(message, code);

@@ -43,6 +43,7 @@ export * from "./krita-bridge.js";
 export * from "./krita-runner.js";
 export * from "./fonts-cmap.js";
 export * from "./png-inspect.js";
+export * from "./png-transform.js";
 export * from "./kra-inspect.js";
 export * from "./session-store.js";
 export { createDocTools, type LaunchGuiOutcome, type OcKritaBridgeCallOptions, type OcKritaBridgeClient, type OcKritaBridgeStatusOptions, type OcKritaRuntime, type RunningBridge, } from "./tools-doc.js";

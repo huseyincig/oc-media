@@ -31,8 +31,10 @@ glyph verification.
 2. Discover fonts and verify `cmap` coverage **before** authoring SVG (procedure below).
 3. Insert SVG `<text>` / `<tspan>` and shape markup with `doc_vector_text { op: "addShapesFromSvg" }`,
    using an exact installed `font-family`, explicit `font-size`, `fill`, and `text-anchor`.
-4. `doc_inspect` confirms `layers[]` vector type and `fontFamiliesReferenced`;
-   `doc_render_export { mode: "preview" }` full canvas and 100% region zoom crops verify every glyph.
+4. `doc_inspect` confirms `layers[]` vector type and `fontFamiliesReferenced` (the bridge extracts
+   families from vector layer SVG shapes; comma-separated fallback lists resolve first installed
+   family); `doc_render_export { mode: "preview" }` full canvas and 100% region zoom crops verify
+   every glyph.
 5. Only after QA and `doc_save` of the `.kra` master may a flattened delivery export be produced via
    `doc_render_export`; keep the live vector text in the master.
 
@@ -42,8 +44,12 @@ An installed font does **not** guarantee the required characters. Run both check
 language used on canvas:
 
 1. `krita_status { includeFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }` — read exact
-   installed font families, formats, and cmap coverage; do not assume automatic substitution.
-2. `doc_vector_text { op: "addShapesFromSvg" }` with the chosen exact family and approved copy.
+   installed font families, formats, and cmap coverage; do not assume automatic substitution. Pass
+   `refresh: true` to force re-discovery. SVG/CSS comma-separated fallback lists resolve to the
+   first installed family in order; for editable SVG text still author one exact installed family.
+2. `doc_vector_text { op: "addShapesFromSvg" }` with the chosen exact family and approved copy. It
+   accepts local `#fragment` references and capped raster `data:image/*` URIs; local file paths and
+   `data:image/svg+xml` references are stripped during sanitization.
 3. `doc_inspect { checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }` — check
    `coverage`, `missing`, `missingCodePoints`, `complete`, and `ok` for every set matching the copy.
 4. `doc_render_export { mode: "preview" }` at 100% zoom on critical clusters: confirm each glyph is

@@ -127,8 +127,8 @@ export function isDirectExecution(argv = process.argv, moduleUrl = import.meta.u
 /** Backwards-compatible alias for {@link isDirectExecution}. */
 export const isMainModule = isDirectExecution;
 if (isDirectExecution()) {
-    const { server } = createOcKritaServer();
-    void server.serve();
+    const { start } = createOcKritaServer();
+    start();
 }
 export * from "./types.js";
 export * from "./mcp-stdio.js";
@@ -137,6 +137,7 @@ export * from "./krita-bridge.js";
 export * from "./krita-runner.js";
 export * from "./fonts-cmap.js";
 export * from "./png-inspect.js";
+export * from "./png-transform.js";
 export * from "./kra-inspect.js";
 export * from "./session-store.js";
 export { createDocTools, } from "./tools-doc.js";

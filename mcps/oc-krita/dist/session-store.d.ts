@@ -1,8 +1,6 @@
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
 export type { RestoreResult, SaveResult } from "./types.js";
-export declare class WorkspacePathError extends Error {
-    constructor(message: string);
-}
+export { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, type ResolvedWorkspacePath, type SafeOutputPathOptions, } from "./workspace-paths.js";
 export interface SessionStoreOptions {
     sessionsDir?: string;
     now?: () => Date;
@@ -25,18 +23,6 @@ export interface WriteWorkingCopyOptions {
     label?: string;
     snapshot?: boolean;
 }
-export interface SafeOutputPathOptions {
-    overwrite?: boolean;
-    allowExisting?: boolean;
-}
-export interface ResolvedWorkspacePath {
-    absolutePath: string;
-    relativePath: string;
-}
-/** Resolve a user path inside `workspaceRoot`, blocking traversal and escaping symlinks. */
-export declare function resolveWorkspacePath(workspaceRoot: string, targetPath: string): ResolvedWorkspacePath;
-/** Canonicalize parent+basename, rejecting git/session paths, escaping symlinks and unapproved overwrites. */
-export declare function resolveSafeOutputPath(workspaceRoot: string, sessionsDir: string, targetPath: string, options?: SafeOutputPathOptions): ResolvedWorkspacePath;
 /** Workspace-confined registry for KRA sessions, binary snapshots, undo/restore and safe saves. */
 export declare class SessionStore {
     readonly workspaceRoot: string;
@@ -47,12 +33,13 @@ export declare class SessionStore {
     private generateSessionId;
     private persistSession;
     private normalizeLoadedSession;
+    private loadSession;
     /** Create a new session with immutable `original.kra` and atomic working copy. */
     createSession(options: CreateSessionOptions): DocumentSession;
     createSession(title: string, initialBuffer?: Buffer | Uint8Array, options?: CreateSessionShortOptions): DocumentSession;
-    /** Load a session by id (and remember it as the active convenience session). */
+    /** Load a session by id without changing the process-local active convenience session. */
     getSession(sessionId: string): DocumentSession;
-    /** List all persisted sessions in deterministic id order. */
+    /** List all persisted sessions in deterministic id order without mutating active session state. */
     listSessions(): DocumentSession[];
     /** Read current working KRA bytes (binary-safe). */
     readWorkingCopy(sessionId: string): Buffer;

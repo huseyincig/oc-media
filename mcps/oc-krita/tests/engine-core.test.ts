@@ -136,8 +136,8 @@ describe("mcp-stdio", () => {
     await served;
     expect(written.trim().split("\n").map((line) => JSON.parse(line))).toEqual([
       { jsonrpc: "2.0", id: 1, result: {} },
-      { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "done" }] } },
       { jsonrpc: "2.0", id: 3, result: { tools: [{ name: "slow", description: "slow", inputSchema: {} }] } },
+      { jsonrpc: "2.0", id: 2, result: { content: [{ type: "text", text: "done" }] } },
     ]);
   });
 });
@@ -208,8 +208,11 @@ describe("krita-discovery", () => {
       required: true, requiresUserApproval: true, platform: "win32",
       recommendedCommand: "winget install --id KDE.Krita -e", downloadUrl: "https://krita.org/en/download/",
     });
-    expect(win.availableWithoutKrita).toEqual(expect.arrayContaining(["krita_status", "doc_inspect", "doc_history"]));
-    expect(win.requiresKrita).toEqual(expect.arrayContaining(["doc_create", "doc_render_export"]));
+    expect(win.availableWithoutKrita).toEqual(expect.arrayContaining(["krita_status", "doc_open", "doc_inspect", "doc_save", "doc_history", "doc_render_export"]));
+    expect(win.requiresKrita).toEqual(expect.arrayContaining(["doc_create", "doc_layer_ops", "doc_paint_ops", "doc_vector_text"]));
+    expect(win.requiresKrita).not.toContain("doc_open");
+    expect(win.requiresKrita).not.toContain("doc_save");
+    expect(win.requiresKrita).not.toContain("doc_render_export");
     expect(buildKritaInstallGuidance("darwin")).toMatchObject({ recommendedCommand: "brew install --cask krita", requiresUserApproval: true });
     expect(buildKritaInstallGuidance("linux")).toMatchObject({ recommendedCommand: "flatpak install flathub org.kde.krita", requiresUserApproval: true });
     const legacy = buildKritaInstallGuidance("win32", "4.4.8");
@@ -248,7 +251,7 @@ describe("krita-bridge", () => {
     expect(seen[0].url).toBe("http://127.0.0.1:19797/v1/rpc");
     expect(seen[0].init.method).toBe("POST");
     expect((seen[0].init.headers as Record<string, string>)[KRITA_BRIDGE_TOKEN_HEADER]).toBe(discovery.token);
-    expect(JSON.parse(String(seen[0].init.body))).toEqual({ op: "ping", args: {} });
+    expect(JSON.parse(String(seen[0].init.body))).toEqual({ op: "ping", args: {}, timeoutMs: 30000 });
     await expect(callKritaBridge(discovery, "ping", {}, {
       fetchImpl: asFetch(() => new Promise(() => {})), timeoutMs: 25,
     })).rejects.toMatchObject({ code: "BRIDGE_TIMEOUT" });
@@ -339,7 +342,10 @@ describe("krita-runner", () => {
     const pdfPath = path.join(root, "case-document-c.pdf");
     const pdfResult = await exportWithKritaCli(linuxBinary, inputPath, pdfPath, { executor: writer, exportPdf: true });
     expect(pdfResult).toMatchObject({ outputPath: pdfPath, format: "pdf", sequence: false, pdf: true });
-    expect(pdfResult.args).toContain("--export-pdf");
+    expect(pdfResult.args).toContain("--export");
+    expect(pdfResult.args).toContain("--export-filename");
+    expect(pdfResult.args[pdfResult.args.indexOf("--export-filename") + 1]).toBe(pdfPath);
+    expect(pdfResult.args).not.toContain("--export-pdf");
 
     await expect(exportWithKritaCli(linuxBinary, "-danger", path.join(root, "case-bad-d.png"), { executor: writer })).rejects.toThrow(/Invalid inputPath/);
     await expect(exportWithKritaCli(linuxBinary, inputPath, path.join(root, "case-missing-e.png"), {

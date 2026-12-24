@@ -236,7 +236,7 @@ export function createAnimExportTools(runtime) {
                 const safe = requested
                     ? resolveSingleOutput(runtime, requested, outputDirArg, filenameArg, previewName, overwrite)
                     : resolveSingleOutput(runtime, path.join(".oc-krita", "previews", previewName), undefined, undefined, previewName, true);
-                let source = "offline-merged", bridgeWarning, written = false;
+                let source = "offline-merged", bridgeWarning, written = false, transformed = false, transformResult;
                 if (bridge?.running) {
                     try {
                         await callBridgeChecked(runtime, getRuntimeBridge(runtime), "doc_render_export", { document: session.workingPath, mode: "preview", format: "png", outputPath: safe.absolutePath, ...(maxDimension !== undefined ? { maxDimension } : {}), ...(region ? { region } : {}), ...(quality !== undefined ? { quality } : {}) }, context?.signal);
@@ -272,23 +272,51 @@ export function createAnimExportTools(runtime) {
                     source = "krita-cli";
                     bridgeWarning = undefined;
                 }
-                if (written && source !== "bridge" && (region || maxDimension !== undefined)) {
+                if (written && source === "bridge" && (region || maxDimension !== undefined))
+                    transformed = true;
+                else if (written && source !== "bridge" && (region || maxDimension !== undefined)) {
                     try {
-                        transformPngPreview(safe.absolutePath, region, maxDimension);
+                        transformResult = transformPngPreview(safe.absolutePath, region, maxDimension);
+                        transformed = transformResult.transformed;
+                        if (!transformed && transformResult.reason)
+                            bridgeWarning = bridgeWarning ?? `Local preview transform skipped: ${transformResult.reason}`;
                     }
                     catch (error) {
                         bridgeWarning = bridgeWarning ?? `Local preview transform failed: ${errorMessage(error)}`;
                     }
                 }
                 const inspection = inspectPngFile(safe.absolutePath);
-                const metadata = { ok: true, docId, action: "doc_render_export", mode: "preview", format: "png", outputPath: safe.absolutePath, relativePath: toPosix(safe.relativePath), source, ...inspection, inspection, mimeType: "image/png", maxDimension: maxDimension ?? null, region: region ?? null, ...(quality !== undefined ? { quality } : {}), ...(bridgeWarning ? { bridgeWarning } : {}) };
+                const metadata = { ok: true, docId, action: "doc_render_export", mode: "preview", format: "png", outputPath: safe.absolutePath, relativePath: toPosix(safe.relativePath), source, transformed, transform: transformResult ?? null, ...inspection, inspection, mimeType: "image/png", maxDimension: maxDimension ?? null, region: region ?? null, ...(quality !== undefined ? { quality } : {}), ...(bridgeWarning ? { bridgeWarning } : {}) };
                 const text = JSON.stringify(metadata, null, 2);
                 if (argBool(args, "inlineImage") === false)
                     return textResult(text);
                 return imageResult(readFileSync(safe.absolutePath).toString("base64"), "image/png", text);
             }
+            if (profileArg === "animation_frames_png") {
+                const plan = planSequenceOutput(runtime, args);
+                if (bridge?.running) {
+                    const data = await callBridgeChecked(runtime, getRuntimeBridge(runtime), "doc_animation_ops", {
+                        document: session.workingPath, op: "export_frame_sequence", outputDir: plan.directory, pattern: plan.pattern,
+                        ...(argNumber(args, "startFrame") !== undefined ? { startFrame: argNumber(args, "startFrame") } : {}),
+                        ...(argNumber(args, "endFrame") !== undefined ? { endFrame: argNumber(args, "endFrame") } : {}),
+                    }, context?.signal);
+                    return jsonResult({ ok: true, docId, action: "doc_render_export", mode: "export", format: "png", profile: "animation_frames_png", outputDir: plan.directory, pattern: plan.pattern, source: "bridge", ...data });
+                }
+                const binary = await requireKritaBinary(runtime), targetPath = materializePattern(plan.directory, plan.pattern);
+                const safeTarget = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, targetPath, { overwrite: true });
+                ensureDir(path.dirname(safeTarget.absolutePath));
+                const result = await runCliExport(runtime, binary, session.workingPath, safeTarget.absolutePath, { exportSequence: true, format: "png", ...(context?.signal ? { signal: context.signal } : {}) });
+                const verified = verifyOutput(safeTarget.absolutePath, "png"), relativePath = toPosix(safeTarget.relativePath);
+                const frame = { outputPath: safeTarget.absolutePath, path: safeTarget.absolutePath, relativePath, ...verified };
+                return jsonResult({
+                    ok: true, docId, action: "doc_render_export", mode: "export", format: "png", profile: "animation_frames_png",
+                    outputDir: plan.directory, pattern: plan.pattern, ...frame, source: "krita-cli",
+                    exportSequence: result.sequence, cliArgs: result.args, verified: true,
+                    frames: [frame], count: 1, outputs: [frame], files: [safeTarget.absolutePath], relativePaths: [relativePath],
+                });
+            }
             if (profileArg === "layers_png") {
-                const plan = planLayersOutput(runtime, args), bridge = await bridgeStatus(runtime, context?.signal);
+                const plan = planLayersOutput(runtime, args);
                 if (!bridge?.running)
                     throw new Error('Export profile "layers_png" requires the running Krita live bridge.');
                 const params = {
@@ -303,9 +331,9 @@ export function createAnimExportTools(runtime) {
                     const rawPath = typeof item === "string" ? item : isObject(item) ? (item.outputPath ?? item.path ?? item.filePath) : undefined;
                     if (typeof rawPath !== "string" || !rawPath.trim())
                         continue;
-                    const absolute = path.isAbsolute(rawPath) ? rawPath : path.resolve(runtime.workspaceRoot, rawPath);
-                    const verified = verifyOutput(absolute, "png"), relativePath = toPosix(path.relative(runtime.workspaceRoot, absolute));
-                    entries.push({ outputPath: absolute, path: absolute, relativePath, ...verified });
+                    const safeOutput = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, rawPath, { overwrite: true });
+                    const verified = verifyOutput(safeOutput.absolutePath, "png"), relativePath = toPosix(safeOutput.relativePath);
+                    entries.push({ outputPath: safeOutput.absolutePath, path: safeOutput.absolutePath, relativePath, ...verified });
                 }
                 if (entries.length === 0)
                     throw new Error("Krita bridge layers_png export returned no output files.");

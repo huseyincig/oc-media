@@ -29,13 +29,13 @@ def _op_doc_layer(args, allowed_root=None):
     elif op == "add_filter_layer":
         node = core._create_filter_node(doc, "layer", name, _filter_id(args))
         core._attach_node(doc, node, parent); core._layer_props(node, args)
-        return {"op": op, "layer": core._node_info(node)}
+        return {"op": op, "layer": core._node_info(node), "filter": _filter_id(args)}
     elif op == "add_filter_mask":
         node = core._create_filter_node(doc, "mask", name, _filter_id(args))
         target_name = core._arg(args, "layer", "layerName"); target = core._find_node(doc, str(target_name)) if target_name else parent
         if target is None: target = core._call(doc, "activeNode", default=None)
         core._attach_node(doc, node, target); core._layer_props(node, args)
-        return {"op": op, "layer": core._node_info(node)}
+        return {"op": op, "layer": core._node_info(node), "filter": _filter_id(args)}
     elif op == "add_transparency_mask":
         fn = getattr(doc, "createTransparencyMask", None); selection = core._call(doc, "selection", default=None)
         if fn is not None:
@@ -56,17 +56,28 @@ def _op_doc_layer(args, allowed_root=None):
         if node is None: raise core.OpError("Krita could not create the layer.", "LAYER_CREATE_FAILED")
         core._attach_node(doc, node, parent); _core, gui = core._qt(); image = gui.QImage(source)
         if image.isNull(): raise core.OpError("Could not load image: " + source, "IMAGE_LOAD_FAILED")
-        try: image = image.convertToFormat(gui.QImage.Format_ARGB32)
-        except Exception: pass
+        try: image = image.convertToFormat(core._qt_enum(gui.QImage, "Format", "Format_ARGB32"))
+        except Exception as exc: raise core.OpError("Could not convert imported image: %s" % exc, "IMAGE_LOAD_FAILED") from exc
         core._commit_image(doc, node, image); core._layer_props(node, args)
         return {"op": op, "layer": core._node_info(node), "source": source}
     elif op == "duplicate_layer":
-        source = core._layer_from_args(args, doc); node = source.duplicate()
+        source = core._layer_from_args(args, doc)
+        duplicate = getattr(source, "duplicate", None)
+        if not callable(duplicate): raise core.OpError("Krita node cannot be duplicated.", "LAYER_DUPLICATE_FAILED")
+        try: node = duplicate()
+        except Exception as exc: raise core.OpError("Krita could not duplicate the layer: %s" % exc, "LAYER_DUPLICATE_FAILED") from exc
         if node is None: raise core.OpError("Krita could not duplicate the layer.", "LAYER_DUPLICATE_FAILED")
         if core._arg(args, "newName"): core._call(node, "setName", str(core._arg(args, "newName")))
-        try: source.parentNode().addChildNode(node, source); doc.setActiveNode(node)
-        except Exception: pass
-        core._refresh(doc); return {"op": op, "layer": core._node_info(node)}
+        parent_node = core._call(source, "parentNode", default=None)
+        if parent_node is None: raise core.OpError("Source layer has no parent container.", "LAYER_ATTACH_FAILED")
+        try:
+            try: parent_node.addChildNode(node, source)
+            except TypeError: parent_node.addChildNode(node)
+        except Exception as exc: raise core.OpError("Krita could not attach duplicated layer: %s" % exc, "LAYER_ATTACH_FAILED") from exc
+        if core._call(node, "parentNode", default=None) is None:
+            raise core.OpError("Duplicated layer was not attached to the document.", "LAYER_ATTACH_FAILED")
+        core._call(doc, "setActiveNode", node); core._refresh(doc)
+        return {"op": op, "layer": core._node_info(node)}
     elif op == "delete_layer":
         node = core._layer_from_args(args, doc); parent_node = node.parentNode() if hasattr(node, "parentNode") else None
         if parent_node is None: raise core.OpError("Refusing to delete the root layer.", "INVALID_OPERATION")
@@ -126,7 +137,7 @@ def _op_doc_vector(args, allowed_root=None):
 
 def _filter_config(args):
     skip = {"op", "operation", "action", "document", "documentName", "layer", "layerName", "node", "nonDestructive", "non_destructive", "name", "filter", "filterId", "filter_id", "mode"}
-    return core._info_object({k: v for k, v in args.items() if k not in skip and v is not None and isinstance(v, (str, int, float, bool, list, dict))})
+    return {k: v for k, v in args.items() if k not in skip and v is not None and isinstance(v, (str, int, float, bool, list, dict))}
 
 
 def _op_doc_filter(args, allowed_root=None):
@@ -140,12 +151,12 @@ def _op_doc_filter(args, allowed_root=None):
         elif hasattr(doc, "convertColorSpace"): doc.convertColorSpace(core._info_object({"colorModel": model, "colorDepth": depth, "colorProfile": profile}))
         else: raise core.OpError("Krita color space conversion API is unavailable.", "FILTER_UNAVAILABLE")
         core._refresh(doc); return {"op": op, "colorModel": model, "colorDepth": depth, "colorProfile": profile}
-    filter_id = core.FILTER_IDS[op]; filt = core._filter_by_id(filter_id); config = _filter_config(args)
-    if config:
+    filter_id = core.FILTER_IDS[op]; filt = core._filter_by_id(filter_id); raw_config = _filter_config(args); config = core._info_object(raw_config) if raw_config else None
+    if config is not None:
         setter = getattr(filt, "setConfiguration", None)
         if setter is not None:
-            try: setter(core._info_object(config))
-            except Exception: pass
+            try: setter(config)
+            except Exception as exc: raise core.OpError("Krita filter configuration failed: %s" % exc, "FILTER_CONFIG_FAILED") from exc
     non_destructive = core._bool_arg(core._arg(args, "nonDestructive", "non_destructive"), True)
     if non_destructive:
         name = str(core._arg(args, "name", default=op + " filter")); layer_name = core._arg(args, "layer", "layerName", "node")
@@ -157,11 +168,12 @@ def _op_doc_filter(args, allowed_root=None):
             core._attach_node(doc, node, None); result = {"op": op, "filter": filter_id, "layer": "", "nonDestructive": True, "node": core._node_info(node)}
         core._refresh(doc); return result
     node = core._layer_from_args(args, doc); width = int(core._call(doc, "width", default=0) or 0); height = int(core._call(doc, "height", default=0) or 0)
-    try: filt.apply(node, 0, 0, width, height)
+    try: applied = filt.apply(node, 0, 0, width, height)
     except TypeError:
-        try: filt.apply(node, 0, 0, config)
+        try: applied = filt.apply(node, 0, 0, config)
         except Exception as exc: raise core.OpError("Krita filter apply failed: %s" % exc, "FILTER_APPLY_FAILED") from exc
     except Exception as exc: raise core.OpError("Krita filter apply failed: %s" % exc, "FILTER_APPLY_FAILED") from exc
+    if applied is False: raise core.OpError("Krita filter apply returned false.", "OP_FAILED")
     core._refresh(doc); return {"op": op, "filter": filter_id, "layer": str(node.name()), "nonDestructive": False}
 
 
@@ -292,8 +304,10 @@ def _transform_exported_image(output, region, max_dimension):
         w = max(1, min(image.width() - x, int(round(region[2])))); h = max(1, min(image.height() - y, int(round(region[3]))))
         image = image.copy(_core.QRect(x, y, w, h))
     if max_dimension is not None and max(image.width(), image.height()) > max_dimension:
-        try: image = image.scaled(max_dimension, max_dimension, _core.Qt.KeepAspectRatio, _core.Qt.SmoothTransformation)
-        except Exception: image = image.scaled(max_dimension, max_dimension, _core.Qt.KeepAspectRatio)
+        try:
+            image = image.scaled(max_dimension, max_dimension, core._qt_enum(_core.Qt, "AspectRatioMode", "KeepAspectRatio"), core._qt_enum(_core.Qt, "TransformationMode", "SmoothTransformation"))
+        except Exception:
+            image = image.scaled(max_dimension, max_dimension, core._qt_enum(_core.Qt, "AspectRatioMode", "KeepAspectRatio"))
     if not image.save(output): raise core.OpError("Krita could not save transformed preview: " + output, "EXPORT_FAILED")
 
 

@@ -1,0 +1,68 @@
+/** Atomic session file writes, read-only immutable files, and orphan temp cleanup. */
+import { randomBytes } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+function tempSuffix() {
+    return `${process.pid}.${randomBytes(16).toString("hex")}.tmp`;
+}
+/** Atomic write via sibling temp file; remove temp on every failure path. */
+export function atomicWriteBufferSync(filePath, content) {
+    const directory = path.dirname(filePath);
+    mkdirSync(directory, { recursive: true });
+    const tempPath = path.join(directory, `.${path.basename(filePath)}.${tempSuffix()}`);
+    try {
+        writeFileSync(tempPath, content, { flag: "wx", mode: 0o600 });
+        renameSync(tempPath, filePath);
+    }
+    catch (error) {
+        try {
+            unlinkSync(tempPath);
+        }
+        catch { /* temp absent or already renamed */ }
+        throw error;
+    }
+}
+/** Create a read-only (`0o400`) immutable file, failing if the target already exists. */
+export function writeImmutableBufferSync(filePath, content) {
+    mkdirSync(path.dirname(filePath), { recursive: true });
+    writeFileSync(filePath, content, { flag: "wx", mode: 0o400 });
+    try {
+        chmodSync(filePath, 0o400);
+    }
+    catch { /* best effort on Windows */ }
+}
+/** Remove orphaned atomic-write temp files left in session storage by a crashed process. */
+export function sweepOrphanedTempFiles(rootDir, depth = 0) {
+    if (depth > 4)
+        return 0;
+    let entries;
+    try {
+        entries = readdirSync(rootDir, { withFileTypes: true });
+    }
+    catch {
+        return 0;
+    }
+    let removed = 0;
+    for (const entry of entries) {
+        const full = path.join(rootDir, entry.name);
+        let isDirectory = entry.isDirectory(), isFile = entry.isFile();
+        if (entry.isSymbolicLink())
+            continue;
+        if (isDirectory) {
+            removed += sweepOrphanedTempFiles(full, depth + 1);
+            continue;
+        }
+        if (!isFile || !entry.name.startsWith(".") || !entry.name.endsWith(".tmp"))
+            continue;
+        try {
+            if (!lstatSync(full).isFile())
+                continue;
+            unlinkSync(full);
+            removed += 1;
+        }
+        catch { /* best effort */ }
+    }
+    return removed;
+}
+//# sourceMappingURL=session-files.js.map

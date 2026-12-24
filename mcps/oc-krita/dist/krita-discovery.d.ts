@@ -1,4 +1,5 @@
 import type { JsonObject, KritaBinary, KritaVersionParts } from "./types.js";
+export { resolveKritaRcPathCandidates, resolveKritaResourcePaths, type KritaResourcePaths } from "./krita-paths.js";
 export interface KritaProbeCommandResult {
     status: number | null;
     exitCode?: number | null;
@@ -28,22 +29,12 @@ export interface DetectKritaOptions {
     timeoutMs?: number;
     log?: (message: string) => void;
 }
-export interface KritaResourcePaths {
-    dataDir: string;
-    pykritaDir: string;
-    pluginDir: string;
-    desktopFilePath: string;
-    kritaRcPath: string;
-    discoveryPath: string;
-}
+export declare const CAPABILITIES_WITHOUT_KRITA: string[];
+export declare const CAPABILITIES_REQUIRING_KRITA: string[];
 /** Parse Krita `--version` output (for example `krita 5.2.6`). */
 export declare function parseKritaVersion(output: string): KritaVersionParts | null;
 /** Detect a local Krita 5.x binary across Windows, macOS, and Linux. */
 export declare function detectKrita(options?: DetectKritaOptions): Promise<KritaBinary | null>;
-/** Resolve kritarc candidates in Krita's read order (`LOCALAPPDATA` first on Windows). */
-export declare function resolveKritaRcPathCandidates(platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv, homeDir?: string): string[];
-/** Resolve Krita resource, plugin, and config paths for the target platform. */
-export declare function resolveKritaResourcePaths(platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv, homeDir?: string): KritaResourcePaths;
 /** Build install guidance payload while preserving explicit-approval requirements. */
 export declare function buildKritaInstallGuidance(platform?: NodeJS.Platform, foundLegacyVersion?: string): JsonObject;
 //# sourceMappingURL=krita-discovery.d.ts.map

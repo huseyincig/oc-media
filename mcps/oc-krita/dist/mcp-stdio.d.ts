@@ -8,6 +8,8 @@
  */
 import type { JsonObject, JsonRpcId, ToolDefinition, ToolResult } from "./types.js";
 export declare const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
+export declare const SUPPORTED_PROTOCOL_VERSIONS: readonly ["2024-11-05", "2025-03-26", "2025-06-18", "2026-07-28"];
+export declare const MAX_NDJSON_LINE_BYTES: number;
 export declare const PARSE_ERROR = -32700;
 export declare const INVALID_REQUEST = -32600;
 export declare const METHOD_NOT_FOUND = -32601;
@@ -68,6 +70,7 @@ export declare class McpServer {
     private readonly toolList;
     private readonly toolsByName;
     private readonly inFlight;
+    private readonly immediate;
     private readonly log;
     private input;
     private queue;
@@ -78,8 +81,11 @@ export declare class McpServer {
     listTools(): ToolDefinition[];
     /** Look up a registered tool by exact name. */
     getTool(name: string): ToolDefinition | undefined;
-    /** Abort an in-flight tool call associated with `requestId`. */
+    /** Abort all in-flight tool calls associated with `requestId`. */
     abortRequest(requestId: JsonRpcId, reason?: string): boolean;
+    private trackController;
+    private untrackController;
+    private abortAllInFlight;
     private errorResponse;
     private successResponse;
     /** Handle one decoded JSON-RPC message. Notifications return `null`. */
@@ -97,6 +103,7 @@ export declare class McpServer {
      * Resolves once the input stream closes and all queued responses are drained.
      */
     serve(input?: NodeJS.ReadableStream, output?: NodeJS.WritableStream): Promise<void>;
+    private isBypassQueueLine;
     private handleImmediateCancellation;
     /** Start the stdio server on process.stdin/process.stdout. */
     start(): void;

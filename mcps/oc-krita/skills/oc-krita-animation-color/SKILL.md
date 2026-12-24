@@ -8,7 +8,8 @@ description: Build 2D frame-by-frame animation in Krita 5.x through the oc-krita
 Use this skill for frame-by-frame 2D animation, onion-skin timing, numbered frame-sequence handoff,
 color-space conversion, and web/print color delivery in Krita through `oc-krita`. Start with
 [Krita Core](../oc-krita-core/SKILL.md) for preflight, the five-stage loop, semantic layers,
-snapshot undo, truth table, and missing-app/bridge setup. Load
+snapshot undo, truth table (including offline `.kra` `doc_open`/`doc_inspect`/`doc_save`/`doc_history`
+and offline preview), and missing-app/bridge setup. Load
 [Illustration & Painting](../oc-krita-illustration-painting/SKILL.md) for drawn assets and
 [Vector & Text](../oc-krita-vector-text/SKILL.md) for on-canvas copy.
 
@@ -65,7 +66,8 @@ Concepts/Colors (color models, color depth, profiles, Soft Proofing).
 ### 4. Numbered PNG sequence handoff
 
 - `doc_animation_ops { op: "export_frame_sequence" }` (or `doc_render_export` with profile
-  `animation_frames_png`) writes a numbered PNG sequence with transparent cels preserved.
+  `animation_frames_png`, routed to frame-sequence export through bridge `export_frame_sequence` or
+  CLI `--export-sequence`) writes a numbered PNG sequence with transparent cels preserved.
 - Verify frame count, sequential numbering, dimensions, and alpha on the exported PNGs before
   handing off to FFmpeg or HyperFrames; encode with the same FPS configured in `configure_timeline`
   (12 fps starter) so playback timing matches the Krita timeline.
@@ -117,7 +119,9 @@ files. Therefore proofs must be checked manually before delivery:
 | `animation_frames_png` | Numbered frame sequence | Handoff to FFmpeg/HyperFrames at the configured FPS |
 
 Always `doc_save` the `.kra` master before `doc_render_export`, write exports to a distinct output
-path, and verify every exported file on disk.
+path, and verify every exported file on disk. `doc_render_export` also accepts PDF via CLI
+`--export --export-filename out.pdf` (no obsolete `--export-pdf` flag), and offline previews extract
+the merged image from `.kra` with local region/downscale transforms without needing the live bridge.
 
 ## Non-negotiable rules
 

@@ -1,180 +1,15 @@
 /** Workspace-confined binary KRA session registry with reversible snapshots and safe saves. */
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import process from "node:process";
-export class WorkspacePathError extends Error {
-    constructor(message) { super(message); this.name = "WorkspacePathError"; }
-}
+import { atomicWriteBufferSync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
+import { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
+export { resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-function isInside(root, candidate) {
-    const rel = path.relative(root, candidate);
-    return rel === "" || (!path.isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + path.sep));
-}
-function canonicalizePotential(targetPath) {
-    let current = path.resolve(targetPath);
-    const suffix = [], done = () => (suffix.length > 0 ? path.join(current, ...suffix.reverse()) : current);
-    while (true) {
-        try {
-            const real = realpathSync(current);
-            return suffix.length > 0 ? path.join(real, ...suffix.reverse()) : real;
-        }
-        catch (error) {
-            const code = error.code;
-            if ((code !== "ENOENT" && code !== "ENOTDIR") || path.dirname(current) === current)
-                return done();
-            suffix.push(path.basename(current));
-            current = path.dirname(current);
-        }
-    }
-}
-function assertConfinedResolvedPath(root, absolutePath, targetPath) {
-    let realRoot = root;
-    try {
-        realRoot = realpathSync(root);
-    }
-    catch { /* workspace may not exist yet */ }
-    let queue = path.relative(root, absolutePath).split(path.sep).filter((segment) => segment.length > 0);
-    let current = realRoot, hops = 0;
-    while (queue.length > 0) {
-        const segment = queue.shift();
-        if (segment === ".")
-            continue;
-        if (segment === "..") {
-            current = path.dirname(current);
-            if (!isInside(realRoot, current))
-                throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-            continue;
-        }
-        const next = path.join(current, segment);
-        let info;
-        try {
-            info = lstatSync(next);
-        }
-        catch (error) {
-            const code = error.code;
-            if (code === "ENOENT" || code === "ENOTDIR")
-                break;
-            throw new WorkspacePathError(`Refusing path that cannot be verified inside workspace root: ${targetPath}`);
-        }
-        if (!info.isSymbolicLink()) {
-            current = next;
-            continue;
-        }
-        hops += 1;
-        if (hops > 40)
-            throw new WorkspacePathError(`Refusing symlink chain that is too deep: ${targetPath}`);
-        let linkTarget;
-        try {
-            linkTarget = readlinkSync(next);
-        }
-        catch {
-            throw new WorkspacePathError(`Refusing unreadable symlink: ${targetPath}`);
-        }
-        const targetAbsolute = path.resolve(current, linkTarget);
-        let targetRelative;
-        if (isInside(realRoot, targetAbsolute))
-            targetRelative = path.relative(realRoot, targetAbsolute);
-        else if (isInside(root, targetAbsolute))
-            targetRelative = path.relative(root, targetAbsolute);
-        else
-            throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
-        queue = [...targetRelative.split(path.sep).filter((part) => part.length > 0), ...queue];
-        current = realRoot;
-    }
-    if (!isInside(realRoot, current))
-        throw new WorkspacePathError(`Refusing symlink path outside workspace root: ${targetPath}`);
-}
-/** Resolve a user path inside `workspaceRoot`, blocking traversal and escaping symlinks. */
-export function resolveWorkspacePath(workspaceRoot, targetPath) {
-    const root = path.resolve(workspaceRoot);
-    if (typeof targetPath !== "string" || targetPath.includes("\0")) {
-        throw new WorkspacePathError("Target path must be a string without NUL bytes.");
-    }
-    const normalizedInput = path.sep === "/" ? targetPath.replace(/\\/g, "/") : targetPath;
-    const absolutePath = path.resolve(root, normalizedInput), relativePath = path.relative(root, absolutePath);
-    if (relativePath === "" || !isInside(root, absolutePath))
-        throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-    assertConfinedResolvedPath(root, absolutePath, targetPath);
-    return { absolutePath, relativePath: relativePath || path.basename(absolutePath) };
-}
-/** Canonicalize parent+basename, rejecting git/session paths, escaping symlinks and unapproved overwrites. */
-export function resolveSafeOutputPath(workspaceRoot, sessionsDir, targetPath, options = {}) {
-    const root = path.resolve(workspaceRoot), resolved = resolveWorkspacePath(root, targetPath);
-    const absolute = resolved.absolutePath, base = path.basename(absolute);
-    if (!base || base === "." || base === "..")
-        throw new WorkspacePathError(`Invalid output path: ${targetPath}`);
-    const realRoot = canonicalizePotential(root), canonicalTarget = path.join(canonicalizePotential(path.dirname(absolute)), base);
-    const relativeCanonical = path.relative(realRoot, canonicalTarget);
-    if (relativeCanonical === "" || !isInside(realRoot, canonicalTarget))
-        throw new WorkspacePathError(`Refusing path outside workspace root: ${targetPath}`);
-    const lowerSegments = relativeCanonical.split(path.sep).map((segment) => segment.replace(/[. ]+$/, "").toLowerCase());
-    const logicalSegments = resolved.relativePath.split(path.sep).map((segment) => segment.replace(/[. ]+$/, "").toLowerCase());
-    const realGit = canonicalizePotential(path.join(realRoot, ".git"));
-    if (lowerSegments.includes(".git") || logicalSegments.includes(".git")
-        || canonicalTarget === realGit || isInside(realGit, canonicalTarget))
-        throw new WorkspacePathError(`Refusing to write inside .git: ${targetPath}`);
-    if ((lowerSegments[0] === ".oc-krita" && lowerSegments[1] === "sessions")
-        || (logicalSegments[0] === ".oc-krita" && logicalSegments[1] === "sessions"))
-        throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
-    const sessionsAbsolute = path.isAbsolute(sessionsDir) ? path.resolve(sessionsDir) : path.resolve(root, sessionsDir);
-    const realSessions = canonicalizePotential(sessionsAbsolute);
-    if (canonicalTarget === realSessions || isInside(realSessions, canonicalTarget))
-        throw new WorkspacePathError(`Refusing to write inside internal session storage: ${targetPath}`);
-    let existing;
-    try {
-        existing = lstatSync(absolute);
-    }
-    catch (error) {
-        const code = error.code;
-        if (code !== "ENOENT" && code !== "ENOTDIR")
-            throw new WorkspacePathError(`Refusing unreadable output path: ${targetPath}`);
-        existing = undefined;
-    }
-    if (existing?.isSymbolicLink())
-        throw new WorkspacePathError(`Refusing symlink output path: ${targetPath}`);
-    if (existing?.isDirectory())
-        throw new WorkspacePathError(`Save target is a directory: ${targetPath}`);
-    if (existing) {
-        if (!existing.isFile())
-            throw new WorkspacePathError(`Refusing non-regular output file: ${targetPath}`);
-        if (options.overwrite === false || (options.overwrite !== true && options.allowExisting !== true))
-            throw new WorkspacePathError(`Refusing to overwrite existing file without overwrite: ${targetPath}`);
-    }
-    return { absolutePath: canonicalTarget, relativePath: relativeCanonical };
-}
 function validateSessionId(sessionId) {
     if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId))
         throw new Error(`Invalid session id: ${String(sessionId)}`);
     return sessionId;
-}
-function atomicWriteBufferSync(filePath, content) {
-    const directory = path.dirname(filePath);
-    mkdirSync(directory, { recursive: true });
-    const tempPath = path.join(directory, `.${path.basename(filePath)}.${process.pid}.${randomBytes(16).toString("hex")}.tmp`);
-    let created = false;
-    try {
-        writeFileSync(tempPath, content, { flag: "wx", mode: 0o600 });
-        created = true;
-        renameSync(tempPath, filePath);
-    }
-    catch (error) {
-        if (created) {
-            try {
-                unlinkSync(tempPath);
-            }
-            catch { /* temp may not exist */ }
-        }
-        throw error;
-    }
-}
-function writeImmutableBufferSync(filePath, content) {
-    mkdirSync(path.dirname(filePath), { recursive: true });
-    writeFileSync(filePath, content, { flag: "wx", mode: 0o600 });
-    try {
-        chmodSync(filePath, 0o444);
-    }
-    catch { /* best effort on Windows */ }
 }
 function toPosixRelative(relativePath) { return relativePath.split(path.sep).join("/"); }
 function slugify(value) {
@@ -194,6 +29,7 @@ export class SessionStore {
         this.workspaceRoot = path.resolve(workspaceRoot);
         this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-krita/sessions").absolutePath;
         this.now = options.now ?? (() => new Date());
+        sweepOrphanedTempFiles(this.sessionsDir);
     }
     generateSessionId(title) {
         const base = slugify(title);
@@ -244,6 +80,13 @@ export class SessionStore {
             snapshotCount: snapshots.length, snapshots,
         };
     }
+    loadSession(sessionId) {
+        validateSessionId(sessionId);
+        const sessionDir = path.join(this.sessionsDir, sessionId), metadataPath = path.join(sessionDir, "session.json");
+        if (!existsSync(metadataPath))
+            throw new Error(`Session not found: ${sessionId}`);
+        return this.normalizeLoadedSession(sessionId, readFileSync(metadataPath, "utf8"));
+    }
     createSession(input, bufferArg, extra) {
         const options = typeof input === "string"
             ? { title: input, ...(bufferArg !== undefined ? { initialBuffer: bufferArg } : {}), ...(extra ?? {}) } : input;
@@ -288,24 +131,16 @@ export class SessionStore {
         this.activeSessionId = id;
         return session;
     }
-    /** Load a session by id (and remember it as the active convenience session). */
-    getSession(sessionId) {
-        validateSessionId(sessionId);
-        const sessionDir = path.join(this.sessionsDir, sessionId), metadataPath = path.join(sessionDir, "session.json");
-        if (!existsSync(metadataPath))
-            throw new Error(`Session not found: ${sessionId}`);
-        const session = this.normalizeLoadedSession(sessionId, readFileSync(metadataPath, "utf8"));
-        this.activeSessionId = sessionId;
-        return session;
-    }
-    /** List all persisted sessions in deterministic id order. */
+    /** Load a session by id without changing the process-local active convenience session. */
+    getSession(sessionId) { return this.loadSession(sessionId); }
+    /** List all persisted sessions in deterministic id order without mutating active session state. */
     listSessions() {
         if (!existsSync(this.sessionsDir))
             return [];
         return readdirSync(this.sessionsDir, { withFileTypes: true })
             .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
             .map((id) => { try {
-            return this.getSession(id);
+            return this.loadSession(id);
         }
         catch {
             return null;
@@ -313,9 +148,9 @@ export class SessionStore {
             .filter((session) => session !== null);
     }
     /** Read current working KRA bytes (binary-safe). */
-    readWorkingCopy(sessionId) { return readFileSync(this.getSession(sessionId).workingPath); }
+    readWorkingCopy(sessionId) { return readFileSync(this.loadSession(sessionId).workingPath); }
     /** Read immutable original KRA bytes (binary-safe). */
-    readOriginalCopy(sessionId) { return readFileSync(this.getSession(sessionId).originalPath); }
+    readOriginalCopy(sessionId) { return readFileSync(this.loadSession(sessionId).originalPath); }
     createSnapshot(session, label) {
         const content = readFileSync(session.workingPath);
         mkdirSync(session.snapshotsDir, { recursive: true });
@@ -336,7 +171,7 @@ export class SessionStore {
     }
     /** Snapshot the current working copy before external tooling mutates it. */
     snapshotWorkingCopy(sessionId, label = "snapshot") {
-        const session = this.getSession(sessionId);
+        const session = this.loadSession(sessionId);
         const record = this.createSnapshot(session, typeof label === "string" && label.trim() ? label : "snapshot");
         session.updatedAt = this.now().toISOString();
         this.persistSession(session);
@@ -346,7 +181,7 @@ export class SessionStore {
     commitWorkingFile(sessionId, tempPath, options = {}) {
         if (typeof tempPath !== "string" || tempPath.length === 0)
             throw new Error("commitWorkingFile requires a non-empty tempPath.");
-        const session = this.getSession(sessionId), resolved = resolveWorkspacePath(this.workspaceRoot, tempPath);
+        const session = this.loadSession(sessionId), resolved = resolveWorkspacePath(this.workspaceRoot, tempPath);
         const tempAbsolute = resolved.absolutePath;
         let info;
         try {
@@ -381,7 +216,7 @@ export class SessionStore {
     writeWorkingCopy(sessionId, content, options = {}) {
         if (!(content instanceof Uint8Array))
             throw new Error("writeWorkingCopy content must be a Buffer.");
-        const session = this.getSession(sessionId);
+        const session = this.loadSession(sessionId);
         if (options.snapshot !== false)
             this.createSnapshot(session, options.label ?? "pre-mutation");
         atomicWriteBufferSync(session.workingPath, Buffer.from(content));
@@ -414,7 +249,7 @@ export class SessionStore {
         }
         if (!Number.isInteger(steps) || steps < 1)
             throw new Error("undo steps must be a positive integer.");
-        const session = this.getSession(sessionId), snapshots = [...session.snapshots].sort((a, b) => a.number - b.number);
+        const session = this.loadSession(sessionId), snapshots = [...session.snapshots].sort((a, b) => a.number - b.number);
         if (snapshots.length === 0)
             throw new Error("No snapshots available to undo.");
         if (steps > snapshots.length)
@@ -453,7 +288,7 @@ export class SessionStore {
             sessionId = this.requireActiveOr(undefined);
             snapshotId = sessionIdOrSnapshot;
         }
-        const session = this.getSession(sessionId), snapshot = this.findSnapshot(session, snapshotId);
+        const session = this.loadSession(sessionId), snapshot = this.findSnapshot(session, snapshotId);
         const snapshotPath = path.join(session.snapshotsDir, path.basename(snapshot.fileName));
         if (!existsSync(snapshotPath))
             throw new Error(`Snapshot file missing: ${snapshotPath}`);
@@ -477,7 +312,7 @@ export class SessionStore {
             sessionId = this.requireActiveOr(undefined);
             targetInput = sessionIdOrPath;
         }
-        const session = this.getSession(sessionId), chosenTarget = targetInput ?? session.savedPath ?? `${session.id}.kra`;
+        const session = this.loadSession(sessionId), chosenTarget = targetInput ?? session.savedPath ?? `${session.id}.kra`;
         const { absolutePath, relativePath } = resolveSafeOutputPath(this.workspaceRoot, this.sessionsDir, chosenTarget, { overwrite: true });
         if (!absolutePath.toLowerCase().endsWith(".kra"))
             throw new WorkspacePathError(`Save target must use the .kra extension: ${chosenTarget}`);

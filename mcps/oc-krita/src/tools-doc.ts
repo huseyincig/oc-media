@@ -14,14 +14,14 @@ import { resolveWorkspacePath } from "./session-store.js";
 import {
   argBool, argNumber, argString, auditDocumentFonts, BRIDGE_SETUP_HINT, bridgeNotRunningMessage, bridgeStatus,
   callBridgeChecked, describeSnapshot, getRuntimeBridge, GLYPH_SET_NAMES, jsonResult, mergeGlyphTarget,
-  parseGlyphSet, reqString, requireKritaBinary, requireRunningBridge, syncLiveDocumentToWorkingCopy, toPosix,
-  type LaunchGuiOutcome, type OcKritaRuntime,
+  parseGlyphSet, reqString, requireKritaBinary, requireRunningBridge, syncLiveDocumentToWorkingCopy, throwIfAborted,
+  toPosix, type LaunchGuiOutcome, type OcKritaRuntime,
 } from "./tools-runtime.js";
 
 export {
   argBool, argNumber, argString, BRIDGE_SETUP_HINT, bridgeStatus, callBridgeChecked, callLiveBridge,
   describeSnapshot, findInstalledFont, getRuntimeBridge, jsonResult, longGermanCompounds, mergeGlyphTarget,
-  parseGlyphSet, persistBridgeWorkingCopy, reqString, requireKritaBinary, requireRunningBridge, toPosix,
+  parseGlyphSet, persistBridgeWorkingCopy, reqString, requireKritaBinary, requireRunningBridge, throwIfAborted, toPosix,
   type LaunchGuiOutcome, type OcKritaBridgeCallOptions, type OcKritaBridgeClient, type OcKritaBridgeStatusOptions,
   type OcKritaRuntime, type RunningBridge,
 } from "./tools-runtime.js";
@@ -43,7 +43,10 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
   const status: ToolDefinition = { name: "krita_status", description: "Probe local Krita 5.x binary/version/platform/supported, install guidance, bridge plugin/discovery/live status, and optionally system fonts with cmap coverage.",
     inputSchema: { type: "object", properties: { refresh: { type: "boolean" }, includeFonts: { type: "boolean" }, fontQuery: { type: "string" }, glyphSet: { type: "string", enum: GLYPH_SET_NAMES }, checkText: { type: "string" } } },
     async handler(args, context) {
-      const info = await runtime.resolveBinary(argBool(args, "refresh") === true), bridge = await bridgeStatus(runtime, context?.signal);
+      const refresh = argBool(args, "refresh") === true;
+      throwIfAborted(context?.signal);
+      const info = await runtime.resolveBinary(refresh), bridge = await bridgeStatus(runtime, context?.signal);
+      throwIfAborted(context?.signal);
       const platform = info?.platform ?? process.platform, glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
       const query = (argString(args, "fontQuery") ?? "").trim().toLowerCase(), wantFonts = argBool(args, "includeFonts") === true || query.length > 0 || glyphSet !== undefined || checkText !== undefined;
       const payload: Record<string, unknown> = { installed: info !== null, available: info !== null && info.supported === true, supported: info?.supported === true, binary: info, platform, bridge };
@@ -51,7 +54,7 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
       if (!info || !info.supported) payload.installGuidance = buildKritaInstallGuidance(platform, info?.version);
       else if (bridge && !bridge.installed) payload.bridgeSetupHint = BRIDGE_SETUP_HINT;
       if (wantFonts) {
-        const all = discoverSystemFonts(runtime.fontDirs ?? []), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : ""), wantsCheck = checkText !== undefined || glyphSet !== undefined;
+        const all = discoverSystemFonts(runtime.fontDirs ?? [], { forceRefresh: refresh === true }), text = checkText ?? (glyphSet ? NAMED_GLYPH_SETS[glyphSet] : ""), wantsCheck = checkText !== undefined || glyphSet !== undefined;
         const matched = query ? all.filter((font) => [font.family, font.subfamily, font.fullName, font.postScriptName, font.fileName, font.path].some((value) => typeof value === "string" && value.toLowerCase().includes(query))) : all;
         const fonts = matched.map((font) => {
           const entry: Record<string, unknown> = { family: font.family, subfamily: font.subfamily, fullName: font.fullName, postScriptName: font.postScriptName, path: font.path, filePath: font.filePath, fileName: font.fileName, format: font.format, glyphCount: font.glyphCount, sizeBytes: font.sizeBytes };
@@ -81,6 +84,7 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
   const create: ToolDefinition = { name: "doc_create", description: "Create a new editable Krita 5.x .kra session from an exact canvas preset/alias or explicit width/height/DPI/color model/depth/profile/FPS, with semantic layers enabled by default.",
     inputSchema: { type: "object", properties: { preset: { type: "string", enum: PRESET_NAMES }, width: { type: "number" }, height: { type: "number" }, dpi: { type: "number" }, colorModel: { type: "string" }, colorDepth: { type: "string", enum: COLOR_DEPTHS }, colorProfile: { type: "string" }, fps: { type: "number" }, title: { type: "string" }, semanticLayers: { type: "boolean" } } },
     async handler(args, context) {
+      throwIfAborted(context?.signal);
       const rawPreset = argString(args, "preset")?.trim().toLowerCase();
       let presetKey: string | undefined, spec: KritaPresetSpec | undefined;
       if (rawPreset && rawPreset !== "custom") {
@@ -96,7 +100,9 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
       const colorProfile = argString(args, "colorProfile") ?? "", rawFps = argNumber(args, "fps") ?? spec?.fps;
       if (rawFps !== undefined && (!Number.isFinite(rawFps) || rawFps < 1 || rawFps > 120)) throw new Error("`fps` must be between 1 and 120.");
       const fps = rawFps, semanticLayers = argBool(args, "semanticLayers") ?? true, title = argString(args, "title")?.trim() || spec?.label || "Untitled";
-      const { client } = await requireRunningBridge(runtime, context?.signal), session = runtime.store.createSession({ title });
+      const { client } = await requireRunningBridge(runtime, context?.signal);
+      throwIfAborted(context?.signal);
+      const session = runtime.store.createSession({ title });
       const data = await callBridgeChecked(runtime, client, "doc_create", { name: session.workingPath, width, height, dpi, colorModel, colorDepth, colorProfile, ...(fps !== undefined ? { fps } : {}), preset: presetKey ?? "custom", semanticLayers }, context?.signal);
       await callBridgeChecked(runtime, client, "doc_save", { document: session.workingPath, path: session.workingPath }, context?.signal);
       const content = readFileSync(session.workingPath);
@@ -107,21 +113,23 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
   const open: ToolDefinition = { name: "doc_open", description: "Open an existing workspace .kra/.png/.jpg/.jpeg/.psd/.ora into a managed session working copy without mutating the original; opens .kra offline for inspection when the bridge is offline.",
     inputSchema: { type: "object", properties: { path: { type: "string" }, filePath: { type: "string" }, title: { type: "string" } }, required: ["path"] },
     async handler(args, context) {
+      throwIfAborted(context?.signal);
       const target = argString(args, "path") ?? argString(args, "filePath"); if (!target) throw new Error('Missing required string argument "path".');
       const resolved = resolveWorkspacePath(runtime.workspaceRoot, target), stats = statSync(resolved.absolutePath);
       if (!stats.isFile()) throw new Error(`Source path is not a regular file: ${resolved.relativePath}`);
       const ext = path.extname(resolved.absolutePath).toLowerCase();
       if (!OPEN_EXTENSIONS.has(ext)) throw new Error(`Unsupported image format "${ext || "(none)"}". Open .kra, .png, .jpg, .jpeg, .psd or .ora.`);
       const title = argString(args, "title")?.trim() || path.basename(resolved.absolutePath, ext), bridge = await bridgeStatus(runtime, context?.signal), running = bridge?.running === true;
+      throwIfAborted(context?.signal);
       if (!running && ext !== ".kra") throw new Error(`${bridgeNotRunningMessage(bridge)} Offline mode can only open .kra files; "${ext}" requires the live bridge.`);
       const session = runtime.store.createSession({ title, sourcePath: resolved.relativePath });
-      if (!running) { const inspect = inspectKraFile(session.workingPath); return jsonResult({ ok: true, ...inspect, inspect, docId: session.id, title, mode: "offline-kra", offline: true, sourcePath: toPosix(resolved.relativePath), workingPath: session.workingPath, originalPath: session.originalPath }); }
+      if (!running) { throwIfAborted(context?.signal); const inspect = inspectKraFile(session.workingPath); return jsonResult({ ok: true, ...inspect, inspect, docId: session.id, title, mode: "offline-kra", offline: true, sourcePath: toPosix(resolved.relativePath), workingPath: session.workingPath, originalPath: session.originalPath }); }
       const client = getRuntimeBridge(runtime); let stagedPath: string | undefined;
       try {
         let openTarget = session.workingPath;
         if (ext !== ".kra") { stagedPath = path.join(session.sessionDir, `source${ext}`); copyFileSync(session.workingPath, stagedPath); openTarget = stagedPath; }
         const opened = await callBridgeChecked(runtime, client, "doc_open", { path: openTarget, document: openTarget }, context?.signal); let savedWorkingCopy: JsonObject | undefined;
-        if (openTarget !== session.workingPath) { savedWorkingCopy = await callBridgeChecked(runtime, client, "doc_save", { document: openTarget, path: session.workingPath }, context?.signal); runtime.store.writeWorkingCopy(session.id, readFileSync(session.workingPath), { snapshot: false }); }
+        if (openTarget !== session.workingPath) { savedWorkingCopy = await callBridgeChecked(runtime, client, "doc_save", { document: openTarget, path: session.workingPath }, context?.signal); throwIfAborted(context?.signal); runtime.store.writeWorkingCopy(session.id, readFileSync(session.workingPath), { snapshot: false }); }
         return jsonResult({ ok: true, ...opened, inspect: opened, ...(savedWorkingCopy ? { savedWorkingCopy } : {}), docId: session.id, title, mode: "bridge", offline: false, sourcePath: toPosix(resolved.relativePath), workingPath: session.workingPath, originalPath: session.originalPath });
       } finally { if (stagedPath) { try { unlinkSync(stagedPath); } catch { /* staged source is removed */ } } }
     } };
@@ -159,9 +167,12 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
   const save: ToolDefinition = { name: "doc_save", description: "Save the working .kra (syncing through the live bridge when available), create a snapshot checkpoint, and atomically copy to a workspace-confined .kra path returning its POSIX relativePath.",
     inputSchema: { type: "object", properties: { docId: { type: "string" }, path: { type: "string" }, outputPath: { type: "string" }, label: { type: "string" } }, required: ["docId"] },
     async handler(args, context) {
+      throwIfAborted(context?.signal);
       const docId = reqString(args, "docId"), session = runtime.store.getSession(docId), chosen = argString(args, "path") ?? argString(args, "outputPath") ?? session.savedPath ?? `${session.id}.kra`;
       const bridge = await bridgeStatus(runtime, context?.signal); let bridgeSaved = false, bridgeWarning: string | undefined;
+      throwIfAborted(context?.signal);
       if (bridge?.running) { try { const data = await syncLiveDocumentToWorkingCopy(runtime, getRuntimeBridge(runtime), session, context?.signal); bridgeSaved = data !== null; } catch (error) { if (context?.signal?.aborted) throw error; bridgeWarning = errorMessage(error); } }
+      throwIfAborted(context?.signal);
       const checkpoint = runtime.store.snapshotWorkingCopy(docId, argString(args, "label") ?? "doc_save"), saved = runtime.store.save(docId, chosen);
       return jsonResult({ ok: true, docId, savedPath: saved.path, path: saved.path, relativePath: toPosix(saved.relativePath), sizeBytes: saved.sizeBytes, workingPath: saved.session.workingPath, savedAt: saved.session.updatedAt, snapshotId: checkpoint.id, snapshot: describeSnapshot(checkpoint), snapshotCount: saved.session.snapshotCount, bridgeSaved, ...(bridgeWarning ? { bridgeWarning } : {}) });
     } };

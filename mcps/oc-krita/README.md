@@ -49,11 +49,17 @@ in `src/types.ts`; build the server to produce `dist/index.js`.
    place them directly under `"mcp"` — and never write the V1 `"enabled": true` field. V2 servers are
    on by default; use `"disabled": true` only to intentionally turn a registered server off.
 
-   You can also register the server via the V2 CLI:
+   You can also register the server via the V2 CLI (add `--global` to write the user-level config):
 
    ```powershell
    opencode mcp add oc-krita -- node C:/.../oc-media/mcps/oc-krita/dist/index.js
+   opencode mcp add --global oc-krita -- node C:/.../oc-media/mcps/oc-krita/dist/index.js
    ```
+
+   **OpenCode V2.6.7 Code Mode:** `oc-krita` is a standard MCP server. In Code Mode either set
+   `"codemode": false` on the `oc-krita` server entry to expose its 14 tools directly, or discover and
+   invoke them through `execute` / `search()` (the pinned inline catalog). Both route to the same
+   bridge/offline tools.
 
    OpenCode V2 defaults `protocol` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
    `initialize`), which connects cleanly with `oc-krita`.
@@ -94,8 +100,11 @@ coverage with `doc_inspect { checkFonts: true, glyphSet }` before setting type.
 
 `oc-krita` works in two modes:
 
-- **Offline path (Krita 5.x installed, no bridge required):** `.kra` metadata inspection,
-  font/cmap discovery, `doc_history` snapshot management, CLI preview rendering, and CLI exports.
+- **Offline path (no bridge required):** `.kra` `doc_open`/`doc_inspect`/`doc_save`, `doc_history`
+  snapshot management, font/cmap discovery, offline merged-image preview extraction with region and
+  downscale support, plus CLI previews and exports when Krita 5.x is installed. `doc_render_export`
+  offline previews work directly from `.kra`; supplying an explicit `filter` to
+  `add_filter_layer`/`add_filter_mask` uses the fixed `gaussian blur` and `unsharp` libkis IDs.
 - **Live PyKrita bridge path:** brush presets and strokes, live layer/namespace operations, editable
   SVG vector text, animation frames and onion skin, and direct color/filter operations inside a
   running Krita session. The bundled `oc_krita_bridge` PyKrita plugin serves an **authenticated
@@ -139,7 +148,7 @@ operations (pixel writes bypass Krita native undo), and visually verify every pr
 | `doc_save` | Saves the editable `.kra` master and a snapshot checkpoint |
 | `doc_history` | `list`, `snapshot`, `undo`, `restore`, `diff` on document history snapshots |
 | `doc_open_in_krita` | Opens the working document in the desktop Krita application |
-| `doc_layer_ops` | `add_paint_layer`, `add_vector_layer`, `add_group_layer`, `add_filter_layer`, `add_transparency_mask`, `add_filter_mask`, `import_file_layer`, `duplicate_layer`, `delete_layer`, `reorder_layer`, `set_layer_props`, `merge_down`, `flatten` |
+| `doc_layer_ops` | `add_paint_layer`, `add_vector_layer`, `add_group_layer`, `add_filter_layer` (explicit `filter` supported), `add_transparency_mask`, `add_filter_mask` (explicit `filter` supported), `import_file_layer`, `duplicate_layer`, `delete_layer`, `reorder_layer`, `set_layer_props`, `merge_down`, `flatten` |
 | `doc_paint_ops` | `list_brush_presets`, `set_brush`, `paint_stroke`, `paint_shape`, `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`, `set_selection`, `clear_selection` |
 | `doc_vector_text` | `addShapesFromSvg` — the clean editable SVG vector shapes and text route in Krita 5.x |
 | `doc_filter_color` | `levels`, `curves`, `hsv_adjustment`, `color_balance`, `gaussian_blur`, `unsharp_mask`, `sharpen`, `desaturate`, `invert`, `convert_color_space`, `list_filters` |
@@ -155,7 +164,8 @@ operations (pixel writes bypass Krita native undo), and visually verify every pr
 plus `custom`. Aliases: `story` / `reels`, `square`, `a4_print`, `animation_12fps`, `concept_4k`.
 
 `doc_render_export` formats: `png`, `jpg`, `jpeg`, `webp`, `tiff`, `psd`, `pdf`, `kra`. Profiles:
-`social_png_2x`, `web_jpg`, `print_tiff_300dpi`, `layers_png`, `animation_frames_png`.
+`social_png_2x`, `web_jpg`, `print_tiff_300dpi`, `layers_png`, `animation_frames_png` (routed to
+frame-sequence export via bridge `export_frame_sequence` or CLI `--export-sequence`).
 
 ## 5-skill overview
 
@@ -164,7 +174,7 @@ in the client's target language.
 
 | Skill | Focus |
 | --- | --- |
-| [oc-krita-core](./skills/oc-krita-core/SKILL.md) | Five-stage painting loop, `.kra` master vs export, 7-layer semantic stack, Alpha Inheritance, `doc_history` undo, Krita 5.x truth table, missing-app/bridge workflows |
+| [oc-krita-core](./skills/oc-krita-core/SKILL.md) | Five-stage painting loop, `.kra` master vs export, 7-layer semantic stack (`04-shading` group layer), Alpha Inheritance, `doc_history` undo, Krita 5.x offline/bridge truth table, missing-app/bridge workflows |
 | [oc-krita-illustration-painting](./skills/oc-krita-illustration-painting/SKILL.md) | Sketch, inking, Multiply/Colorize flats, Alpha-Inherited shading, programmatic strokes/fills and interactive brush engines, filter glow, mirror/silhouette QA |
 | [oc-krita-concept-art](./skills/oc-krita-concept-art/SKILL.md) | Value-first speedpaint thumbnails, 3-value silhouettes, key/fill/rim mood studies, variation/turnaround sheets, storyboards |
 | [oc-krita-vector-text](./skills/oc-krita-vector-text/SKILL.md) | `addShapesFromSvg` editable text, font/cmap verification, German/Turkish standards, speech bubbles and ad overlays, 9:16 safe zones |

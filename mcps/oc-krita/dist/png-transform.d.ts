@@ -4,6 +4,12 @@ export interface PreviewRegion {
     width: number;
     height: number;
 }
-/** Crop and/or downscale an 8-bit PNG preview in place when offline extraction is used. */
-export declare function transformPngPreview(filePath: string, region: PreviewRegion | undefined, maxDimension: number | undefined): void;
+export interface PreviewTransformResult {
+    transformed: boolean;
+    width: number;
+    height: number;
+    reason?: string;
+}
+/** Crop and/or downscale an 8-bit PNG preview in place; report transformed state and actual dimensions. */
+export declare function transformPngPreview(filePath: string, region: PreviewRegion | undefined, maxDimension: number | undefined): PreviewTransformResult;
 //# sourceMappingURL=png-transform.d.ts.map

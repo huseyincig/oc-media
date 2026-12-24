@@ -71,7 +71,7 @@ export function atomicWriteFileSync(targetPath, content) {
         try {
             unlinkSync(tempPath);
         }
-        catch { /* absent */ }
+        catch { /* absent or already renamed */ }
         throw error;
     }
 }
@@ -103,8 +103,26 @@ export function assertSafePluginDir(pluginDir, createError) {
         throw createError(`Refusing to modify unexpected plugin directory: ${pluginDir}`, "UNSAFE_PLUGIN_DIR");
     }
 }
+function sweepStalePluginTemps(pykritaDir) {
+    let entries;
+    try {
+        entries = readdirSync(pykritaDir);
+    }
+    catch {
+        return;
+    }
+    for (const name of entries) {
+        if (!/^\.oc_krita_bridge\.(?:tmp-|old-|desktop\.\d+\.[0-9a-f]+\.tmp$)/.test(name))
+            continue;
+        try {
+            rmSync(path.join(pykritaDir, name), { recursive: true, force: true });
+        }
+        catch { /* best effort */ }
+    }
+}
 export function copyPluginAtomically(sourceDir, paths, createError) {
     assertSafePluginDir(paths.pluginDir, createError);
+    sweepStalePluginTemps(paths.pykritaDir);
     const sourceDesktop = path.join(sourceDir, KRITA_BRIDGE_DESKTOP_FILE);
     const sourcePluginDir = path.join(sourceDir, KRITA_BRIDGE_PLUGIN_NAME);
     const sourceFiles = readdirSync(sourcePluginDir, { withFileTypes: true })

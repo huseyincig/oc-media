@@ -1,6 +1,7 @@
 /** PyKrita plugin atomic file install/uninstall and kritarc helpers for oc-krita. */
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -69,7 +70,7 @@ export function atomicWriteFileSync(targetPath: string, content: Buffer | string
     writeFileSync(tempPath, content, { flag: "wx", mode: 0o644 });
     renameSync(tempPath, targetPath);
   } catch (error) {
-    try { unlinkSync(tempPath); } catch { /* absent */ }
+    try { unlinkSync(tempPath); } catch { /* absent or already renamed */ }
     throw error;
   }
 }
@@ -99,12 +100,22 @@ export function assertSafePluginDir(pluginDir: string, createError: (msg: string
   }
 }
 
+function sweepStalePluginTemps(pykritaDir: string): void {
+  let entries: string[];
+  try { entries = readdirSync(pykritaDir); } catch { return; }
+  for (const name of entries) {
+    if (!/^\.oc_krita_bridge\.(?:tmp-|old-|desktop\.\d+\.[0-9a-f]+\.tmp$)/.test(name)) continue;
+    try { rmSync(path.join(pykritaDir, name), { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
 export function copyPluginAtomically(
   sourceDir: string,
   paths: KritaResourcePaths,
   createError: (msg: string, code: string) => Error,
 ): string[] {
   assertSafePluginDir(paths.pluginDir, createError);
+  sweepStalePluginTemps(paths.pykritaDir);
   const sourceDesktop = path.join(sourceDir, KRITA_BRIDGE_DESKTOP_FILE);
   const sourcePluginDir = path.join(sourceDir, KRITA_BRIDGE_PLUGIN_NAME);
   const sourceFiles = readdirSync(sourcePluginDir, { withFileTypes: true })

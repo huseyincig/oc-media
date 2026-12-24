@@ -2,6 +2,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import type { KraDocumentInspectInfo, KritaLayerInfo } from "./types.js";
+export { isAllowedSvgReference, MAX_SVG_DATA_URI_CHARS, sanitizeKritaSvg } from "./svg-sanitize.js";
 const MAX_ENTRY_BYTES = 32 * 1024 * 1024, MAX_AGGREGATE_BYTES = 64 * 1024 * 1024, MAX_FILE_BYTES = 256 * 1024 * 1024, MAX_ZIP_ENTRIES = 4096;
 const EOCD_SIG = 0x06054b50, CENTRAL_SIG = 0x02014b50, LOCAL_SIG = 0x04034b50;
 interface ZipEntry { name: string; method: number; compressedSize: number; uncompressedSize: number; localHeaderOffset: number; }
@@ -339,55 +340,4 @@ export function inspectKraFile(filePath: string): KraDocumentInspectInfo {
   if (stats.size > MAX_FILE_BYTES) throw new Error(`Invalid KRA file: size ${stats.size} bytes exceeds the 256 MiB limit (${filePath})`);
   return inspectKraBuffer(readFileSync(filePath));
 }
-const DANGEROUS_ELEMENT = "(?:[A-Za-z_][\\w.-]*:)?(?:script|foreignObject|iframe|object|embed)";
-const DANGEROUS_SCHEME_COMPACT = /(?:javascript|vbscript|file):/;
-const DANGEROUS_SCHEME_TEXT = /(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t|f\s*i\s*l\s*e)\s*:/gi;
-function decodeSchemeValue(value: string): string {
-  return value
-    .replace(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&#(\d+);?/g, (_match, dec: string) => {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
-    })
-    .replace(/&colon;/gi, ":")
-    .replace(/&(?:tab|newline);/gi, "")
-    .replace(/[\u0000-\u0020\u007f]+/g, "")
-    .toLowerCase();
-}
-function sanitizeStyleCss(css: string): string {
-  return decodeXmlEntities(css)
-    .replace(/@import\b[^;}]*(?:;|$)/gi, "")
-    .replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi, "none");
-}
-/** Sanitize SVG markup for Krita `addShapesFromSvg` by stripping active content and unsafe URIs. */
-export function sanitizeKritaSvg(svg: string): string {
-  if (typeof svg !== "string") throw new Error("SVG markup must be a string.");
-  if (/<!DOCTYPE|<!ENTITY/i.test(svg)) {
-    throw new Error("Unsafe SVG markup rejected: DOCTYPE and ENTITY declarations are not allowed.");
-  }
-  let output = svg;
-  const pairedRe = new RegExp(`<\\s*(${DANGEROUS_ELEMENT})\\b[^>]*>[\\s\\S]*?<\\s*\\/\\s*\\1\\s*>`, "gi");
-  for (let pass = 0; pass < 8; pass += 1) {
-    const next = output.replace(pairedRe, "");
-    if (next === output) break;
-    output = next;
-  }
-  output = output.replace(new RegExp(`<\\s*\\/?\\s*${DANGEROUS_ELEMENT}\\b[^>]*>`, "gi"), "");
-  output = output.replace(
-    /(\s+)([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))/g,
-    (match, _space: string, rawName: string, dq?: string, sq?: string, uq?: string) => {
-      const attrName = rawName.toLowerCase(), value = decodeSchemeValue(dq ?? sq ?? uq ?? "");
-      if (/^on/i.test(rawName)) return "";
-      if (DANGEROUS_SCHEME_COMPACT.test(value)) return "";
-      if ((attrName === "href" || attrName.endsWith(":href") || attrName === "src") && /(?:https?|ftp):|^\/\//.test(value)) return "";
-      if (attrName === "style") return `${match.slice(0, match.indexOf("=") + 1)}"${sanitizeStyleCss(dq ?? sq ?? uq ?? "").replace(/"/g, "&quot;")}"`;
-      return match;
-    },
-  );
-  output = output.replace(/(<\s*style\b[^>]*>)([\s\S]*?)(<\s*\/\s*style\s*>)/gi, (_m, open: string, css: string, close: string) => open + sanitizeStyleCss(css) + close);
-  output = output.replace(DANGEROUS_SCHEME_TEXT, "");
-  return output;
-}
+

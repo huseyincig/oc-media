@@ -2,6 +2,14 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
 import { PNG_SIGNATURE } from "./png-inspect.js";
+function pngHeaderDimensions(buffer) {
+    if (buffer.length < 24 || !PNG_SIGNATURE.every((value, index) => buffer[index] === value))
+        return null;
+    if (buffer.toString("ascii", 12, 16) !== "IHDR")
+        return null;
+    const width = buffer.readUInt32BE(16), height = buffer.readUInt32BE(20);
+    return width > 0 && height > 0 ? { width, height } : null;
+}
 let crcTable;
 function pngCrc32(buf) {
     if (!crcTable) {
@@ -146,12 +154,18 @@ function encodePreviewPng(width, height, rgba) {
         pngChunk("IEND", Buffer.alloc(0)),
     ]);
 }
-/** Crop and/or downscale an 8-bit PNG preview in place when offline extraction is used. */
+/** Crop and/or downscale an 8-bit PNG preview in place; report transformed state and actual dimensions. */
 export function transformPngPreview(filePath, region, maxDimension) {
-    const buffer = readFileSync(filePath);
-    if (buffer.length < 8 || !PNG_SIGNATURE.every((value, index) => buffer[index] === value))
-        return;
-    const decoded = decodePreviewPng(buffer);
+    const buffer = readFileSync(filePath), header = pngHeaderDimensions(buffer);
+    if (!header)
+        return { transformed: false, width: 0, height: 0, reason: "Input is not a PNG with valid IHDR dimensions." };
+    let decoded;
+    try {
+        decoded = decodePreviewPng(buffer);
+    }
+    catch (error) {
+        return { transformed: false, width: header.width, height: header.height, reason: error instanceof Error ? error.message : String(error) };
+    }
     let cropX = 0;
     let cropY = 0;
     let cropW = decoded.width;
@@ -169,8 +183,9 @@ export function transformPngPreview(filePath, region, maxDimension) {
         targetW = Math.max(1, Math.round(cropW * scale));
         targetH = Math.max(1, Math.round(cropH * scale));
     }
-    if (cropX === 0 && cropY === 0 && targetW === decoded.width && targetH === decoded.height)
-        return;
+    if (cropX === 0 && cropY === 0 && targetW === decoded.width && targetH === decoded.height) {
+        return { transformed: false, width: decoded.width, height: decoded.height, reason: "Requested region/maxDimension does not change image dimensions." };
+    }
     const pixels = new Uint8Array(targetW * targetH * 4);
     for (let dy = 0; dy < targetH; dy += 1) {
         const sy = cropY + Math.min(cropH - 1, Math.floor((dy + 0.5) * cropH / targetH));
@@ -185,5 +200,6 @@ export function transformPngPreview(filePath, region, maxDimension) {
         }
     }
     writeFileSync(filePath, encodePreviewPng(targetW, targetH, pixels), { mode: 0o600 });
+    return { transformed: true, width: targetW, height: targetH };
 }
 //# sourceMappingURL=png-transform.js.map

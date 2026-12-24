@@ -7,12 +7,12 @@ import type {
   NamedGlyphSet, SnapshotRecord, ToolResult,
 } from "./types.js";
 import {
-  callKritaBridge, getBridgeStatus, installBridgePlugin, readBridgeDiscovery, uninstallBridgePlugin,
-  type InstallBridgeResult, type UninstallBridgeResult,
+  callKritaBridge, DEFAULT_BRIDGE_TIMEOUT_MS, EXPORT_BRIDGE_TIMEOUT_MS, getBridgeStatus, installBridgePlugin,
+  readBridgeDiscovery, uninstallBridgePlugin, type InstallBridgeResult, type UninstallBridgeResult,
 } from "./krita-bridge.js";
 import { buildKritaInstallGuidance, type KritaResourcePaths } from "./krita-discovery.js";
 import type { KritaCliExportOptions, KritaCliExportResult, LaunchKritaGuiResult } from "./krita-runner.js";
-import { checkGlyphCoverage, discoverSystemFonts, findFontFamily, NAMED_GLYPH_SETS } from "./fonts-cmap.js";
+import { checkGlyphCoverage, discoverSystemFonts, findFontFamily, NAMED_GLYPH_SETS, parseFontFamilyList } from "./fonts-cmap.js";
 import { errorMessage, textResult } from "./mcp-stdio.js";
 import type { SessionStore } from "./session-store.js";
 
@@ -93,8 +93,14 @@ export function longGermanCompounds(text: string): string[] {
   return [...found];
 }
 export function findInstalledFont(fonts: FontFaceRecord[], family: string): FontFaceRecord | undefined {
-  const needle = family.trim().toLowerCase();
-  return findFontFamily(fonts, family) ?? fonts.find((item) => item.fullName.trim().toLowerCase() === needle || item.postScriptName.trim().toLowerCase() === needle);
+  for (const candidate of parseFontFamilyList(family)) {
+    const needle = candidate.trim().replace(/^["']+|["']+$/g, "").trim().toLowerCase();
+    if (!needle) continue;
+    const found = findFontFamily(fonts, candidate)
+      ?? fonts.find((item) => item.fullName.trim().toLowerCase() === needle || item.postScriptName.trim().toLowerCase() === needle);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 export function bridgeNotRunningMessage(status: KritaBridgeStatus | null): string {
@@ -121,27 +127,92 @@ export function getRuntimeBridge(runtime: OcKritaRuntime): OcKritaBridgeClient {
   return client;
 }
 
+export function abortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason;
+  if (reason instanceof Error && reason.name === "AbortError") return reason;
+  const error = new Error(reason instanceof Error && reason.message ? reason.message : "Krita operation aborted.");
+  error.name = "AbortError";
+  return error;
+}
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError(signal);
+}
+function isAbortFailure(error: unknown, signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted) || (error instanceof Error && error.name === "AbortError");
+}
+function delayWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) return Promise.reject(abortError(signal));
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { cleanup(); resolve(); }, ms);
+    const onAbort = (): void => { clearTimeout(timer); cleanup(); reject(abortError(signal)); };
+    const cleanup = (): void => { signal?.removeEventListener("abort", onAbort); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+function bridgeTimeoutForOp(op: string, args: JsonObject): number {
+  const long = op === "doc_render_export" ? String(args.mode ?? "export").toLowerCase() !== "preview"
+    : op === "export_frame_sequence" || op === "doc_export" || op === "export"
+      || (op === "doc_animation_ops" && String(args.op ?? "").trim() === "export_frame_sequence");
+  return long ? EXPORT_BRIDGE_TIMEOUT_MS : DEFAULT_BRIDGE_TIMEOUT_MS;
+}
+
 export async function bridgeStatus(runtime: OcKritaRuntime, signal?: AbortSignal): Promise<KritaBridgeStatus | null> {
-  try { return await getRuntimeBridge(runtime).status({ ...(signal ? { signal } : {}) }); }
-  catch (error) { runtime.logger?.(`bridge status check failed: ${errorMessage(error)}`); return null; }
+  throwIfAborted(signal);
+  try {
+    const status = await getRuntimeBridge(runtime).status({ ...(signal ? { signal } : {}) });
+    throwIfAborted(signal);
+    return status;
+  } catch (error) {
+    if (isAbortFailure(error, signal)) throw abortError(signal);
+    runtime.logger?.(`bridge status check failed: ${errorMessage(error)}`);
+    return null;
+  }
 }
 
 export interface RunningBridge { client: OcKritaBridgeClient; status: KritaBridgeStatus; }
 
 export async function requireRunningBridge(runtime: OcKritaRuntime, signal?: AbortSignal): Promise<RunningBridge> {
+  throwIfAborted(signal);
   const client = getRuntimeBridge(runtime);
   const status = await bridgeStatus(runtime, signal);
+  throwIfAborted(signal);
   if (!status?.running) throw new Error(bridgeNotRunningMessage(status));
   return { client, status };
 }
 
+const MAX_BRIDGE_BUSY_ATTEMPTS = 6;
 export async function callBridgeChecked(runtime: OcKritaRuntime, client: OcKritaBridgeClient, op: string, args: JsonObject, signal?: AbortSignal): Promise<JsonObject> {
-  const response = await client.call(op, args, { allowedRoot: runtime.workspaceRoot, ...(signal ? { signal } : {}) });
-  if (!response?.ok) {
-    const code = response?.code ? ` [${response.code}]` : "";
-    throw new Error(`Krita bridge operation "${op}" failed${code}: ${response?.error ?? "unknown bridge error"}`);
+  throwIfAborted(signal);
+  const deadlineMs = Date.now() + bridgeTimeoutForOp(op, args);
+  const maxAttempts = MAX_BRIDGE_BUSY_ATTEMPTS;
+  let lastResponse: KritaBridgeResponse | undefined, lastError: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    throwIfAborted(signal);
+    const remaining = Math.max(1, deadlineMs - Date.now());
+    try {
+      lastResponse = await client.call(op, args, { allowedRoot: runtime.workspaceRoot, timeoutMs: remaining, ...(signal ? { signal } : {}) });
+      lastError = undefined;
+    } catch (error) {
+      if (isAbortFailure(error, signal)) throw abortError(signal);
+      lastError = error; lastResponse = undefined;
+    }
+    if (signal?.aborted) throw abortError(signal);
+    if (lastResponse?.ok) return lastResponse.data ?? {};
+    const busy = lastResponse?.code === "BRIDGE_BUSY"
+      || (lastError instanceof Error && (lastError as { code?: string }).code === "BRIDGE_BUSY");
+    if (!busy || attempt >= maxAttempts) break;
+    const backoff = Math.min(250, 25 * 2 ** (attempt - 1)), waitMs = Math.min(backoff, Math.max(0, deadlineMs - Date.now()));
+    if (waitMs <= 0) break;
+    await delayWithAbort(waitMs, signal);
   }
-  return response.data ?? {};
+  throwIfAborted(signal);
+  if (lastError !== undefined) throw lastError;
+  if (!lastResponse?.ok) {
+    const code = lastResponse?.code ? ` [${lastResponse.code}]` : "";
+    throw new Error(`Krita bridge operation "${op}" failed${code}: ${lastResponse?.error ?? "unknown bridge error"}`);
+  }
+  return lastResponse.data ?? {};
 }
 
 export async function callLiveBridge(runtime: OcKritaRuntime, op: string, args: JsonObject, signal?: AbortSignal): Promise<JsonObject> {
@@ -156,7 +227,9 @@ export async function persistBridgeWorkingCopy(runtime: OcKritaRuntime, client: 
 }
 
 export async function syncLiveDocumentToWorkingCopy(runtime: OcKritaRuntime, client: OcKritaBridgeClient, session: DocumentSession, signal?: AbortSignal): Promise<JsonObject | null> {
+  throwIfAborted(signal);
   const response = await client.call("doc_save", { document: session.workingPath, path: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(signal ? { signal } : {}) });
+  throwIfAborted(signal);
   if (response?.ok) {
     const content = readFileSync(session.workingPath);
     if (content.length > 0) runtime.store.writeWorkingCopy(session.id, content, { snapshot: false });
@@ -174,8 +247,8 @@ export async function requireKritaBinary(runtime: OcKritaRuntime): Promise<Krita
   throw new Error(`Krita 5.x binary is missing or unsupported. Run krita_status for platform install guidance and ask the user for explicit approval before installing Krita 5.x (never install silently). ${String(guidance.nextStep ?? "")}`.trim());
 }
 
-export function auditDocumentFonts(runtime: OcKritaRuntime, data: JsonObject, glyphSet: NamedGlyphSet | undefined): { fontChecks: Record<string, unknown>[]; warnings: Record<string, unknown>[] } {
-  const fonts = discoverSystemFonts(runtime.fontDirs ?? []);
+export function auditDocumentFonts(runtime: OcKritaRuntime, data: JsonObject, glyphSet: NamedGlyphSet | undefined, refresh = false): { fontChecks: Record<string, unknown>[]; warnings: Record<string, unknown>[] } {
+  const fonts = discoverSystemFonts(runtime.fontDirs ?? [], { forceRefresh: refresh === true });
   const checks: Record<string, unknown>[] = [];
   const warnings: Record<string, unknown>[] = [];
   const families = Array.isArray(data.fontFamiliesReferenced) ? data.fontFamiliesReferenced.filter((value): value is string => typeof value === "string" && value.trim().length > 0) : [];
