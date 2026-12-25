@@ -14,8 +14,7 @@ function abortError(signal) {
 }
 function delay(ms) {
     return new Promise((resolve) => {
-        const timer = setTimeout(resolve, ms);
-        timer.unref?.();
+        setTimeout(resolve, ms);
     });
 }
 function raceWithSignal(promise, signal) {
