@@ -388,7 +388,16 @@ describe("OC-Media Studio visual upgrade", () => {
     const active = preview.renderPreview({}, host, "s1", { width: 640, height: 500 });
     expect(findNode(active, (n) => n.props.key === "preview-quick-picks")).toBeUndefined();
     expect(findNode(active, (n) => n.props.key === "preview-stage")).toBeTruthy();
-    host.state.previewPath = "";
+    const backBtn = findNode(active, (n) => n.kind === "button" && n.props.key === "preview-back");
+    expect(backBtn).toBeTruthy();
+    const nextBtn = findNode(active, (n) => n.kind === "button" && n.props.key === "preview-next");
+    expect(nextBtn).toBeTruthy();
+    await nextBtn.props.onPress();
+    expect(opens[opens.length - 1]).toMatchObject({ sessionId: "s1", mode: "studio" });
+    backBtn.props.onPress();
+    expect(host.state.previewPath).toBe("");
+    const returned = preview.renderPreview({}, host, "s1", { width: 640, height: 500 });
+    expect(findNode(returned, (n) => n.props.key === "preview-quick-picks")).toBeTruthy();
     host.state.clipboardImage = { image: { id: 9 } };
     const clipboard = preview.renderPreview({}, host, "s1", { width: 640, height: 500 });
     expect(findNode(clipboard, (n) => n.props.key === "preview-quick-picks")).toBeUndefined();

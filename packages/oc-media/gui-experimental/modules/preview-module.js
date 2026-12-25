@@ -201,6 +201,35 @@ function projectFocusNode(host, state, sessionId, path, outOfScope) {
   }
   return children.length ? ui.col({ key: "preview-project-focus", gap: 6 }, children) : null;
 }
+/** @param {any} host @returns {void} */
+function clearPreview(host) {
+  var h = host || {};
+  var state = h.state || {};
+  try { if (typeof h.stopAudio === "function") h.stopAudio(); else if (typeof h.pauseAudio === "function") h.pauseAudio(); } catch (ignored) { /* audio */ }
+  try { if (typeof h.releaseVideo === "function") h.releaseVideo(); } catch (ignored) { /* video */ }
+  try { if (typeof h.releaseClipboardImage === "function") h.releaseClipboardImage(); else state.clipboardImage = null; } catch (ignored) { state.clipboardImage = null; }
+  if (typeof h.setPreviewPath === "function") { try { h.setPreviewPath(""); } catch (ignored) { state.previewPath = ""; } }
+  else { state.previewPath = ""; }
+  try { if (h.editors && h.editors.path && typeof h.editors.path.SetText === "function") h.editors.path.SetText(""); } catch (ignored) { /* editor */ }
+  try { if (typeof h.fire === "function") h.fire(); } catch (ignored) { /* disposed */ }
+}
+/** @param {any} state @returns {string[]} */
+function siblingPreviewPaths(state) {
+  var list = Array.isArray(state && state.assets) ? state.assets : [];
+  /** @type {string[]} */
+  var paths = [];
+  /** @type {Record<string, boolean>} */
+  var seen = {};
+  for (var i = 0; i < list.length; i += 1) {
+    var item = list[i];
+    if (!item || !projectScope.assetInScope(state, item)) continue;
+    var rel = projectScope.relativizePath(state, helpers.assetPathOf(item));
+    if (!rel || seen[rel]) continue;
+    seen[rel] = true;
+    paths.push(rel);
+  }
+  return paths;
+}
 /**
  * Render the Preview tab for a session.
  * @param {any} view render View (Handler/Memo)
@@ -214,12 +243,32 @@ function renderPreview(view, host, sessionId, layout) {
   var state = h.state || {};
   var sid = String(sessionId || state.sessionId || "");
   var path = state.previewPath ? projectScope.relativizePath(state, String(state.previewPath)) : "";
+  var hasClipboard = Boolean(state.clipboardImage && state.clipboardImage.image);
+  var hasActivePreview = Boolean(path || hasClipboard);
   var outOfScope = Boolean(path) && String(state.activeProject || "all") !== "all" && !projectScope.pathInScope(state, path);
-  var header = ui.row({ key: "preview-header", gap: 6, align: "center", wrap: true }, [
-    ui.text(tr(h, "preview.title", "Deliverable preview"), { key: "preview-heading", size: 13, weight: "semibold" }),
+  var siblings = path ? siblingPreviewPaths(state) : [];
+  var siblingIdx = path ? siblings.indexOf(path) : -1;
+  /** @type {any[]} */
+  var headerItems = [
+    hasActivePreview
+      ? btn("preview-back", tr(h, "preview.back", "Back to list"), { icon: "arrow-left", variant: "ghost" }, function () { clearPreview(h); })
+      : null,
+    ui.text(tr(h, "preview.title", "Deliverable preview"), { key: "preview-heading", size: 13, weight: "semibold", grow: 1, truncate: true }),
+    siblingIdx >= 0 && siblings.length > 1
+      ? ui.row({ key: "preview-nav-group", gap: 4, align: "center" }, [
+          btn("preview-prev", tr(h, "preview.prev", "Previous"), { icon: "chevron-left", disabled: siblingIdx <= 0 }, async function () {
+            if (siblingIdx > 0) await requestProjectOpen(h, sid, siblings[siblingIdx - 1], "studio");
+          }),
+          ui.text(String(siblingIdx + 1) + " / " + String(siblings.length), { key: "preview-nav-counter", size: 11, color: "text-weak", mono: true }),
+          btn("preview-next", tr(h, "preview.next", "Next"), { icon: "chevron-right", disabled: siblingIdx >= siblings.length - 1 }, async function () {
+            if (siblingIdx < siblings.length - 1) await requestProjectOpen(h, sid, siblings[siblingIdx + 1], "studio");
+          })
+        ])
+      : null,
     projectScope.scopeBadge(h, state, "preview-project-badge"),
     outOfScope ? ui.badge({ key: "preview-out-of-scope-badge", text: tr(h, "preview.outOfScope", "Preview is from another project"), variant: "warning", icon: "warning" }) : null
-  ]);
+  ];
+  var header = ui.row({ key: "preview-header", gap: 6, align: "center", wrap: true }, headerItems);
   var focusNode = projectFocusNode(h, state, sid, path, outOfScope);
   var registry = registryFor(h);
   var compact = Boolean(layout && (layout.isCompact || (typeof layout.width === "number" && layout.width < 380)));
@@ -263,7 +312,6 @@ function renderPreview(view, host, sessionId, layout) {
     var target = projectScope.relativizePath(state, text);
     if (target && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: target, mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
   }));
-  var hasClipboard = Boolean(state.clipboardImage && state.clipboardImage.image);
   var quickPicks = !path && !hasClipboard ? quickPicksModule.renderQuickPickGallery(h, sid, state) : null;
   var stageCard = ui.col({
     key: "preview-stage",
