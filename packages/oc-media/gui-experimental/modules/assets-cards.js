@@ -1,0 +1,394 @@
+"use strict";
+
+// Visual helpers for the modular Assets tab: validated brand color swatches
+// and the responsive thumbnail card grid. Pure CommonJS and feature-detected
+// so minimal fake-UI hosts keep rendering.
+
+var ui = require("@opencode/ui");
+var projectScope = require("../shell/project-scope.js");
+
+var HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+var GRID_PAGE_SIZE = 24;
+/** @type {Record<string, [string, string]>} */
+var ROLE_FALLBACK = {
+  master: ["assets.role.master", "Master"],
+  export: ["assets.role.export", "Export"],
+  brand: ["assets.role.brand", "Brand"]
+};
+
+/**
+ * @param {any} host
+ * @param {string} key
+ * @param {string} fallback
+ * @param {any} [args]
+ * @returns {string}
+ */
+function label(host, key, fallback, args) {
+  var value = "";
+  try {
+    if (host && typeof host.t === "function") value = String(args === undefined ? host.t(key) : host.t(key, args));
+  } catch (ignored) { value = ""; }
+  if (!value || value === key) {
+    value = String(fallback !== undefined ? fallback : key);
+    if (args && typeof args === "object") {
+      value = value.replace(/\{\{(\w+)\}\}/g, function (match, name) {
+        return Object.prototype.hasOwnProperty.call(args, name) ? String(args[name]) : match;
+      });
+    }
+  }
+  return value;
+}
+
+/** @param {any} value @returns {boolean} */
+function isValidHexColor(value) {
+  return typeof value === "string" && HEX_COLOR_RE.test(value);
+}
+
+/** @param {string} key @param {string} icon @param {string} name @param {any} onPress @param {boolean} [pressed] @returns {any} */
+function cardButton(key, icon, name, onPress, pressed) {
+  /** @type {any} */
+  var props = {
+    key: key,
+    icon: icon,
+    label: name,
+    help: name,
+    size: "small",
+    variant: pressed ? "primary" : "ghost",
+    onPress: onPress
+  };
+  if (pressed !== undefined) props.pressed = Boolean(pressed);
+  return ui.button(props);
+}
+
+/**
+ * Render validated brand color swatch chips.
+ * @param {any} host
+ * @param {any} summary
+ * @returns {any}
+ */
+function swatchChips(host, summary) {
+  var raw = summary && Array.isArray(summary.colors) ? summary.colors : [];
+  var valid = raw.filter(isValidHexColor).slice(0, 6);
+  if (!valid.length) return null;
+  var chips = valid.map(function (/** @type {any} */ color, /** @type {number} */ index) {
+    var hex = String(color);
+    return ui.row({
+      key: "brand-color-chip-" + index,
+      fill: "surface-2",
+      border: "border-weak",
+      radius: 6,
+      px: 6,
+      py: 3,
+      gap: 5,
+      align: "center"
+    }, [
+      ui.box({
+        key: "brand-color-box-" + index,
+        w: 12,
+        h: 12,
+        radius: 3,
+        fill: /** @type {any} */ (hex),
+        border: "border-weak"
+      }),
+      ui.badge({ key: "brand-color-" + index, text: hex, variant: "subtle", mono: true })
+    ]);
+  });
+  return ui.row({ key: "brand-kit-colors", gap: 5, wrap: true, align: "center" }, chips);
+}
+
+/** @param {any} asset @returns {string} */
+function cardTitle(asset) {
+  var path = String((asset && asset.path) || "");
+  return String((asset && (asset.label || asset.title)) || String(path).split(/[\\/]/).pop() || path);
+}
+
+/** @param {any} host @param {any} asset @param {any} ops @returns {any} */
+function cardThumbnail(host, asset, ops) {
+  var path = ops.assetPath(asset);
+  var role = ops.roleOf(asset);
+  var isMaster = role === "master";
+  var companion = ops.companionPathOf(asset);
+  var source = isMaster ? (companion ? ops.relativize(host && host.state, companion) : "") : (ops.isImage(asset) ? path : "");
+  var handle = source ? ops.thumbHandle(host, source) : null;
+  if (handle) {
+    return ui.image({
+      key: "asset-card-image",
+      image: handle,
+      label: cardTitle(asset),
+      fit: "cover",
+      w: "full",
+      h: 108,
+      radius: 6
+    });
+  }
+  var kind = String((asset && asset.kind) || "");
+  var icon = kind === "image" || kind === "master"
+    ? "photo"
+    : kind === "video"
+      ? "outline-video"
+      : kind === "audio"
+        ? "outline-audio"
+        : kind === "web"
+          ? "globe"
+          : kind === "document"
+            ? "file-document"
+            : "folder";
+  var ext = ops.extensionOf(path);
+  var tag = ext ? ext.toUpperCase() : String(kind || "file").slice(0, 4).toUpperCase();
+  return ui.col({
+    key: "asset-card-thumb-fallback",
+    fill: "surface-2",
+    border: "border-weak",
+    radius: 6,
+    h: 72,
+    align: "center",
+    justify: "center",
+    gap: 4
+  }, [
+    ui.icon(icon, { key: "asset-card-icon", size: 22 }),
+    ui.badge({ key: "asset-card-ext", text: tag, variant: "subtle", mono: true })
+  ]);
+}
+
+/** @param {any} host @param {any} state @param {any} asset @param {any} ops @returns {any} */
+function cardBadges(host, state, asset, ops) {
+  var role = String(ops.roleOf(asset) || (asset && asset.assetRole) || "").toLowerCase();
+  /** @type {any[]} */
+  var badges = [];
+  if (role && ROLE_FALLBACK[role]) {
+    var entry = ROLE_FALLBACK[role];
+    var variant = /** @type {"accent" | "success" | "subtle"} */ (role === "master" ? "accent" : role === "export" ? "success" : "subtle");
+    badges.push(ui.badge({ key: "asset-role-badge", text: label(host, entry[0], entry[1]), variant: variant }));
+  }
+  if (String((state && state.activeProject) || "all") === "all") {
+    var projectId = projectScope.assetProjectId(asset, state || {});
+    if (projectId) {
+      badges.push(ui.badge({
+        key: "asset-project-badge",
+        text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
+        variant: "subtle",
+        icon: projectId === "__brand__" ? "brain" : "workspace"
+      }));
+    }
+  }
+  var path = String((asset && asset.path) || "");
+  if (state && state.compareA === path) badges.push(ui.badge({ key: "asset-a-badge", text: "A", variant: "accent" }));
+  if (state && state.compareB === path) badges.push(ui.badge({ key: "asset-b-badge", text: "B", variant: "accent" }));
+  return badges;
+}
+
+/**
+ * Render one framed thumbnail card for the Assets grid.
+ * @param {any} host
+ * @param {string} sessionId
+ * @param {any} asset
+ * @param {any} ops
+ * @returns {any}
+ */
+function renderAssetCard(host, sessionId, asset, ops) {
+  var state = host && host.state ? host.state : {};
+  var path = ops.assetPath(asset);
+  var title = cardTitle(asset);
+  var role = ops.roleOf(asset);
+  var badges = cardBadges(host, state, asset, ops);
+  var actions = [
+    cardButton("asset-preview", "eye", label(host, "assets.preview", "Preview"), async function () {
+      await ops.requestOpen(host, sessionId, path, "studio");
+    }),
+    cardButton("asset-compare-a", "split", label(host, "assets.compareA", "Compare A"), function () {
+      ops.setCompare(host, state, "A", asset);
+    }, state.compareA === path),
+    cardButton("asset-compare-b", "split", label(host, "assets.compareB", "Compare B"), function () {
+      ops.setCompare(host, state, "B", asset);
+    }, state.compareB === path),
+    cardButton("asset-pin", "sidebar", label(host, "assets.pin", "Pin"), function () {
+      ops.pinAsset(host, asset);
+    }, undefined)
+  ];
+  var card = ui.col({
+    key: "asset-card-" + path,
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 10,
+    pad: 8,
+    gap: 6,
+    minW: 0,
+    shrink: true,
+    hover: "surface-hover",
+    clip: true,
+    role: "group",
+    label: title + (role ? " (" + role + ")" : "")
+  }, [
+    cardThumbnail(host, asset, ops),
+    ui.text(title, {
+      key: "asset-label",
+      size: 12,
+      weight: "medium",
+      color: "text-strong",
+      truncate: true,
+      help: path
+    }),
+    badges.length
+      ? ui.row({ key: "asset-card-meta", gap: 4, align: "center", wrap: true }, badges)
+      : null,
+    ui.row({ key: "asset-card-actions", gap: 2, align: "center", wrap: true }, actions)
+  ]);
+  return ui.frame({
+    key: "asset-card-ctx-" + path,
+    gap: 0,
+    onContextMenu: function (/** @type {any} */ event) {
+      return ops.openAssetMenu(host, sessionId, asset, event);
+    }
+  }, [
+    ui.dragItem({ key: "asset-card-drag-" + path, group: ops.ASSET_GROUP, data: path, label: title }, [card])
+  ]);
+}
+
+/**
+ * Render one framed list row for the Assets virtual list / fallback list.
+ * @param {any} host
+ * @param {string} sessionId
+ * @param {any} asset
+ * @param {any} ops
+ * @returns {any}
+ */
+function renderAssetRow(host, sessionId, asset, ops) {
+  var state = host && host.state ? host.state : {};
+  var path = ops.assetPath(asset);
+  var role = ops.roleOf(asset);
+  var text = cardTitle(asset);
+  /** @type {any[]} */
+  var badges = [ui.badge({ key: "asset-kind-badge", text: String((asset && asset.kind) || "file"), variant: "subtle" })];
+  if (role && ROLE_FALLBACK[role]) {
+    var entry = ROLE_FALLBACK[role];
+    badges.push(ui.badge({ key: "asset-role-badge", text: label(host, entry[0], entry[1]), variant: "subtle" }));
+  }
+  if (String(state.activeProject || "all") === "all") {
+    var projectId = projectScope.assetProjectId(asset, state);
+    if (projectId) {
+      badges.push(ui.badge({
+        key: "asset-project-badge",
+        text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
+        variant: "subtle",
+        icon: projectId === "__brand__" ? "brain" : "workspace"
+      }));
+    }
+  }
+  if (state.compareA === path) badges.push(ui.badge({ key: "asset-a-badge", text: "A", variant: "accent" }));
+  if (state.compareB === path) badges.push(ui.badge({ key: "asset-b-badge", text: "B", variant: "accent" }));
+  /** @type {any[]} */
+  var rowChildren = [
+    ops.thumbnailNode(host, asset),
+    ui.col({ key: "asset-meta", gap: 2, grow: 1 }, [
+      ui.text(text, { key: "asset-label", size: 13, weight: "medium", truncate: true }),
+      ui.text(path, { key: "asset-path", size: 11, mono: true, truncate: true })
+    ]),
+    ui.row({ key: "asset-badges", gap: 4, align: "center", wrap: true }, badges)
+  ];
+  var companion = ops.companionPathOf(asset);
+  if (companion) {
+    var companionRole = role === "master"
+      ? label(host, "assets.role.export", "Export")
+      : label(host, "assets.role.master", "Master");
+    rowChildren.push(ops.btn("asset-companion", companionRole + ": " + String(companion).split(/[\\/]/).pop(), "link", async function () {
+      await ops.requestOpen(host, sessionId, companion, "studio");
+    }, {
+      help: companion,
+      label: label(host, "assets.openCompanion", "Open companion") + ": " + companion
+    }));
+  }
+  /** @type {any[]} */
+  var actions = [
+    ops.btn("asset-preview", label(host, "assets.preview", "Preview"), "eye", async function () {
+      await ops.requestOpen(host, sessionId, path, "studio");
+    }),
+    ops.btn("asset-compare-a", label(host, "assets.compareA", "Compare A"), "", function () {
+      ops.setCompare(host, state, "A", asset);
+    }, { pressed: state.compareA === path }),
+    ops.btn("asset-compare-b", label(host, "assets.compareB", "Compare B"), "", function () {
+      ops.setCompare(host, state, "B", asset);
+    }, { pressed: state.compareB === path }),
+    ops.btn("asset-pin", label(host, "assets.pin", "Pin"), "sidebar", function () {
+      ops.pinAsset(host, asset);
+    }, { help: label(host, "assets.pinHelp", "Pin in Tab") }),
+    ops.btn("asset-browser", label(host, "assets.browser", "Browser"), "globe", async function () {
+      await ops.requestOpen(host, sessionId, path, "browser");
+    })
+  ];
+  if (typeof ui.openInButton === "function" && path) actions.push(ui.openInButton({ key: "asset-openin", path: path }));
+  var row = ui.row({
+    key: "asset-row",
+    gap: 8,
+    align: "center",
+    wrap: true,
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 8,
+    pad: 8,
+    hover: "surface-hover"
+  }, rowChildren.concat(actions));
+  var drag = ui.dragItem({ key: "asset-drag-" + path, group: ops.ASSET_GROUP, data: path, label: text }, [row]);
+  return ui.frame({
+    key: "asset-ctx-" + path,
+    gap: 0,
+    onContextMenu: function (/** @type {any} */ event) {
+      return ops.openAssetMenu(host, sessionId, asset, event);
+    }
+  }, [drag]);
+}
+
+/**
+ * Render the bounded responsive Assets card grid and its show-all/list footer.
+ * @param {any} host
+ * @param {string} sessionId
+ * @param {any[]} assets
+ * @param {any} layout
+ * @param {any} ops
+ * @returns {any}
+ */
+function renderAssetGrid(host, sessionId, assets, layout, ops) {
+  var state = host && host.state ? host.state : {};
+  var list = Array.isArray(assets) ? assets : [];
+  var shown = state.assetShowAll ? list : list.slice(0, GRID_PAGE_SIZE);
+  var cards = shown.map(function (/** @type {any} */ asset) {
+    return renderAssetCard(host, sessionId, asset, ops);
+  });
+  var width = layout && typeof layout.width === "number" ? layout.width : 0;
+  var compact = Boolean(layout && layout.isCompact);
+  var collections = compact ? 1 : (layout && layout.isWide && (width === 0 || width >= 860) ? 3 : 2);
+  /** @type {any[]} */
+  var children = [
+    ui.box({ key: "assets-grid", cols: collections, gap: 8 }, cards)
+  ];
+  if (list.length > GRID_PAGE_SIZE) {
+    /** @type {any[]} */
+    var footer = [
+      ui.text(label(host, "assets.showingFirst", "Showing first {{shown}} of {{total}} assets", {
+        shown: shown.length,
+        total: list.length
+      }), { key: "assets-grid-count", size: 11, color: "text-weak", truncate: true, grow: 1 })
+    ];
+    if (!state.assetShowAll) {
+      footer.push(ops.btn("assets-grid-show-all", label(host, "assets.showAll", "Show all"), "expand", function () {
+        state.assetShowAll = true;
+        ops.safeFire(host);
+      }));
+    }
+    footer.push(ops.btn("assets-grid-list-switch", label(host, "assets.switchToList", "List view"), "bullet-list", function () {
+      state.assetView = "list";
+      ops.safeFire(host);
+    }));
+    children.push(ui.row({ key: "assets-grid-footer", gap: 6, align: "center", wrap: true }, footer));
+  }
+  return ui.col({ key: "assets-grid-wrap", gap: 8 }, children);
+}
+
+module.exports = {
+  HEX_COLOR_RE: HEX_COLOR_RE,
+  GRID_PAGE_SIZE: GRID_PAGE_SIZE,
+  isValidHexColor: isValidHexColor,
+  swatchChips: swatchChips,
+  renderAssetCard: renderAssetCard,
+  renderAssetRow: renderAssetRow,
+  renderAssetGrid: renderAssetGrid
+};

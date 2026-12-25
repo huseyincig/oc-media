@@ -192,5 +192,21 @@
   "team.brandProfile": "Brand profile",
   "team.brandProfileReady": "{{path}} ready",
   "team.brandProfileMissing": "{{path}} not found",
-  "team.sharedLibraryDir": "Shared library"
+  "team.sharedLibraryDir": "Shared library",
+  "sidebar.ready": "Studio ready",
+  "sidebar.assetsCount": "{{count}} assets",
+  "sidebar.openStudio": "Open Studio",
+  "kpi.assets": "Assets",
+  "kpi.projects": "Projects",
+  "kpi.specialists": "Active specialists",
+  "kpi.effort": "Effort",
+  "assets.view.grid": "Grid",
+  "assets.view.list": "List",
+  "assets.showAll": "Show all",
+  "assets.showingFirst": "Showing first {{shown}} of {{total}} assets",
+  "assets.switchToList": "List view",
+  "preview.latestDeliverables": "Latest deliverables",
+  "compare.hint": "Paste a workspace path for each side, then compare.",
+  "team.flowTitle": "Agency pipeline",
+  "team.flowSubtitle": "Director → Specialists → QA"
 }

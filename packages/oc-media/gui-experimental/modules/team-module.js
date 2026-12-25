@@ -3,6 +3,8 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var projectScope = require("../shell/project-scope.js");
+var teamCards = require("./team-cards.js");
+var teamFlow = require("./team-flow-canvas.js");
 /** @type {string[]} */
 var CANONICAL_ROLE_IDS = ["creative-director", "brand-strategist", "copywriter", "art-director", "motion-designer", "brand-guardian"];
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -22,18 +24,27 @@ function roleRow(host, role, index) {
   var trailing = [];
   if (custom) trailing.push(ui.badge({ key: "role-custom-badge-" + index, text: safeT(host, "team.customRoles"), variant: "accent" }));
   if (role.disabled) trailing.push(ui.badge({ key: "role-disabled-badge-" + index, text: safeT(host, "team.disabled"), variant: "subtle" }));
-  return ui.row({ key: "role-row-" + index, gap: 8, align: "center" }, [
+  return ui.row({
+    key: "role-row-" + index,
+    gap: 8,
+    align: "center",
+    wrap: true,
+    fill: "surface-2",
+    border: "border-weak",
+    radius: 8,
+    pad: 8
+  }, [
     ui.icon(custom ? "sparkles" : "brain", { key: "role-icon-" + index, size: 16 }),
-    ui.text(label, { key: "role-label-" + index, size: 13, weight: "medium" }),
-    id && id !== label ? ui.text(id, { key: "role-id-" + index, size: 11, mono: true }) : null,
+    ui.text(label, { key: "role-label-" + index, size: 13, weight: "medium", color: "text-strong", grow: 1, truncate: true }),
+    id && id !== label ? ui.text(id, { key: "role-id-" + index, size: 11, mono: true, color: "text-weak", truncate: true }) : null,
     trailing.length ? ui.row({ key: "role-badges-" + index, gap: 4 }, trailing) : null
   ]);
 }
 /** @param {any} host @param {string} sessionId @returns {any} */
 function effortSelector(host, sessionId) {
   var state = host.state || {};
-  return ui.col({ key: "team-effort-col", gap: 6 }, [
-    ui.text(safeT(host, "effort.label"), { key: "team-effort-label", size: 13, weight: "semibold" }),
+  return teamCards.card("team-effort-col", [
+    ui.text(safeT(host, "effort.label"), { key: "team-effort-label", size: 13, weight: "semibold", color: "text-strong" }),
     ui.segmented({
       key: "team-effort", value: state.effortMode, showLabels: true,
       items: helpers.EFFORT_MODES.map(function (/** @type {string} */ mode) { return { id: mode, label: safeT(host, "effort." + mode) }; }),
@@ -42,7 +53,9 @@ function effortSelector(host, sessionId) {
         if (mode && typeof host.setEffortMode === "function") await host.setEffortMode(sessionId, mode);
       }
     }),
-    state.appliedModel ? ui.text(state.appliedModel, { key: "team-effort-model", size: 12, mono: true, truncate: true }) : null
+    state.appliedModel
+      ? ui.text(state.appliedModel, { key: "team-effort-model", size: 12, mono: true, truncate: true, color: "text-weak" })
+      : null
   ]);
 }
 /** @param {any} state @returns {any[]} */
@@ -92,14 +105,14 @@ function workerRow(host, worker, index) {
   /** @type {any[]} */
   var children = [ui.row({ key: "worker-head-" + index, gap: 6, align: "center", wrap: true }, [
     ui.icon(statusVariant(status) === "success" ? "status-active" : "status", { key: "worker-icon-" + index, size: 16 }),
-    ui.text(label, { key: "worker-label-" + index, size: 13, weight: "medium", grow: 1, truncate: true }),
+    ui.text(label, { key: "worker-label-" + index, size: 13, weight: "medium", grow: 1, truncate: true, color: "text-strong" }),
     role ? ui.badge({ key: "worker-role-" + index, text: role, variant: "accent" }) : null,
     ui.badge({ key: "worker-status-" + index, text: status, variant: statusVariant(status) })
   ])];
   if (task) children.push(ui.text(task, { key: "worker-task-" + index, size: 12, truncate: true }));
   if (started) children.push(ui.text(safeT(host, "team.started", undefined, "Started") + ": " + started, { key: "worker-started-" + index, size: 11, mono: true, truncate: true, selectable: true }));
   children.push(ui.row({ key: "worker-actions-" + index, gap: 4, wrap: true }, actions));
-  return ui.col({ key: "worker-" + index, gap: 4, pad: 6 }, children);
+  return teamCards.miniCard("worker-" + index, children, { gap: 4 });
 }
 /** @param {any} host @param {string} sessionId @param {any} entry @param {number} index @returns {any} */
 function activityRow(host, sessionId, entry, index) {
@@ -137,11 +150,11 @@ function activityFeed(host, sessionId, state) {
   });
   /** @type {any[]} */
   var children = [ui.row({ key: "team-activity-head", gap: 8, align: "center" }, [
-    ui.text(safeT(host, "team.activity", undefined, "Production activity"), { key: "team-activity-label", size: 13, weight: "semibold" }),
+    ui.text(safeT(host, "team.activity", undefined, "Production activity"), { key: "team-activity-label", size: 13, weight: "semibold", color: "text-strong" }),
     ui.badge({ key: "team-activity-count", text: String(activity.length), variant: "subtle" })
   ])];
   if (!activity.length) {
-    children.push(ui.text(safeT(host, "team.noActivity", undefined, "No production activity yet."), { key: "team-activity-empty", size: 12 }));
+    children.push(ui.text(safeT(host, "team.noActivity", undefined, "No production activity yet."), { key: "team-activity-empty", size: 12, color: "text-weak" }));
   } else if (ui && typeof ui.virtualList === "function") {
     var version = String(activity.length) + "|" + String(state.refreshedAt || 0) + "|" + activity.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
       return entry && (entry.id || entry.timestamp || entry.label || entry.text) || index;
@@ -154,7 +167,7 @@ function activityFeed(host, sessionId, state) {
       return activityRow(host, sessionId, entry, index);
     })));
   }
-  return ui.col({ key: "team-activity-col", gap: 6 }, children);
+  return teamCards.card("team-activity-col", children);
 }
 /** @param {string} status @returns {boolean} */
 function isConnectedStatus(status) {
@@ -254,13 +267,13 @@ function renderTeam(view, host, sessionId, layout) {
   var customRows = [];
   var rolesUnavailable = !serverRoles.length && Boolean(state.error);
   if (rolesUnavailable) {
-    roleRows.push(ui.col({ key: "team-offline-card", gap: 8, pad: 10 }, [
+    roleRows.push(teamCards.card("team-offline-card", [
       ui.row({ key: "team-offline-head", gap: 8, align: "center" }, [
         ui.icon("warning", { key: "team-offline-icon", size: 16 }),
-        ui.text(safeT(host, "team.offlineTitle"), { key: "team-offline-title", size: 13, weight: "semibold" })
+        ui.text(safeT(host, "team.offlineTitle"), { key: "team-offline-title", size: 13, weight: "semibold", color: "text-strong" })
       ]),
-      ui.text(safeT(host, "team.offlineBody"), { key: "team-offline-body", size: 12 }),
-      ui.text(state.error, { key: "team-offline-detail", size: 12 }),
+      ui.text(safeT(host, "team.offlineBody"), { key: "team-offline-body", size: 12, color: "text-weak" }),
+      ui.text(state.error, { key: "team-offline-detail", size: 12, color: "text-weak" }),
       ui.button({
         key: "team-offline-retry", text: safeT(host, "status.retry"), icon: "refresh", size: "small", variant: "ghost", loading: Boolean(state.loading),
         onPress: async function () { if (typeof host.refresh === "function") await host.refresh(sessionId); }
@@ -269,10 +282,18 @@ function renderTeam(view, host, sessionId, layout) {
   } else if (!serverRoles.length) {
     CANONICAL_ROLE_IDS.forEach(function (/** @type {string} */ id, /** @type {number} */ index) {
       var key = helpers.ROLE_I18N_KEYS[id];
-      roleRows.push(ui.row({ key: "role-fallback-" + id, gap: 8, align: "center" }, [
+      roleRows.push(ui.row({
+        key: "role-fallback-" + id,
+        gap: 8,
+        align: "center",
+        fill: "surface-2",
+        border: "border-weak",
+        radius: 8,
+        pad: 8
+      }, [
         ui.icon("brain", { key: "role-icon-fallback-" + index, size: 16 }),
-        ui.text(key ? safeT(host, key) : id, { key: "role-label-fallback-" + index, size: 13, weight: "medium" }),
-        ui.text(id, { key: "role-id-fallback-" + index, size: 11, mono: true })
+        ui.text(key ? safeT(host, key) : id, { key: "role-label-fallback-" + index, size: 13, weight: "medium", color: "text-strong", grow: 1, truncate: true }),
+        ui.text(id, { key: "role-id-fallback-" + index, size: 11, mono: true, color: "text-weak", truncate: true })
       ]));
     });
   } else {
@@ -304,66 +325,83 @@ function renderTeam(view, host, sessionId, layout) {
     }));
   });
   var count = workers.length, compact = Boolean(layout && layout.isCompact);
+  var roleCols = layout && layout.isCompact ? 1 : 2;
+  /** @type {any[]} */
+  var healthParts = [];
+  var brandNode = brandSummarySection(host, state);
+  if (brandNode) healthParts.push(brandNode);
+  var healthNode = toolHealthStrip(host, state);
+  if (healthNode) healthParts.push(healthNode);
+  var healthCard = healthParts.length ? teamCards.card("team-health-card", healthParts) : null;
+  /** @type {any[]} */
+  var roleChildren = [
+    ui.text(safeT(host, "team.roles"), { key: "team-roles-heading", size: 13, weight: "semibold", color: "text-strong" })
+  ];
+  if (rolesUnavailable) {
+    roleRows.forEach(function (/** @type {any} */ node) { roleChildren.push(node); });
+  } else if (roleRows.length) {
+    roleChildren.push(teamCards.grid("team-roles-grid", roleCols, roleRows));
+  }
+  if (customRows.length) {
+    roleChildren.push(ui.text(safeT(host, "team.customRoles"), { key: "team-custom-heading", size: 13, weight: "semibold", color: "text-strong", pt: 6 }));
+    roleChildren.push(teamCards.grid("team-custom-grid", roleCols, customRows));
+  }
+  var workersChildren = [
+    ui.row({ key: "team-workers-head", gap: 8, align: "center", wrap: true }, [
+      ui.text(safeT(host, "team.activeWorkers"), { key: "team-workers-label", size: 13, weight: "semibold", color: "text-strong" }),
+      ui.badge({ key: "team-workers-count", text: safeT(host, "worker.active", { count: count }), variant: count ? "success" : "subtle" }),
+      ui.button({
+        key: "team-refresh", text: safeT(host, "status.refresh"), icon: "refresh", size: "small", variant: "ghost", loading: Boolean(state.loading),
+        onPress: async function () { if (typeof host.refresh === "function") await host.refresh(sessionId); }
+      })
+    ])
+  ].concat(workerRows.length ? workerRows : [ui.text(safeT(host, "team.noWorkers"), { key: "workers-empty", size: 13, color: "text-weak" })]);
   return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [
     ui.row({ key: "team-header", gap: 6, align: "center", wrap: true }, [
-      ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold" }),
+      ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold", color: "text-strong" }),
       projectScope.scopeBadge(host, state, "team-project-badge")
     ]),
-    brandSummarySection(host, state),
+    teamFlow.renderAgencyFlow(host, state, compact),
+    healthCard,
     effortSelector(host, sessionId),
-    ui.divider({ key: "team-divider-1" }),
-    toolHealthStrip(host, state),
-    ui.col({ key: "team-director-col", gap: 4 }, [
+    teamCards.card("team-director-col", [
       ui.row({ key: "team-director-row", gap: 8, align: "center" }, [
         ui.icon("brain", { key: "team-director-icon", size: 16 }),
-        ui.text(safeT(host, "team.director"), { key: "team-director-label", size: 13, weight: "semibold" }),
-        state.directorId ? ui.text(state.directorId, { key: "team-director-id", size: 11, mono: true }) : null
+        ui.text(safeT(host, "team.director"), { key: "team-director-label", size: 13, weight: "semibold", color: "text-strong" }),
+        state.directorId ? ui.text(state.directorId, { key: "team-director-id", size: 11, mono: true, color: "text-weak" }) : null
       ]),
-      ui.text(safeT(host, "team.directorVariant") + ": " + (state.resolvedDirectorVariant || none), { key: "team-director-variant", size: 12, selectable: true }),
-      ui.text(safeT(host, "team.directorId") + ": " + (state.directorId || none), { key: "team-director-id-text", size: 12, mono: true, selectable: true, truncate: true })
+      ui.text(safeT(host, "team.directorVariant") + ": " + (state.resolvedDirectorVariant || none), { key: "team-director-variant", size: 12, selectable: true, color: "text-weak" }),
+      ui.text(safeT(host, "team.directorId") + ": " + (state.directorId || none), { key: "team-director-id-text", size: 12, mono: true, selectable: true, truncate: true, color: "text-weak" })
     ]),
-    ui.col({ key: "team-config-col", gap: 4 }, [
-      ui.text(safeT(host, "team.configLoaded"), { key: "team-config-heading", size: 13, weight: "semibold" }),
+    teamCards.card("team-config-col", [
+      ui.text(safeT(host, "team.configLoaded"), { key: "team-config-heading", size: 13, weight: "semibold", color: "text-strong" }),
       ui.row({ key: "team-config-global-row", gap: 6 }, [
-        ui.text(safeT(host, "team.configGlobal") + ":", { key: "team-config-global-label", size: 12 }),
+        ui.text(safeT(host, "team.configGlobal") + ":", { key: "team-config-global-label", size: 12, color: "text-weak" }),
         configRow(host, config.global || none, true, "team-config-global-value")
       ]),
       ui.row({ key: "team-config-project-row", gap: 6 }, [
-        ui.text(safeT(host, "team.configProject") + ":", { key: "team-config-project-label", size: 12 }),
+        ui.text(safeT(host, "team.configProject") + ":", { key: "team-config-project-label", size: 12, color: "text-weak" }),
         configRow(host, config.project || none, true, "team-config-project-value")
       ]),
       ui.col({ key: "team-config-loaded-row", gap: 3 }, [
-        ui.text(safeT(host, "team.configLoaded") + ":", { key: "team-config-loaded-label", size: 12 }),
+        ui.text(safeT(host, "team.configLoaded") + ":", { key: "team-config-loaded-label", size: 12, color: "text-weak" }),
         loadedPaths.length ? ui.col({ key: "team-config-loaded-list", gap: 2 }, loadedPaths.map(function (/** @type {string} */ path, /** @type {number} */ index) {
           return configRow(host, path, true, "team-config-loaded-path-" + index);
         })) : configRow(host, none, true, "team-config-loaded-none")
       ]),
       String(state.sharedLibraryDir || "").trim() ? ui.row({ key: "team-config-shared-library-row", gap: 6 }, [
-        ui.text(safeT(host, "team.sharedLibraryDir", undefined, "Shared library") + ":", { key: "team-config-shared-library-label", size: 12 }),
+        ui.text(safeT(host, "team.sharedLibraryDir", undefined, "Shared library") + ":", { key: "team-config-shared-library-label", size: 12, color: "text-weak" }),
         configRow(host, String(state.sharedLibraryDir).trim(), true, "team-config-shared-library-value")
       ]) : null
     ]),
-    ui.col({ key: "team-workers-col", gap: 6 }, [
-      ui.row({ key: "team-workers-head", gap: 8, align: "center" }, [
-        ui.text(safeT(host, "team.activeWorkers"), { key: "team-workers-label", size: 13, weight: "semibold" }),
-        ui.badge({ key: "team-workers-count", text: safeT(host, "worker.active", { count: count }), variant: count ? "success" : "subtle" }),
-        ui.button({
-          key: "team-refresh", text: safeT(host, "status.refresh"), icon: "refresh", size: "small", variant: "ghost", loading: Boolean(state.loading),
-          onPress: async function () { if (typeof host.refresh === "function") await host.refresh(sessionId); }
-        })
-      ])
-    ].concat(workerRows.length ? workerRows : [ui.text(safeT(host, "team.noWorkers"), { key: "workers-empty", size: 13 })])),
+    teamCards.card("team-workers-col", workersChildren),
     activityFeed(host, sessionId, state),
-    ui.col({ key: "team-roles-col", gap: 6 }, [
-      ui.text(safeT(host, "team.roles"), { key: "team-roles-heading", size: 13, weight: "semibold" })
-    ].concat(roleRows).concat(customRows.length ? [
-      ui.text(safeT(host, "team.customRoles"), { key: "team-custom-heading", size: 13, weight: "semibold", pt: 6 })
-    ].concat(customRows) : [])),
-    recentRows.length ? ui.col({ key: "team-recent-col", gap: 6 }, [
-      ui.text(safeT(host, "team.recentPreviews"), { key: "team-recent-heading", size: 13, weight: "semibold" }),
+    teamCards.card("team-roles-col", roleChildren),
+    recentRows.length ? teamCards.card("team-recent-col", [
+      ui.text(safeT(host, "team.recentPreviews"), { key: "team-recent-heading", size: 13, weight: "semibold", color: "text-strong" }),
       ui.row({ key: "team-recent-row", gap: 6, wrap: true }, recentRows)
     ]) : null,
-    state.error && !rolesUnavailable ? ui.text(state.error, { key: "team-error", size: 12 }) : null
+    state.error && !rolesUnavailable ? ui.text(state.error, { key: "team-error", size: 12, color: "text-weak" }) : null
   ]);
 }
 /** @param {any} registry @param {any} host @returns {any} */

@@ -1,0 +1,186 @@
+"use strict";
+
+// LAZERS-inspired live agency production flow map using Rune native ui.canvas
+// cubic Bézier connectors (contract 1.22+). Pure CommonJS, zero dependencies.
+
+var ui = require("@opencode/ui");
+var teamCards = require("./team-cards.js");
+
+var SPECIALISTS = [
+  { id: "brand-strategist", short: "Strategy", icon: "magnifying-glass" },
+  { id: "copywriter", short: "Copy", icon: "speech-bubble" },
+  { id: "art-director", short: "Art", icon: "photo" },
+  { id: "motion-designer", short: "Motion", icon: "outline-video" }
+];
+
+/** @param {any} host @param {string} key @param {string} fallback @returns {string} */
+function tr(host, key, fallback) {
+  try {
+    var raw = host && typeof host.t === "function" ? String(host.t(key)) : "";
+    if (raw && raw !== key) return raw;
+  } catch (ignored) { /* fallback */ }
+  return fallback;
+}
+
+/** @param {any} state @returns {Record<string, { status: string, worker: any }>} */
+function roleStatusMap(state) {
+  /** @type {Record<string, { status: string, worker: any }>} */
+  var map = {};
+  var details = state && Array.isArray(state.workerDetails) ? state.workerDetails : [];
+  var active = state && Array.isArray(state.activeWorkers) ? state.activeWorkers : [];
+  var workers = details.length ? details : active;
+  workers.forEach(function (/** @type {any} */ entry) {
+    var item = entry && typeof entry === "object" ? entry : { id: String(entry || ""), roleId: String(entry || "") };
+    var role = String(item.roleId || item.role || item.id || "").toLowerCase();
+    var status = String(item.status || item.state || "active").toLowerCase();
+    if (!role) return;
+    if (/error|failed|blocked/.test(status)) map[role] = { status: "error", worker: item };
+    else if (/done|complete|passed|ok/.test(status)) map[role] = { status: "done", worker: item };
+    else map[role] = { status: "active", worker: item };
+  });
+  var activity = state && Array.isArray(state.activity) ? state.activity : [];
+  activity.forEach(function (/** @type {any} */ entry) {
+    var text = String((entry && (entry.label || entry.text || entry.message || entry.summary)) || "").toLowerCase();
+    SPECIALISTS.concat([{ id: "brand-guardian", short: "QA", icon: "check" }]).forEach(function (/** @type {any} */ node) {
+      if (!map[node.id] && text.indexOf(node.id) >= 0) map[node.id] = { status: "done", worker: null };
+    });
+  });
+  return map;
+}
+
+/** @param {string} status @returns {"accent" | "status-success" | "status-danger" | "border-base"} */
+function edgeColor(status) {
+  if (status === "active") return "accent";
+  if (status === "done") return "status-success";
+  if (status === "error") return "status-danger";
+  return "border-base";
+}
+
+/** @param {string} status @returns {"accent-subtle" | "status-success-bg" | "status-danger-bg" | "surface-2"} */
+function nodeFill(status) {
+  if (status === "active") return "accent-subtle";
+  if (status === "done") return "status-success-bg";
+  if (status === "error") return "status-danger-bg";
+  return "surface-2";
+}
+
+/** @param {string} status @returns {"accent" | "status-success" | "status-danger" | "border-weak"} */
+function nodeBorder(status) {
+  if (status === "active") return "accent";
+  if (status === "done") return "status-success";
+  if (status === "error") return "status-danger";
+  return "border-weak";
+}
+
+/** @param {number} x0 @param {number} y0 @param {number} x1 @param {number} y1 @returns {string} */
+function cubicPath(x0, y0, x1, y1) {
+  var mx = Math.round((x0 + x1) / 2);
+  return "M " + x0 + " " + y0 + " C " + mx + " " + y0 + " " + mx + " " + y1 + " " + x1 + " " + y1;
+}
+
+/** @param {any} host @param {string} key @param {string} label @param {string} icon @param {string} status @param {any} worker @returns {any} */
+function flowNode(host, key, label, icon, status, worker) {
+  var active = status === "active";
+  /** @type {import("@opencode/ui").Color} */
+  var dotFill = status === "active" ? "accent" : status === "done" ? "status-success" : status === "error" ? "status-danger" : "icon-weaker";
+  /** @type {any} */
+  var props = {
+    key: key,
+    gap: 5,
+    px: 7,
+    py: 5,
+    align: "center",
+    fill: nodeFill(status),
+    border: nodeBorder(status),
+    radius: 7,
+    w: "full"
+  };
+  if (worker && host && typeof host.openInspect === "function") {
+    props.focusable = true;
+    props.cursor = "pointer";
+    props.hover = "surface-hover";
+    props.role = "button";
+    props.label = label;
+    props.onPress = function () {
+      var id = String(worker.id || worker.workerId || worker.roleId || label);
+      host.openInspect({ kind: "worker", workerId: id, label: String(worker.label || label) });
+    };
+  }
+  return ui.row(props, [
+    ui.box({ key: key + "-dot", w: 6, h: 6, radius: 3, fill: dotFill }),
+    ui.icon(icon, { key: key + "-icon", size: 12 }),
+    ui.text(label, { key: key + "-text", size: 11, weight: active ? "semibold" : "medium", color: "text-strong", truncate: true, grow: 1 })
+  ]);
+}
+
+/**
+ * Render the native ui.canvas agency flow diagram (Director -> Specialists -> QA).
+ * @param {any} host
+ * @param {any} state
+ * @param {boolean} compact
+ * @returns {any}
+ */
+function renderAgencyFlow(host, state, compact) {
+  var statuses = roleStatusMap(state || {});
+  var hasActive = Object.keys(statuses).some(function (/** @type {string} */ key) { return statuses[key].status === "active"; });
+  var directorStatus = hasActive ? "active" : (Object.keys(statuses).length ? "done" : "idle");
+  var qaInfo = statuses["brand-guardian"] || { status: "idle", worker: null };
+
+  /** @type {any[]} */
+  var wireShapesLeft = [];
+  /** @type {any[]} */
+  var wireShapesRight = [];
+  var wireH = 128;
+  var wireW = compact ? 18 : 28;
+  var midY = Math.round(wireH / 2);
+  SPECIALISTS.forEach(function (/** @type {any} */ spec, /** @type {number} */ idx) {
+    var info = statuses[spec.id] || { status: "idle", worker: null };
+    var y = Math.round(16 + idx * 32);
+    var color = edgeColor(info.status);
+    var width = info.status === "active" ? 2.2 : info.status === "done" ? 1.8 : 1.2;
+    wireShapesLeft.push({ kind: "path", d: cubicPath(1, midY, wireW - 1, y), stroke: color, strokeWidth: width, cap: "round", join: "round" });
+    wireShapesLeft.push({ kind: "circle", center: [wireW - 2, y], radius: info.status === "active" ? 2.5 : 1.8, fill: color });
+    var qaColor = qaInfo.status !== "idle" ? edgeColor(qaInfo.status) : color;
+    var qaWidth = qaInfo.status === "active" ? 2.2 : width;
+    wireShapesRight.push({ kind: "path", d: cubicPath(1, y, wireW - 1, midY), stroke: qaColor, strokeWidth: qaWidth, cap: "round", join: "round" });
+    wireShapesRight.push({ kind: "circle", center: [wireW - 2, midY], radius: qaInfo.status === "active" ? 2.5 : 1.8, fill: qaColor });
+  });
+
+  var hasCanvas = typeof ui.canvas === "function";
+  var leftCanvas = hasCanvas ? ui.canvas({
+    key: "team-flow-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH],
+    shapes: wireShapesLeft, label: "Director to specialists flow"
+  }) : null;
+  var rightCanvas = hasCanvas ? ui.canvas({
+    key: "team-flow-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH],
+    shapes: wireShapesRight, label: "Specialists to brand QA flow"
+  }) : null;
+
+  var specialistCol = ui.col({ key: "team-flow-specialists", gap: 6, grow: 1, shrink: true, minW: 0 }, SPECIALISTS.map(function (/** @type {any} */ spec) {
+    var info = statuses[spec.id] || { status: "idle", worker: null };
+    return flowNode(host, "team-flow-" + spec.id, spec.short, spec.icon, info.status, info.worker);
+  }));
+
+  var diagram = ui.row({ key: "team-flow-diagram", gap: 4, align: "center", w: "full" }, [
+    ui.col({ key: "team-flow-director-col", w: compact ? 80 : 102, justify: "center" }, [
+      flowNode(host, "team-flow-director", "Director", "brain", directorStatus, null)
+    ]),
+    leftCanvas,
+    specialistCol,
+    rightCanvas,
+    ui.col({ key: "team-flow-qa-col", w: compact ? 72 : 108, justify: "center" }, [
+      flowNode(host, "team-flow-qa", compact ? "QA" : "Brand QA", "check", qaInfo.status, qaInfo.worker)
+    ])
+  ]);
+
+  return teamCards.card("team-flow-card", [
+    ui.row({ key: "team-flow-head", gap: 6, align: "center", wrap: true }, [
+      ui.icon("sparkles", { key: "team-flow-icon", size: 14 }),
+      ui.text(tr(host, "team.flowTitle", "Agency pipeline"), { key: "team-flow-title", size: 13, weight: "semibold", color: "text-strong" }),
+      ui.text(tr(host, "team.flowSubtitle", "Director → Specialists → QA"), { key: "team-flow-subtitle", size: 11, color: "text-weak" })
+    ]),
+    diagram
+  ]);
+}
+
+module.exports = { renderAgencyFlow: renderAgencyFlow };

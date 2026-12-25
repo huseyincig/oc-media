@@ -142,10 +142,10 @@ describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
     const { host } = env;
     host.requestOpen = async (request: any) => { openReqs.push(request); return { ok: true, normalizedPath: request.path }; };
     host.registry.registerAssetAction({ id: "custom-1", title: "Custom Action", icon: "star", run: (asset: any) => { ran.push(asset.path); } });
-    Object.assign(host.state, { sessionId: "s1", workspaceRoot: "/ws",
+    Object.assign(host.state, { sessionId: "s1", workspaceRoot: "/ws", assetView: "list",
       brandSummary: { brandName: "Acme", colors: ["#fff", "#000"], hasKit: true, hasVoice: true, kitPath: "brand/brand-kit.json", voicePath: "brand/brand-voice.md" },
       assets: [{ path: "designs/hero.xcf", kind: "master", assetRole: "master", companionPreview: "exports/hero.png", label: "Hero" }, { path: "assets/photo.png", kind: "image", label: "Photo" }] });
-    const tree = env.load("modules/assets-module.js").renderAssets({}, host, "s1", { width: 700, height: 500, isWide: true }), list = findNode(tree, (node: any) => node.kind === "virtualList");
+    const tree = env.load("modules/assets-module.js").renderAssets({}, host, "s1", { width: 960, height: 500, isWide: true }), list = findNode(tree, (node: any) => node.kind === "virtualList");
     expect(list.props.count).toBe(2);
     expect(findNode(tree, (node: any) => node.props.key === "assets-root-col").props.pr).toBe(32);
     expect(findNode(tree, (node: any) => node.kind === "panelSidebar").props.id).toBe("oc-media-assets");
@@ -398,7 +398,7 @@ describe("OC-Media active project scope and 3-layer workspace UX", () => {
     host.requestOpen = async (request: any) => { opens.push(request); return { ok: true, normalizedPath: request.path }; };
     const path = (id: string, folder: string, file: string) => "projects/" + id + "/" + folder + "/" + file;
     Object.assign(host.state, {
-      sessionId: "s1", activeProject: "all", brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" },
+      sessionId: "s1", activeProject: "all", assetView: "list", brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" },
       assets: [
         { path: path(p1, "sources", "raw.png"), kind: "image", label: "Raw", project: p1 },
         { path: path(p1, "deliverables", "hero.png"), kind: "image", label: "Hero", project: p1 },
@@ -428,7 +428,7 @@ describe("OC-Media active project scope and 3-layer workspace UX", () => {
   it("filters research assets and quick-opens the active project brief", async () => {
     const env = makeHost(), { host } = env, opens: any[] = [], p1 = "2026-12-25-alpha", p2 = "2026-12-25-beta";
     host.requestOpen = async (request: any) => { opens.push(request); return { ok: true, normalizedPath: request.path }; };
-    Object.assign(host.state, { sessionId: "s1", activeProject: "all", assetFolder: "research", projects: [{ id: p1, path: "projects/" + p1, hasBrief: true, assetCount: 2, modifiedAt: "" }, { id: p2, path: "projects/" + p2, hasBrief: false, assetCount: 1, modifiedAt: "" }], assets: [{ path: "projects/" + p1 + "/research/scenes/01.jpg", kind: "image", label: "Scene 1", project: p1 }, { path: "research/notes.md", kind: "document", label: "Notes" }, { path: "projects/" + p1 + "/assets/hero.png", kind: "image", label: "Hero", project: p1 }] });
+    Object.assign(host.state, { sessionId: "s1", activeProject: "all", assetFolder: "research", assetView: "list", projects: [{ id: p1, path: "projects/" + p1, hasBrief: true, assetCount: 2, modifiedAt: "" }, { id: p2, path: "projects/" + p2, hasBrief: false, assetCount: 1, modifiedAt: "" }], assets: [{ path: "projects/" + p1 + "/research/scenes/01.jpg", kind: "image", label: "Scene 1", project: p1 }, { path: "research/notes.md", kind: "document", label: "Notes" }, { path: "projects/" + p1 + "/assets/hero.png", kind: "image", label: "Hero", project: p1 }] });
     const assets = env.load("modules/assets-module.js"), tree = assets.renderAssets({}, host, "s1", { width: 700, isWide: true });
     expect(findNode(tree, (n: any) => n.kind === "button" && n.props.key === "assets-folder-research")).toBeTruthy(); expect(findNode(tree, (n: any) => n.kind === "virtualList").props.count).toBe(2);
     host.state.activeProject = p1; const panel = env.load("studio-panel.js"), props = { sessionId: "s1", directory: "/ws", width: 620, height: 400, locale: "en" };

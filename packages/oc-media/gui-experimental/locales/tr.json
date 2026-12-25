@@ -192,5 +192,21 @@
   "team.brandProfile": "Marka profili",
   "team.brandProfileReady": "{{path}} hazır",
   "team.brandProfileMissing": "{{path}} bulunamadı",
-  "team.sharedLibraryDir": "Paylaşılan kitaplık"
+  "team.sharedLibraryDir": "Paylaşılan kitaplık",
+  "sidebar.ready": "Stüdyo hazır",
+  "sidebar.assetsCount": "{{count}} varlık",
+  "sidebar.openStudio": "Stüdyoyu aç",
+  "kpi.assets": "Varlıklar",
+  "kpi.projects": "Projeler",
+  "kpi.specialists": "Aktif uzmanlar",
+  "kpi.effort": "Efor",
+  "assets.view.grid": "Izgara",
+  "assets.view.list": "Liste",
+  "assets.showAll": "Tümünü göster",
+  "assets.showingFirst": "İlk {{shown}} / {{total}} varlık gösteriliyor",
+  "assets.switchToList": "Liste görünümü",
+  "preview.latestDeliverables": "Son teslimler",
+  "compare.hint": "Her iki taraf için bir çalışma alanı yolu yapıştırın, sonra karşılaştırın.",
+  "team.flowTitle": "Ajans üretim akışı",
+  "team.flowSubtitle": "Direktör → Uzmanlar → Marka QA"
 }

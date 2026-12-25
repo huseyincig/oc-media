@@ -8,6 +8,7 @@ var registryModule = require("../shell/studio-registry.js");
 var projectScope = require("../shell/project-scope.js");
 var mediaPreviewers = require("./previewers-media.js");
 var docPreviewers = require("./previewers-docs.js");
+var quickPicksModule = require("./preview-quick-picks.js");
 /** @type {any} */
 var builtinRegistry = null;
 /** @param {any} host @param {string} key @param {string} fallback @param {any} [args] @returns {string} */
@@ -236,7 +237,7 @@ function renderPreview(view, host, sessionId, layout) {
     var target = { kind: "asset", asset: asset, path: path };
     inspectorNodes(view, h, sid, registry, target).forEach(function (/** @type {any} */ node) { body.push(node); });
   } else {
-    body.push(ui.text(tr(h, "preview.empty", "Pick an asset from Assets, paste a path below, or drop a file here."), { key: "preview-empty", size: 13 }));
+    body.push(ui.text(tr(h, "preview.empty", "Pick an asset from Assets, paste a path below, or drop a file here."), { key: "preview-empty", size: 13, color: "text-weak" }));
   }
   if (!path && state.embedId && typeof ui.embed === "function") {
     body.push(ui.text(tr(h, "preview.embedTitle", "Embedded browser preview"), { key: "embed-title", size: 12, weight: "semibold" }));
@@ -262,23 +263,38 @@ function renderPreview(view, host, sessionId, layout) {
     var target = projectScope.relativizePath(state, text);
     if (target && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: target, mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
   }));
-  var content = ui.col({ key: "preview-content", gap: 10, pad: compact ? 8 : 12 }, [
+  var hasClipboard = Boolean(state.clipboardImage && state.clipboardImage.image);
+  var quickPicks = !path && !hasClipboard ? quickPicksModule.renderQuickPickGallery(h, sid, state) : null;
+  var stageCard = ui.col({
+    key: "preview-stage",
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 10,
+    pad: 10,
+    gap: 8
+  }, body.concat(actionRow(h, sid)));
+  /** @type {any[]} */
+  var contentChildren = [
     header,
     focusNode,
     ui.row({ key: "preview-path-row", gap: 6 }, pathChildren),
     ui.row({ key: "preview-import-row", gap: 6, wrap: true }, [
       btn("preview-pick", tr(h, "preview.pickFile", "Pick reference file"), { icon: "plus" }, async function () { try { if (h && typeof h.pickReferenceFile === "function") await h.pickReferenceFile(sid); } catch (err) { logError(h, "pick file", err); } }),
       btn("preview-paste", tr(h, "preview.pasteImage", "Paste clipboard image"), { icon: "copy" }, async function () { try { if (h && typeof h.pasteClipboardImage === "function") await h.pasteClipboardImage(sid); } catch (err) { logError(h, "paste image", err); } })
-    ]),
-    ui.dropZone({
-      key: "preview-dropzone", group: "oc-media-assets",
-      onDrop: async function (/** @type {any} */ event) {
-        var dropped = event && event.data ? String(event.data) : "";
-        if (dropped && h && typeof h.importReference === "function") { try { await h.importReference(sid, dropped); } catch (err) { logError(h, "drop import", err); } }
-      }
-    }, [ui.box({ key: "preview-dropzone-box", pad: 8, gap: 8 }, body.concat(actionRow(h, sid)))]),
-    ui.text(tr(h, "preview.dropHint", "Drop a client reference file to preview it"), { key: "preview-drop-hint", size: 12 })
-  ]);
+    ])
+  ];
+  if (quickPicks) contentChildren.push(quickPicks);
+  contentChildren.push(ui.dropZone({
+    key: "preview-dropzone", group: "oc-media-assets",
+    onDrop: async function (/** @type {any} */ event) {
+      var dropped = event && event.data ? String(event.data) : "";
+      if (dropped && h && typeof h.importReference === "function") { try { await h.importReference(sid, dropped); } catch (err) { logError(h, "drop import", err); } }
+    }
+  }, [stageCard]));
+  contentChildren.push(ui.text(tr(h, "preview.dropHint", "Drop a client reference file to preview it"), {
+    key: "preview-drop-hint", size: 12, color: "text-weak"
+  }));
+  var content = ui.col({ key: "preview-content", gap: 10, pad: compact ? 8 : 12 }, contentChildren);
   return ui.frame({
     key: "preview-frame", gap: 0,
     onFileDrop: async function (/** @type {any} */ event) {

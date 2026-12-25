@@ -76,7 +76,7 @@ function resolveImageHandle(host, path) {
 }
 /** @param {any} host @param {string} slot @param {string} path @returns {any} */
 function paneMedia(host, slot, path) {
-  if (!path) return ui.text(safeT(host, "compare.empty"), { key: "compare-pane-empty-" + slot, size: 13 });
+  if (!path) return ui.text(safeT(host, "compare.empty"), { key: "compare-pane-empty-" + slot, size: 13, color: "text-weak" });
   var state = host.state || {}, asset = findAsset(state, path);
   if (helpers.isMasterFile(path)) {
     var companion = companionFor(state, path, asset);
@@ -85,11 +85,11 @@ function paneMedia(host, slot, path) {
       if (masterImage !== null && masterImage !== undefined) {
         return ui.col({ key: "compare-master-" + slot, gap: 4 }, [
           ui.image({ key: "compare-image-" + slot, image: masterImage, label: companion, fit: "contain", preview: true, w: "full", h: 320, radius: 8 }),
-          ui.text(companion, { key: "compare-master-hint-" + slot, size: 11, mono: true, truncate: true })
+          ui.text(companion, { key: "compare-master-hint-" + slot, size: 11, mono: true, truncate: true, color: "text-weak" })
         ]);
       }
     }
-    return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-master-empty-" + slot, size: 12 });
+    return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-master-empty-" + slot, size: 12, color: "text-weak" });
   }
   var kind = pathKind(host, path);
   if (kind === "image") {
@@ -106,7 +106,7 @@ function paneMedia(host, slot, path) {
     ui.button({ key: "compare-audio-play-" + slot, text: safeT(host, "preview.audioPlay"), size: "small", variant: "ghost",
       onPress: async function () { if (typeof host.playAudioFile === "function") await host.playAudioFile(path); } })
   ]);
-  return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-other-" + slot, size: 12 });
+  return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-other-" + slot, size: 12, color: "text-weak" });
 }
 /** @param {any} host @param {any} state @param {string} slot @param {string} path @returns {any} */
 function metadataStrip(host, state, slot, path) {
@@ -136,16 +136,28 @@ function pane(host, slot, rawPath) {
   var titleKey = slot === "A" ? "compare.a" : "compare.b";
   /** @type {any[]} */
   var children = [
-    ui.row({ key: "compare-pane-head-" + slot, gap: 6, align: "center" }, [
-      ui.badge({ key: "compare-badge-" + slot, text: slot, variant: slot === "A" ? "accent" : "subtle" }),
-      ui.text(safeT(host, titleKey), { key: "compare-title-" + slot, size: 13, weight: "semibold" })
+    ui.row({ key: "compare-pane-head-" + slot, gap: 6, align: "center", wrap: true }, [
+      ui.badge({
+        key: "compare-badge-" + slot,
+        text: safeT(host, slot === "A" ? "assets.compareA" : "assets.compareB", undefined, slot === "A" ? "Compare A" : "Compare B"),
+        variant: slot === "A" ? "accent" : "success"
+      }),
+      ui.text(safeT(host, titleKey), { key: "compare-title-" + slot, size: 13, weight: "semibold", color: "text-strong" })
     ])
   ];
-  if (path) children.push(ui.text(path, { key: "compare-path-" + slot, size: 12, mono: true, selectable: true, truncate: true }));
+  if (path) children.push(ui.text(path, { key: "compare-path-" + slot, size: 12, mono: true, selectable: true, truncate: true, color: "text-weak" }));
   var meta = path ? metadataStrip(host, state, slot, path) : null;
   if (meta) children.push(meta);
   children.push(paneMedia(host, slot, path));
-  return ui.col({ key: "compare-pane-" + slot, gap: 8, pad: 8, grow: 1 }, children);
+  return ui.col({
+    key: "compare-pane-" + slot,
+    gap: 8,
+    pad: 10,
+    grow: 1,
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 10
+  }, children);
 }
 /** @param {string} path @returns {{ dir: string, stem: string }} */
 function splitPath(path) {
@@ -230,7 +242,7 @@ function quickPairsRow(host, state) {
       } });
   });
   return ui.row({ key: "compare-pairs", gap: 6, wrap: true, align: "center" }, [
-    ui.text(safeT(host, "compare.quickPairs", undefined, "Quick pairs"), { key: "compare-pairs-label", size: 12 })
+    ui.text(safeT(host, "compare.quickPairs", undefined, "Quick pairs"), { key: "compare-pairs-label", size: 12, color: "text-weak" })
   ].concat(pills));
 }
 /**
@@ -278,11 +290,17 @@ function renderCompare(view, host, sessionId, layout) {
   }
   var editorA = host.editors && host.editors.compareA, editorB = host.editors && host.editors.compareB;
   var compareA = Boolean(state.compareA), compareB = Boolean(state.compareB);
-  var children = [
-    ui.row({ key: "compare-header", gap: 6, align: "center", wrap: true }, [
-      ui.text(safeT(host, "compare.title"), { key: "compare-heading", size: 15, weight: "semibold" }),
-      projectScope.scopeBadge(host, state, "compare-project-badge")
-    ]),
+  var controlsCard = ui.col({
+    key: "compare-controls-card",
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 10,
+    pad: 10,
+    gap: 8
+  }, [
+    ui.text(safeT(host, "compare.hint", undefined, "Paste a workspace path for each side, then compare."), {
+      key: "compare-hint", size: 11, color: "text-weak"
+    }),
     ui.row({ key: "compare-editors", gap: 6, wrap: true }, [
       ui.field({ key: "compare-field-a", editor: editorA, grow: 1, placeholder: safeT(host, "compare.a") + " — " + safeT(host, "compare.pathPlaceholder"),
         clearable: Boolean(editorA && editorA.Text()),
@@ -317,6 +335,13 @@ function renderCompare(view, host, sessionId, layout) {
         }
       })
     ])
+  ]);
+  var children = [
+    ui.row({ key: "compare-header", gap: 6, align: "center", wrap: true }, [
+      ui.text(safeT(host, "compare.title"), { key: "compare-heading", size: 15, weight: "semibold", color: "text-strong" }),
+      projectScope.scopeBadge(host, state, "compare-project-badge")
+    ]),
+    controlsCard
   ];
   var pairs = quickPairsRow(host, state);
   if (pairs) children.push(pairs);
@@ -336,7 +361,7 @@ function renderCompare(view, host, sessionId, layout) {
     };
     children.push(ui.splitPane(splitProps, [pane(host, "A", state.compareA || ""), pane(host, "B", state.compareB || "")]));
   } else {
-    children.push(ui.text(safeT(host, "compare.empty"), { key: "compare-empty", size: 13 }));
+    children.push(ui.text(safeT(host, "compare.empty"), { key: "compare-empty", size: 13, color: "text-weak" }));
   }
   return ui.col({ key: "compare-root", gap: 10, pad: 12 }, children);
 }

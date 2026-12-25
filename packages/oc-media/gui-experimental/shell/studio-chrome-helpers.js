@@ -1,0 +1,192 @@
+"use strict";
+
+// Elevated Studio panel chrome: framed header card with brand badge and
+// active-work progress, plus the compact Overview KPI strip. Kept in a small
+// helper so studio-panel.js stays comfortably within the module line budget.
+
+var ui = require("@opencode/ui");
+var projectScope = require("./project-scope.js");
+
+/** @type {Record<string, string>} */
+var EFFORT_FALLBACK = { auto: "Auto", low: "Low", balanced: "Balanced", deep: "Deep" };
+
+/**
+ * Translate with fallback and simple {{name}} interpolation when a host
+ * returns the raw key. Named safeT so locale coverage scans these literals.
+ * @param {any} host
+ * @param {string} key
+ * @param {string} [fallback]
+ * @param {any} [args]
+ * @returns {string}
+ */
+function safeT(host, key, fallback, args) {
+  var value = "";
+  try {
+    if (host && typeof host.t === "function") {
+      value = String(args === undefined ? host.t(key) : host.t(key, args));
+    }
+  } catch (ignored) { value = ""; }
+  if (!value || value === key) {
+    value = String(fallback !== undefined ? fallback : key);
+    if (args && typeof args === "object") {
+      value = value.replace(/\{\{(\w+)\}\}/g, function (match, name) {
+        return Object.prototype.hasOwnProperty.call(args, name) ? String(args[name]) : match;
+      });
+    }
+  }
+  return value;
+}
+
+/** @param {any} host @param {string} mode @returns {string} */
+function effortLabel(host, mode) {
+  var name = String(mode || "auto");
+  return safeT(host, "effort." + name, EFFORT_FALLBACK[name] || name);
+}
+
+/** @param {any} state @returns {number} */
+function scopedAssetCount(state) {
+  var list = state && Array.isArray(state.assets) ? state.assets : [];
+  var count = 0;
+  list.forEach(function (/** @type {any} */ asset) {
+    if (!asset) return;
+    if (projectScope.assetInScope(state || {}, asset)) count += 1;
+  });
+  return count;
+}
+
+/** @param {any} state @returns {number} */
+function specialistCount(state) {
+  if (state && Array.isArray(state.workerDetails) && state.workerDetails.length) return state.workerDetails.length;
+  return state && Array.isArray(state.activeWorkers) ? state.activeWorkers.length : 0;
+}
+
+/**
+ * Build the framed Studio header card.
+ * @param {any} host
+ * @param {any} state
+ * @param {any} layout
+ * @returns {any}
+ */
+function buildStudioHeader(host, state, layout) {
+  var lay = layout && typeof layout === "object" ? layout : {};
+  var st = state && typeof state === "object" ? state : {};
+  var summary = st.brandSummary && typeof st.brandSummary === "object" ? st.brandSummary : {};
+  var subtitle = lay.isCompact
+    ? null
+    : ui.text(safeT(host, "studio.subtitle", "Preview deliverables, compare versions, browse assets, steer the agency team."), {
+        key: "studio-subtitle", size: 12, color: "text-weak"
+      });
+  var brandName = summary.brandName ? String(summary.brandName) : "";
+  /** @type {any[]} */
+  var titleRowChildren = [
+    ui.text(safeT(host, "studio.title", "OC-Media Studio"), {
+      key: "studio-title",
+      size: lay.isCompact ? 14 : 16,
+      weight: "semibold",
+      color: "text-strong"
+    })
+  ];
+  if (brandName) {
+    titleRowChildren.push(ui.badge({ key: "studio-brand-badge", text: brandName, variant: "accent" }));
+  }
+  var headerProps = /** @type {any} */ ({
+    key: "studio-header",
+    gap: lay.isCompact ? 6 : 8,
+    align: "center",
+    wrap: true
+  });
+  var headChildren = [
+    ui.col({ key: "studio-header-col", gap: 2, grow: 1, shrink: true, minW: 0 }, [
+      ui.row({ key: "studio-title-row", gap: 6, align: "center", wrap: true }, titleRowChildren)
+    ]),
+    ui.row({ key: "studio-header-actions", gap: 6, align: "center", wrap: true }, [
+      ui.badge({
+        key: "studio-effort-badge",
+        text: safeT(host, "pill.effort", "Effort: {{mode}}", { mode: effortLabel(host, st.effortMode) }),
+        variant: "accent"
+      }),
+      ui.button({
+        key: "studio-refresh",
+        text: safeT(host, "status.refresh", "Refresh"),
+        icon: "refresh",
+        size: "small",
+        variant: "ghost",
+        loading: Boolean(st.loading),
+        onPress: async function () {
+          if (host && typeof host.refresh === "function") {
+            await host.refresh(String(lay.sessionId || ""), String(lay.directory || ""));
+          }
+        }
+      })
+    ])
+  ];
+  /** @type {any[]} */
+  var cardChildren = [ui.row(headerProps, headChildren)];
+  if (subtitle) cardChildren.push(subtitle);
+  var workers = st.activeWorkers && st.activeWorkers.length ? st.activeWorkers.length : 0;
+  if (workers > 0 && typeof ui.progressBar === "function") {
+    cardChildren.push(ui.progressBar({
+      key: "studio-header-progress",
+      indeterminate: true,
+      label: safeT(host, "worker.active", "{{count}} active", { count: workers })
+    }));
+  }
+  return ui.col({
+    key: "studio-header-card",
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 10,
+    pad: 10,
+    gap: 6
+  }, cardChildren);
+}
+
+/** @param {string} key @param {string} label @param {string} value @param {string} fill @returns {any} */
+function kpiTile(key, label, value, fill) {
+  return ui.col({
+    key: "studio-kpi-" + key,
+    fill: /** @type {any} */ (fill),
+    border: "border-weak",
+    radius: 8,
+    pad: 6,
+    gap: 2
+  }, [
+    ui.text(label, { key: "studio-kpi-" + key + "-label", size: 10, weight: "medium", color: "text-weak", truncate: true }),
+    ui.text(value, { key: "studio-kpi-" + key + "-value", size: 15, weight: "semibold", color: "text-strong", truncate: true })
+  ]);
+}
+
+/**
+ * Build the compact Studio Overview KPI strip.
+ * @param {any} host
+ * @param {any} state
+ * @param {any} layout
+ * @returns {any}
+ */
+function buildStudioKpis(host, state, layout) {
+  var st = state && typeof state === "object" ? state : {};
+  var compact = Boolean(layout && layout.isCompact);
+  var assets = scopedAssetCount(st);
+  var projects = Array.isArray(st.projects) ? st.projects.length : 0;
+  var specialists = specialistCount(st);
+  return ui.box({ key: "studio-kpi-strip", cols: compact ? 2 : 4, gap: 6 }, [
+    kpiTile("assets", safeT(host, "kpi.assets", "Assets"), String(assets), "surface-2"),
+    kpiTile("projects", safeT(host, "kpi.projects", "Projects"), String(projects), "surface-2"),
+    kpiTile(
+      "specialists",
+      safeT(host, "kpi.specialists", "Active specialists"),
+      String(specialists),
+      specialists > 0 ? "status-success-bg" : "surface-2"
+    ),
+    kpiTile("effort", safeT(host, "kpi.effort", "Effort"), effortLabel(host, st.effortMode), "surface-2")
+  ]);
+}
+
+module.exports = {
+  safeT: safeT,
+  effortLabel: effortLabel,
+  scopedAssetCount: scopedAssetCount,
+  specialistCount: specialistCount,
+  buildStudioHeader: buildStudioHeader,
+  buildStudioKpis: buildStudioKpis
+};

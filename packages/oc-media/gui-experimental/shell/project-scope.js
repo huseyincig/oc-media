@@ -190,7 +190,7 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
   if (layout && layout.isCompact) props.w = "full";
   /** @type {any[]} */
   var headChildren = [
-    ui.text(tr(host, "projects.scope", "Project scope"), { key: "studio-project-scope-label", size: 11, weight: "semibold" }),
+    ui.text(tr(host, "projects.scope", "Project scope"), { key: "studio-project-scope-label", size: 11, weight: "semibold", color: "text-weak" }),
     scopeBadge(host, state, "studio-project-active-badge")
   ];
   if (activeEntry && activeEntry.hasBrief === true && active !== "all" && active !== "__brand__") {
@@ -216,7 +216,14 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
       }
     }));
   }
-  return ui.col({ key: "studio-project-scope", gap: 4 }, [
+  return ui.col({
+    key: "studio-project-scope",
+    gap: 4,
+    fill: "surface-1",
+    border: "border-weak",
+    radius: 10,
+    pad: 8
+  }, [
     ui.row({ key: "studio-project-scope-head", gap: 6, align: "center", wrap: true }, headChildren),
     ui.tabs(props)
   ]);

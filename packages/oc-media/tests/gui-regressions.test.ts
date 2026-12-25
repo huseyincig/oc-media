@@ -462,7 +462,7 @@ describe("GUI absolute-path, scope sanitization and mixed-version regressions", 
   });
   it("does not classify SVG exports, deliverables or outputs as masters", () => {
     const cache = new Map<string, unknown>(), ui = makeFakeUi(), mod = loadGui("modules/assets-module.js", { "@opencode/ui": ui }, cache);
-    const state: any = { sessionId: "s1", workspaceRoot: "/ws", activeProject: "all", assetKind: "all", assetFolder: "all", assets: [
+    const state: any = { sessionId: "s1", workspaceRoot: "/ws", activeProject: "all", assetKind: "all", assetFolder: "all", assetView: "list", assets: [
       { path: "projects/p1/exports/hero.svg", kind: "image", label: "Export SVG" }, { path: "projects/p1/deliverables/poster.svg", kind: "image", label: "Deliverable SVG" },
       { path: "projects/p1/outputs/cut.svg", kind: "image", label: "Output SVG" }, { path: "projects/p1/sources/source.svg", kind: "image", label: "Source SVG", assetRole: "master" },
       { path: "notes/sketch.svg", kind: "image", label: "Sketch SVG" } ] };

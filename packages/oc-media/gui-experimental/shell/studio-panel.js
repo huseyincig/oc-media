@@ -11,6 +11,7 @@ var assetsTab = require("../assets-tab.js");
 var teamTab = require("../team-tab.js");
 var tasks = require("./studio-task.js");
 var projectScope = require("./project-scope.js");
+var chrome = require("./studio-chrome-helpers.js");
 
 /** @param {any} host @param {string} name @returns {any} */
 function serviceOf(host, name) {
@@ -273,35 +274,8 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
   body.push(tabBody);
 
   var statusNode = statusStripNode(reg, ctx, host);
-  var subtitle = layout.isCompact
-    ? null
-    : ui.text(safeT(host, "studio.subtitle"), { key: "studio-subtitle", size: 12 });
-  var headerProps = /** @type {any} */ ({ key: "studio-header", gap: layout.isCompact ? 6 : 8, align: "center" });
-  if (layout.isCompact) headerProps.wrap = true;
-  var header = ui.row(headerProps, [
-    ui.col({ key: "studio-header-col", gap: 2, grow: 1 }, [
-      ui.text(safeT(host, "studio.title"), {
-        key: "studio-title",
-        size: layout.isCompact ? 14 : 16,
-        weight: "semibold"
-      }),
-      subtitle
-    ]),
-    ui.badge({
-      key: "studio-effort-badge",
-      text: safeT(host, "pill.effort", { mode: safeT(host, "effort." + state.effortMode) }),
-      variant: "accent"
-    }),
-    ui.button({
-      key: "studio-refresh",
-      text: safeT(host, "status.refresh"),
-      icon: "refresh",
-      size: "small",
-      variant: "ghost",
-      loading: Boolean(state.loading),
-      onPress: async function () { await host.refresh(sessionId, directory); }
-    })
-  ]);
+  var header = chrome.buildStudioHeader(host, state, layout);
+  var kpiStrip = chrome.buildStudioKpis(host, state, layout);
   var tabsProps = /** @type {any} */ ({
     key: "studio-tabs",
     variant: "pill",
@@ -331,6 +305,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
   return ui.col(rootProps, [
     header,
     projectBar,
+    kpiStrip,
     statusNode,
     ui.tabs(tabsProps),
     ui.col({ key: "studio-body", gap: 0 }, body)
