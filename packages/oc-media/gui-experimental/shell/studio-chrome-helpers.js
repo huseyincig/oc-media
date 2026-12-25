@@ -117,11 +117,6 @@ function buildStudioHeader(host, state, layout) {
   var lay = layout && typeof layout === "object" ? layout : {};
   var st = state && typeof state === "object" ? state : {};
   var summary = st.brandSummary && typeof st.brandSummary === "object" ? st.brandSummary : {};
-  var subtitle = lay.isCompact
-    ? null
-    : ui.text(safeT(host, "studio.subtitle", "Preview deliverables, compare versions, browse assets, steer the agency team."), {
-        key: "studio-subtitle", size: 12, color: "text-weak"
-      });
   var brandName = summary.brandName ? String(summary.brandName) : "";
   /** @type {any[]} */
   var titleRowChildren = [
@@ -137,7 +132,7 @@ function buildStudioHeader(host, state, layout) {
   }
   var headerProps = /** @type {any} */ ({
     key: "studio-header",
-    gap: lay.isCompact ? 6 : 8,
+    gap: lay.isCompact ? 4 : 6,
     align: "center",
     wrap: true
   });
@@ -168,7 +163,6 @@ function buildStudioHeader(host, state, layout) {
   ];
   /** @type {any[]} */
   var cardChildren = [ui.row(headerProps, headChildren)];
-  if (subtitle) cardChildren.push(subtitle);
   var workers = st.activeWorkers && st.activeWorkers.length ? st.activeWorkers.length : 0;
   if (workers > 0 && typeof ui.progressBar === "function") {
     cardChildren.push(ui.progressBar({
@@ -182,23 +176,25 @@ function buildStudioHeader(host, state, layout) {
     fill: "surface-1",
     border: "border-weak",
     radius: 10,
-    pad: 10,
-    gap: 6
+    pad: 8,
+    gap: 4
   }, cardChildren);
 }
 
 /** @param {string} key @param {string} label @param {string} value @param {string} fill @returns {any} */
 function kpiTile(key, label, value, fill) {
-  return ui.col({
+  return ui.row({
     key: "studio-kpi-" + key,
     fill: /** @type {any} */ (fill),
     border: "border-weak",
-    radius: 8,
-    pad: 6,
-    gap: 2
+    radius: 6,
+    pad: 4,
+    gap: 4,
+    align: "center",
+    minW: 0
   }, [
-    ui.text(label, { key: "studio-kpi-" + key + "-label", size: 10, weight: "medium", color: "text-weak", truncate: true }),
-    ui.text(value, { key: "studio-kpi-" + key + "-value", size: 15, weight: "semibold", color: "text-strong", truncate: true })
+    ui.text(label, { key: "studio-kpi-" + key + "-label", size: 10, weight: "medium", color: "text-weak", truncate: true, minW: 0, grow: 1 }),
+    ui.text(value, { key: "studio-kpi-" + key + "-value", size: 12, weight: "semibold", color: "text-strong", truncate: true })
   ]);
 }
 
@@ -215,7 +211,7 @@ function buildStudioKpis(host, state, layout) {
   var assets = scopedAssetCount(st);
   var projects = Array.isArray(st.projects) ? st.projects.length : 0;
   var specialists = specialistCount(st);
-  return ui.box({ key: "studio-kpi-strip", cols: compact ? 2 : 4, gap: 6 }, [
+  return ui.box({ key: "studio-kpi-strip", cols: compact ? 2 : 4, gap: 4, pad: 4 }, [
     kpiTile("assets", safeT(host, "kpi.assets", "Assets"), String(assets), "surface-2"),
     kpiTile("projects", safeT(host, "kpi.projects", "Projects"), String(projects), "surface-2"),
     kpiTile(

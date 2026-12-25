@@ -337,7 +337,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     minH: 0,
     minW: 0,
     scrollY: true,
-    gap: layout.isCompact ? 8 : (layout.isWide ? 12 : 10),
+    gap: layout.isCompact ? 6 : 8,
     pad: pad
   });
   var projectBar = projectScope.renderProjectBar(host, state, sessionId, directory, layout);

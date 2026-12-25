@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { pathApiFor } from "./doctor-path.js";
 import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
-import { REALESRGAN_RELEASE_PAGE_URL, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
+import { REALESRGAN_RELEASE_PAGE_URL, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
 import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
 import { WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
 const WINGET_IDS = {
@@ -214,6 +214,15 @@ export async function planInstallTarget(target, deps) {
     if (target === "rembg") {
         const plan = await planRembgInstall(deps);
         return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+    }
+    if (target === "edge-tts") {
+        const plan = await planEdgeTtsInstall(deps);
+        return {
+            target,
+            kind: "command",
+            steps: await resolveWindowsExecutables(deps, plan.steps),
+            manualCommand: plan.manualCommand,
+        };
     }
     if (target === "scenedetect") {
         const plan = await planScenedetectInstall(deps);

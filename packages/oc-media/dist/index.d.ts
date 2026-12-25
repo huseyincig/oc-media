@@ -47,10 +47,10 @@ export { applyOcMediaModels, loadOcMediaModelsPreset, probeOcMediaModels, } from
 export type { OcMediaModelsPreset, OcMediaModelsPresetRole, } from "./doctor/doctor-models.js";
 export { detectMakeMyClipConfig, distNeedsRebuild, inspectOpenCodeConfig, isProjectConfigPath, normalizeMcpEntries, probeEnvironment, probeOcMediaConfig, probeOpenCodeConfig, probeOpenCodeMcp, probeRepoUpdate, runDoctor, staleWorkspacePackages, } from "./doctor/doctor-probes-env.js";
 export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
-export { applyRealesrganInstall, planRembgInstall, planUvPipxToolInstall, realesrganInstallDir, rembgVenvDir, } from "./doctor/doctor-local-tools.js";
+export { applyRealesrganInstall, edgeTtsVenvDir, installEdgeTts, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, probeEdgeTts, realesrganInstallDir, rembgVenvDir, } from "./doctor/doctor-local-tools.js";
 export { MAX_WHISPER_CPP_DOWNLOAD_BYTES, MAX_WHISPER_MODEL_DOWNLOAD_BYTES, MAKEMYCLIP_MIN_NODE_MAJOR, WHISPER_CPP_RELEASE_SHA256, WHISPER_CPP_RELEASE_TAG, WHISPER_CPP_RELEASE_URLS, WHISPER_MODEL_MIN_BYTES, WHISPER_MODEL_OVERRIDE_MIN_BYTES, WHISPER_SMALL_MODEL_BYTES, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel, scenedetectVenvDir, whisperCppReleaseSha256, whisperCppReleaseUrl, whisperInstallDir, whisperModelDir, whisperModelPath, } from "./doctor/doctor-video-tools.js";
 export { applyWhisperCppInstall, applyWhisperModelInstall, planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor/doctor-video-install.js";
-export { probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, probeRealesrgan, probeRembg, probeYtDlp, } from "./doctor/doctor-probes-apps.js";
+export { HYPERFRAMES_ALLOWED_SKILLS, HYPERFRAMES_CONFLICTING_SKILLS, hyperframesSkillRoots, probeApps, probeFfmpeg, probeGimp, probeHyperframes, probeHyperframesSkills, probeInkscape, probeKrita, probeNode, probeRealesrgan, probeRembg, probeYtDlp, pruneHyperframesConflictingSkills, } from "./doctor/doctor-probes-apps.js";
 export { installKritaBridge, probeKritaBridge, resolveBundledPykritaDir, resolveKritaBridgePaths, } from "./doctor/doctor-krita-bridge.js";
 /**
  * The oc-media server plugin: registers the six agency roles, bundled

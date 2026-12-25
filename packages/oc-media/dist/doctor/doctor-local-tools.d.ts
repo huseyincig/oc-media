@@ -14,8 +14,12 @@ export declare function realesrganInstallDir(deps: DoctorDeps): string;
 export declare function probeRealesrgan(deps: DoctorDeps): Promise<DoctorItem>;
 /** Returns the isolated venv directory for rembg. */
 export declare function rembgVenvDir(deps: DoctorDeps): string;
+/** Returns the isolated venv directory for Edge TTS. */
+export declare function edgeTtsVenvDir(deps: DoctorDeps): string;
 /** Probes rembg, preferring the managed isolated venv binary. */
 export declare function probeRembg(deps: DoctorDeps): Promise<DoctorItem>;
+/** Probes Edge TTS, preferring EDGE_TTS_BIN and its isolated venv binary before PATH/uv locations. */
+export declare function probeEdgeTts(deps: DoctorDeps): Promise<DoctorItem>;
 /** Plans a user-local uv or pipx tool install for one package spec. */
 export declare function planUvPipxToolInstall(deps: DoctorDeps, spec: string, quoteManual?: boolean | string): Promise<{
     steps: DoctorInstallStep[];
@@ -31,6 +35,13 @@ export declare function planRembgInstall(deps: DoctorDeps): Promise<{
     steps: DoctorInstallStep[];
     manualCommand: string;
 }>;
+/** Plans an isolated Edge TTS install via uv, pipx, or a dedicated Python venv (never global pip). */
+export declare function planEdgeTtsInstall(deps: DoctorDeps): Promise<{
+    steps: DoctorInstallStep[];
+    manualCommand: string;
+}>;
+/** Installs Edge TTS in an isolated uv/pipx/venv environment (zero GPU, no local model weights). */
+export declare function installEdgeTts(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction>;
 /** Verifies, extracts, and links a Real-ESRGAN ZIP; optional digest is for internal tests only. */
 export declare function extractAndInstallRealesrgan(deps: DoctorDeps, zip: Buffer, expectedSha256?: string): DoctorApplyAction;
 /** Downloads, hash-verifies, and extracts the official Real-ESRGAN NCNN Vulkan archive. */

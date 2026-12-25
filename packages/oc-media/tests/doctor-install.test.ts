@@ -1,10 +1,13 @@
-import { existsSync as fsExistsSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import {
+  existsSync as fsExistsSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
 import { applyDoctor } from "../src/doctor/doctor-installers.js";
 import { resolveWindowsSystemBinary } from "../src/doctor/doctor-proc.js";
 import { distNeedsRebuild, probeOcMediaConfig, staleWorkspacePackages } from "../src/doctor/doctor-probes-env.js";
+import { probeHyperframesSkills } from "../src/doctor/doctor-probes-apps.js";
 import { formatDoctorApplyResult } from "../src/doctor/doctor-tools.js";
 import { WHISPER_SMALL_MODEL_BYTES } from "../src/doctor/doctor-video-tools.js";
 import type { DoctorDeps, DoctorExecResult } from "../src/doctor/doctor-types.js";
@@ -27,8 +30,10 @@ function setupApplyWorld(options: { nodeVersion?: string } = {}): {
   writeFileSync(join(bridge.pluginDir, "bridge_server.py"), "# server\n");
   mkdirSync(dirname(bridge.kritaRcPath), { recursive: true });
   writeFileSync(bridge.kritaRcPath, "[python]\nenable_oc_krita_bridge=true\n");
-  mkdirSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core"), { recursive: true });
-  writeFileSync(join(fx.homeDir, ".agents", "skills", "hyperframes-core", "SKILL.md"), "# HyperFrames\n");
+  for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "style-sampling"]) {
+    mkdirSync(join(fx.homeDir, ".agents", "skills", name), { recursive: true });
+    writeFileSync(join(fx.homeDir, ".agents", "skills", name, "SKILL.md"), `# ${name}\n`);
+  }
   mkdirSync(join(fx.homeDir, ".agents", "skills", "editor"), { recursive: true });
   writeFileSync(join(fx.homeDir, ".agents", "skills", "editor", "SKILL.md"), "# MakeMyClip\n");
   for (const name of [
@@ -43,6 +48,7 @@ function setupApplyWorld(options: { nodeVersion?: string } = {}): {
     "yt-dlp",
     "realesrgan-ncnn-vulkan",
     "rembg",
+    "edge-tts",
     "apt-get",
     "sudo",
   ]) {
@@ -93,6 +99,7 @@ function setupApplyWorld(options: { nodeVersion?: string } = {}): {
         clip: "MakeMyClip Editor 1.2.3",
         "yt-dlp": "2026.03.17",
         rembg: "rembg 2.0.67",
+        "edge-tts": "edge-tts 7.0.2",
       };
       const output = outputs[baseName];
       if (output) return execResult(file, args, { stdout: output });
@@ -443,5 +450,201 @@ describe("oc_doctor_apply orchestration", () => {
     expect(updated.ok).toBe(true);
     const paths = resolveKritaBridgePaths("linux", { HOME: fx.homeDir }, fx.homeDir);
     expect(fsExistsSync(join(paths.pluginDir, "ops_errors.py"))).toBe(true);
+  });
+
+  it("installs Edge TTS through an isolated uv tool install and re-probes it", async () => {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const uv = join(fx.binDir, "uv");
+    const edgeTts = join(fx.homeDir, ".local", "bin", "edge-tts");
+    writeFileSync(uv, "#!/bin/sh\n", { mode: 0o755 });
+    const calls: string[][] = [];
+    const deps: DoctorDeps = {
+      ...fx.deps,
+      exec: async (file, args) => {
+        calls.push([file, ...args]);
+        if (file === uv && args[0] === "tool" && args[1] === "install" && args[2] === "edge-tts>=6.1.12") {
+          mkdirSync(dirname(edgeTts), { recursive: true });
+          writeFileSync(edgeTts, "#!/bin/sh\n", { mode: 0o755 });
+          return execResult(file, args, { stdout: "installed" });
+        }
+        if (file === edgeTts && args[0] === "--version") {
+          return execResult(file, args, { stdout: "edge-tts 7.0.2" });
+        }
+        return execFail(file, args);
+      },
+    };
+    const result = await applyDoctor(deps, { confirm: true, targets: ["edge-tts"] });
+    expect(result.before.items.find((item) => item.target === "edge-tts")?.status).toBe("missing");
+    expect(result.actions[0]).toMatchObject({ target: "edge-tts", status: "installed" });
+    expect(result.after.items.find((item) => item.target === "edge-tts")).toMatchObject({
+      status: "ok",
+      version: "7.0.2",
+      path: edgeTts,
+    });
+    expect(result.diff.fixed).toContain("edge-tts");
+    expect(result.diff.remaining).not.toContain("edge-tts");
+    expect(result.ok).toBe(true);
+    expect(calls.some((call) => call.some((entry) => entry.includes("edge-tts")))).toBe(true);
+    expect(result.actions[0]?.message).toContain("isolated");
+  });
+
+  it("warns on conflicting HyperFrames skills and prunes them after skills update", async () => {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const node = join(fx.binDir, "node");
+    writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
+    const agentsSkills = join(fx.homeDir, ".agents", "skills");
+    const opencodeSkills = join(fx.homeDir, ".config", "opencode", "skills");
+    const allowedSkill = join(agentsSkills, "hyperframes");
+    const keepSkill = join(agentsSkills, "keep-me");
+    const mediaUse = join(agentsSkills, "media-use");
+    const reverseVideo = join(opencodeSkills, "reverse-any-video");
+    mkdirSync(allowedSkill, { recursive: true });
+    writeFileSync(join(allowedSkill, "SKILL.md"), "# HyperFrames\n");
+    mkdirSync(keepSkill, { recursive: true });
+    writeFileSync(join(keepSkill, "SKILL.md"), "# Keep\n");
+    mkdirSync(mediaUse, { recursive: true });
+    writeFileSync(join(mediaUse, "nested.txt"), "remove\n");
+    mkdirSync(reverseVideo, { recursive: true });
+    writeFileSync(join(reverseVideo, "nested.txt"), "remove\n");
+
+    let updateCalls = 0;
+    const deps: DoctorDeps = {
+      ...fx.deps,
+      exec: async (file, args) => {
+        if (basename(file) === "node" && args[0] === "--version") {
+          return execResult(file, args, { stdout: "v24.0.0" });
+        }
+        if (file === "npx" && args.includes("skills") && args.includes("update")) {
+          updateCalls += 1;
+          for (const name of ["hyperframes-cli", "hyperframes-registry", "style-sampling"]) {
+            const skillDir = join(agentsSkills, name);
+            mkdirSync(skillDir, { recursive: true });
+            writeFileSync(join(skillDir, "SKILL.md"), `# ${name}\n`);
+          }
+          mkdirSync(mediaUse, { recursive: true });
+          mkdirSync(reverseVideo, { recursive: true });
+          writeFileSync(join(mediaUse, "nested.txt"), "remove again\n");
+          writeFileSync(join(reverseVideo, "nested.txt"), "remove again\n");
+          return execResult(file, args, { stdout: "skills updated" });
+        }
+        return execFail(file, args);
+      },
+    };
+    const before = await probeHyperframesSkills(deps);
+    expect(before).toMatchObject({ status: "warning", fixable: true });
+    expect(before.summary).toContain("media-use");
+    expect(before.summary).toContain("reverse-any-video");
+    expect(before.summary).toContain("hyperframes-cli");
+    expect(before.hint).toContain("hyperframes-skills");
+
+    const result = await applyDoctor(deps, { confirm: true, targets: ["hyperframes-skills"] });
+    expect(updateCalls).toBe(1);
+    expect(result.before.items.find((item) => item.target === "hyperframes-skills")).toMatchObject({
+      status: "warning",
+      fixable: true,
+    });
+    expect(result.actions[0]).toMatchObject({ target: "hyperframes-skills", status: "installed" });
+    expect(result.actions[0]?.message).toContain("media-use");
+    expect(result.actions[0]?.message).toContain("reverse-any-video");
+    expect(result.after.items.find((item) => item.target === "hyperframes-skills")?.status).toBe("ok");
+    expect(result.diff.fixed).toContain("hyperframes-skills");
+    expect(result.diff.remaining).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(fsExistsSync(mediaUse)).toBe(false);
+    expect(fsExistsSync(reverseVideo)).toBe(false);
+    expect(fsExistsSync(join(keepSkill, "SKILL.md"))).toBe(true);
+    expect(fsExistsSync(join(allowedSkill, "SKILL.md"))).toBe(true);
+  });
+
+  it("prunes conflicting HyperFrames skills without update when all allowlisted skills exist", async () => {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const node = join(fx.binDir, "node");
+    writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
+    const agentsSkills = join(fx.homeDir, ".agents", "skills");
+    const opencodeSkills = join(fx.homeDir, ".config", "opencode", "skills");
+    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "style-sampling"]) {
+      const dir = join(agentsSkills, name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "SKILL.md"), `# ${name}\n`);
+    }
+    const mediaUse = join(agentsSkills, "media-use");
+    const reverseVideo = join(opencodeSkills, "reverse-any-video");
+    mkdirSync(join(mediaUse, "nested"), { recursive: true });
+    writeFileSync(join(mediaUse, "nested", "file.txt"), "remove\n");
+    mkdirSync(reverseVideo, { recursive: true });
+    writeFileSync(join(reverseVideo, "file.txt"), "remove\n");
+
+    let updateCalls = 0;
+    const deps: DoctorDeps = {
+      ...fx.deps,
+      exec: async (file, args) => {
+        if (basename(file) === "node" && args[0] === "--version") {
+          return execResult(file, args, { stdout: "v24.0.0" });
+        }
+        if (file === "npx" && args.includes("skills") && args.includes("update")) {
+          updateCalls += 1;
+          return execFail(file, args);
+        }
+        return execFail(file, args);
+      },
+    };
+    expect(await probeHyperframesSkills(deps)).toMatchObject({ status: "warning", fixable: true });
+    const result = await applyDoctor(deps, { confirm: true, targets: ["hyperframes-skills"] });
+    expect(updateCalls).toBe(0);
+    expect(result.actions[0]).toMatchObject({ target: "hyperframes-skills", status: "fixed" });
+    expect(result.actions[0]?.message).toContain("Pruned");
+    expect(result.actions[0]?.message).toContain("media-use");
+    expect(result.actions[0]?.message).toContain("reverse-any-video");
+    expect(result.after.items.find((item) => item.target === "hyperframes-skills")?.status).toBe("ok");
+    expect(result.diff.fixed).toContain("hyperframes-skills");
+    expect(result.diff.remaining).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(fsExistsSync(mediaUse)).toBe(false);
+    expect(fsExistsSync(reverseVideo)).toBe(false);
+  });
+
+  it("still prunes conflicting HyperFrames skills when skills update fails", async () => {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const node = join(fx.binDir, "node");
+    writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
+    const agentsSkills = join(fx.homeDir, ".agents", "skills");
+    const opencodeSkills = join(fx.homeDir, ".config", "opencode", "skills");
+    const allowed = join(agentsSkills, "hyperframes");
+    const mediaUse = join(agentsSkills, "media-use");
+    const reverseVideo = join(opencodeSkills, "reverse-any-video");
+    mkdirSync(allowed, { recursive: true });
+    writeFileSync(join(allowed, "SKILL.md"), "# hyperframes\n");
+    mkdirSync(mediaUse, { recursive: true });
+    writeFileSync(join(mediaUse, "file.txt"), "remove\n");
+    mkdirSync(reverseVideo, { recursive: true });
+    writeFileSync(join(reverseVideo, "file.txt"), "remove\n");
+
+    let updateCalls = 0;
+    const deps: DoctorDeps = {
+      ...fx.deps,
+      exec: async (file, args) => {
+        if (basename(file) === "node" && args[0] === "--version") {
+          return execResult(file, args, { stdout: "v24.0.0" });
+        }
+        if (file === "npx" && args.includes("skills") && args.includes("update")) {
+          updateCalls += 1;
+          return execResult(file, args, {
+            ok: false,
+            status: 1,
+            stderr: "network unavailable",
+          });
+        }
+        return execFail(file, args);
+      },
+    };
+    const result = await applyDoctor(deps, { confirm: true, targets: ["hyperframes-skills"] });
+    expect(updateCalls).toBe(1);
+    expect(result.actions[0]).toMatchObject({ target: "hyperframes-skills", status: "failed" });
+    expect(fsExistsSync(mediaUse)).toBe(false);
+    expect(fsExistsSync(reverseVideo)).toBe(false);
+    const afterItem = result.after.items.find((item) => item.target === "hyperframes-skills");
+    expect(afterItem).toMatchObject({ status: "warning", fixable: true });
+    expect(afterItem?.summary).not.toContain("media-use");
+    expect(afterItem?.summary).not.toContain("reverse-any-video");
   });
 });

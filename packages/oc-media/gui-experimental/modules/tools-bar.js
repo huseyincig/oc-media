@@ -36,6 +36,56 @@ function rowOpacity(status) {
   return 1;
 }
 
+/** @param {any} surface @returns {string} */
+function shortTitle(surface) {
+  return String(surface && (surface.title || surface.id) || "").replace(/\s+(Studio|Timeline)$/i, "");
+}
+
+/** @param {any} host @param {any} state @param {boolean} expanded @returns {any} */
+function toggleButton(host, state, expanded) {
+  var text = expanded ? safeT(host, "tools.collapse", "Collapse") : safeT(host, "tools.expand", "Expand");
+  return ui.button({
+    key: "tools-bar-toggle", text: text, icon: expanded ? "minus" : "expand",
+    size: "small", variant: "ghost", pressed: expanded, label: text,
+    onPress: function () {
+      state.toolsBarOpen = !expanded;
+      if (typeof host.fire === "function") host.fire();
+    }
+  });
+}
+
+/** @param {any} host @param {any} state @param {any} surface @returns {any} */
+function collapsedPill(host, state, surface) {
+  var id = String(surface.id || "");
+  var status = String(surface.status || "available");
+  var running = status === "running";
+  var dim = status === "unavailable" || status === "stopped";
+  var title = shortTitle(surface);
+  var label = title + " · " + safeT(host, "tools.status." + status, statusFallback(status));
+  return ui.box({
+    key: "studio-tools-pill-" + id, gap: 4, align: "center", radius: 8, px: 6, py: 2,
+    shrink: true, minW: 0, fill: running ? "status-success-bg" : "surface-2",
+    border: running ? "status-success" : "border-weak", opacity: dim ? 0.72 : 1,
+    focusable: true, role: "button", cursor: "pointer", hover: "surface-hover", label: label,
+    onPress: async function () {
+      state.toolsBarOpen = true;
+      if (typeof host.fire === "function") host.fire();
+      try {
+        var result = await openEmbedded(host, surface);
+        if (result && result.ok === false && !result.fallback) {
+          notifyError(host, safeT(host, "tools.launchFailed", "Could not launch {{tool}}", { tool: title }), String(result.error || ""));
+        }
+      } catch (ignored) { /* surface open handled by host */ }
+    }
+  }, [
+    ui.box({ key: "studio-tools-pill-dot-" + id, w: 6, h: 6, radius: 3, fill: dotFill(status) }),
+    ui.text(title, {
+      key: "studio-tools-pill-text-" + id, size: 10, weight: running ? "semibold" : "medium",
+      color: dim ? "text-weak" : "text-strong", truncate: true, minW: 0, maxW: 110
+    })
+  ]);
+}
+
 /** @param {any} host @param {string} title @param {string} description */
 function notifyError(host, title, description) {
   try { redact.showToast(host, "error", title, description); } catch (ignored) { /* chrome best-effort */ }
@@ -193,8 +243,35 @@ function renderToolsBar(view, host, sessionId, layout) {
   var layoutObj = layout && typeof layout === "object" ? layout : {};
   var activeId = String(state.activeToolSurface || "");
   var activeSurface = null;
+  var hasRunning = false;
   for (var i = 0; i < surfaces.length; i += 1) {
-    if (surfaces[i].id === activeId) { activeSurface = surfaces[i]; break; }
+    if (surfaces[i].id === activeId) activeSurface = surfaces[i];
+    if (String(surfaces[i].status || "") === "running") hasRunning = true;
+  }
+  var expanded = state.toolsBarOpen === false
+    ? false
+    : (state.toolsBarOpen === true ? true : (Boolean(activeId) || hasRunning));
+  if (!expanded) {
+    var strip = /** @type {any[]} */ ([
+      ui.icon("extensions", { key: "studio-tools-icon", size: 13, color: "text-weak" }),
+      ui.text(safeT(host, "tools.liveEditors", "Live Editors"), {
+        key: "studio-tools-title", size: 12, weight: "semibold", color: "text-strong"
+      }),
+      ui.badge({ key: "studio-tools-count", text: String(surfaces.length), variant: "subtle" })
+    ]);
+    if (state.stale) {
+      strip.push(ui.badge({
+        key: "studio-tools-stale", text: safeT(host, "tools.staleBadge", "Stale"), variant: "warning"
+      }));
+    }
+    strip.push(ui.row({ key: "studio-tools-pills", gap: 4, align: "center", grow: 1, shrink: true, minW: 0 }, surfaces.map(function (/** @type {any} */ surface) {
+      return collapsedPill(host, state, surface);
+    })));
+    strip.push(toggleButton(host, state, false));
+    return ui.row({
+      key: "studio-tools-bar", fill: "surface-1", border: "border-weak", radius: 10,
+      pad: layoutObj.isCompact ? 5 : 6, gap: 6, align: "center", minW: 0
+    }, strip);
   }
   var header = /** @type {any[]} */ ([
     ui.icon("extensions", { key: "studio-tools-icon", size: 14, color: "text-weak" }),
@@ -209,6 +286,7 @@ function renderToolsBar(view, host, sessionId, layout) {
       text: safeT(host, "tools.staleBadge", "Stale"), variant: "warning"
     }));
   }
+  header.push(toggleButton(host, state, true));
   var children = /** @type {any[]} */ ([
     ui.row({ key: "studio-tools-head", gap: 6, align: "center", wrap: true }, header)
   ]);

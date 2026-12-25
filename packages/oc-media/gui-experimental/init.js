@@ -14,6 +14,7 @@ var compareModule = require("./modules/compare-module.js");
 var assetsModule = require("./modules/assets-module.js");
 var teamModule = require("./modules/team-module.js");
 var instanceTabs = require("./modules/instance-tabs.js");
+var teamSessions = require("./modules/team-sessions.js");
 var tasks = require("./studio-task.js");
 
 module.exports = plugin.defineWindow(function (ctx) {
@@ -37,6 +38,44 @@ module.exports = plugin.defineWindow(function (ctx) {
   /** @param {any} sessionOrId @returns {any} */
   function resolveSession(sessionOrId) {
     return chromeHelpers.resolveAgencySession(host.svc, sessionOrId);
+  }
+  /** @param {any} payload @returns {{ id: string, parentId: string, raw: any } | null} */
+  function sessionChangeRef(payload) {
+    if (typeof payload === "string") return payload.trim() ? { id: payload.trim(), parentId: "", raw: null } : null;
+    if (!payload || typeof payload !== "object") return null;
+    var base = payload.session && typeof payload.session === "object" ? payload.session : payload;
+    var id = String(base.id || base.sessionId || base.sessionID || payload.sessionId || payload.sessionID || "").trim();
+    var parentId = String(base.parentId || base.parentID || payload.parentId || payload.parentID || "").trim();
+    return id || parentId ? { id: id, parentId: parentId, raw: base } : null;
+  }
+  /** @param {any} payload @returns {boolean} */
+  function sessionChangeMatchesRoot(payload) {
+    var ref = sessionChangeRef(payload);
+    if (!ref) return false;
+    var root = routedSession();
+    var rootId = root && root.id ? String(root.id) : String(state.sessionId || "");
+    if (!rootId) return false;
+    var sessions = null;
+    try { sessions = host.svc("Sessions"); } catch (ignored) { sessions = null; }
+    var live = null;
+    if (ref.id && sessions && typeof sessions.Get === "function") {
+      try { live = sessions.Get(ref.id) || null; } catch (ignored) { live = null; }
+    }
+    if (!live && ref.id && sessions) {
+      var open = teamSessions.openSessions(sessions);
+      for (var index = 0; index < open.length; index += 1) {
+        if (String(open[index].id || "") === ref.id) { live = open[index]; break; }
+      }
+    }
+    var parentId = ref.parentId || (live && (live.parentId || live.parentID) ? String(live.parentId || live.parentID) : "");
+    if (ref.id && ref.id === rootId) return true;
+    if (parentId && parentId === rootId) return true;
+    if (ref.id) {
+      var resolved = resolveSession(live || ref.id);
+      if (resolved && resolved.id && String(resolved.id) === rootId) return true;
+      if (resolved && resolved.parentId && String(resolved.parentId) === rootId) return true;
+    }
+    return false;
   }
   /** Refresh server state for the routed session, off the UI thread. */
   function refreshRouted() {
@@ -260,6 +299,26 @@ module.exports = plugin.defineWindow(function (ctx) {
     rpcEventRefresh.trigger();
   });
 
+  // Live session busy flips (director or subagent start/finish) redraw Studio
+  // panels and the sidebar immediately, filtered to the routed campaign.
+  /** @type {any} */
+  var sessionChangedConnection = null;
+  var sessionChangedFire = tasks.debounce(0.05, function () {
+    if (disposed) return;
+    host.fire();
+    refreshRouted();
+  });
+  try {
+    var sessionsSvc = host.svc("Sessions");
+    if (sessionsSvc && sessionsSvc.Changed && typeof sessionsSvc.Changed.Connect === "function") {
+      sessionChangedConnection = sessionsSvc.Changed.Connect(function (/** @type {any} */ payload) {
+        if (disposed) return;
+        if (!sessionChangeMatchesRoot(payload)) return;
+        sessionChangedFire.trigger();
+      });
+    }
+  } catch (ignored) { /* Sessions service unavailable */ }
+
   // Keep the video controls in step with native playback changes.
   try {
     host.svc("Video").Changed.Connect(function (/** @type {any} */ videoId) {
@@ -305,6 +364,11 @@ module.exports = plugin.defineWindow(function (ctx) {
     }
     rpcEventConnection = null;
     rpcEventRefresh.cancel();
+    if (sessionChangedConnection && typeof sessionChangedConnection.Disconnect === "function") {
+      try { sessionChangedConnection.Disconnect(); } catch (ignored) { /* disconnected */ }
+    }
+    sessionChangedConnection = null;
+    sessionChangedFire.cancel();
     assetRefresh.cancel();
     if (initialRefreshHandle) {
       tasks.cancel(initialRefreshHandle);

@@ -3,10 +3,11 @@ import { applyOpenCodeConfigPatch } from "./doctor-config-patch.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
 import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./doctor-install-catalog.js";
 import type { DoctorInstallPlan, DoctorInstallStep } from "./doctor-install-catalog.js";
-import { applyRealesrganInstall, planUvPipxToolInstall } from "./doctor-local-tools.js";
+import { applyRealesrganInstall, installEdgeTts, planUvPipxToolInstall } from "./doctor-local-tools.js";
 import { pathApiFor } from "./doctor-path.js";
 import { applyOcMediaModels } from "./doctor-models.js";
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
+import { probeHyperframesSkills, pruneHyperframesConflictingSkills } from "./doctor-probes-apps.js";
 import { runDoctor } from "./doctor-probes-env.js";
 import { applyWhisperCppInstall, applyWhisperModelInstall, linkManagedMakeMyClip } from "./doctor-video-install.js";
 import { DOCTOR_ALL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
@@ -320,11 +321,26 @@ async function applyInstallTarget(
   if (target === "oc-media-models") return applyOcMediaModels(deps, scope);
   if (target === "krita-bridge") return applyKritaBridge(deps, before);
   if (target === "realesrgan") return applyRealesrganInstall(deps, signal);
+  if (target === "edge-tts") return installEdgeTts(deps, signal);
   if (target === "whisper-cpp") return applyWhisperCppInstall(deps, signal);
   if (target === "whisper-model") return applyWhisperModelInstall(deps, signal);
   if (target === "makemyclip") {
     const gate = makeMyClipNodeGate(before);
     if (gate) return gate;
+  }
+  if (target === "hyperframes-skills") {
+    const prunedBefore = pruneHyperframesConflictingSkills(deps);
+    const afterPrune = await probeHyperframesSkills(deps);
+    if (afterPrune.status === "ok") {
+      const prunedNames = [...new Set(prunedBefore.map((entry) => entry.split(/[\\/]/).pop() ?? entry))];
+      return {
+        target,
+        status: "fixed",
+        message: prunedNames.length > 0
+          ? `Pruned conflicting HyperFrames upstream skills: ${prunedNames.join(", ")}.`
+          : `${doctorTargetTitle(target)} is already up to date.`,
+      };
+    }
   }
   if (target === "hyperframes" || target === "hyperframes-skills") {
     const gate = nodeGateFailure(before, target);
@@ -376,10 +392,15 @@ async function applyInstallTarget(
     return planFailureAction(target, outcome, plan.manualCommand);
   }
   if (target === "makemyclip") linkManagedMakeMyClip(deps);
+  const pruned = target === "hyperframes-skills" ? pruneHyperframesConflictingSkills(deps) : [];
+  const prunedNames = [...new Set(pruned.map((entry) => entry.split(/[\\/]/).pop() ?? entry))];
+  const installedMessage = `Installed ${doctorTargetTitle(target)}.`;
   return {
     target,
     status: "installed",
-    message: `Installed ${doctorTargetTitle(target)}. Open a new session or restart OpenCode if the CLI is not yet on PATH.`,
+    message: prunedNames.length > 0
+      ? `${installedMessage} Pruned conflicting upstream skills: ${prunedNames.join(", ")}. Open a new session or restart OpenCode if the CLI is not yet on PATH.`
+      : `${installedMessage} Open a new session or restart OpenCode if the CLI is not yet on PATH.`,
   };
 }
 

@@ -382,7 +382,7 @@ function renderTeam(view, host, sessionId, layout) {
   return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [
     headerRow,
     viewRow,
-    teamFlow.renderAgencyFlow(host, state, compact),
+    teamFlow.renderAgencyFlow(host, state, compact || Boolean(layout && typeof layout.width === "number" && layout.width < 660)),
     healthCard,
     effortSelector(host, sessionId),
     teamCards.card("team-director-col", [

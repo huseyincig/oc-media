@@ -99,6 +99,50 @@ describe("OC-Media modular Studio bootstrap", () => {
     expect(env.calls.hot.get()).toMatchObject({ compareRatio: 0.5, assetFolder: "all", assetKind: "all", tab: "preview" });
     studio.onClose({}); env.disposing.emit(); expect(env.calls.withdrawn).toBe(1);
   });
+  it("subscribes to Sessions.Changed filtered to the routed campaign, debounces redraws and refreshes server snapshots", async () => {
+    const sessionsChanged = makeSignal();
+    const routed = { id: "root-1", parentId: "", busy: false };
+    const sessions: Record<string, any> = {
+      "root-1": routed,
+      "child-1": { id: "child-1", parentId: "root-1", busy: true },
+      "other-child": { id: "other-child", parentId: "root-other", busy: true }
+    };
+    const rpcCalls: any[] = [];
+    const env = makeInitEnv({
+      rpc: async (rpcId: string, method: string, input: any) => {
+        rpcCalls.push([rpcId, method, input]);
+        return { ok: true, json: {} };
+      },
+      services: {
+        Sessions: {
+          Routed: () => routed,
+          RoutedChanged: makeSignal(),
+          Get: (id: string) => sessions[id] || null,
+          Open: () => Object.values(sessions),
+          Changed: sessionsChanged
+        }
+      }
+    });
+    const before = env.calls.refreshCount;
+    sessionsChanged.emit({ id: "other-child", parentId: "root-other" });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(env.calls.refreshCount).toBe(before);
+    expect(rpcCalls).toHaveLength(0);
+    const beforeRpc = rpcCalls.length;
+    sessionsChanged.emit({ id: "root-1" });
+    sessionsChanged.emit({ id: "child-1" });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(env.calls.refreshCount).toBeGreaterThanOrEqual(before + 2);
+    expect(rpcCalls.length).toBeGreaterThan(beforeRpc);
+    expect(rpcCalls.some((call) => call[1] === "getState")).toBe(true);
+    sessions["child-1"].busy = false;
+    routed.busy = false;
+    const beforeFlipRefresh = rpcCalls.length;
+    sessionsChanged.emit({ id: "child-1" });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(rpcCalls.length).toBeGreaterThan(beforeFlipRefresh);
+    env.disposing.emit();
+  });
   it("extends Studio through oc-media.studio.v1 with isolation and teardown", () => {
     let api: any = null, withdrawn = 0;
     const env = makeHost({ Contracts: { Provide: (id: string, def: any) => { expect(id).toBe("oc-media.studio.v1"); api = def; return { Withdraw: () => { withdrawn += 1; } }; } } });
@@ -290,6 +334,21 @@ describe("OC-Media instance tabs and localization", () => {
     const itabs = env.load("modules/instance-tabs.js"), state: any = { sessionId: "s1", inspectTabs: {} }, fires: number[] = [];
     expect(itabs.openInspectInstance({ state, fire: () => fires.push(1), svc: () => ({}) }, { kind: "asset", path: "assets/x.png" })).toBe("asset:assets/x.png");
     expect(state.inspectTabs["asset:assets/x.png"]).toMatchObject({ path: "assets/x.png" }); expect(fires).toEqual([1]);
+  });
+  it("keeps every gui-experimental JavaScript module within the 500-line budget", () => {
+    const walk = (dir: string): string[] => {
+      const out: string[] = [];
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...walk(full));
+        else if (entry.name.endsWith(".js")) out.push(full);
+      }
+      return out;
+    };
+    for (const file of walk(guiDir)) {
+      const lines = readFileSync(file, "utf8").trimEnd().split(/\r?\n/).length;
+      expect(lines, file).toBeLessThanOrEqual(500);
+    }
   });
   it("keeps EN/TR locale key parity and covers every GUI translation key", () => {
     const en = JSON.parse(readFileSync(join(guiDir, "locales", "en.json"), "utf8")), tr = JSON.parse(readFileSync(join(guiDir, "locales", "tr.json"), "utf8"));

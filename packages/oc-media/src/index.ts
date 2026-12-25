@@ -251,8 +251,12 @@ export {
 export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
 export {
   applyRealesrganInstall,
+  edgeTtsVenvDir,
+  installEdgeTts,
+  planEdgeTtsInstall,
   planRembgInstall,
   planUvPipxToolInstall,
+  probeEdgeTts,
   realesrganInstallDir,
   rembgVenvDir,
 } from "./doctor/doctor-local-tools.js";
@@ -288,6 +292,9 @@ export {
   planScenedetectInstall,
 } from "./doctor/doctor-video-install.js";
 export {
+  HYPERFRAMES_ALLOWED_SKILLS,
+  HYPERFRAMES_CONFLICTING_SKILLS,
+  hyperframesSkillRoots,
   probeApps,
   probeFfmpeg,
   probeGimp,
@@ -299,6 +306,7 @@ export {
   probeRealesrgan,
   probeRembg,
   probeYtDlp,
+  pruneHyperframesConflictingSkills,
 } from "./doctor/doctor-probes-apps.js";
 export {
   installKritaBridge,

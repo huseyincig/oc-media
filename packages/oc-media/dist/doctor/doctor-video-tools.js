@@ -1,9 +1,10 @@
 import { statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
-import { extraPathDirs, missingItem, parseNodeVersion, parseVersionParts, probeBinary, windowsLocations } from "./doctor-probe-helper.js";
+import { extraPathDirs, managedNpmPrefixDir, missingItem, parseNodeVersion, parseVersionParts, probeBinary, windowsLocations } from "./doctor-probe-helper.js";
 import { findOnPath, getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
+export { managedNpmPrefixDir };
 export const WHISPER_CPP_RELEASE_TAG = "b5907";
 const WHISPER_CPP_RELEASE_BASE = `https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_CPP_RELEASE_TAG}`;
 export const WHISPER_CPP_RELEASE_URLS = {
@@ -102,14 +103,6 @@ export function whisperModelDir(deps) {
 export function whisperModelPath(deps) {
     const dir = whisperModelDir(deps);
     return basePathApi(deps.platform, dir).join(dir, "ggml-small.bin");
-}
-/** Returns the managed npm global prefix for user-local CLI installs. */
-export function managedNpmPrefixDir(deps) {
-    if (deps.platform === "win32") {
-        const base = windowsLocalAppData(deps);
-        return basePathApi("win32", base).join(base, "oc-media", "npm");
-    }
-    return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-media", "npm");
 }
 /** Probes PySceneDetect, preferring SCENEDETECT_BIN, its isolated venv, then PATH. */
 export async function probeScenedetect(deps) {

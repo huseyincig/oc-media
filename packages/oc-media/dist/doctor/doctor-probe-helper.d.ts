@@ -21,6 +21,10 @@ export interface WindowsLocations {
     winGetLinks?: string;
 }
 export declare function windowsLocations(deps: DoctorDeps): WindowsLocations;
+/** Returns the managed npm global prefix for user-local CLI installs. */
+export declare function managedNpmPrefixDir(deps: DoctorDeps): string;
+/** Returns the managed npm global bin directory (`prefix/bin` on POSIX, the prefix root on Windows). */
+export declare function managedNpmBinDir(deps: DoctorDeps): string;
 export declare function extraPathDirs(deps: DoctorDeps): string[];
 export declare function flatpakWrappers(deps: DoctorDeps, appId: string): string[];
 /** Queries Windows Uninstall registry keys so winget-installed apps are found without a restart. */

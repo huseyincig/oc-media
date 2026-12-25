@@ -9,20 +9,30 @@ Use this method whenever local video needs cutting, reframing, audio mixing, sub
 platform re-encoding, or objective technical QA. It is tool-specific to the system `ffmpeg` and
 `ffprobe` CLIs, and independent of any creative role or upstream motion renderer.
 
-## 1. Pairing with upstream producers
+## 1. Ownership and pairing with upstream producers
 
-HyperFrames (used directly upstream, never forked into this repository) renders frame-accurate
-HTML/CSS/GSAP motion scenes through its CLI and upstream skills. MakeMyClip Editor (upstream
-`editor` skill / `makemyclip-editor` MCP) handles talking-head and multi-source editing in an
-interactive browser timeline. FFmpeg handles custom filtering, delivery encoding, and objective QA:
+HyperFrames v0.10.68 (used directly upstream, never forked into this repository) renders
+frame-accurate HTML/CSS/GSAP motion scenes through its CLI and allowlisted upstream skills
+(`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; never `media-use` or
+`reverse-any-video`). MakeMyClip Editor (upstream `editor` skill / `makemyclip-editor` MCP) handles
+talking-head and multi-source editing in an interactive browser timeline. This method owns
+standalone muxing, sidechain ducking, ASS/SRT burn-in, and `ffprobe` QC — with zero overlap:
 
-- **HyperFrames:** generated motion graphics, kinetic typography, timed beats, live HTML previews.
+- **HyperFrames:** generated motion graphics, kinetic typography, local `beats`/`audio` analysis,
+  local `tts`, `catalog`/`add` registry blocks, `check`/`compare`/`grade-compare`, `keyframes`,
+  and `snapshot`. **`hyperframes normalize-audio` is the sole loudness-normalization owner inside
+  HyperFrames compositions**; do not run `ffmpeg loudnorm` on a mix HyperFrames already normalized.
 - **MakeMyClip Editor:** transcript-driven cuts, silence/retake removal, J/L-cuts, word-highlighted
-  captions, 9:16/1:1/4:5 reframe, -14 LUFS loudness, and NLE XML export. It reuses this same
-  **system FFmpeg** via `MAKEMYCLIP_FFMPEG_PATH` (plus central `whisper.cpp` via
+  captions, 9:16/1:1/4:5 reframe, its own -14 LUFS loudness pass, and NLE XML export. It reuses
+  this same **system FFmpeg** via `MAKEMYCLIP_FFMPEG_PATH` (plus central `whisper.cpp` via
   `MAKEMYCLIP_WHISPER_PATH` and `MAKEMYCLIP_WHISPER_MODEL`) — do not install a second FFmpeg.
-- **FFmpeg:** `blackdetect`/`freezedetect`, bespoke audio mixing, final assembly of rendered scenes
-  or numbered frames, 9:16 reframing, subtitle burn-in, platform re-encoding, and `ffprobe` QA.
+- **FFmpeg (this skill):** standalone muxing, sidechain ducking (`sidechaincompress`), two-pass
+  `loudnorm` only for standalone/MakeMyClip/final muxing where another owner did not normalize,
+  `blackdetect`/`freezedetect`, final assembly of rendered scenes or numbered frames, 9:16
+  reframing, UTF-8 ASS/SRT subtitle burn-in, platform re-encoding, and `ffprobe` QC.
+- **`oc-scene-analysis`:** PySceneDetect owns raw client footage and competitor-video scene
+  detection and reference keyframes; `hyperframes keyframes` is only for authored HyperFrames
+  compositions.
 
 Treat HyperFrames renders and MakeMyClip exports as high-quality master inputs, not automatically
 finished social uploads. Pass them through the delivery profile, loudness, subtitle, and
@@ -78,8 +88,14 @@ ffmpeg -i master.mp4 \
 
 ## 4. Audio loudness and mixing
 
-Social target: **-14 LUFS integrated**, **-1 dBTP true peak**. Use two-pass `loudnorm` so the
-measurement-derived values avoid the dynamic mode's pumping artifacts.
+**Single loudness owner (never double-normalize):** `hyperframes normalize-audio` owns loudness
+inside HyperFrames compositions; MakeMyClip owns -14 LUFS for its native timelines; this method
+owns two-pass `loudnorm` for standalone renders, MakeMyClip handoffs, and final muxing **only when
+no other owner has already normalized the mix**. When a HyperFrames or MakeMyClip master is already
+normalized, mux it without a second `loudnorm` pass.
+
+Where this method owns loudness, target **-14 LUFS integrated** and **-1 dBTP true peak**. Use
+two-pass `loudnorm` so the measurement-derived values avoid the dynamic mode's pumping artifacts.
 
 Pass 1 — measure:
 
@@ -212,7 +228,9 @@ visible in a new session; re-run `ffmpeg -version` and `ffprobe -version` to con
 - Delivery profile (ratio, resolution, fps) matches the brief and has square, even dimensions.
 - `libx264` / `yuv420p` / `+faststart` and AAC 192k 48 kHz stereo verified by `ffprobe`.
 - CRF 18 master preserved; CRF 23 used for social delivery.
-- Voiceover intelligible over ducked music; -14 LUFS / -1 dBTP verified.
+- Voiceover intelligible over ducked music; -14 LUFS / -1 dBTP verified with only one loudness
+  normalization owner (standalone `ffmpeg loudnorm` here; `hyperframes normalize-audio` inside
+  HyperFrames compositions).
 - UTF-8 burned-in captions use an `oc_fonts` `checkText`-verified font for the target script, the
   video-caption safe zones (150 / 260-320 / 180-240 / >= 96 px), and correctly escaped Windows
   paths.

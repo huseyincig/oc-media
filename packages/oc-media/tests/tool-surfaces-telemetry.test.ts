@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDefaultConfig } from "../src/config.js";
@@ -12,6 +12,7 @@ import { OcMediaRpc } from "../src/rpc.js";
 import type { ToolSurfaceInfo, ToolSurfaceUpdatedEvent, WorkerUpdatedEvent } from "../src/rpc.js";
 import { createServerHandlers } from "../src/server-handlers.js";
 import { createToolSurfaceManager, isLoopbackUrl } from "../src/tool-surfaces.js";
+import { binaryExtraDirs } from "../src/tool-surfaces-clip.js";
 import type { ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceExecResult } from "../src/tool-surfaces.js";
 import type { ModelInfoLike } from "../src/variants.js";
 import {
@@ -73,6 +74,28 @@ function hyperframesManager(
     env: { PATH: "/usr/bin" },
   });
 }
+
+describe("managed npm binary discovery", () => {
+  it("includes the managed oc-media npm bin directory for POSIX and Windows clip discovery", () => {
+    expect(binaryExtraDirs("linux")).toContain(
+      join(homedir(), ".local", "share", "oc-media", "npm", "bin"),
+    );
+    const previous = process.env.LOCALAPPDATA;
+    try {
+      process.env.LOCALAPPDATA = "";
+      expect(binaryExtraDirs("win32")).toContain(
+        join(homedir(), "AppData", "Local", "oc-media", "npm"),
+      );
+      process.env.LOCALAPPDATA = "C:\\Users\\Alice\\AppData\\Local";
+      expect(binaryExtraDirs("win32")).toContain(
+        "C:\\Users\\Alice\\AppData\\Local\\oc-media\\npm",
+      );
+    } finally {
+      if (previous === undefined) delete process.env.LOCALAPPDATA;
+      else process.env.LOCALAPPDATA = previous;
+    }
+  });
+});
 
 describe("HyperFrames tool surface", () => {
   it("launches preview with --background --no-open --json and only accepts loopback URLs", async () => {

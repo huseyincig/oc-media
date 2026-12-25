@@ -181,7 +181,8 @@ describe("cross-OS application probes", () => {
     const failed = await probeKrita(failedDeps);
     expect(failed.status).toBe("missing");
     expect(failed.version).toBeUndefined();
-    expect(failed.summary).toContain("5.x+");
+    expect(failed.summary).toContain("Krita 5+");
+    expect(failed.summary).not.toContain("5.x");
 
     const oldDeps = linuxProbeDeps([kritaPath], async (file, args) =>
       file === kritaPath && args[0] === "--version"
@@ -190,7 +191,8 @@ describe("cross-OS application probes", () => {
     );
     const old = await probeKrita(oldDeps);
     expect(old.status).toBe("unsupported");
-    expect(old.summary).toContain("Krita 5.x+ is required");
+    expect(old.summary).toContain("Krita 5+ is required");
+    expect(old.title).toBe("Krita 5+");
   });
 
   it("probes HyperFrames in ~/.local/bin and the Node execPath directory", async () => {

@@ -236,11 +236,13 @@ describe("OC-Media Studio visual upgrade", () => {
     const panel = env.load("studio-panel.js");
     const tree = panel.renderStudioPanel({}, host, { sessionId: "s1", directory: "/ws", width: 620, height: 400, locale: "en" }, host.registry);
     const header = findNode(tree, (n) => n.props.key === "studio-header-card");
-    expect(header.props).toMatchObject({ fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 6 });
+    expect(header.props).toMatchObject({ fill: "surface-1", border: "border-weak", radius: 10, pad: 8, gap: 4 });
+    expect(findNode(tree, (n) => n.props.key === "studio-subtitle")).toBeUndefined();
     expect(findNode(tree, (n) => n.props.key === "studio-brand-badge").props).toMatchObject({ text: "Acme", variant: "accent" });
     expect(findNode(tree, (n) => n.props.key === "studio-header-progress").props.indeterminate).toBe(true);
     const kpis = findNode(tree, (n) => n.props.key === "studio-kpi-strip");
-    expect(kpis.props).toMatchObject({ cols: 4, gap: 6 });
+    expect(kpis.props).toMatchObject({ cols: 4, gap: 4, pad: 4 });
+    expect(findNode(tree, (n) => n.props.key === "studio-kpi-assets").props).toMatchObject({ pad: 4, gap: 4 });
     expect(findNode(tree, (n) => n.props.key === "studio-kpi-assets-value").props.text).toBe("2");
     expect(findNode(tree, (n) => n.props.key === "studio-kpi-projects-value").props.text).toBe("2");
     expect(findNode(tree, (n) => n.props.key === "studio-kpi-specialists-value").props.text).toBe("2");
@@ -388,6 +390,12 @@ describe("OC-Media Studio visual upgrade", () => {
     const active = preview.renderPreview({}, host, "s1", { width: 640, height: 500 });
     expect(findNode(active, (n) => n.props.key === "preview-quick-picks")).toBeUndefined();
     expect(findNode(active, (n) => n.props.key === "preview-stage")).toBeTruthy();
+    const activeContent = findNode(active, (n) => n.props.key === "preview-content");
+    const activeOrder = activeContent.children.map((child: any) => child.props.key);
+    expect(activeOrder.slice(0, 4)).toEqual(["preview-header", "preview-dropzone", "preview-path-row", "preview-import-row"]);
+    expect(findNode(findNode(active, (n) => n.props.key === "preview-dropzone"), (n) => n.props.key === "preview-stage")).toBeTruthy();
+    const emptyTree = preview.renderPreview({}, host, "s1", { width: 720 });
+    expect(findNode(findNode(emptyTree, (n) => n.props.key === "preview-dropzone"), (n) => n.props.key === "preview-stage")).toBeTruthy();
     const backBtn = findNode(active, (n) => n.kind === "button" && n.props.key === "preview-back");
     expect(backBtn).toBeTruthy();
     const nextBtn = findNode(active, (n) => n.kind === "button" && n.props.key === "preview-next");

@@ -1,5 +1,5 @@
 /** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
-export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-media-models", "repo-update"];
+export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-media-models", "repo-update"];
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
 /** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update` and `oc-media-models`. */
 export declare const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[];

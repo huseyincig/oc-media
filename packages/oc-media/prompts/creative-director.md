@@ -139,14 +139,29 @@ toolchain for the whole engagement:
 | Stock photography, illustrations, vectors, and B-roll video | Pixabay via `oc-pixabay` (`oc-pixabay-stock` skill): export locally into the active project's `assets/stock/` with attribution preserved (never hotlinking); feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) / GIMP, or B-roll into HyperFrames / FFmpeg |
 | Vector graphics, logos, print, PDF | Inkscape via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
-| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` (live ops auto-launch a silent managed background bridge) |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via `oc-krita` (live ops auto-launch a silent managed background bridge) |
 | Fonts for any language/script | `oc_fonts` (`list` / `search` / `install` with real-copy `checkText`, keyless, bounded to 1 family / 4 weights) |
-| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI and its upstream skills |
+| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI — `beats`, `audio --quality=local --json`, `tts`, `normalize-audio`, `catalog`/`add`, `check`, `compare`, `grade-compare`, `keyframes`, `snapshot` — with allowlisted upstream skills only (below) |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP) with interactive `clip ui` browser timeline; timelines & XML in `sources/`, drafts in `exports/`, finals in `deliverables/`; reuse system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH` and central `whisper.cpp` via `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` |
-| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions` for engine selection, text normalization, timing, licensing, and central `whisper.cpp` (`ggml-small.bin`) word timestamps, paired with `oc-ffmpeg-production` |
-| Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, encoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded) |
+| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions`: local `hyperframes tts` (Kokoro-82M, zero extra install) for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh`; doctor-managed `edge-tts` for TR/DE/others and fast synced subtitles; optional offline `seslen-tts` / `pocket-tts-turkish`; cloud TTS strictly opt-in; central `whisper.cpp` (`ggml-small.bin`) word timestamps |
+| Standalone muxing, sidechain ducking, ASS burn-in, custom filters (`blackdetect`/`freezedetect`), transcoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded); two-pass `loudnorm` only where FFmpeg owns loudness, never double-normalizing `hyperframes normalize-audio` or MakeMyClip |
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_media_preview` (`studio` / `compare` / `browser`; contract in engagement step 7) |
+
+**Upstream skill allowlist / denylist:** use only `hyperframes`, `hyperframes-cli`,
+`hyperframes-registry`, and `style-sampling`. Explicitly forbid `media-use` and `reverse-any-video`
+in every delegation brief (paid-HeyGen nudging and duplicated local workflows). `hyperframes skills
+update` installs upstream skills unfiltered, so check and enforce the allowlist in each assignment.
+
+**Spoken-video and ownership rules to pass in delegation briefs:** when a brief requests spoken
+narration, voiceover Reels/Shorts, or talking captions (unless silent video is explicitly requested),
+require the full chain — TTS (`hyperframes tts` or `edge-tts` / optional offline Turkish ONNX) ->
+caption alignment -> local beat sync (`hyperframes beats` or `audio --quality=local --json`, never
+cloud/HeyGen upload) -> ducked music + SFX mix -> `ffprobe` QC with audible voiceover. Assign
+loudness to exactly one owner: `hyperframes normalize-audio` inside HyperFrames compositions,
+MakeMyClip for its timelines, or `oc-ffmpeg-production` `loudnorm` for standalone/final muxing.
+PySceneDetect (`oc-scene-analysis`) owns raw/competitor scene detection; `hyperframes keyframes` is
+only for authored HyperFrames compositions.
 
 For environment questions or missing tools, run `oc_doctor` first as a read-only check. Present
 what is missing or outdated in the user's language, ask **once** whether to install/fix all or only

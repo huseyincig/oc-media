@@ -106,7 +106,8 @@ and delivery, voiceover and synced captions, and pre-delivery quality review. To
 OpenCode Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100% local raster
 upscaling (`realesrgan-ncnn-vulkan`) and background removal (`rembg`), CPU-only PySceneDetect
 (`scenedetect-headless`), MakeMyClip Editor (`@makemyclip/editor`), central `whisper.cpp`
-(`whisper-cli` + `ggml-small.bin`), MCPs, upstream HyperFrames, FFmpeg, and voiceover/captions. None
+(`whisper-cli` + `ggml-small.bin`), MCPs, upstream HyperFrames v0.10.68, FFmpeg, and local-first
+voiceover/captions (`hyperframes tts`, `edge-tts`). None
 of their skill bodies name a concrete agency role or embed external application code or installers
 (the folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
 use them alongside their own tools.
@@ -125,11 +126,11 @@ contract and Windows registration examples.
 | --- | --- |
 | Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `mcps/oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3.x via `mcps/oc-gimp` |
-| Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `mcps/oc-krita` |
-| Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via `mcps/oc-krita` |
+| Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` (`hyperframes keyframes` is only for authored HyperFrames compositions) |
 | Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
-| Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills (never forked) |
-| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Hardware-aware TTS (ONNX-first local or licensed cloud) + central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) guided by bundled `oc-voiceover-captions` |
+| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; never forked) |
+| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Local-first TTS: `hyperframes tts` (Kokoro-82M, zero extra install) for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh`; `edge-tts` for TR/DE/others and fast synced subtitles; optional offline `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
 | Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
@@ -139,7 +140,7 @@ contract and Windows registration examples.
 
 ### Clean upstream strategy
 
-- **Inkscape, GIMP 3, Krita 5:** connected through the modular `mcps/oc-*` MCP servers in this
+- **Inkscape, GIMP 3, Krita 5+:** connected through the modular `mcps/oc-*` MCP servers in this
   repository, registered only when installed. Once the `oc_krita_bridge` plugin is installed and
   enabled, `oc-krita` silently auto-launches a managed background Krita on demand for live bridge
   operations (`autoLaunchBridge` / `backgroundBridgeActive` in `krita_status`, 10-minute idle stop,
@@ -160,15 +161,27 @@ contract and Windows registration examples.
   commands and never download duplicate Whisper models. Keep timelines and DaVinci Resolve /
   Premiere Pro / Final Cut Pro XML in `projects/YYYY-MM-DD-slug/sources/`, drafts in `exports/`,
   approved finals in `deliverables/`.
-- **HyperFrames:** used directly upstream from `heygen-com/hyperframes` via its CLI and upstream
-  skills; refresh them with `npx hyperframes skills update`. It is never forked into this repo.
-  HyperFrames renders frame-accurate HTML/CSS/GSAP motion scenes; pass exports through FFmpeg for
-  cuts, audio, subtitles, platform re-encoding, and `ffprobe` QA when needed.
+- **HyperFrames v0.10.68:** used directly upstream from `heygen-com/hyperframes` via its CLI and
+  upstream skills; refresh with `npx hyperframes skills update`. It is never forked into this repo.
+  Built-in local commands are used directly: `beats <audio> --json` and
+  `audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`
+  (100% local beat-sync and energy/drop detection, never cloud/HeyGen upload, no Librosa),
+  `audio --place-at`, `tts` (Kokoro-82M for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`,
+  `ja`, `zh`), `normalize-audio`, `catalog` / `add` (~450 editable registry blocks), `check`,
+  `compare`, `grade-compare`, `keyframes` (authored compositions only), and `snapshot`.
+  **Use only allowlisted upstream skills:** `hyperframes`, `hyperframes-cli`,
+  `hyperframes-registry`, `style-sampling`. **Do NOT use** `media-use` or `reverse-any-video`
+  (paid-HeyGen nudging / overlapping local workflows); `hyperframes skills update` installs
+  upstream skills unfiltered. Rendered scenes pass through FFmpeg for standalone muxing,
+  subtitles, platform re-encoding, and `ffprobe` QA when needed.
 - **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
-  `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, -14 LUFS loudness,
-  `blackdetect`/`freezedetect`, UTF-8 subtitle burn-in, and delivery verification). No FFmpeg MCP
-  fork is required. Auto-Editor is intentionally excluded due to licensing limits and because
-  FFmpeg native filters plus MakeMyClip silence/retake removal cover the same workflow.
+  `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, standalone
+  sidechain ducking, ASS/SRT burn-in, `blackdetect`/`freezedetect`, and `ffprobe` verification).
+  No FFmpeg MCP fork is required. **Single loudness owner:** `hyperframes normalize-audio` inside
+  HyperFrames compositions, MakeMyClip for its timelines, or two-pass `ffmpeg loudnorm` only for
+  standalone/MakeMyClip/final muxing — never double-normalize. Auto-Editor is intentionally
+  excluded due to licensing limits and because FFmpeg native filters plus MakeMyClip
+  silence/retake removal cover the same workflow.
 
 ### `/oc-init-client`
 
@@ -196,10 +209,11 @@ tool-dependent work.
 
 Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
 `realesrgan` (`realesrgan-ncnn-vulkan` 4x upscale), `rembg` (isolated CPU/ONNX background removal),
-`scenedetect-headless` (CPU-only PySceneDetect in an isolated Python environment), central
-`whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24);
-`rembg` and `scenedetect-headless` are installed via `uv tool` / `pipx` / a managed venv, never into
-system or app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3
+`scenedetect-headless` (CPU-only PySceneDetect in an isolated Python environment), `edge-tts`
+(local TTS CLI installed and probed by `/oc-doctor` in an isolated environment for TR/DE and fast
+synced subtitles), central `whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and
+`@makemyclip/editor` (Node >= 24); `rembg`, `scenedetect-headless`, and `edge-tts` are installed via
+`uv tool` / `pipx` / a managed venv, never into system or app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3
 masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 

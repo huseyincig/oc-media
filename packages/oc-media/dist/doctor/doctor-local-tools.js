@@ -16,6 +16,8 @@ export const REALESRGAN_RELEASE_URLS = {
 const INSTALL_TIMEOUT_MS = 600_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const REMBG_SPEC = "rembg[cpu,cli]";
+const EDGE_TTS_SPEC = "edge-tts>=6.1.12";
+const EDGE_TTS_NOTE = "English + 8 languages are also built into local `hyperframes tts` (Kokoro-82M); `edge-tts` provides Turkish, German, all other languages, and synced captions.";
 function probeEnv(deps) {
     return { ...deps.env, LANG: "C", LC_ALL: "C", LANGUAGE: "en" };
 }
@@ -185,6 +187,14 @@ export function rembgVenvDir(deps) {
     }
     return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-media", "venvs", "rembg");
 }
+/** Returns the isolated venv directory for Edge TTS. */
+export function edgeTtsVenvDir(deps) {
+    if (deps.platform === "win32") {
+        const base = windowsLocalAppData(deps);
+        return basePathApi("win32", base).join(base, "oc-media", "venvs", "edge-tts");
+    }
+    return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-media", "venvs", "edge-tts");
+}
 /** Probes rembg, preferring the managed isolated venv binary. */
 export async function probeRembg(deps) {
     const venvDir = rembgVenvDir(deps);
@@ -208,6 +218,69 @@ export async function probeRembg(deps) {
         id: "rembg", target: "rembg", title: doctorTargetTitle("rembg"), status: "ok", fixable: false,
         summary: version ? `rembg ${version} is installed.` : "rembg is installed.",
         path: found.path, ...(version ? { version } : {}),
+    };
+}
+function uvToolBinDirs(deps) {
+    const dirs = [];
+    const configured = getEnvValue(deps.env, "UV_TOOL_BIN_DIR")?.trim();
+    if (configured)
+        dirs.push(configured);
+    if (deps.platform !== "win32") {
+        const xdgBin = getEnvValue(deps.env, "XDG_BIN_HOME")?.trim();
+        if (xdgBin)
+            dirs.push(xdgBin);
+    }
+    return dirs;
+}
+function edgeTtsKnownPaths(deps, uvDirs) {
+    const exe = deps.platform === "win32" ? "edge-tts.exe" : "edge-tts";
+    const known = [];
+    if (deps.platform === "win32") {
+        const loc = windowsLocations(deps);
+        const home = windowsHome(deps);
+        const local = windowsLocalAppData(deps);
+        known.push(win32.join(home, ".local", "bin", exe), ...(loc.winGetLinks ? [win32.join(loc.winGetLinks, exe)] : []), ...(loc.appData ? [win32.join(loc.appData, "uv", "bin", exe), win32.join(loc.appData, "uv", "tools", "edge-tts", "Scripts", exe)] : []), win32.join(local, "uv", "bin", exe), win32.join(local, "uv", "tools", "edge-tts", "Scripts", exe), win32.join(home, ".local", "share", "uv", "tools", "edge-tts", "Scripts", exe), win32.join(home, ".local", "share", "uv", "tools", "edge-tts", "bin", exe));
+        for (const dir of uvDirs)
+            known.push(basePathApi("win32", dir).join(dir, exe));
+        return known;
+    }
+    const api = basePathApi(deps.platform, deps.homeDir);
+    const xdgData = getEnvValue(deps.env, "XDG_DATA_HOME")?.trim();
+    known.push(api.join(deps.homeDir, ".local", "bin", exe), "/opt/homebrew/bin/edge-tts", "/usr/local/bin/edge-tts", "/usr/bin/edge-tts", api.join(deps.homeDir, ".local", "share", "uv", "tools", "edge-tts", "bin", exe), ...(xdgData ? [basePathApi(deps.platform, xdgData).join(xdgData, "uv", "tools", "edge-tts", "bin", exe)] : []));
+    for (const dir of uvDirs)
+        known.push(basePathApi(deps.platform, dir).join(dir, exe));
+    return known;
+}
+/** Probes Edge TTS, preferring EDGE_TTS_BIN and its isolated venv binary before PATH/uv locations. */
+export async function probeEdgeTts(deps) {
+    const title = doctorTargetTitle("edge-tts");
+    const venvDir = edgeTtsVenvDir(deps);
+    const api = basePathApi(deps.platform, venvDir);
+    const venvBinary = deps.platform === "win32"
+        ? api.join(venvDir, "Scripts", "edge-tts.exe")
+        : api.join(venvDir, "bin", "edge-tts");
+    const known = edgeTtsKnownPaths(deps, uvToolBinDirs(deps));
+    const override = getEnvValue(deps.env, "EDGE_TTS_BIN")?.trim();
+    const preferredPaths = [...(override ? [override] : []), venvBinary];
+    const found = await probeBinary(deps, ["edge-tts"], known, parseVersionParts, {
+        preferredPaths,
+        timeoutMs: 20_000,
+    });
+    if (!found) {
+        return missingItem("edge-tts", "edge-tts", title, `Edge TTS is not installed. ${EDGE_TTS_NOTE}`, `Install Edge TTS in an isolated environment with oc_doctor_apply. ${EDGE_TTS_NOTE}`);
+    }
+    const version = found.version?.version;
+    return {
+        id: "edge-tts",
+        target: "edge-tts",
+        title,
+        status: "ok",
+        fixable: false,
+        summary: version
+            ? `Edge TTS ${version} is installed. ${EDGE_TTS_NOTE}`
+            : `Edge TTS is installed. ${EDGE_TTS_NOTE}`,
+        path: found.path,
+        ...(version ? { version } : {}),
     };
 }
 function knownToolPaths(deps, kind) {
@@ -356,6 +429,85 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
 /** Plans an isolated rembg install via uv, pipx, or a dedicated Python venv (never global pip). */
 export async function planRembgInstall(deps) {
     return planIsolatedPythonToolInstall(deps, REMBG_SPEC, rembgVenvDir(deps), true);
+}
+/** Plans an isolated Edge TTS install via uv, pipx, or a dedicated Python venv (never global pip). */
+export async function planEdgeTtsInstall(deps) {
+    return planIsolatedPythonToolInstall(deps, EDGE_TTS_SPEC, edgeTtsVenvDir(deps), false);
+}
+function edgeTtsFailureAction(message, errorCode, command, exitCode) {
+    return {
+        target: "edge-tts",
+        status: "failed",
+        message,
+        errorCode,
+        ...(command ? { command } : {}),
+        ...(typeof exitCode === "number" ? { exitCode } : {}),
+    };
+}
+function classifyEdgeTtsExecFailure(result) {
+    if (result.aborted)
+        return "aborted";
+    if (result.timedOut)
+        return "timeout";
+    const text = `${result.stderr}\n${result.stdout}\n${result.error ?? ""}`;
+    if (result.errorCode === "EACCES" ||
+        result.errorCode === "EPERM" ||
+        /permission denied|access is denied|requires elevation|must be run as root|operation not permitted|password is required|terminal is required|no tty present|not allowed to execute|in the sudoers|\bEACCES\b|\bEPERM\b/i.test(text)) {
+        return "permission-denied";
+    }
+    if (result.errorCode === "ENOENT" || result.status === 126 || result.status === 127)
+        return "not-found";
+    return "command-failed";
+}
+function edgeTtsFailureDetail(result) {
+    const output = `${result.stderr}\n${result.stdout}`.trim();
+    const line = output.split(/\r?\n/).find((entry) => entry.trim().length > 0) ?? result.error ?? "command failed";
+    return line.trim().slice(0, 220);
+}
+/** Installs Edge TTS in an isolated uv/pipx/venv environment (zero GPU, no local model weights). */
+export async function installEdgeTts(deps, signal) {
+    const target = "edge-tts";
+    const activeSignal = signal ?? deps.signal;
+    if (activeSignal?.aborted) {
+        return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
+    }
+    const plan = await planEdgeTtsInstall(deps);
+    if (plan.steps.length === 0) {
+        return edgeTtsFailureAction(`No installer is available for ${doctorTargetTitle(target)}. Manual action: ${plan.manualCommand}`, "not-found");
+    }
+    for (const step of plan.steps) {
+        if (activeSignal?.aborted) {
+            return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
+        }
+        let result;
+        try {
+            result = await deps.exec(step.file, step.args, {
+                timeoutMs: step.timeoutMs,
+                env: step.env ? { ...deps.env, ...step.env } : deps.env,
+                ...(step.cwd ? { cwd: step.cwd } : {}),
+                ...(activeSignal ? { signal: activeSignal } : {}),
+            });
+        }
+        catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            return edgeTtsFailureAction(`Installer failed: ${detail}. Manual command: ${plan.manualCommand}`, "command-failed", [step.file, ...step.args]);
+        }
+        if (!result.ok) {
+            const errorCode = classifyEdgeTtsExecFailure(result);
+            if (errorCode === "aborted") {
+                return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
+            }
+            const manual = errorCode === "permission-denied"
+                ? ` Permission was denied; run manually with elevation: ${plan.manualCommand}`
+                : ` Manual command: ${plan.manualCommand}`;
+            return edgeTtsFailureAction(`Installer failed: ${edgeTtsFailureDetail(result)}.${manual}`, errorCode, [step.file, ...step.args], result.status);
+        }
+    }
+    return {
+        target,
+        status: "installed",
+        message: `Installed ${doctorTargetTitle(target)} in an isolated environment.`,
+    };
 }
 function failureAction(message, errorCode, command, exitCode) {
     return {

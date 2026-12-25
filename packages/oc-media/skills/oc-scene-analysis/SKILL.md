@@ -24,7 +24,14 @@ Keep source videos in `projects/YYYY-MM-DD-slug/assets/raw/` (or `research/` for
 material when authorized), and never write campaign-specific scene analysis into `brand/`. Legacy
 top-level `assets/`, `exports/`, and `deliverables/` remain accepted for simple workspaces.
 
-## 2. Tooling and environment
+## 2. Tooling and ownership
+
+**Single ownership:** PySceneDetect (`scenedetect-headless`) owns scene/shot boundary detection and
+reference keyframes for **raw client footage and competitor videos**. `hyperframes keyframes` is
+only for **authored HyperFrames compositions**; never use it as a substitute for pre-edit analysis
+of raw or third-party footage. When handing off to HyperFrames, use only allowlisted upstream
+skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`) and avoid
+denylisted `media-use` / `reverse-any-video`.
 
 `scenedetect-headless` (PySceneDetect CLI, `scenedetect`) is the default detector. It runs on CPU
 with zero GPU, API, or LLM requirement and is managed in an **isolated Python environment** via
@@ -104,7 +111,9 @@ the same `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` folder
 
 **Handoff:** pass the cut-point timestamps and reviewed keyframes to the selected production path —
 MakeMyClip Editor for talking-head or transcript-driven cuts, HyperFrames for from-scratch motion
-graphics, or `oc-ffmpeg-production` for custom filtering, muxing, and delivery encoding.
+graphics (where `hyperframes beats` / `audio --quality=local --json` take over beat-sync on the
+authored audio, and `hyperframes keyframes` applies only to the resulting composition), or
+`oc-ffmpeg-production` for standalone muxing, sidechain ducking, ASS burn-in, and delivery QC.
 
 ## 5. Fallback when `scenedetect` is missing
 
@@ -132,3 +141,5 @@ fallback was used, keep the output in the same `research/scenes/<video-slug>/` o
   for hook, pacing, transitions, and shot rhythm before editing handoff.
 - `scenedetect-headless` is installed only in an isolated Python environment via `/oc-doctor`;
   FFmpeg `select='gt(scene,0.3)'` fallback is labeled as a fallback.
+- Raw/competitor footage uses PySceneDetect only; `hyperframes keyframes` is reserved for authored
+  HyperFrames compositions.

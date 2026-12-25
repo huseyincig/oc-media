@@ -64,7 +64,7 @@ const findNode = (root: any, predicate: (node: any) => boolean): any => findAll(
 const byKey = (root: any, key: string): any => findNode(root, (node) => node && node.props && node.props.key === key);
 const findKey = (root: any, key: string): any => byKey(root, key);
 
-function makeHost(stateOverrides: Record<string, any> = {}, uiOptions: UiOptions = {}) {
+function makeHost(stateOverrides: Record<string, any> = {}, uiOptions: UiOptions = {}, extraHost: Record<string, any> = {}) {
   const ui = makeUi(uiOptions);
   const cache = new Map<string, unknown>();
   const load = (entry: string) => loadGui(entry, { "@opencode/ui": ui }, cache);
@@ -75,7 +75,8 @@ function makeHost(stateOverrides: Record<string, any> = {}, uiOptions: UiOptions
     fire: () => { calls.fired += 1; },
     openInspect: (target: any) => { calls.inspect.push(target); return target; },
     openSubagentSession: (id: any) => { calls.subagent.push(id); return "tab:" + id; },
-    requestOpen: async (request: any) => { calls.open.push(request); return { ok: true, normalizedPath: request.path }; }
+    requestOpen: async (request: any) => { calls.open.push(request); return { ok: true, normalizedPath: request.path }; },
+    ...extraHost
   };
   return { host, ui, load, calls };
 }
@@ -85,6 +86,7 @@ describe("OC-Media Agency Command Center — interactive taskgraph", () => {
     sessionId: "s1",
     appliedModel: "anthropic/claude-sonnet",
     resolvedDirectorVariant: "high",
+    effortMode: "balanced",
     roles: [
       { id: "creative-director", label: "Creative Director" },
       { id: "video-editor", label: "Video Edit", custom: true }
@@ -105,10 +107,16 @@ describe("OC-Media Agency Command Center — interactive taskgraph", () => {
   it("renders Director root, canonical specialists, QA and custom workers with semantic status colors and badges", () => {
     const env = makeHost(graphState());
     const taskgraph = env.load("modules/team-taskgraph.js");
-    const tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 640, height: 500 });
+    const tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 700, height: 500 });
     expect(findKey(tree, "team-graph-col").props).toMatchObject({ fill: "surface-1", border: "border-weak", radius: 10, pad: 10 });
-    expect(findKey(tree, "team-graph-surface").kind).toBe("surface");
+    expect(findKey(tree, "team-graph-surface")).toBeUndefined();
+    expect(findKey(tree, "team-graph-caption-director-text").props.text).toBe("Creative Director");
+    expect(findKey(tree, "team-graph-caption-specialists-text").props.text).toBe("Specialists (parallel)");
+    expect(findKey(tree, "team-graph-caption-qa-text").props.text).toBe("Brand Guardian QA");
     expect(findKey(tree, "team-graph-node-director-label").props.text).toBe("Director");
+    expect(findKey(tree, "team-graph-effort-director").props.text).toBe("Effort: balanced");
+    expect(findKey(tree, "team-graph-active-summary").props.text).toBe("3 active");
+    expect(findKey(tree, "team-graph-node-copywriter-task").props.text).toBe("Write hero copy");
     expect(findKey(tree, "team-graph-node-brand-strategist-label").props.text).toBe("Strategy");
     expect(findKey(tree, "team-graph-node-copywriter-label").props.text).toBe("Copy");
     expect(findKey(tree, "team-graph-node-art-director-label").props.text).toBe("Art");
@@ -138,11 +146,12 @@ describe("OC-Media Agency Command Center — interactive taskgraph", () => {
     const rightCanvas = findKey(tree, "team-graph-wires-right");
     expect(leftCanvas.kind).toBe("canvas");
     expect(rightCanvas.kind).toBe("canvas");
-    expect(findKey(tree, "team-graph-director-col").props.w).toBe(90);
-    expect(findKey(tree, "team-graph-qa-col").props.w).toBe(94);
-    expect(findKey(tree, "team-graph-stage").props.gap).toBe(3);
-    expect(findKey(tree, "team-graph-specialists-col").props).toMatchObject({ minW: 0, shrink: true });
-    expect(leftCanvas.props.w).toBe(20);
+    expect(findKey(tree, "team-graph-director-col").props).toMatchObject({ w: 140, minW: 140 });
+    expect(findKey(tree, "team-graph-qa-col").props).toMatchObject({ w: 140, minW: 140 });
+    expect(findKey(tree, "team-graph-stage").props.gap).toBe(6);
+    expect(findKey(tree, "team-graph-specialists-col").props).toMatchObject({ minW: 190, grow: 1, shrink: true });
+    expect(leftCanvas.props.w).toBe(16);
+    expect(rightCanvas.props.w).toBe(16);
     const paths = leftCanvas.props.shapes.filter((shape: any) => shape.kind === "path");
     expect(paths).toHaveLength(6);
     expect(paths.map((shape: any) => shape.stroke)).toEqual(expect.arrayContaining(["accent", "status-success", "status-danger"]));
@@ -163,15 +172,16 @@ describe("OC-Media Agency Command Center — interactive taskgraph", () => {
     expect(env.calls.inspect[1]).toEqual({ kind: "worker", workerId: "w-art", label: "Art Lead" });
   });
 
-  it("clamps pan/zoom controls, handles surface gesture panning and resets with Fit", () => {
+  it("clamps zoom controls, resets pan/zoom with Fit and omits the detached surface strip", () => {
     const env = makeHost(graphState());
     const taskgraph = env.load("modules/team-taskgraph.js");
-    let tree = taskgraph.renderTaskGraph(env.host, "s1");
+    let tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 700 });
+    expect(findKey(tree, "team-graph-surface")).toBeUndefined();
     expect(findKey(tree, "team-graph-zoom-value").props.text).toBe("100%");
     findKey(tree, "team-graph-zoom-in").props.onPress();
     findKey(tree, "team-graph-zoom-in").props.onPress();
     expect(env.host.state.teamGraphZoom).toBeCloseTo(1.2, 5);
-    tree = taskgraph.renderTaskGraph(env.host, "s1");
+    tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 700 });
     expect(findKey(tree, "team-graph-zoom-value").props.text).toBe("120%");
     expect(findKey(tree, "team-graph-transform").props).toMatchObject({ scale: 1.2, offset: { x: 0, y: 0 } });
     for (let i = 0; i < 20; i += 1) findKey(tree, "team-graph-zoom-in").props.onPress();
@@ -179,25 +189,14 @@ describe("OC-Media Agency Command Center — interactive taskgraph", () => {
     for (let i = 0; i < 30; i += 1) findKey(tree, "team-graph-zoom-out").props.onPress();
     expect(env.host.state.teamGraphZoom).toBe(0.5);
 
-    tree = taskgraph.renderTaskGraph(env.host, "s1");
-    const surface = findKey(tree, "team-graph-surface");
-    surface.props.onPointerDown({ x: 100, y: 50 });
-    surface.props.onPointerMove({ x: 120, y: 70 });
-    expect(env.host.state).toMatchObject({ teamGraphPanX: 20, teamGraphPanY: 20 });
-    surface.props.onPointerUp({});
-    surface.props.onPointerMove({ x: 500, y: 500 });
-    expect(env.host.state).toMatchObject({ teamGraphPanX: 20, teamGraphPanY: 20 });
-    tree = taskgraph.renderTaskGraph(env.host, "s1");
-    expect(findKey(tree, "team-graph-pan-value").props.text).toBe("Pan 20, 20");
-    expect(findKey(tree, "team-graph-transform").props.offset).toEqual({ x: 20, y: 20 });
-    findKey(tree, "team-graph-surface").props.onScroll({ dx: 5, dy: -5 });
-    expect(env.host.state).toMatchObject({ teamGraphPanX: 15, teamGraphPanY: 25 });
-    findKey(tree, "team-graph-surface").props.onScroll({ ctrl: true, dy: -1 });
-    expect(env.host.state.teamGraphZoom).toBeCloseTo(0.6, 5);
+    env.host.state.teamGraphZoom = 1.3;
+    env.host.state.teamGraphPanX = 20;
+    env.host.state.teamGraphPanY = 20;
+    tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 700 });
+    expect(findKey(tree, "team-graph-transform").props).toMatchObject({ scale: 1.3, offset: { x: 0, y: 0 } });
     findKey(tree, "team-graph-fit").props.onPress();
     expect(env.host.state).toMatchObject({ teamGraphZoom: 1, teamGraphPanX: 0, teamGraphPanY: 0 });
-    tree = taskgraph.renderTaskGraph(env.host, "s1");
-    expect(findKey(tree, "team-graph-pan-value")).toBeUndefined();
+    tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 700 });
     expect(findKey(tree, "team-graph-transform").props).toMatchObject({ scale: 1, offset: { x: 0, y: 0 } });
   });
 
@@ -223,20 +222,37 @@ describe("OC-Media Agency Command Center — interactive taskgraph", () => {
     expect(findKey(tree, "team-graph-folded-count")).toBeUndefined();
   });
 
-  it("falls back to ui.col when ui.surface is unavailable and keeps zero-truncation layout at 420–700px", () => {
+  it("stacks readable vertical pipeline stages on narrow panels and uses spacious columns on wide panels", () => {
     const env = makeHost(graphState(), { surface: false, canvas: false });
     const taskgraph = env.load("modules/team-taskgraph.js");
     const tree = taskgraph.renderTaskGraph(env.host, "s1", { width: 420, isCompact: true });
     expect(findKey(tree, "team-graph-surface")).toBeUndefined();
-    expect(findKey(tree, "team-graph-surface-fallback").kind).toBe("col");
+    expect(findKey(tree, "team-graph-surface-fallback")).toBeUndefined();
     expect(findKey(tree, "team-graph-wires-left")).toBeUndefined();
     expect(findKey(tree, "team-graph-node-copywriter-label").props).toMatchObject({ truncate: true, minW: 0 });
-    expect(findKey(tree, "team-graph-director-col").props.minW).toBe(0);
-    expect(findKey(tree, "team-graph-specialists-col").props).toMatchObject({ minW: 0, shrink: true });
+    expect(findKey(tree, "team-graph-stage").kind).toBe("col");
+    expect(findKey(tree, "team-graph-director-col").props).toMatchObject({ w: "full", minW: 0 });
+    expect(findKey(tree, "team-graph-specialists-col").props).toMatchObject({ w: "full", minW: 0 });
+    expect(findKey(tree, "team-graph-qa-col").props).toMatchObject({ w: "full", minW: 0 });
+    expect(findKey(tree, "team-graph-connector-1").kind).toBe("col");
+    expect(findKey(tree, "team-graph-connector-2").kind).toBe("col");
+    expect(findKey(tree, "team-graph-connector-1-arrow").props.text).toBe("↓");
+    const stage = findKey(tree, "team-graph-stage");
+    const order = stage.children.map((child: any) => child.props.key);
+    expect(order).toEqual(["team-graph-director-col", "team-graph-connector-1", "team-graph-specialists-col", "team-graph-connector-2", "team-graph-qa-col"]);
     const wide = taskgraph.renderTaskGraph(env.host, "s1", { width: 700, isCompact: false });
     expect(findKey(wide, "team-graph-col")).toBeTruthy();
+    expect(findKey(wide, "team-graph-stage").kind).toBe("row");
+    expect(findKey(wide, "team-graph-director-col").props).toMatchObject({ w: 140, minW: 140 });
+    expect(findKey(wide, "team-graph-specialists-col").props).toMatchObject({ minW: 190, grow: 1 });
+    expect(findKey(wide, "team-graph-qa-col").props).toMatchObject({ w: 140, minW: 140 });
     expect(findKey(wide, "team-graph-node-brand-guardian-label").props.text).toBe("Brand QA");
     expect(findKey(wide, "team-graph-empty-hint")).toBeUndefined();
+    const canvasEnv = makeHost(graphState());
+    const canvasNarrow = canvasEnv.load("modules/team-taskgraph.js").renderTaskGraph(canvasEnv.host, "s1", { width: 640 });
+    expect(findKey(canvasNarrow, "team-graph-stage").kind).toBe("col");
+    expect(findKey(canvasNarrow, "team-graph-wires-left")).toBeUndefined();
+    expect(findKey(canvasNarrow, "team-graph-connector-1-canvas").kind).toBe("canvas");
   });
 
   it("shows an honest empty-workers hint while keeping canonical agency nodes", () => {
@@ -267,7 +283,7 @@ describe("OC-Media Agency Command Center — production trajectory", () => {
     ]
   });
 
-  it("groups real events into five swimlanes with an honest time window and canvas grid", () => {
+  it("renders a real horizontal Gantt timeline with ruler, proportional worker bars and milestones", () => {
     const env = makeHost(trajectoryState());
     const trajectory = env.load("modules/team-trajectory.js");
     const events = trajectory.collectEvents(env.host.state);
@@ -275,63 +291,236 @@ describe("OC-Media Agency Command Center — production trajectory", () => {
     expect(events.some((event: any) => event.label === "Note without timestamp")).toBe(false);
     const window = trajectory.timeWindow(events);
     expect(new Date(window.minTs).toISOString()).toBe("2026-12-25T09:00:00.000Z");
-    expect(new Date(window.maxTs).toISOString()).toBe("2026-12-25T09:06:00.000Z");
+    expect(new Date(window.maxTs).toISOString()).toBe("2026-12-25T09:06:40.000Z");
 
     const tree = trajectory.renderTrajectory(env.host, "s1", { width: 640, height: 500 });
     expect(findKey(tree, "team-trajectory-col").props).toMatchObject({ fill: "surface-1", border: "border-weak", radius: 10, pad: 10 });
     expect(findKey(tree, "team-trajectory-count").props.text).toBe("6 events");
     expect(findKey(tree, "team-trajectory-window-start").props.text).toBe("09:00:00");
-    expect(findKey(tree, "team-trajectory-window-end").props.text).toBe("09:06:00");
-    expect(findKey(tree, "team-trajectory-window-span").props.text).toBe("Span: 6m");
-    for (const lane of ["director", "specialists", "tools", "exports", "qa"]) {
-      expect(findKey(tree, "team-trajectory-lane-" + lane)).toBeTruthy();
+    expect(findKey(tree, "team-trajectory-window-end").props.text).toBe("09:06:40");
+    expect(findKey(tree, "team-trajectory-window-span").props.text).toBe("Span: 6m 40s");
+    expect(findKey(tree, "team-trajectory-grid")).toBeUndefined();
+
+    const ruler = findKey(tree, "team-trajectory-ruler");
+    expect(ruler.props).toMatchObject({ w: 340, minW: 340 });
+    expect([0, 25, 50, 75, 100].map((pct) => findKey(tree, "team-trajectory-tick-pct-" + pct).props.text)).toEqual(["0%", "25%", "50%", "75%", "100%"]);
+    expect(findKey(tree, "team-trajectory-tick-clock-0").props.text).toBe("09:00:00");
+    expect(findKey(tree, "team-trajectory-tick-clock-25").props.text).toBe("09:01:40");
+    expect(findKey(tree, "team-trajectory-tick-clock-50").props.text).toBe("09:03:20");
+    expect(findKey(tree, "team-trajectory-tick-clock-75").props.text).toBe("09:05:00");
+    expect(findKey(tree, "team-trajectory-tick-clock-100").props.text).toBe("09:06:40");
+
+    expect(findKey(tree, "team-trajectory-label-col-worker-w-copy").props).toMatchObject({ w: 116, minW: 116 });
+    expect(findKey(tree, "team-trajectory-label-worker-w-copy").props).toMatchObject({ truncate: true, minW: 0 });
+    expect(findKey(tree, "team-trajectory-track-worker-w-copy").props).toMatchObject({ w: 340, fill: "surface-2", border: "border-weak", radius: 6 });
+    expect(findKey(tree, "team-trajectory-spacer-worker-w-dir").props.w).toBe(0);
+    expect(findKey(tree, "team-trajectory-spacer-worker-w-copy").props.w).toBe(51);
+    expect(findKey(tree, "team-trajectory-spacer-worker-w-qa").props.w).toBe(306);
+    expect(findKey(tree, "team-trajectory-bar-worker-w-dir").props).toMatchObject({
+      h: 18, w: 340, radius: 4, fill: "accent-subtle", border: "accent", focusable: true, role: "button", cursor: "pointer"
+    });
+    expect(findKey(tree, "team-trajectory-duration-worker-w-dir").props.text).toBe("Running");
+    expect(findKey(tree, "team-trajectory-bar-worker-w-copy").props).toMatchObject({
+      h: 18, w: 26, radius: 4, fill: "status-success-bg", border: "status-success"
+    });
+    expect(findKey(tree, "team-trajectory-bar-text-worker-w-copy")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-duration-worker-w-copy").props.text).toBe("30s");
+    expect(findKey(tree, "team-trajectory-bar-worker-w-qa").props).toMatchObject({ w: 34, fill: "status-success-bg", border: "status-success" });
+    expect(findKey(tree, "team-trajectory-duration-worker-w-qa").props.text).toBe("40s");
+
+    const milestones = findKey(tree, "team-trajectory-milestones");
+    expect(milestones).toBeTruthy();
+    expect(findKey(tree, "team-trajectory-milestones-count").props.text).toBe("3");
+    for (const id of ["activity-a-tool", "activity-a-deleg", "activity-a-export"]) {
+      expect(findKey(tree, "team-trajectory-event-" + id).kind).toBe("box");
     }
-    expect(findKey(tree, "team-trajectory-lane-count-director").props.text).toBe("1");
-    expect(findKey(tree, "team-trajectory-lane-count-specialists").props.text).toBe("2");
-    expect(findKey(tree, "team-trajectory-lane-count-tools").props.text).toBe("1");
-    expect(findKey(tree, "team-trajectory-lane-count-exports").props.text).toBe("1");
-    expect(findKey(tree, "team-trajectory-lane-count-qa").props.text).toBe("1");
-    const grid = findKey(tree, "team-trajectory-grid");
-    expect(grid.kind).toBe("canvas");
-    expect(grid.props).toMatchObject({ w: 256, h: 66, viewBox: [256, 66] });
-    expect(grid.props.shapes.filter((shape: any) => shape.kind === "line").length).toBeGreaterThanOrEqual(9);
-    expect(grid.props.shapes.filter((shape: any) => shape.kind === "circle")).toHaveLength(6);
+    expect(findKey(tree, "team-trajectory-timeline").props.scrollX).toBe(true);
     expect(findKey(tree, "team-trajectory-hint")).toBeTruthy();
-    const timeline = findKey(tree, "team-trajectory-timeline");
-    const gridCol = findKey(tree, "team-trajectory-grid-col");
-    const lanesCol = findKey(tree, "team-trajectory-lanes");
-    expect(gridCol.kind).toBe("col");
-    expect(lanesCol.kind).toBe("col");
-    expect(findKey(gridCol, "team-trajectory-grid")).toBeTruthy();
-    expect(findKey(lanesCol, "team-trajectory-grid")).toBeUndefined();
-    expect(timeline.children.indexOf(gridCol)).toBeLessThan(timeline.children.indexOf(lanesCol));
-    expect(findAll(lanesCol, (n: any) => /^team-trajectory-lane-(director|specialists|tools|exports|qa)$/.test(String(n.props.key)))).toHaveLength(5);
     env.host.t = (key: string) => key === "team.trajectory.span" ? "Span: " : key;
     const localized = trajectory.renderTrajectory(env.host, "s1", { width: 640, height: 500 });
-    expect(findKey(localized, "team-trajectory-window-span").props.text).toBe("Span: 6m");
+    expect(findKey(localized, "team-trajectory-window-span").props.text).toBe("Span: 6m 40s");
   });
 
-  it("switches 1x/2x/4x trajectory zoom and scales the canvas grid", () => {
+  it("switches 1x/2x/4x trajectory zoom and scales the ruler and track grid", () => {
     const env = makeHost(trajectoryState());
     const trajectory = env.load("modules/team-trajectory.js");
     let tree = trajectory.renderTrajectory(env.host, "s1");
     const zoom = findKey(tree, "team-trajectory-zoom");
     expect(zoom.props).toMatchObject({ value: "1x", showLabels: true });
+    expect(findKey(tree, "team-trajectory-ruler").props.w).toBe(340);
     zoom.props.onChange({ value: "2x" });
     expect(env.host.state.teamTrajectoryZoom).toBe(2);
     tree = trajectory.renderTrajectory(env.host, "s1");
     expect(findKey(tree, "team-trajectory-zoom").props.value).toBe("2x");
-    expect(findKey(tree, "team-trajectory-grid").props.w).toBe(512);
+    expect(findKey(tree, "team-trajectory-ruler").props.w).toBe(680);
+    expect(findKey(tree, "team-trajectory-track-worker-w-copy").props.w).toBe(680);
+    expect(findKey(tree, "team-trajectory-bar-worker-w-copy").props.w).toBe(51);
     findKey(tree, "team-trajectory-zoom").props.onChange({ value: "4x" });
     expect(env.host.state.teamTrajectoryZoom).toBe(4);
     tree = trajectory.renderTrajectory(env.host, "s1");
-    expect(findKey(tree, "team-trajectory-grid").props.w).toBe(1024);
+    expect(findKey(tree, "team-trajectory-ruler").props.w).toBe(1360);
     expect(findKey(tree, "team-trajectory-timeline").props.scrollX).toBe(true);
     findKey(tree, "team-trajectory-zoom").props.onChange({ value: "9x" });
     expect(env.host.state.teamTrajectoryZoom).toBe(1);
+    const compact = trajectory.renderTrajectory(env.host, "s1", { width: 340, isCompact: true });
+    expect(findKey(compact, "team-trajectory-ruler").props.w).toBe(260);
+    expect(findKey(compact, "team-trajectory-label-col-worker-w-copy").props.w).toBe(92);
   });
 
-  it("opens deliverable path events in Preview and worker/delegation events in Inspect with inline details", async () => {
+  it("falls back to server worker state for Director when Sessions.Get is unavailable", () => {
+    const env = makeHost({
+      workerDetails: [{ id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "completed" }],
+      workerHistory: [],
+      activeWorkers: []
+    });
+    const tree = env.load("modules/team-taskgraph.js").renderTaskGraph(env.host, "s1", { width: 700 });
+    expect(findKey(tree, "team-graph-node-copywriter-status").props.text).toBe("Completed");
+    expect(findKey(tree, "team-graph-node-director-status").props.text).toBe("Completed");
+  });
+
+  it("keeps Director running while the root session is busy even when all specialists completed", () => {
+    let rootBusy = true;
+    const sessions = {
+      Routed: () => ({ id: "root-1", busy: rootBusy }),
+      Get: (id: string) => id === "root-1" ? { id: "root-1", busy: rootBusy } : null,
+      Open: () => []
+    };
+    const env = makeHost({
+      sessionId: "root-1",
+      workerDetails: [
+        { id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "completed", startedAt: "2026-12-25T09:00:00Z", endedAt: "2026-12-25T09:00:10Z" },
+        { id: "w-strategy", label: "Brand Strategy", roleId: "brand-strategist", status: "completed", startedAt: "2026-12-25T09:00:00Z", endedAt: "2026-12-25T09:00:05Z" }
+      ],
+      workerHistory: [],
+      activeWorkers: []
+    }, {}, { svc: (name: string) => name === "Sessions" ? sessions : null });
+    const taskgraph = env.load("modules/team-taskgraph.js");
+    let tree = taskgraph.renderTaskGraph(env.host, "root-1", { width: 700 });
+    expect(findKey(tree, "team-graph-node-copywriter-status").props.text).toBe("Completed");
+    expect(findKey(tree, "team-graph-node-brand-strategist-status").props.text).toBe("Completed");
+    expect(findKey(tree, "team-graph-node-director-status").props.text).toBe("Running");
+
+    rootBusy = false;
+    tree = taskgraph.renderTaskGraph(env.host, "root-1", { width: 700 });
+    expect(findKey(tree, "team-graph-node-director-status").props.text).toBe("Completed");
+  });
+
+  it("reconciles live busy child sessions into Running graph nodes and Gantt rows", () => {
+    const open = [
+      { id: "root-1", parentId: "", busy: true },
+      { id: "child-live", parentId: "root-1", busy: true, agent: "motion-designer", title: "Live Motion" },
+      { id: "child-done", parentId: "root-1", busy: false, agent: "copywriter", title: "Done Copy" },
+      { id: "child-other", parentId: "root-other", busy: true, agent: "art-director", title: "Other Campaign" }
+    ];
+    const sessions = {
+      Routed: () => ({ id: "root-1", busy: true }),
+      Get: (id: string) => open.find((session) => session.id === id) || null,
+      Open: () => open
+    };
+    const env = makeHost({
+      sessionId: "root-1",
+      workerDetails: [
+        {
+          id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "completed",
+          startedAt: "2026-12-25T09:00:00Z", endedAt: "2026-12-25T09:00:10Z"
+        }
+      ],
+      workerHistory: [],
+      activeWorkers: []
+    }, {}, { svc: (name: string) => name === "Sessions" ? sessions : null });
+    const taskgraph = env.load("modules/team-taskgraph.js");
+    const graphTree = taskgraph.renderTaskGraph(env.host, "root-1", { width: 700 });
+    expect(findKey(graphTree, "team-graph-node-director-status").props.text).toBe("Running");
+    expect(findKey(graphTree, "team-graph-node-motion-designer-status").props.text).toBe("Running");
+    expect(findKey(graphTree, "team-graph-node-motion-designer-worker").props.text).toBe("Live Motion");
+    expect(findKey(graphTree, "team-graph-node-copywriter-status").props.text).toBe("Completed");
+    expect(findAll(graphTree, (node: any) => node.props && node.props.text === "Done Copy").length).toBeGreaterThan(0);
+    expect(findAll(graphTree, (node: any) => node.props && node.props.text === "Other Campaign")).toHaveLength(0);
+
+    const trajectory = env.load("modules/team-trajectory.js");
+    const ganttTree = trajectory.renderTrajectory(env.host, "root-1", { width: 640 });
+    expect(findKey(ganttTree, "team-trajectory-unstarted-worker-child-live")).toBeUndefined();
+    const liveBar = findKey(ganttTree, "team-trajectory-bar-worker-child-live");
+    expect(liveBar.kind).toBe("box");
+    expect(liveBar.props).toMatchObject({ h: 18, radius: 4, fill: "accent-subtle", border: "accent", focusable: true, role: "button" });
+    expect(typeof liveBar.props.onPress).toBe("function");
+    expect(findKey(ganttTree, "team-trajectory-duration-worker-child-live").props.text).toBe("Running");
+    expect(findKey(ganttTree, "team-trajectory-label-worker-child-live").props.text).toBe("Live Motion");
+    const liveTrack = findKey(ganttTree, "team-trajectory-track-worker-child-live");
+    const liveSpacer = findKey(ganttTree, "team-trajectory-spacer-worker-child-live");
+    const liveGridW = findKey(ganttTree, "team-trajectory-ruler").props.w;
+    expect(liveSpacer.props.w + liveBar.props.w).toBeLessThanOrEqual(liveGridW);
+    expect(liveTrack.props.w).toBe(liveGridW);
+    expect(findKey(ganttTree, "team-trajectory-unstarted-worker-child-done").props.text).toBe("Unstarted · idle");
+    expect(findKey(ganttTree, "team-trajectory-row-worker-child-other")).toBeUndefined();
+    expect(findKey(ganttTree, "team-trajectory-duration-worker-w-copy").props.text).toBe("10s");
+    liveBar.props.onPress();
+    expect(env.host.state.teamTrajectorySelected).toBe("worker-child-live");
+    const selectedTree = trajectory.renderTrajectory(env.host, "root-1", { width: 640 });
+    expect(findKey(selectedTree, "team-trajectory-detail").props).toBeTruthy();
+    expect(findKey(selectedTree, "team-trajectory-detail-range").props.text).toBe("Running → Running");
+  });
+
+  it("overrides a completed worker while its child is busy and downgrades it when busy flips false", () => {
+    let childBusy = true;
+    const sessions = {
+      Routed: () => ({ id: "root-1", busy: false }),
+      Get: (id: string) => id === "child-busy"
+        ? { id: "child-busy", parentId: "root-1", busy: childBusy }
+        : (id === "root-1" ? { id: "root-1", busy: false } : null),
+      Open: () => []
+    };
+    const env = makeHost({
+      sessionId: "root-1",
+      workerDetails: [{
+        id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "completed",
+        childSessionId: "child-busy", startedAt: "2026-12-25T09:00:00Z", endedAt: "2026-12-25T09:00:20Z", durationMs: 20000
+      }],
+      workerHistory: [],
+      activeWorkers: []
+    }, {}, { svc: (name: string) => name === "Sessions" ? sessions : null });
+    const taskgraph = env.load("modules/team-taskgraph.js");
+    let graphTree = taskgraph.renderTaskGraph(env.host, "root-1", { width: 700 });
+    expect(findKey(graphTree, "team-graph-node-copywriter-status").props.text).toBe("Running");
+    expect(findKey(graphTree, "team-graph-node-director-status").props.text).toBe("Running");
+    const trajectory = env.load("modules/team-trajectory.js");
+    let ganttTree = trajectory.renderTrajectory(env.host, "root-1", { width: 640 });
+    expect(findKey(ganttTree, "team-trajectory-duration-worker-w-copy").props.text).toBe("Running");
+    expect(findKey(ganttTree, "team-trajectory-bar-worker-w-copy").props.fill).toBe("accent-subtle");
+
+    childBusy = false;
+    const teamCards = env.load("modules/team-cards.js");
+    const merged = teamCards.mergeWorkers(env.host.state, env.host, "root-1");
+    expect(merged.find((worker: any) => worker.id === "w-copy")).toMatchObject({ phase: "completed", status: "completed", liveRunning: false });
+    graphTree = taskgraph.renderTaskGraph(env.host, "root-1", { width: 700 });
+    expect(findKey(graphTree, "team-graph-node-copywriter-status").props.text).toBe("Completed");
+    expect(findKey(graphTree, "team-graph-node-director-status").props.text).toBe("Completed");
+    ganttTree = trajectory.renderTrajectory(env.host, "root-1", { width: 640 });
+    expect(findKey(ganttTree, "team-trajectory-duration-worker-w-copy").props.text).toBe("20s");
+    expect(findKey(ganttTree, "team-trajectory-bar-worker-w-copy").props.fill).toBe("status-success-bg");
+  });
+
+  it("keeps Overview Flow Director active while the root session is busy", () => {
+    const sessions = {
+      Routed: () => ({ id: "root-1", busy: true }),
+      Get: (id: string) => id === "root-1" ? { id: "root-1", busy: true } : null,
+      Open: () => []
+    };
+    const env = makeHost({
+      sessionId: "root-1",
+      workerDetails: [
+        { id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "completed", startedAt: "2026-12-25T09:00:00Z", endedAt: "2026-12-25T09:00:10Z" }
+      ],
+      workerHistory: [],
+      activeWorkers: []
+    }, {}, { svc: (name: string) => name === "Sessions" ? sessions : null });
+    const flow = env.load("modules/team-flow-canvas.js").renderAgencyFlow(env.host, env.host.state, false);
+    expect(findKey(flow, "team-flow-director")).toMatchObject({ kind: "row", props: expect.objectContaining({ fill: "accent-subtle", border: "accent" }) });
+    expect(findKey(flow, "team-flow-director-dot").props.fill).toBe("accent");
+    expect(findKey(flow, "team-flow-copywriter-dot").props.fill).toBe("status-success");
+  });
+
+  it("selects Gantt bars and milestones into the rich detail card with Preview, Subagent and Inspect actions", async () => {
     const env = makeHost(trajectoryState());
     const trajectory = env.load("modules/team-trajectory.js");
     let tree = trajectory.renderTrajectory(env.host, "s1");
@@ -349,16 +538,27 @@ describe("OC-Media Agency Command Center — production trajectory", () => {
     await findKey(tree, "team-trajectory-detail-open").props.onPress();
     expect(env.calls.open[0]).toEqual({ sessionId: "s1", path: "assets/hero.png", mode: "studio" });
 
-    const copyPill = findKey(tree, "team-trajectory-event-worker-w-copy");
-    copyPill.props.onPress();
+    const copyBar = findKey(tree, "team-trajectory-bar-worker-w-copy");
+    copyBar.props.onPress();
     expect(env.calls.inspect[0]).toBeUndefined();
     expect(env.host.state.teamTrajectorySelected).toBe("worker-w-copy");
     tree = trajectory.renderTrajectory(env.host, "s1");
+    expect(findKey(tree, "team-trajectory-detail-range").props.text).toBe("09:01:00 → 09:01:30");
+    expect(findKey(tree, "team-trajectory-detail-range-label").props.text).toBe("Start → End");
     expect(findKey(tree, "team-trajectory-detail-model").props.text).toBe("openai/gpt-5");
     expect(findKey(tree, "team-trajectory-detail-variant").props.text).toBe("high");
     expect(findKey(tree, "team-trajectory-detail-duration").props.text).toBe("30s");
+    expect(findKey(tree, "team-trajectory-detail-status").props.text).toBe("completed");
     findKey(tree, "team-trajectory-detail-inspect").props.onPress();
     expect(env.calls.inspect[0]).toEqual({ kind: "worker", workerId: "w-copy", label: "Copy Bot" });
+    findKey(tree, "team-trajectory-detail-subagent").props.onPress();
+    expect(env.calls.subagent).toEqual(["child-copy"]);
+
+    const runningBar = findKey(tree, "team-trajectory-bar-worker-w-dir");
+    runningBar.props.onPress();
+    tree = trajectory.renderTrajectory(env.host, "s1");
+    expect(findKey(tree, "team-trajectory-detail-range").props.text).toBe("09:00:00 → Running");
+    expect(findKey(tree, "team-trajectory-detail-duration").props.text).toBe("Running");
 
     const delegationPill = findKey(tree, "team-trajectory-event-activity-a-deleg");
     delegationPill.props.onPress();
@@ -375,20 +575,40 @@ describe("OC-Media Agency Command Center — production trajectory", () => {
     expect(findKey(tree, "team-trajectory-hint")).toBeTruthy();
   });
 
-  it("renders a clean empty state and never fabricates events without real timestamps", () => {
+  it("renders untimed running workers as active clickable bars while idle fallback rows stay unstarted", () => {
     const env = makeHost({
       workerDetails: [{ id: "w1", label: "Untimed Worker", roleId: "copywriter", status: "running" }],
-      workerHistory: [{ id: "w2", label: "Bad Timestamp", roleId: "art-director", startedAt: "not-a-date" }],
+      workerHistory: [
+        { id: "w2", label: "Bad Timestamp", roleId: "art-director", startedAt: "not-a-date" },
+        { id: "w3", label: "Idle Fallback", roleId: "motion-designer", status: "idle" }
+      ],
       activity: [{ id: "a1", kind: "export", label: "Untimed export", path: "assets/none.png" }]
     });
     const trajectory = env.load("modules/team-trajectory.js");
     expect(trajectory.collectEvents(env.host.state)).toEqual([]);
     const tree = trajectory.renderTrajectory(env.host, "s1");
-    expect(findKey(tree, "team-trajectory-empty")).toBeTruthy();
-    expect(findKey(tree, "team-trajectory-empty-text").props.text).toBe("No timestamped production events yet.");
-    expect(findKey(tree, "team-trajectory-count").props.text).toBe("0 events");
+    expect(findKey(tree, "team-trajectory-empty")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-count").props.text).toBe("3 events");
+    expect(findKey(tree, "team-trajectory-ruler")).toBeUndefined();
+    const barOne = findKey(tree, "team-trajectory-bar-worker-w1");
+    expect(barOne.props).toMatchObject({ h: 18, radius: 4, fill: "accent-subtle", border: "accent", focusable: true, role: "button" });
+    expect(typeof barOne.props.onPress).toBe("function");
+    expect(findKey(tree, "team-trajectory-unstarted-worker-w1")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-duration-worker-w1").props.text).toBe("Running");
+    expect(findKey(tree, "team-trajectory-bar-worker-w2").props.fill).toBe("accent-subtle");
+    expect(findKey(tree, "team-trajectory-unstarted-worker-w2")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-bar-worker-w3")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-spacer-worker-w3")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-unstarted-worker-w3").props.text).toBe("Unstarted · idle");
     expect(findKey(tree, "team-trajectory-grid")).toBeUndefined();
-    expect(findKey(tree, "team-trajectory-lane-director")).toBeUndefined();
+
+    const emptyEnv = makeHost({ workerDetails: [], workerHistory: [], activeWorkers: [], activity: [] });
+    const empty = trajectory.renderTrajectory(emptyEnv.host, "s1");
+    expect(findKey(empty, "team-trajectory-empty")).toBeTruthy();
+    expect(findKey(empty, "team-trajectory-empty-text").props.text).toBe("No timestamped production events yet.");
+    expect(findKey(empty, "team-trajectory-count").props.text).toBe("0 events");
+    expect(findKey(empty, "team-trajectory-ruler")).toBeUndefined();
+    expect(findKey(empty, "team-trajectory-row-worker-w1")).toBeUndefined();
   });
 });
 

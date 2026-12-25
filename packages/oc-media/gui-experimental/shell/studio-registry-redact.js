@@ -468,7 +468,6 @@ async function openToolSurface(host, toolId, options) {
   if (typeof host.fire === "function") host.fire();
   return { ok: true, embedId: embedId, surface: surface };
 }
-
 /** @param {any} host @param {string} [toolId] @returns {boolean} */
 function closeToolSurface(host, toolId) {
   var state = stateOf(host);
@@ -479,7 +478,6 @@ function closeToolSurface(host, toolId) {
   if (host && typeof host.fire === "function") host.fire();
   return closed;
 }
-
 module.exports = {
   clonePlain: clonePlain,
   stripAbsolutePaths: stripAbsolutePaths,

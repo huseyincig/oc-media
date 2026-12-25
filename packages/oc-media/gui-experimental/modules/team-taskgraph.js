@@ -1,13 +1,12 @@
 "use strict";
 
-// Interactive agency hierarchy graph for the Team tab: Director -> Specialists
-// -> Brand QA. Uses native Rune ui.surface for pan/zoom gestures (feature-detected
-// with a ui.col fallback) and ui.canvas cubic Bézier connectors. Pure CommonJS,
-// contract 1.23.
+// Interactive agency workflow graph for the Team tab: Director -> Specialists
+// -> Brand Guardian QA. Responsive stacked stages on standard/narrow panels
+// and spacious columns with ui.canvas Bézier connectors on wide panels.
+// Pure CommonJS, contract 1.23.
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
-var tasks = require("../shell/studio-task.js");
 
 var MIN_ZOOM = 0.5;
 var MAX_ZOOM = 1.6;
@@ -29,21 +28,6 @@ var ROLE_ALIASES = {
   "motion-designer": ["motiondesigner", "motion"],
   "brand-guardian": ["brandguardian", "brandqa", "qa"]
 };
-/** @type {any} */
-var panGesture = { active: false, x: 0, y: 0 };
-/** @type {WeakMap<object, { trigger: () => void, cancel: () => void }>} */
-var panFireThrottles = new WeakMap();
-
-/** @param {any} host @returns {void} */
-function firePan(host) {
-  if (!host || typeof host !== "object") { teamCards.safeFire(host); return; }
-  var throttled = panFireThrottles.get(host);
-  if (!throttled) {
-    throttled = tasks.throttle(0.024, function () { teamCards.safeFire(host); });
-    panFireThrottles.set(host, throttled);
-  }
-  throttled.trigger();
-}
 
 /** @param {any} value @returns {string} */
 function normRole(value) { return String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, ""); }
@@ -110,16 +94,21 @@ function isCanonicalRoleId(id) {
   return false;
 }
 
-/** @param {any} host @param {any} state @returns {{ director: any, specialists: any[], qa: any, workerCount: number }} */
-function buildGraph(host, state) {
-  var workers = teamCards.mergeWorkers(state);
+/** @param {any} host @param {any} state @param {string} [sessionId] @returns {{ director: any, specialists: any[], qa: any, workerCount: number, activeCount: number }} */
+function buildGraph(host, state, sessionId) {
+  var live = teamCards.sessionContext(host, sessionId, state);
+  var workers = teamCards.mergeWorkers(state, host, sessionId);
   /** @type {Record<string, number>} */
   var used = {};
+  var activeCount = workers.filter(function (/** @type {any} */ worker) { return worker.phase === "running"; }).length;
   var directorWorker = pickCanonical(workers, DIRECTOR_ROLE);
   if (directorWorker) used[directorWorker.id] = 1;
   function makeNode(/** @type {string} */ key, /** @type {string} */ roleId, /** @type {string} */ label, /** @type {string} */ icon, /** @type {any} */ worker, /** @type {boolean} */ custom) {
     var phase = worker ? worker.phase : "idle";
-    return { key: key, roleId: roleId, label: label, icon: icon, phase: phase, statusLabel: statusLabelFor(host, phase), worker: worker, custom: custom, model: "", variant: "" };
+    return {
+      key: key, roleId: roleId, label: label, icon: icon, phase: phase, statusLabel: statusLabelFor(host, phase),
+      worker: worker, custom: custom, model: "", variant: "", effort: worker && worker.effort ? String(worker.effort) : ""
+    };
   }
   var specialists = SPECIALISTS.map(function (/** @type {any} */ spec) {
     var worker = pickCanonical(workers, spec.id);
@@ -150,22 +139,33 @@ function buildGraph(host, state) {
     customNodes.push(makeNode("custom-role-" + roleIndex, id, String(role.label || role.name || id), iconForRole(id), null, true));
     roleIndex += 1;
   });
+  var nodePhases = specialists.concat(customNodes, [qa]).map(function (/** @type {any} */ node) { return node.phase; });
+  var anyNodeRunning = nodePhases.indexOf("running") >= 0;
+  var anyFailed = nodePhases.indexOf("failed") >= 0 || Boolean(directorWorker && directorWorker.phase === "failed");
+  var anyCompleted = nodePhases.indexOf("completed") >= 0 || Boolean(directorWorker && directorWorker.phase === "completed");
   var directorPhase = "idle";
-  if (directorWorker) {
-    directorPhase = directorWorker.phase;
-  } else {
-    var phases = specialists.concat(customNodes, [qa]).map(function (/** @type {any} */ node) { return node.phase; });
-    if (phases.indexOf("running") >= 0) directorPhase = "running";
-    else if (phases.indexOf("failed") >= 0) directorPhase = "failed";
-    else if (phases.indexOf("completed") >= 0) directorPhase = "completed";
+  if (live.rootSessionFound && live.rootBusy === true) {
+    directorPhase = "running";
+  } else if (anyNodeRunning || Boolean(directorWorker && directorWorker.phase === "running")) {
+    directorPhase = "running";
+  } else if (live.rootSessionFound && live.rootBusy === false && anyCompleted) {
+    directorPhase = "completed";
+  } else if (!live.rootSessionFound || live.rootBusy === null) {
+    if (directorWorker && directorWorker.phase) directorPhase = directorWorker.phase;
+    else if (anyFailed) directorPhase = "failed";
+    else if (anyCompleted) directorPhase = "completed";
+  } else if (anyFailed) {
+    directorPhase = "failed";
   }
   var director = {
     key: "director", roleId: DIRECTOR_ROLE, label: teamCards.tr(host, "team.graph.director", "Director"),
     icon: "brain", phase: directorPhase, statusLabel: statusLabelFor(host, directorPhase), worker: directorWorker,
     custom: false, model: directorWorker ? "" : String(state.appliedModel || ""),
-    variant: directorWorker ? "" : String(state.resolvedDirectorVariant || "")
+    variant: directorWorker ? "" : String(state.resolvedDirectorVariant || ""),
+    effort: directorWorker && directorWorker.effort ? String(directorWorker.effort) : String(state.effortMode || ""),
+    activeCount: activeCount
   };
-  return { director: director, specialists: specialists.concat(customNodes), qa: qa, workerCount: workers.length };
+  return { director: director, specialists: specialists.concat(customNodes), qa: qa, workerCount: workers.length, activeCount: activeCount };
 }
 
 /** @param {any} host @param {any} node @param {boolean} compact @returns {any} */
@@ -184,11 +184,21 @@ function nodeCard(host, node, compact) {
   if (worker && worker.label && worker.label.toLowerCase() !== String(node.label).toLowerCase()) {
     children.push(ui.text(worker.label, { key: key + "-worker", size: 10, color: "text-weak", truncate: true, minW: 0 }));
   }
+  if (worker && worker.task) {
+    children.push(ui.text(worker.task, { key: key + "-task", size: 11, color: "text-base", wrap: true, minW: 0 }));
+  }
+  if (node.key === "director" && typeof node.activeCount === "number") {
+    children.push(ui.text(teamCards.tr(host, "worker.active", node.activeCount + " active", { count: node.activeCount }), {
+      key: "team-graph-active-summary", size: 11, color: "text-weak", truncate: true, minW: 0
+    }));
+  }
   var model = worker && worker.model ? worker.model : node.model;
   var variant = worker && worker.variant ? worker.variant : node.variant;
+  var effort = worker && worker.effort ? worker.effort : node.effort;
   /** @type {any[]} */
   var meta = [ui.badge({ key: key + "-status", text: node.statusLabel, variant: look.badge, icon: look.icon })];
   if (node.custom && node.roleId) meta.push(ui.badge({ key: key + "-role", text: node.roleId, variant: "subtle" }));
+  if (effort) meta.push(ui.badge({ key: "team-graph-effort-" + node.key, text: teamCards.tr(host, "effort.label", "Effort") + ": " + effort, variant: "subtle" }));
   if (model) meta.push(ui.badge({ key: "team-graph-model-" + node.key, text: model, variant: "subtle", mono: true }));
   if (variant) meta.push(ui.badge({ key: "team-graph-variant-" + node.key, text: variant, variant: "accent", mono: true }));
   var durationText = teamCards.formatDuration(worker ? teamCards.durationFor(worker) : 0);
@@ -210,7 +220,32 @@ function nodeCard(host, node, compact) {
     }
   }
   if (actions.length) children.push(ui.row({ key: key + "-actions", gap: 3, align: "center", wrap: true, minW: 0 }, actions));
-  return ui.col({ key: key, fill: look.fill, border: look.border, radius: 8, pad: compact ? 5 : 6, gap: 3, minW: 0, shrink: true }, children);
+  return ui.col({ key: key, fill: look.fill, border: look.border, radius: 8, pad: compact ? 6 : 8, gap: 4, minW: 0, w: "full" }, children);
+}
+
+/** @param {any} host @param {string} id @param {string} step @param {string} labelKey @param {string} fallback @returns {any} */
+function stageCaption(host, id, step, labelKey, fallback) {
+  return ui.row({ key: "team-graph-caption-" + id, gap: 4, align: "center", minW: 0, w: "full" }, [
+    ui.badge({ key: "team-graph-caption-" + id + "-step", text: step, variant: "subtle" }),
+    ui.text(teamCards.tr(host, labelKey, fallback), {
+      key: "team-graph-caption-" + id + "-text", size: 11, weight: "semibold", color: "text-weak", truncate: true, minW: 0, grow: 1
+    })
+  ]);
+}
+
+/** @param {any} host @param {string} key @param {string} phase @returns {any} */
+function downwardConnector(host, key, phase) {
+  var look = teamCards.phaseAppearance(phase);
+  var hasCanvas = typeof ui.canvas === "function";
+  var node = hasCanvas ? ui.canvas(/** @type {any} */ ({
+    key: key + "-canvas", w: 16, h: 16, viewBox: [16, 16],
+    shapes: [
+      { kind: "line", from: [8, 0], to: [8, 11], color: look.edge, width: 1.8 },
+      { kind: "path", d: "M 4 8 L 8 14 L 12 8", stroke: look.edge, strokeWidth: 1.8, cap: "round", join: "round" }
+    ],
+    label: teamCards.tr(host, "team.graph.flowConnector", "Stage flow connector")
+  })) : ui.text("↓", { key: key + "-arrow", size: 12, color: "text-weak" });
+  return ui.col({ key: key, w: "full", align: "center", gap: 0 }, [node]);
 }
 
 /** @param {number} x0 @param {number} y0 @param {number} x1 @param {number} y1 @returns {string} */
@@ -229,7 +264,7 @@ function applyZoom(host, state, next) {
 }
 
 /**
- * Render the interactive Agency Hierarchy Graph.
+ * Render the interactive Agency Workflow Graph.
  * @param {any} host studio host from studio-host.createHost
  * @param {string} sessionId routed session id
  * @param {any} [layout] responsive layout ({ width, isCompact })
@@ -237,12 +272,12 @@ function applyZoom(host, state, next) {
  */
 function renderTaskGraph(host, sessionId, layout) {
   var state = host && host.state ? host.state : {};
-  var compact = Boolean(layout && layout.isCompact);
-  var graph = buildGraph(host, state);
+  var compact = Boolean(layout && (layout.isCompact || (typeof layout.width === "number" && layout.width < 420)));
+  var width = layout && typeof layout.width === "number" && Number.isFinite(layout.width) ? layout.width : 0;
+  var wide = width >= 660;
+  var graph = buildGraph(host, state, sessionId);
   var folded = Boolean(state.teamGraphFoldDone);
   var zoom = zoomOf(state);
-  var panX = teamCards.clampNumber(state.teamGraphPanX, -1000, 1000, 0);
-  var panY = teamCards.clampNumber(state.teamGraphPanY, -1000, 1000, 0);
   var hiddenCount = 0;
   var visibleSpecialists = graph.specialists.filter(function (/** @type {any} */ node) {
     if (folded && node.phase === "completed") { hiddenCount += 1; return false; }
@@ -250,92 +285,61 @@ function renderTaskGraph(host, sessionId, layout) {
   });
   var qaVisible = true;
   if (folded && graph.qa.phase === "completed") { qaVisible = false; hiddenCount += 1; }
-  var wireW = compact ? 16 : 20;
-  var slotH = compact ? 68 : 76;
-  var wireH = Math.max(slotH, visibleSpecialists.length * slotH);
-  var midY = Math.round(wireH / 2);
-  /** @type {any[]} */
-  var leftShapes = [];
-  /** @type {any[]} */
-  var rightShapes = [];
-  var qaLook = teamCards.phaseAppearance(qaVisible ? graph.qa.phase : "idle");
-  visibleSpecialists.forEach(function (/** @type {any} */ node, /** @type {number} */ index) {
-    var y = visibleSpecialists.length <= 1 ? midY : Math.round(slotH / 2 + ((wireH - slotH) * index) / (visibleSpecialists.length - 1));
-    var look = teamCards.phaseAppearance(node.phase);
-    var width = node.phase === "running" ? 2.2 : node.phase === "idle" ? 1.2 : 1.8;
-    leftShapes.push({ kind: "path", d: cubicPath(1, midY, wireW - 1, y), stroke: look.edge, strokeWidth: width, cap: "round", join: "round" });
-    leftShapes.push({ kind: "circle", center: [wireW - 2, y], radius: node.phase === "running" ? 2.5 : 1.8, fill: look.edge });
-    if (qaVisible) {
-      var edge = graph.qa.phase === "idle" ? look.edge : qaLook.edge;
-      rightShapes.push({ kind: "path", d: cubicPath(1, y, wireW - 1, midY), stroke: edge, strokeWidth: graph.qa.phase === "running" ? 2.2 : width, cap: "round", join: "round" });
-      rightShapes.push({ kind: "circle", center: [wireW - 2, midY], radius: graph.qa.phase === "running" ? 2.5 : 1.8, fill: edge });
-    }
-  });
-  var hasCanvas = typeof ui.canvas === "function";
-  var leftCanvas = hasCanvas ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: leftShapes, label: "Director to specialists hierarchy edges" })) : null;
-  var rightCanvas = hasCanvas && qaVisible ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: rightShapes, label: "Specialists to brand QA hierarchy edges" })) : null;
   var specialistChildren = visibleSpecialists.length
     ? visibleSpecialists.map(function (/** @type {any} */ node) { return nodeCard(host, node, compact); })
     : [ui.text(teamCards.tr(host, "team.graph.allFolded", "Completed specialists folded"), { key: "team-graph-all-folded", size: 11, color: "text-weak", truncate: true, minW: 0 })];
   var qaChildren = qaVisible
     ? [nodeCard(host, graph.qa, compact)]
     : [ui.badge({ key: "team-graph-qa-folded", text: teamCards.tr(host, "team.graph.foldedLabel", "Done folded"), variant: "success" })];
-  /** @type {any[]} */
-  var stageChildren = [
-    ui.col({ key: "team-graph-director-col", w: compact ? 82 : 90, minW: 0, justify: "center" }, [nodeCard(host, graph.director, compact)]),
-    leftCanvas,
-    ui.col({ key: "team-graph-specialists-col", gap: 5, grow: 1, shrink: true, minW: 0 }, specialistChildren)
-  ];
-  if (qaVisible) stageChildren.push(rightCanvas);
-  stageChildren.push(ui.col({ key: "team-graph-qa-col", w: compact ? 74 : 94, minW: 0, justify: "center" }, qaChildren));
-  var stageRow = ui.row({ key: "team-graph-stage", gap: 3, align: "center", w: "full", minW: 0 }, stageChildren);
-  /** @param {any} event @param {string} axis @returns {number | null} */
-  function pointerCoord(event, axis) {
-    if (!event || typeof event !== "object") return null;
-    var value = event[axis];
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
-  }
+  var directorCaption = stageCaption(host, "director", "1", "team.graph.stage.director", "Creative Director");
+  var specialistsCaption = stageCaption(host, "specialists", "2", "team.graph.stage.specialists", "Specialists (parallel)");
+  var qaCaption = stageCaption(host, "qa", "3", "team.graph.stage.qa", "Brand Guardian QA");
   /** @type {any} */
-  var surfaceHandlers = {
-    onPointerDown: function (/** @type {any} */ event) {
-      var x = pointerCoord(event, "x"), y = pointerCoord(event, "y");
-      if (x === null || y === null) return;
-      panGesture.active = true; panGesture.x = x; panGesture.y = y;
-    },
-    onPointerMove: function (/** @type {any} */ event) {
-      if (!panGesture.active) return;
-      var x = pointerCoord(event, "x"), y = pointerCoord(event, "y");
-      if (x === null || y === null) return;
-      var dx = x - panGesture.x, dy = y - panGesture.y;
-      panGesture.x = x; panGesture.y = y;
-      if (!dx && !dy) return;
-      state.teamGraphPanX = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanX, -1000, 1000, 0) + dx, -1000, 1000, 0);
-      state.teamGraphPanY = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanY, -1000, 1000, 0) + dy, -1000, 1000, 0);
-      firePan(host);
-    },
-    onPointerUp: function () { panGesture.active = false; },
-    onScroll: function (/** @type {any} */ event) {
-      if (!event) return;
-      if (event.ctrl || event.meta) {
-        var delta = typeof event.dy === "number" && event.dy ? event.dy : (typeof event.dx === "number" ? event.dx : 0);
-        if (delta) applyZoom(host, state, zoomOf(state) - (delta > 0 ? ZOOM_STEP : -ZOOM_STEP));
-        return;
+  var stageNode;
+  if (wide) {
+    var wireW = 16;
+    var slotH = compact ? 84 : 96;
+    var wireH = Math.max(slotH, visibleSpecialists.length * slotH);
+    var midY = Math.round(wireH / 2);
+    /** @type {any[]} */
+    var leftShapes = [];
+    /** @type {any[]} */
+    var rightShapes = [];
+    var qaLook = teamCards.phaseAppearance(qaVisible ? graph.qa.phase : "idle");
+    visibleSpecialists.forEach(function (/** @type {any} */ node, /** @type {number} */ index) {
+      var y = visibleSpecialists.length <= 1 ? midY : Math.round(slotH / 2 + ((wireH - slotH) * index) / (visibleSpecialists.length - 1));
+      var look = teamCards.phaseAppearance(node.phase);
+      var widthPx = node.phase === "running" ? 2.2 : node.phase === "idle" ? 1.2 : 1.8;
+      leftShapes.push({ kind: "path", d: cubicPath(1, midY, wireW - 1, y), stroke: look.edge, strokeWidth: widthPx, cap: "round", join: "round" });
+      leftShapes.push({ kind: "circle", center: [wireW - 2, y], radius: node.phase === "running" ? 2.5 : 1.8, fill: look.edge });
+      if (qaVisible) {
+        var edge = graph.qa.phase === "idle" ? look.edge : qaLook.edge;
+        rightShapes.push({ kind: "path", d: cubicPath(1, y, wireW - 1, midY), stroke: edge, strokeWidth: graph.qa.phase === "running" ? 2.2 : widthPx, cap: "round", join: "round" });
+        rightShapes.push({ kind: "circle", center: [wireW - 2, midY], radius: graph.qa.phase === "running" ? 2.5 : 1.8, fill: edge });
       }
-      var sdx = typeof event.dx === "number" && Number.isFinite(event.dx) ? event.dx : 0;
-      var sdy = typeof event.dy === "number" && Number.isFinite(event.dy) ? event.dy : 0;
-      if (!sdx && !sdy) return;
-      state.teamGraphPanX = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanX, -1000, 1000, 0) - sdx, -1000, 1000, 0);
-      state.teamGraphPanY = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanY, -1000, 1000, 0) - sdy, -1000, 1000, 0);
-      firePan(host);
-    }
-  };
-  var surfaceNode = typeof ui.surface === "function" ? ui.surface(/** @type {any} */ ({
-    key: "team-graph-surface", w: "full", h: compact ? 34 : 40, radius: 8, placeholder: "surface-2", focusable: true,
-    label: teamCards.tr(host, "team.graph.panLabel", "Graph pan and zoom surface"),
-    onPointerDown: surfaceHandlers.onPointerDown, onPointerMove: surfaceHandlers.onPointerMove, onPointerUp: surfaceHandlers.onPointerUp, onScroll: surfaceHandlers.onScroll
-  })) : ui.col({ key: "team-graph-surface-fallback", gap: 2, fill: "surface-2", border: "border-weak", radius: 8, pad: 6 }, [
-    ui.text(teamCards.tr(host, "team.graph.panHint", "Drag to pan · scroll to zoom"), { key: "team-graph-pan-hint", size: 11, color: "text-weak", truncate: true, minW: 0 })
-  ]);
+    });
+    var hasCanvas = typeof ui.canvas === "function";
+    var leftCanvas = hasCanvas ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: leftShapes, label: "Director to specialists hierarchy edges" })) : null;
+    var rightCanvas = hasCanvas && qaVisible ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: rightShapes, label: "Specialists to brand QA hierarchy edges" })) : null;
+    /** @type {any[]} */
+    var wideChildren = [
+      ui.col({ key: "team-graph-director-col", w: 140, minW: 140, gap: 4, shrink: false }, [directorCaption, nodeCard(host, graph.director, compact)]),
+      leftCanvas,
+      ui.col({ key: "team-graph-specialists-col", gap: 5, grow: 1, shrink: true, minW: 190 }, [specialistsCaption].concat(specialistChildren))
+    ];
+    if (qaVisible) wideChildren.push(rightCanvas);
+    wideChildren.push(ui.col({ key: "team-graph-qa-col", w: 140, minW: 140, gap: 4, shrink: false }, [qaCaption].concat(qaChildren)));
+    stageNode = ui.row({ key: "team-graph-stage", gap: 6, align: "start", w: "full", minW: 0 }, wideChildren);
+  } else {
+    var nextPhase = visibleSpecialists.length ? visibleSpecialists[0].phase : "idle";
+    stageNode = ui.col({ key: "team-graph-stage", gap: 6, w: "full", minW: 0 }, [
+      ui.col({ key: "team-graph-director-col", gap: 4, w: "full", minW: 0 }, [directorCaption, nodeCard(host, graph.director, compact)]),
+      downwardConnector(host, "team-graph-connector-1", nextPhase),
+      ui.col({ key: "team-graph-specialists-col", gap: 5, w: "full", minW: 0 }, [specialistsCaption].concat(specialistChildren)),
+      downwardConnector(host, "team-graph-connector-2", qaVisible ? graph.qa.phase : "idle"),
+      ui.col({ key: "team-graph-qa-col", gap: 4, w: "full", minW: 0 }, [qaCaption].concat(qaChildren))
+    ]);
+  }
   /** @type {any[]} */
   var headerChildren = [
     ui.icon("branch", { key: "team-graph-icon", size: 14 }),
@@ -354,19 +358,13 @@ function renderTaskGraph(host, sessionId, layout) {
     ui.button({ key: "team-graph-zoom-in", text: teamCards.tr(host, "team.graph.zoomIn", "Zoom +"), icon: "plus", size: "small", variant: "ghost", onPress: function () { applyZoom(host, state, zoomOf(state) + ZOOM_STEP); } }),
     ui.button({ key: "team-graph-fold-done", text: teamCards.tr(host, "team.graph.foldDone", "Fold done"), icon: "check", size: "small", variant: folded ? "outline" : "ghost", pressed: folded, onPress: function () { state.teamGraphFoldDone = !folded; teamCards.safeFire(host); } })
   ];
-  if (panX !== 0 || panY !== 0) {
-    controls.push(ui.badge({ key: "team-graph-pan-value", text: teamCards.tr(host, "team.graph.panValue", "Pan " + panX + ", " + panY, { x: panX, y: panY }), variant: "subtle", mono: true }));
-  }
   /** @type {any[]} */
   var children = [
-    ui.row({ key: "team-graph-head", gap: 6, align: "center", wrap: true }, headerChildren),
-    ui.row({ key: "team-graph-controls", gap: 4, align: "center", wrap: true }, controls),
-    surfaceNode
+    ui.row({ key: "team-graph-head", gap: 6, align: "center", wrap: true }, headerChildren.concat([
+      ui.row({ key: "team-graph-controls", gap: 4, align: "center", wrap: true }, controls)
+    ])),
+    ui.col({ key: "team-graph-transform", gap: 5, w: "full", minW: 0, offset: { x: 0, y: 0 }, scale: zoom, origin: { x: 0.5, y: 0 } }, [stageNode])
   ];
-  if (typeof ui.surface === "function") {
-    children.push(ui.text(teamCards.tr(host, "team.graph.panHint", "Drag to pan · scroll to zoom"), { key: "team-graph-pan-hint", size: 10, color: "text-weak", truncate: true }));
-  }
-  children.push(ui.col({ key: "team-graph-transform", gap: 5, w: "full", minW: 0, offset: { x: Math.round(panX), y: Math.round(panY) }, scale: zoom, origin: { x: 0.5, y: 0 } }, [stageRow]));
   if (graph.workerCount === 0) {
     children.push(ui.text(teamCards.tr(host, "team.graph.noWorkers", "No delegated workers yet. The agency roles remain ready."), { key: "team-graph-empty-hint", size: 11, color: "text-weak" }));
   }

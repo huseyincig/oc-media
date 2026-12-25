@@ -44,13 +44,24 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 5. For video deliverables, run the `oc-ffmpeg-production` checks: verify codec, `yuv420p`, aspect
    ratio/resolution, fps, duration, and AAC audio with `ffprobe`, extract representative frames to
    spot-check captions, diacritics, safe zones, and clean endings, and compare the candidate beside
-   the reference or previous cut with `oc_media_preview` compare mode. When voiceover or captions
-   are present, apply the `oc-voiceover-captions` checks: 48 kHz AAC speech at -14 LUFS (-1.5 dBTP
-   stem headroom, final container <= -1.0 dBTP), stream `start_time`/tail integrity via `ffprobe`
-   plus caption timing aligned to central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word
-   timestamps or `WordBoundary` events and cue frames, captions in 9:16 safe zones
-   (right action-rail clearance, <= 20 chars/s) with clean UTF-8 glyphs for the target script, and the
-   distinction between draft (`edge-tts`/Azure F0) and SLA-backed commercially licensed delivery.
+   the reference or previous cut with `oc_media_preview` compare mode. For HyperFrames outputs,
+   also run `hyperframes check` and `hyperframes compare` / `hyperframes grade-compare` alongside
+   `oc_media_preview` and `ffprobe`, and confirm only allowlisted upstream skills (`hyperframes`,
+   `hyperframes-cli`, `hyperframes-registry`, `style-sampling`) were used — never `media-use` or
+   `reverse-any-video`. When voiceover or captions are present, apply the `oc-voiceover-captions`
+   checks: 48 kHz AAC speech at -14 LUFS (-1.5 dBTP stem headroom, final container <= -1.0 dBTP),
+   normalized once by a single owner (`hyperframes normalize-audio`, MakeMyClip, or
+   `oc-ffmpeg-production` two-pass `loudnorm` for standalone/final muxing, never double-normalized),
+   stream `start_time`/tail integrity via `ffprobe` plus caption timing aligned to synthesis
+   subtitles or central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word timestamps and cue
+   frames, captions in 9:16 safe zones (right action-rail clearance, <= 20 chars/s) with clean
+   UTF-8 glyphs for the target script, and local-first TTS licensing (`hyperframes tts`, `edge-tts`,
+   optional offline `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs only if explicitly
+   opted in and approved).
+   **Spoken-video blocker:** if the brief requested narration, voiceover Reels/Shorts, or talking
+   captions (and silent video was not explicitly requested), fail the review as a blocker when the
+   delivered file has no audible voiceover or legible safe-zone captions — an accidentally silent
+   "spoken" video is never acceptable.
    Also check licensing for background music and SFX (track license, attribution, and commercial
    clearance) alongside voiceover licensing, and confirm any mandatory disclosures are present.
    Also verify prepared cutouts (`assets/clean/*.png` inside the active campaign project) for real

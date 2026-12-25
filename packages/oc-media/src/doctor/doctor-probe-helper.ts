@@ -1,4 +1,4 @@
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { expandWindowsEnv, findOnPath, getEnvValue } from "./doctor-proc.js";
 import type { DoctorDeps, DoctorExecResult, DoctorItem } from "./doctor-types.js";
@@ -79,16 +79,44 @@ export function windowsLocations(deps: DoctorDeps): WindowsLocations {
   };
 }
 
+/** Returns the managed npm global prefix for user-local CLI installs. */
+export function managedNpmPrefixDir(deps: DoctorDeps): string {
+  if (deps.platform === "win32") {
+    const loc = windowsLocations(deps);
+    const home = getEnvValue(deps.env, "USERPROFILE")?.trim() || deps.homeDir;
+    const homeApi = isWindowsRootedPath(home) ? win32 : posix;
+    const base = loc.localAppData || homeApi.join(home, "AppData", "Local");
+    const baseApi = isWindowsRootedPath(base) ? win32 : posix;
+    return baseApi.join(base, "oc-media", "npm");
+  }
+  const api = pathApiFor(deps.platform, deps.homeDir);
+  return api.join(deps.homeDir, ".local", "share", "oc-media", "npm");
+}
+
+/** Returns the managed npm global bin directory (`prefix/bin` on POSIX, the prefix root on Windows). */
+export function managedNpmBinDir(deps: DoctorDeps): string {
+  const prefix = managedNpmPrefixDir(deps);
+  if (deps.platform === "win32") return prefix;
+  return pathApiFor(deps.platform, prefix).join(prefix, "bin");
+}
+
 export function extraPathDirs(deps: DoctorDeps): string[] {
+  const managedBin = managedNpmBinDir(deps);
   if (deps.platform === "win32") {
     const loc = windowsLocations(deps);
     return [
       ...(loc.winGetLinks ? [loc.winGetLinks] : []),
       ...(loc.appData ? [win32.join(loc.appData, "npm")] : []),
+      managedBin,
     ];
   }
   const api = pathApiFor(deps.platform, deps.homeDir);
-  return ["/opt/homebrew/bin", "/usr/local/bin", api.join(deps.homeDir, ".local", "bin")];
+  return [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    api.join(deps.homeDir, ".local", "bin"),
+    managedBin,
+  ];
 }
 
 export function flatpakWrappers(deps: DoctorDeps, appId: string): string[] {

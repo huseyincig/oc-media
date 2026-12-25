@@ -6,8 +6,12 @@ import {
   REALESRGAN_RELEASE_SHA256,
   REALESRGAN_RELEASE_URLS,
   applyRealesrganInstall,
+  edgeTtsVenvDir,
+  installEdgeTts,
   parseYtDlpVersion,
+  planEdgeTtsInstall,
   planRembgInstall,
+  probeEdgeTts,
   probeRealesrgan,
   probeRembg,
   probeYtDlp,
@@ -15,6 +19,7 @@ import {
   rembgVenvDir,
   verifyAndExtractRealesrganZip,
 } from "../src/doctor/doctor-local-tools.js";
+import { extraPathDirs } from "../src/doctor/doctor-probe-helper.js";
 import { MAX_REALESRGAN_DOWNLOAD_BYTES } from "../src/doctor/doctor-realesrgan-zip.js";
 import {
   DOCTOR_ALL_TARGETS,
@@ -58,8 +63,9 @@ function fakeDeps(platform: NodeJS.Platform, options: FakeOptions = {}): DoctorD
 }
 
 describe("doctor local tool targets and paths", () => {
-  it("registers yt-dlp, realesrgan, and rembg with titles and explicit-only exclusions", () => {
+  it("registers yt-dlp, realesrgan, rembg, and edge-tts with titles and explicit-only exclusions", () => {
     expect(DOCTOR_TARGET_IDS.indexOf("yt-dlp")).toBe(DOCTOR_TARGET_IDS.indexOf("hyperframes-skills") + 1);
+    expect(DOCTOR_TARGET_IDS.indexOf("edge-tts")).toBe(DOCTOR_TARGET_IDS.indexOf("rembg") + 1);
     expect(DOCTOR_TARGET_IDS.slice(-8)).toEqual([
       "scenedetect",
       "makemyclip",
@@ -70,7 +76,7 @@ describe("doctor local tool targets and paths", () => {
       "oc-media-models",
       "repo-update",
     ]);
-    for (const target of ["yt-dlp", "realesrgan", "rembg"] as const) {
+    for (const target of ["yt-dlp", "realesrgan", "rembg", "edge-tts"] as const) {
       expect(DOCTOR_ALL_TARGETS).toContain(target);
     }
     expect(DOCTOR_ALL_TARGETS).not.toContain("repo-update");
@@ -78,6 +84,8 @@ describe("doctor local tool targets and paths", () => {
     expect(doctorTargetTitle("yt-dlp")).toBe("yt-dlp");
     expect(doctorTargetTitle("realesrgan")).toBe("Real-ESRGAN NCNN Vulkan");
     expect(doctorTargetTitle("rembg")).toBe("rembg (Background Removal)");
+    expect(doctorTargetTitle("edge-tts")).toBe("Edge TTS (multilingual voiceover & captions)");
+    expect(doctorTargetTitle("krita")).toBe("Krita 5+");
   });
 
   it("resolves managed Unix and Windows tool directories", () => {
@@ -86,6 +94,8 @@ describe("doctor local tool targets and paths", () => {
       "/home/u/.local/share/oc-media/tools/realesrgan-ncnn-vulkan",
     );
     expect(rembgVenvDir(linux)).toBe("/home/u/.local/share/oc-media/venvs/rembg");
+    expect(edgeTtsVenvDir(linux)).toBe("/home/u/.local/share/oc-media/venvs/edge-tts");
+    expect(extraPathDirs(linux)).toContain("/home/u/.local/share/oc-media/npm/bin");
 
     const win = fakeDeps("win32", {
       env: { LOCALAPPDATA: "C:\\Users\\Alice\\AppData\\Local", PATH: "" },
@@ -96,6 +106,12 @@ describe("doctor local tool targets and paths", () => {
     expect(rembgVenvDir(win)).toBe(
       "C:\\Users\\Alice\\AppData\\Local\\oc-media\\venvs\\rembg",
     );
+    expect(edgeTtsVenvDir(win)).toBe(
+      "C:\\Users\\Alice\\AppData\\Local\\oc-media\\venvs\\edge-tts",
+    );
+    expect(extraPathDirs(win)).toContain(
+      "C:\\Users\\Alice\\AppData\\Local\\oc-media\\npm",
+    );
     const fallback = fakeDeps("win32", {
       env: { USERPROFILE: "C:\\Users\\Bob", PATH: "" },
       homeDir: "C:\\Users\\Bob",
@@ -104,6 +120,12 @@ describe("doctor local tool targets and paths", () => {
       "C:\\Users\\Bob\\AppData\\Local\\oc-media\\tools\\realesrgan-ncnn-vulkan",
     );
     expect(rembgVenvDir(fallback)).toBe("C:\\Users\\Bob\\AppData\\Local\\oc-media\\venvs\\rembg");
+    expect(edgeTtsVenvDir(fallback)).toBe(
+      "C:\\Users\\Bob\\AppData\\Local\\oc-media\\venvs\\edge-tts",
+    );
+    expect(extraPathDirs(fallback)).toContain(
+      "C:\\Users\\Bob\\AppData\\Local\\oc-media\\npm",
+    );
   });
 });
 
@@ -265,6 +287,80 @@ describe("local tool probes", () => {
     expect(overridden.path).toBe(override);
     expect(overridden.version).toBe("2.0.50");
   });
+
+  it("probes Edge TTS via isolated venv, uv bin lookup, PATH, and EDGE_TTS_BIN", async () => {
+    const missing = await probeEdgeTts(fakeDeps("linux"));
+    expect(missing).toMatchObject({
+      id: "edge-tts",
+      target: "edge-tts",
+      title: "Edge TTS (multilingual voiceover & captions)",
+      status: "missing",
+      fixable: true,
+    });
+    expect(missing.summary).toContain("hyperframes tts");
+    expect(missing.summary).toContain("Kokoro-82M");
+    expect(missing.summary).toContain("Turkish");
+    expect(missing.summary).toContain("German");
+    expect(missing.summary).toContain("synced captions");
+    expect(missing.hint).toContain("oc_doctor_apply");
+    expect(missing.hint).toContain("Kokoro-82M");
+
+    const venvBin = posix.join(edgeTtsVenvDir(fakeDeps("linux")), "bin", "edge-tts");
+    const found = await probeEdgeTts(
+      fakeDeps("linux", {
+        files: [venvBin],
+        exec: async (file, args) =>
+          file === venvBin && args[0] === "--version"
+            ? execResult(file, args, { stdout: "edge-tts 7.0.2" })
+            : execFail(file, args),
+      }),
+    );
+    expect(found).toMatchObject({
+      status: "ok",
+      path: venvBin,
+      version: "7.0.2",
+      fixable: false,
+    });
+    expect(found.summary).toContain("Kokoro-82M");
+
+    const uvBin = "/home/u/.local/share/uv/tools/edge-tts/bin/edge-tts";
+    const fromUvTools = await probeEdgeTts(
+      fakeDeps("linux", {
+        files: [uvBin],
+        exec: async (file, args) =>
+          file === uvBin && args[0] === "--version"
+            ? execResult(file, args, { stdout: "edge-tts 7.1.0" })
+            : execFail(file, args),
+      }),
+    );
+    expect(fromUvTools).toMatchObject({ status: "ok", path: uvBin, version: "7.1.0" });
+
+    const uvReportedBin = "/opt/uv-tools-bin/edge-tts";
+    const fromUvLookup = await probeEdgeTts(
+      fakeDeps("linux", {
+        files: [uvReportedBin],
+        env: { HOME: "/home/u", PATH: "", UV_TOOL_BIN_DIR: "/opt/uv-tools-bin" },
+        exec: async (file, args) =>
+          file === uvReportedBin && args[0] === "--version"
+            ? execResult(file, args, { stdout: "edge-tts 7.2.0" })
+            : execFail(file, args),
+      }),
+    );
+    expect(fromUvLookup).toMatchObject({ status: "ok", path: uvReportedBin, version: "7.2.0" });
+
+    const override = "C:\\Tools\\edge-tts.exe";
+    const overridden = await probeEdgeTts(
+      fakeDeps("win32", {
+        files: [override],
+        env: { PATH: "", USERPROFILE: "C:\\Users\\Alice", EDGE_TTS_BIN: override },
+        exec: async (file, args) =>
+          file === override && args[0] === "--version"
+            ? execResult(file, args, { stdout: "edge-tts 6.1.19" })
+            : execFail(file, args),
+      }),
+    );
+    expect(overridden).toMatchObject({ status: "ok", path: override, version: "6.1.19" });
+  });
 });
 
 describe("local tool install planning", () => {
@@ -367,6 +463,83 @@ describe("local tool install planning", () => {
     const internal = await planInstallTarget("realesrgan", fakeDeps("linux"));
     expect(internal).toMatchObject({ target: "realesrgan", kind: "internal", steps: [] });
     expect(internal.manualCommand).toContain("Real-ESRGAN");
+  });
+
+  it("plans and installs Edge TTS via uv, pipx, or an isolated venv, never global pip", async () => {
+    const uvPlan = await planInstallTarget("edge-tts", fakeDeps("linux", { files: ["/usr/bin/uv"] }));
+    expect(uvPlan.kind).toBe("command");
+    expect(uvPlan.steps[0]).toMatchObject({
+      file: "/usr/bin/uv",
+      args: ["tool", "install", "edge-tts>=6.1.12"],
+    });
+    expect(uvPlan.manualCommand).toContain("uv tool install edge-tts>=6.1.12");
+
+    const pipxPlan = await planInstallTarget(
+      "edge-tts",
+      fakeDeps("linux", { files: ["/usr/bin/pipx"] }),
+    );
+    expect(pipxPlan.steps[0]).toMatchObject({
+      file: "/usr/bin/pipx",
+      args: ["install", "edge-tts>=6.1.12"],
+    });
+
+    const pythonDeps = fakeDeps("linux", { files: ["/usr/bin/python3"] });
+    const venvDir = edgeTtsVenvDir(pythonDeps);
+    const venvPlan = await planEdgeTtsInstall(pythonDeps);
+    expect(venvPlan.steps).toHaveLength(2);
+    expect(venvPlan.steps[0]).toMatchObject({
+      file: "/usr/bin/python3",
+      args: ["-m", "venv", venvDir],
+    });
+    expect(venvPlan.steps[1]).toMatchObject({
+      file: posix.join(venvDir, "bin", "python"),
+      args: ["-m", "pip", "install", "--upgrade", "edge-tts>=6.1.12"],
+    });
+    expect(venvPlan.steps.every((step) => step.file !== "pip")).toBe(true);
+
+    const none = await planInstallTarget("edge-tts", fakeDeps("linux"));
+    expect(none.steps).toEqual([]);
+    expect(none.manualCommand).toContain("uv tool install edge-tts>=6.1.12");
+    expect(none.manualCommand).toContain("pipx install edge-tts>=6.1.12");
+
+    const installDeps = fakeDeps("linux", {
+      files: ["/usr/bin/uv"],
+      exec: async (file, args) =>
+        file === "/usr/bin/uv" && args.join(" ") === "tool install edge-tts>=6.1.12"
+          ? execResult(file, args, { stdout: "installed" })
+          : execFail(file, args),
+    });
+    expect(await installEdgeTts(installDeps)).toMatchObject({
+      target: "edge-tts",
+      status: "installed",
+    });
+
+    const noToolAction = await installEdgeTts(fakeDeps("linux"));
+    expect(noToolAction).toMatchObject({
+      target: "edge-tts",
+      status: "failed",
+      errorCode: "not-found",
+    });
+    expect(noToolAction.message).toContain("uv tool install edge-tts>=6.1.12");
+
+    const denied = await installEdgeTts(
+      fakeDeps("linux", {
+        files: ["/usr/bin/uv"],
+        exec: async (file, args) =>
+          execResult(file, args, {
+            ok: false,
+            status: 1,
+            stderr: "permission denied",
+          }),
+      }),
+    );
+    expect(denied).toMatchObject({
+      target: "edge-tts",
+      status: "failed",
+      errorCode: "permission-denied",
+    });
+    expect(denied.message).toContain("Permission was denied");
+    expect(denied.message).toContain("uv tool install edge-tts>=6.1.12");
   });
 
   it("skips Microsoft Store WindowsApps python stubs and uses py -3 when needed", async () => {

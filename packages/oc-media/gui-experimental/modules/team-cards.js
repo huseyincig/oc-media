@@ -5,6 +5,7 @@
 // across the Team views while staying pure CommonJS (contract 1.23).
 
 var ui = require("@opencode/ui");
+var teamSessions = require("./team-sessions.js");
 
 /**
  * @param {string} key
@@ -162,11 +163,14 @@ function phaseAppearance(phase) {
 }
 
 /**
- * Merge real worker rows from workerDetails, workerHistory and activeWorkers.
+ * Merge real worker rows from workerDetails, workerHistory and activeWorkers,
+ * then reconcile against live Sessions when a host is provided.
  * @param {any} state
+ * @param {any} [host]
+ * @param {string} [sessionId]
  * @returns {any[]}
  */
-function mergeWorkers(state) {
+function mergeWorkers(state, host, sessionId) {
   /** @type {any[]} */
   var out = [];
   /** @type {Record<string, number>} */
@@ -212,6 +216,7 @@ function mergeWorkers(state) {
   (Array.isArray(state && state.workerDetails) ? state.workerDetails : []).forEach(function (/** @type {any} */ row) { addRow(row, "details"); });
   (Array.isArray(state && state.workerHistory) ? state.workerHistory : []).forEach(function (/** @type {any} */ row) { addRow(row, "history"); });
   (Array.isArray(state && state.activeWorkers) ? state.activeWorkers : []).forEach(function (/** @type {any} */ row) { addRow(row, "active"); });
+  if (host) teamSessions.reconcileWorkers(out, host, state, sessionId);
   return out;
 }
 
@@ -295,6 +300,7 @@ module.exports = {
   workerPhase: workerPhase,
   phaseAppearance: phaseAppearance,
   mergeWorkers: mergeWorkers,
+  sessionContext: teamSessions.sessionContext,
   durationFor: durationFor,
   openSubagent: openSubagent,
   openInspect: openInspect,

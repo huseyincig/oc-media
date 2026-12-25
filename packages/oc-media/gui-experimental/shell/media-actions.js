@@ -474,7 +474,6 @@ function createMediaActions(deps) {
       return null;
     }
   }
-
   return {
     openInBrowser: openInBrowser,
     requestOpen: requestOpen,

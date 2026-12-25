@@ -280,9 +280,9 @@ function renderPreview(view, host, sessionId, layout) {
     body.push(ui.image({ key: "clipboard-image", image: capture.image, label: caption, fit: "contain", preview: true, w: "full", h: 300, radius: 8 }));
     body.push(ui.text(caption, { key: "clipboard-caption", size: 12 }));
   } else if (path) {
-    body.push(ui.text(path, { key: "preview-path", size: 12, mono: true, selectable: true, truncate: true }));
     var asset = buildAsset(h, path);
     body.push(previewBody(view, h, sid, asset, registry));
+    body.push(ui.text(path, { key: "preview-path", size: 12, mono: true, selectable: true, truncate: true }));
     var target = { kind: "asset", asset: asset, path: path };
     inspectorNodes(view, h, sid, registry, target).forEach(function (/** @type {any} */ node) { body.push(node); });
   } else {
@@ -321,27 +321,35 @@ function renderPreview(view, host, sessionId, layout) {
     pad: 10,
     gap: 8
   }, body.concat(actionRow(h, sid)));
-  /** @type {any[]} */
-  var contentChildren = [
-    header,
-    focusNode,
-    ui.row({ key: "preview-path-row", gap: 6 }, pathChildren),
-    ui.row({ key: "preview-import-row", gap: 6, wrap: true }, [
-      btn("preview-pick", tr(h, "preview.pickFile", "Pick reference file"), { icon: "plus" }, async function () { try { if (h && typeof h.pickReferenceFile === "function") await h.pickReferenceFile(sid); } catch (err) { logError(h, "pick file", err); } }),
-      btn("preview-paste", tr(h, "preview.pasteImage", "Paste clipboard image"), { icon: "copy" }, async function () { try { if (h && typeof h.pasteClipboardImage === "function") await h.pasteClipboardImage(sid); } catch (err) { logError(h, "paste image", err); } })
-    ])
-  ];
-  if (quickPicks) contentChildren.push(quickPicks);
-  contentChildren.push(ui.dropZone({
+  var pathRow = ui.row({ key: "preview-path-row", gap: 6 }, pathChildren);
+  var importRow = ui.row({ key: "preview-import-row", gap: 6, wrap: true }, [
+    btn("preview-pick", tr(h, "preview.pickFile", "Pick reference file"), { icon: "plus" }, async function () { try { if (h && typeof h.pickReferenceFile === "function") await h.pickReferenceFile(sid); } catch (err) { logError(h, "pick file", err); } }),
+    btn("preview-paste", tr(h, "preview.pasteImage", "Paste clipboard image"), { icon: "copy" }, async function () { try { if (h && typeof h.pasteClipboardImage === "function") await h.pasteClipboardImage(sid); } catch (err) { logError(h, "paste image", err); } })
+  ]);
+  var dropProps = /** @type {any} */ ({
     key: "preview-dropzone", group: "oc-media-assets",
     onDrop: async function (/** @type {any} */ event) {
       var dropped = event && event.data ? String(event.data) : "";
       if (dropped && h && typeof h.importReference === "function") { try { await h.importReference(sid, dropped); } catch (err) { logError(h, "drop import", err); } }
     }
-  }, [stageCard]));
-  contentChildren.push(ui.text(tr(h, "preview.dropHint", "Drop a client reference file to preview it"), {
+  });
+  var dropHint = ui.text(tr(h, "preview.dropHint", "Drop a client reference file to preview it"), {
     key: "preview-drop-hint", size: 12, color: "text-weak"
-  }));
+  });
+  var stageDropZone = ui.dropZone(dropProps, [stageCard]);
+  /** @type {any[]} */
+  var contentChildren;
+  if (hasActivePreview) {
+    // Show the artwork right under the header before input controls; keep the
+    // drop target wrapped around the stage so drops work across the preview.
+    contentChildren = [header, stageDropZone];
+    if (focusNode) contentChildren.push(focusNode);
+    contentChildren.push(pathRow, importRow, dropHint);
+  } else {
+    contentChildren = [header, focusNode, pathRow, importRow];
+    if (quickPicks) contentChildren.push(quickPicks);
+    contentChildren.push(stageDropZone, dropHint);
+  }
   var content = ui.col({ key: "preview-content", gap: 10, pad: compact ? 8 : 12 }, contentChildren);
   return ui.frame({
     key: "preview-frame", gap: 0,

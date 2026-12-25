@@ -4,6 +4,7 @@ import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
 import {
   REALESRGAN_RELEASE_PAGE_URL,
+  planEdgeTtsInstall,
   planRembgInstall,
   planUvPipxToolInstall,
 } from "./doctor-local-tools.js";
@@ -269,6 +270,15 @@ export async function planInstallTarget(
   if (target === "rembg") {
     const plan = await planRembgInstall(deps);
     return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+  }
+  if (target === "edge-tts") {
+    const plan = await planEdgeTtsInstall(deps);
+    return {
+      target,
+      kind: "command",
+      steps: await resolveWindowsExecutables(deps, plan.steps),
+      manualCommand: plan.manualCommand,
+    };
   }
   if (target === "scenedetect") {
     const plan = await planScenedetectInstall(deps);

@@ -4,6 +4,7 @@ import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { probeApps, probeFfmpeg } from "./doctor-probes-apps.js";
 import { probeKritaBridge } from "./doctor-krita-bridge.js";
+import { probeEdgeTts } from "./doctor-local-tools.js";
 import { probeOcMediaModels } from "./doctor-models.js";
 import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
@@ -11,6 +12,7 @@ import { DOCTOR_SCOPES } from "./doctor-types.js";
 import { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel, } from "./doctor-video-tools.js";
 export { detectMakeMyClipConfig, inspectOpenCodeConfig, isProjectConfigPath, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath, } from "./doctor-opencode-config.js";
 export { probeHyperframes } from "./doctor-probes-apps.js";
+export { probeEdgeTts } from "./doctor-local-tools.js";
 export { distNeedsRebuild, probeRepoUpdate, staleWorkspacePackages } from "./doctor-repo-probe.js";
 export { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel } from "./doctor-video-tools.js";
 function isRecord(value) {
@@ -303,6 +305,7 @@ export async function runDoctor(deps, options = {}) {
         ...(await probeApps(deps)),
         await probeKritaBridge(deps),
         await probeScenedetect(deps),
+        await probeEdgeTts(deps),
         ...(await probeEnvironment(deps, scope)),
         await probeWhisperCpp(deps),
         await probeWhisperModel(deps),

@@ -51,7 +51,7 @@ const findKey = (root: any, key: string): any => findNode(root, (node: any) => n
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("GUI audit fixes — throttling, bounded previews, totals, and team views", () => {
-  it("throttles curtain slider and taskgraph pan fires while updating state immediately", async () => {
+  it("throttles curtain slider fires and renders taskgraph toolbar controls without a detached surface", async () => {
     const ui = makeUi(), cache = new Map<string, unknown>();
     const load = (entry: string) => loadGui(entry, { "@opencode/ui": ui }, cache);
     const curtainState: any = {
@@ -80,13 +80,14 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
     let graphFires = 0;
     const graphHost: any = { state: graphState, t: (key: string) => key, fire: () => { graphFires += 1; } };
     const taskgraph = load("modules/team-taskgraph.js");
-    const graphTree = taskgraph.renderTaskGraph(graphHost, "s1");
-    const surface = findKey(graphTree, "team-graph-surface");
-    surface.props.onPointerDown({ x: 100, y: 50 });
-    for (let i = 1; i <= 6; i += 1) surface.props.onPointerMove({ x: 100 + i * 5, y: 50 + i * 2 });
-    expect(graphState).toMatchObject({ teamGraphPanX: 30, teamGraphPanY: 12 });
+    const graphTree = taskgraph.renderTaskGraph(graphHost, "s1", { width: 420 });
+    expect(findKey(graphTree, "team-graph-surface")).toBeUndefined();
+    expect(findKey(graphTree, "team-graph-connector-1")).toBeTruthy();
+    findKey(graphTree, "team-graph-zoom-in").props.onPress();
+    expect(graphState.teamGraphZoom).toBeCloseTo(1.1, 5);
     expect(graphFires).toBe(1);
-    await wait(45);
+    findKey(graphTree, "team-graph-fit").props.onPress();
+    expect(graphState.teamGraphZoom).toBe(1);
     expect(graphFires).toBe(2);
   });
 

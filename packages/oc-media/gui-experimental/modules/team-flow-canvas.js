@@ -22,21 +22,39 @@ function tr(host, key, fallback) {
   return fallback;
 }
 
-/** @param {any} state @returns {Record<string, { status: string, worker: any }>} */
-function roleStatusMap(state) {
+/** @param {string} status @returns {number} */
+function statusRank(status) {
+  if (status === "active") return 3;
+  if (status === "error") return 2;
+  if (status === "done") return 1;
+  return 0;
+}
+
+/** @param {any} item @returns {string} */
+function workerFlowStatus(item) {
+  var phase = String(item.phase || "").toLowerCase();
+  var status = String(item.status || item.state || "active").toLowerCase();
+  if (/error|failed|blocked/.test(phase) || /error|failed|blocked/.test(status)) return "error";
+  if (phase === "running" || /running|active|busy|working/.test(status)) return "active";
+  if (phase === "completed" || /done|complete|passed|ok/.test(status)) return "done";
+  if (phase === "idle") return "idle";
+  return status ? "active" : "idle";
+}
+
+/** @param {any} state @param {any[]} [workers] @returns {Record<string, { status: string, worker: any }>} */
+function roleStatusMap(state, workers) {
   /** @type {Record<string, { status: string, worker: any }>} */
   var map = {};
   var details = state && Array.isArray(state.workerDetails) ? state.workerDetails : [];
   var active = state && Array.isArray(state.activeWorkers) ? state.activeWorkers : [];
-  var workers = details.length ? details : active;
-  workers.forEach(function (/** @type {any} */ entry) {
+  var list = Array.isArray(workers) ? workers : (details.length ? details : active);
+  list.forEach(function (/** @type {any} */ entry) {
     var item = entry && typeof entry === "object" ? entry : { id: String(entry || ""), roleId: String(entry || "") };
     var role = String(item.roleId || item.role || item.id || "").toLowerCase();
-    var status = String(item.status || item.state || "active").toLowerCase();
     if (!role) return;
-    if (/error|failed|blocked/.test(status)) map[role] = { status: "error", worker: item };
-    else if (/done|complete|passed|ok/.test(status)) map[role] = { status: "done", worker: item };
-    else map[role] = { status: "active", worker: item };
+    var status = workerFlowStatus(item);
+    var previous = map[role];
+    if (!previous || statusRank(status) > statusRank(previous.status)) map[role] = { status: status, worker: item };
   });
   var activity = state && Array.isArray(state.activity) ? state.activity : [];
   activity.forEach(function (/** @type {any} */ entry) {
@@ -123,12 +141,20 @@ function flowNode(host, key, label, icon, status, worker) {
  * @returns {any}
  */
 function renderAgencyFlow(host, state, compact) {
-  var statuses = roleStatusMap(state || {});
+  var stateObj = state || {};
+  var sessionId = stateObj.sessionId ? String(stateObj.sessionId) : "";
+  var mergedWorkers = teamCards.mergeWorkers(stateObj, host, sessionId);
+  var live = teamCards.sessionContext(host, sessionId, stateObj);
+  var statuses = roleStatusMap(stateObj, mergedWorkers);
   var statusKeys = Object.keys(statuses);
-  var hasActive = statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "active"; });
+  var anyRunningWorker = mergedWorkers.some(function (/** @type {any} */ worker) {
+    return String(worker.phase || "").toLowerCase() === "running";
+  });
+  var hasActive = anyRunningWorker || statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "active"; });
   var hasError = statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "error"; });
   var hasDone = statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "done"; });
-  var directorStatus = hasActive ? "active" : hasError ? "error" : hasDone ? "done" : "idle";
+  var rootBusy = live.rootSessionFound && live.rootBusy === true;
+  var directorStatus = rootBusy || hasActive ? "active" : hasError ? "error" : hasDone ? "done" : "idle";
   var qaInfo = statuses["brand-guardian"] || { status: "idle", worker: null };
 
   /** @type {any[]} */
@@ -136,7 +162,7 @@ function renderAgencyFlow(host, state, compact) {
   /** @type {any[]} */
   var wireShapesRight = [];
   var wireH = 128;
-  var wireW = compact ? 18 : 28;
+  var wireW = 16;
   var midY = Math.round(wireH / 2);
   SPECIALISTS.forEach(function (/** @type {any} */ spec, /** @type {number} */ idx) {
     var info = statuses[spec.id] || { status: "idle", worker: null };
@@ -152,31 +178,64 @@ function renderAgencyFlow(host, state, compact) {
   });
 
   var hasCanvas = typeof ui.canvas === "function";
-  var leftCanvas = hasCanvas ? ui.canvas({
-    key: "team-flow-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH],
-    shapes: wireShapesLeft, label: "Director to specialists flow"
-  }) : null;
-  var rightCanvas = hasCanvas ? ui.canvas({
-    key: "team-flow-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH],
-    shapes: wireShapesRight, label: "Specialists to brand QA flow"
-  }) : null;
 
-  var specialistCol = ui.col({ key: "team-flow-specialists", gap: 6, grow: 1, shrink: true, minW: 0 }, SPECIALISTS.map(function (/** @type {any} */ spec) {
+  var specialistCol = ui.col({ key: "team-flow-specialists", gap: 6, grow: 1, shrink: true, minW: compact ? 0 : 190, w: compact ? "full" : undefined }, SPECIALISTS.map(function (/** @type {any} */ spec) {
     var info = statuses[spec.id] || { status: "idle", worker: null };
     return flowNode(host, "team-flow-" + spec.id, spec.short, spec.icon, info.status, info.worker);
   }));
 
-  var diagram = ui.row({ key: "team-flow-diagram", gap: 4, align: "center", w: "full" }, [
-    ui.col({ key: "team-flow-director-col", w: compact ? 80 : 102, justify: "center" }, [
-      flowNode(host, "team-flow-director", "Director", "brain", directorStatus, null)
-    ]),
-    leftCanvas,
-    specialistCol,
-    rightCanvas,
-    ui.col({ key: "team-flow-qa-col", w: compact ? 72 : 108, justify: "center" }, [
-      flowNode(host, "team-flow-qa", compact ? "QA" : "Brand QA", "check", qaInfo.status, qaInfo.worker)
-    ])
-  ]);
+  /** @type {any[]} */
+  var diagramChildren = [];
+  if (compact) {
+    /** @param {string} key @param {string} status @returns {any} */
+    function compactConnector(key, status) {
+      var color = edgeColor(status);
+      var arrow = hasCanvas ? ui.canvas({
+        key: key + "-canvas", w: 16, h: 16, viewBox: [16, 16],
+        shapes: [
+          { kind: "line", from: [8, 0], to: [8, 11], color: color, width: 1.8 },
+          { kind: "path", d: "M 4 8 L 8 14 L 12 8", stroke: color, strokeWidth: 1.8, cap: "round", join: "round" }
+        ],
+        label: tr(host, "team.graph.flowConnector", "Stage flow connector")
+      }) : ui.text("↓", { key: key + "-arrow", size: 12, color: "text-weak" });
+      return ui.col({ key: key, w: "full", align: "center", gap: 0 }, [arrow]);
+    }
+    diagramChildren = [
+      ui.col({ key: "team-flow-director-col", gap: 4, w: "full", minW: 0 }, [
+        flowNode(host, "team-flow-director", "Director", "brain", directorStatus, null)
+      ]),
+      compactConnector("team-flow-connector-1", hasActive ? "active" : hasError ? "error" : hasDone ? "done" : "idle"),
+      specialistCol,
+      compactConnector("team-flow-connector-2", qaInfo.status),
+      ui.col({ key: "team-flow-qa-col", gap: 4, w: "full", minW: 0 }, [
+        flowNode(host, "team-flow-qa", "Brand QA", "check", qaInfo.status, qaInfo.worker)
+      ])
+    ];
+  } else {
+    var leftCanvas = hasCanvas ? ui.canvas({
+      key: "team-flow-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH],
+      shapes: wireShapesLeft, label: "Director to specialists flow"
+    }) : null;
+    var rightCanvas = hasCanvas ? ui.canvas({
+      key: "team-flow-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH],
+      shapes: wireShapesRight, label: "Specialists to brand QA flow"
+    }) : null;
+    diagramChildren = [
+      ui.col({ key: "team-flow-director-col", w: 140, minW: 140, gap: 4, justify: "center" }, [
+        flowNode(host, "team-flow-director", "Director", "brain", directorStatus, null)
+      ]),
+      leftCanvas,
+      specialistCol,
+      rightCanvas,
+      ui.col({ key: "team-flow-qa-col", w: 140, minW: 140, gap: 4, justify: "center" }, [
+        flowNode(host, "team-flow-qa", "Brand QA", "check", qaInfo.status, qaInfo.worker)
+      ])
+    ];
+  }
+
+  var diagram = compact
+    ? ui.col({ key: "team-flow-diagram", gap: 6, w: "full", minW: 0 }, diagramChildren)
+    : ui.row({ key: "team-flow-diagram", gap: 6, align: "center", w: "full", minW: 0 }, diagramChildren);
 
   return teamCards.card("team-flow-card", [
     ui.row({ key: "team-flow-head", gap: 6, align: "center", wrap: true }, [

@@ -41,7 +41,7 @@ directly when no coordinator delegates the work.
    - **GIMP 3 (`oc-gimp`):** photo retouching, color grading, compositing, masks, and cutouts via
      `oc-gimp-core`, `oc-gimp-color-retouch`, `oc-gimp-masks-compositing`, and
      `oc-gimp-typography-social`.
-   - **Krita 5 (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation
+   - **Krita 5+ (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation
      via `oc-krita-core`, `oc-krita-illustration-painting`, and `oc-krita-vector-text`. Krita live
      operations auto-launch a silent managed background bridge on demand (`autoLaunchBridge` in
      `krita_status`); do not ask the user to open Krita manually unless auto-launch fails or Krita

@@ -1,6 +1,6 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import {
   buildWindowsShimInvocation,
   findOnPath as doctorFindOnPath,
@@ -27,12 +27,22 @@ function clipError(error: unknown): string {
   return raw.split(/\r?\n/)[0]?.slice(0, 240) || "MakeMyClip UI failed.";
 }
 
+function joinForBase(base: string, ...parts: string[]): string {
+  return /^[A-Za-z]:[\\/]/.test(base) || base.startsWith("\\\\")
+    ? win32.join(base, ...parts)
+    : join(base, ...parts);
+}
+
 export function binaryExtraDirs(platform: NodeJS.Platform = process.platform): string[] {
   const home = homedir();
   const nodeBin = process.execPath ? dirname(process.execPath) : "";
+  const localAppData = process.env.LOCALAPPDATA?.trim() || join(home, "AppData", "Local");
+  const managedNpmBin = platform === "win32"
+    ? joinForBase(localAppData, "oc-media", "npm")
+    : join(home, ".local", "share", "oc-media", "npm", "bin");
   const base = platform === "win32"
-    ? [join(home, "AppData", "Roaming", "npm")]
-    : [join(home, ".local", "bin"), join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin"];
+    ? [joinForBase(home, "AppData", "Roaming", "npm"), managedNpmBin]
+    : [join(home, ".local", "bin"), join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin", managedNpmBin];
   return nodeBin && !base.includes(nodeBin) ? [...base, nodeBin] : base;
 }
 export const defaultExec: ToolSurfaceExec = (file, args, options) =>

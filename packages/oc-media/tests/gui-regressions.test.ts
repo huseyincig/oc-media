@@ -352,7 +352,7 @@ describe("GUI studio panel shell regressions", () => {
     expect(findNode(wide, (n: any) => n.kind === "tabs").props.items.map((i: any) => i.id)).toEqual(["board"]);
     expect(findNode(wide, (n: any) => n.props.key === "board-body").props.text).toBe("board-s1-s1");
     expect(findNode(wide, (n: any) => n.kind === "badge" && n.props.text === "3 workers")).toBeTruthy();
-    expect(findNode(wide, (n: any) => n.props.key === "studio-subtitle")).toBeTruthy();
+    expect(findNode(wide, (n: any) => n.props.key === "studio-subtitle")).toBeUndefined();
     const wideRoot = findNode(wide, (n: any) => n.props.key === "studio-root");
     expect(wideRoot.props).toMatchObject({ pad: 12, w: "full", h: "full", minH: 0, scrollY: true });
     searchVersion = 1; panel.renderStudioPanel(view, host, props, registry);
