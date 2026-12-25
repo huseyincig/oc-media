@@ -1,7 +1,8 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { loadConfig } from "./config.js";
+import { loadConfig, resolveWatchdogConfig } from "./config.js";
+import { WorkerWatchdog } from "./worker-watchdog.js";
 import { registerInitClientCommand } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
 import { loadRolePrompts, registerRoles } from "./roles.js";
@@ -18,11 +19,13 @@ import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
 import { registerFontsTool } from "./fonts/fonts-tool.js";
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
-export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, } from "./config.js";
+export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, DEFAULT_WATCHDOG_CONFIG, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, resolveWatchdogConfig, } from "./config.js";
 export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
 export { formatModelRef, getAvailableVariantIds, isPersistentVariant, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
 export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStorageKey } from "./effort-state.js";
 export { MAX_ACTIVITY_ENTRIES, MAX_WORKER_HISTORY_ENTRIES, WorkerActivityTracker } from "./worker-activity.js";
+export { appendBoundedTail, createToolCallHistory, detectRepetitionLoop, recordToolCall, updateToolCallOutcome, } from "./worker-watchdog-detectors.js";
+export { WATCHDOG_RECOVERY_INSTRUCTION_KEY, WORKER_DETAIL_EMIT_INTERVAL_MS, WorkerWatchdog, createWorkerWatchdog, } from "./worker-watchdog.js";
 export { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, createToolSurfaceManager, isLoopbackUrl, normalizeLoopbackUrl, } from "./tool-surfaces.js";
 export { humanizeRoleId, loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
 export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from "./skills.js";
@@ -79,6 +82,7 @@ export default Plugin.define({
         let rpcEmit;
         let streamDone;
         let toolSurfaces;
+        let watchdog;
         try {
             const workspaceDir = String(ctx.location.directory ?? process.cwd());
             const packageRoot = packageRootOf();
@@ -212,14 +216,24 @@ export default Plugin.define({
             rpcEmit = async (name, data) => {
                 await emit(name, data);
             };
+            watchdog = new WorkerWatchdog({
+                ctx: ctx,
+                config: resolveWatchdogConfig(config.global.watchdog),
+                effortState,
+                signal: controller.signal,
+                onWorkerChange,
+                emitState,
+            });
             streamDone = watchSessionLifecycle(ctx, {
                 signal: controller.signal,
                 effortState,
                 emitState,
+                watchdog,
             });
         }
         catch (error) {
             controller.abort();
+            watchdog?.dispose();
             if (streamDone)
                 await streamDone.catch(() => undefined);
             if (toolSurfaces)
@@ -229,6 +243,7 @@ export default Plugin.define({
         }
         return async () => {
             controller.abort();
+            watchdog?.dispose();
             if (streamDone)
                 await streamDone.catch(() => undefined);
             if (toolSurfaces)

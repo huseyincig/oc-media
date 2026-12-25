@@ -110,7 +110,8 @@ outputs are discovered and paired without ad-hoc top-level folders.
 5. Review returned work against the brief before requesting revisions. Give specific, actionable
    notes tied to the objective, not personal preference. **On revisions, pass the child worker's
    original `sessionID` in `oc_delegate`** (`{ agent, description, prompt, effort, sessionID }`) so
-   the same child session and its prompt cache are reused instead of starting a cold session.
+   the same child session and its prompt cache are reused instead of starting a cold session (except
+   after a watchdog recovery; see "Stall & loop recovery").
 6. **Brand Guardian QA gate (mandatory before final delivery):** delegate a pre-delivery review
    covering brand fidelity, WCAG AA contrast, disclosures, licensing, platform ratios/safe zones,
    and technical QA. Require a status of approved, approved with notes, or blocked pending specific
@@ -124,6 +125,16 @@ outputs are discovered and paired without ad-hoc top-level folders.
    workspace-relative `compareWith` (reference, brief, or earlier version) when using `mode: "compare"`.
    When the Desktop GUI preview surface is unavailable, fall back to `open_file`, the side Browser
    (`tools.browser.*`), or `Session media` and state that Studio Preview was not available.
+
+### Stall & loop recovery
+
+OC-Media monitors delegated child subagents for real progress (streamed reasoning/output deltas,
+tool/shell progress) and repetition/tool loops without fixed wall-clock cuts. On an
+`oc-media-worker-recovery` note, diagnose from `reason`, `phase`, `reasoningChars`, `toolCount`, and
+`lastTool`, then retry **at most once in a fresh child session** (never pass the stuck `sessionID`
+back to `oc_delegate`; narrow scope or change approach after a loop). If that retry also stalls or
+fails, report the concrete blocker to the user. Never prematurely interrupt or dismiss a specialist
+making healthy active progress.
 
 ## Tool & Environment Routing
 

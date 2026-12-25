@@ -489,6 +489,30 @@ export declare const OcMediaRpc: {
                                 readonly parentId: {
                                     readonly type: "string";
                                 };
+                                readonly phase: {
+                                    readonly type: "string";
+                                };
+                                readonly health: {
+                                    readonly type: "string";
+                                };
+                                readonly stallReason: {
+                                    readonly type: "string";
+                                };
+                                readonly reasoningChars: {
+                                    readonly type: "number";
+                                };
+                                readonly outputChars: {
+                                    readonly type: "number";
+                                };
+                                readonly toolCount: {
+                                    readonly type: "number";
+                                };
+                                readonly lastTool: {
+                                    readonly type: "string";
+                                };
+                                readonly lastEventAt: {
+                                    readonly type: "string";
+                                };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
                             readonly additionalProperties: false;
@@ -536,6 +560,30 @@ export declare const OcMediaRpc: {
                                     readonly type: "string";
                                 };
                                 readonly parentId: {
+                                    readonly type: "string";
+                                };
+                                readonly phase: {
+                                    readonly type: "string";
+                                };
+                                readonly health: {
+                                    readonly type: "string";
+                                };
+                                readonly stallReason: {
+                                    readonly type: "string";
+                                };
+                                readonly reasoningChars: {
+                                    readonly type: "number";
+                                };
+                                readonly outputChars: {
+                                    readonly type: "number";
+                                };
+                                readonly toolCount: {
+                                    readonly type: "number";
+                                };
+                                readonly lastTool: {
+                                    readonly type: "string";
+                                };
+                                readonly lastEventAt: {
                                     readonly type: "string";
                                 };
                             };

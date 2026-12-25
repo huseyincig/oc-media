@@ -69,8 +69,10 @@ function workerEntries(state) {
   return active.map(function (/** @type {any} */ row) {
     if (typeof row === "string") return { id: row, label: row, status: "active" };
     var worker = row && typeof row === "object" ? row : {};
-    return { id: String(worker.id || worker.workerId || worker.label || ""), label: String(worker.label || worker.name || worker.id || ""),
-      role: String(worker.role || worker.roleId || ""), status: String(worker.status || worker.state || "active") };
+    return Object.assign({}, worker, {
+      id: String(worker.id || worker.workerId || worker.label || ""), label: String(worker.label || worker.name || worker.id || ""),
+      role: String(worker.role || worker.roleId || ""), status: String(worker.status || worker.state || "active")
+    });
   });
 }
 /** @param {any} state @returns {number} */
@@ -88,9 +90,9 @@ function openSubagent(host, childId) {
 /** @param {string} status @returns {"success" | "danger" | "warning" | "subtle"} */
 function statusVariant(status) {
   var lower = String(status || "").toLowerCase();
+  if (/error|failed|blocked|interrupt/.test(lower)) return "danger";
   if (/active|running|working|queued/.test(lower)) return "success";
-  if (/error|failed|blocked/.test(lower)) return "danger";
-  if (/wait|pause|stalled/.test(lower)) return "warning";
+  if (/wait|pause|stalled|loop/.test(lower)) return "warning";
   return "subtle";
 }
 /** @param {any} host @param {any} worker @param {number} index @returns {any} */
@@ -113,6 +115,8 @@ function workerRow(host, worker, index) {
     ui.badge({ key: "worker-status-" + index, text: status, variant: statusVariant(status) })
   ])];
   if (task) children.push(ui.text(task, { key: "worker-task-" + index, size: 12, truncate: true }));
+  var telemetry = teamCards.workerTelemetryRow(host, item, index);
+  if (telemetry) children.push(telemetry);
   if (started) children.push(ui.text(safeT(host, "team.started", undefined, "Started") + ": " + started, { key: "worker-started-" + index, size: 11, mono: true, truncate: true, selectable: true }));
   children.push(ui.row({ key: "worker-actions-" + index, gap: 4, wrap: true }, actions));
   return teamCards.miniCard("worker-" + index, children, { gap: 4 });

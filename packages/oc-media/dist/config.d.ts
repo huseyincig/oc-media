@@ -33,6 +33,18 @@ export interface RoleConfig {
     /** Extra inline instructions appended to the role prompt. */
     instructions?: string;
 }
+/** Smart liveness and loop-supervision settings for delegated workers. */
+export interface WatchdogConfig {
+    enabled: boolean;
+    checkIntervalMs: number;
+    silentWarnMs: number;
+    graceAfterNudgeMs: number;
+    activeToolMultiplier: number;
+    maxIdenticalToolCalls: number;
+    maxRepeatedClauses: number;
+}
+/** Validated Worker Watchdog defaults. */
+export declare const DEFAULT_WATCHDOG_CONFIG: Readonly<WatchdogConfig>;
 /** Global (non-role) settings. */
 export interface GlobalConfig {
     defaultEffort: EffortMode;
@@ -40,6 +52,8 @@ export interface GlobalConfig {
     assetDirs: string[];
     /** Optional shared brand library directory; resolved with `~` expansion on read. */
     sharedLibraryDir?: string;
+    /** Optional Worker Watchdog supervision settings. */
+    watchdog?: WatchdogConfig;
 }
 /** The full layered `oc-media.json` configuration shape. */
 export interface OcMediaConfig {
@@ -77,6 +91,8 @@ export declare const DEFAULT_ASSET_DIRS: readonly string[];
 export declare function isEffortTier(value: unknown): value is EffortTier;
 /** Returns true when the value is a valid effort mode. */
 export declare function isEffortMode(value: unknown): value is EffortMode;
+/** Resolves a partial Worker Watchdog config against validated defaults. */
+export declare function resolveWatchdogConfig(value?: Partial<WatchdogConfig> | null): WatchdogConfig;
 /** Built-in agency roles, matching `prompts/<id>.md` and `skills/<skill>/SKILL.md`. */
 export declare const DEFAULT_ROLES: Record<string, RoleConfig>;
 /** Alias for {@link DEFAULT_ROLES}. */

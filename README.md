@@ -299,8 +299,8 @@ artifacts are tracked in git so a fresh checkout can be loaded directly.
 4. Plugin options passed to the plugin.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
-`assetDirs`, optional `sharedLibraryDir`) and `roles`, an object keyed by role ID rather than an
-array. `assetDirs` defaults to
+`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`) and `roles`, an object keyed by role
+ID rather than an array. `assetDirs` defaults to
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `global.sharedLibraryDir`
 is optional (`~` expansion is resolved in `getState`); it is read-only Studio metadata and is never
 added to `assetDirs` or MCP write boundaries, while `oc_fonts` reads `<sharedLibraryDir>/fonts` and
@@ -308,6 +308,16 @@ optionally mirrors installed fonts there when the directory exists. Each role en
 `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`, `disabled`, and
 `permissions` (plus optional `name`, `description`, and `instructions`). Optional MCP modules are
 registered in `opencode.json` under `mcp`, not in `oc-media.json`.
+
+`global.watchdog` configures the Worker Watchdog (`enabled`, `checkIntervalMs`, `silentWarnMs`,
+`graceAfterNudgeMs`, `activeToolMultiplier`, `maxIdenticalToolCalls`, `maxRepeatedClauses`). It
+supervises delegated child subagents by **real progress and loop detection** rather than blind
+wall-clock cuts: streamed reasoning/output deltas and tool/shell activity keep a working specialist
+alive, a silent worker is nudged and given a grace window extended while a tool is active, and
+identical tool calls or repeated clauses trigger loop detection. When a genuinely frozen or looping
+worker is interrupted, the watchdog injects an `oc-media-worker-recovery` note with telemetry
+(`reason`, `phase`, `reasoningChars`, `toolCount`, `lastTool`) so the Creative Director can retry
+once in a fresh child session.
 
 The snippet below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
 The full six-role default configuration is in

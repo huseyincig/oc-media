@@ -163,6 +163,14 @@ function normalizeWorkerDetails(rows) {
         ? Math.round(row.durationMs)
         : 0,
       parentId: String(row.parentId || row.parentID || ""),
+      phase: typeof row.phase === "string" ? row.phase : "",
+      health: typeof row.health === "string" ? row.health : "",
+      stallReason: typeof row.stallReason === "string" ? row.stallReason : "",
+      reasoningChars: typeof row.reasoningChars === "number" && Number.isFinite(row.reasoningChars) && row.reasoningChars > 0 ? Math.round(row.reasoningChars) : 0,
+      outputChars: typeof row.outputChars === "number" && Number.isFinite(row.outputChars) && row.outputChars > 0 ? Math.round(row.outputChars) : 0,
+      toolCount: typeof row.toolCount === "number" && Number.isFinite(row.toolCount) && row.toolCount > 0 ? Math.round(row.toolCount) : 0,
+      lastTool: typeof row.lastTool === "string" ? row.lastTool : "",
+      lastEventAt: typeof row.lastEventAt === "string" ? row.lastEventAt : "",
       updatedAt: String(row.updatedAt || row.startedAt || row.lastActivityAt || ""),
       startedAt: String(row.startedAt || row.updatedAt || row.lastActivityAt || "")
     });

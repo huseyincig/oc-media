@@ -1,11 +1,16 @@
 import type { Plugin } from "@opencode/plugin";
 import type { EffortStateManager } from "./effort-state.js";
-/** Session lifecycle events consumed by the plugin. */
-export declare const SESSION_LIFECYCLE_EVENT_TYPES: readonly ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.deleted"];
+/** Session lifecycle and watchdog telemetry events consumed by the plugin. */
+export declare const SESSION_LIFECYCLE_EVENT_TYPES: readonly ["session.created", "session.execution.started", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted", "session.deleted", "session.reasoning.started", "session.reasoning.delta", "session.reasoning.ended", "session.text.started", "session.text.delta", "session.text.ended", "session.tool.input.started", "session.tool.called", "session.tool.progress", "session.tool.success", "session.tool.failed", "session.shell.started", "session.shell.ended", "session.compaction.started", "session.compaction.ended", "session.compaction.failed", "session.retry.scheduled"];
+/** Minimal watchdog surface fed by the lifecycle event stream. */
+export interface SessionLifecycleWatchdogLike {
+    handleEvent(event: unknown): Promise<void> | void;
+}
 export interface SessionLifecycleOptions {
     signal: AbortSignal;
     effortState: EffortStateManager;
     emitState: (sessionID: string) => Promise<void>;
+    watchdog?: SessionLifecycleWatchdogLike;
 }
 /**
  * Watches terminal execution events and session deletions. Terminal execution

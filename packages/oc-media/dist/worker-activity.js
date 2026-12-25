@@ -19,6 +19,11 @@ function normalizeDuration(value) {
         ? Math.round(value)
         : undefined;
 }
+function normalizeCount(value) {
+    return typeof value === "number" && Number.isFinite(value) && value >= 0
+        ? Math.round(value)
+        : undefined;
+}
 function durationBetween(startedAt, endedAt) {
     if (!startedAt || !endedAt)
         return undefined;
@@ -44,6 +49,14 @@ function normalizeWorkerDetail(input) {
     const variant = nonEmpty(input.variant);
     const effort = nonEmpty(input.effort);
     const parentId = nonEmpty(input.parentId);
+    const phase = nonEmpty(input.phase);
+    const health = nonEmpty(input.health);
+    const stallReason = nonEmpty(input.stallReason);
+    const reasoningChars = normalizeCount(input.reasoningChars);
+    const outputChars = normalizeCount(input.outputChars);
+    const toolCount = normalizeCount(input.toolCount);
+    const lastTool = nonEmpty(input.lastTool);
+    const lastEventAt = nonEmpty(input.lastEventAt);
     return {
         id,
         roleId,
@@ -58,6 +71,14 @@ function normalizeWorkerDetail(input) {
         ...(variant ? { variant } : {}),
         ...(effort ? { effort } : {}),
         ...(parentId ? { parentId } : {}),
+        ...(phase ? { phase } : {}),
+        ...(health ? { health } : {}),
+        ...(stallReason ? { stallReason } : {}),
+        ...(reasoningChars !== undefined ? { reasoningChars } : {}),
+        ...(outputChars !== undefined ? { outputChars } : {}),
+        ...(toolCount !== undefined ? { toolCount } : {}),
+        ...(lastTool ? { lastTool } : {}),
+        ...(lastEventAt ? { lastEventAt } : {}),
     };
 }
 function normalizeActivity(input) {

@@ -15,6 +15,22 @@ export interface WorkerDetail {
   variant?: string;
   effort?: string;
   parentId?: string;
+  /** Current worker execution phase observed by the watchdog. */
+  phase?: string;
+  /** Watchdog health state for the worker. */
+  health?: string;
+  /** Human-readable watchdog stall/loop reason when not healthy. */
+  stallReason?: string;
+  /** Cumulative streamed reasoning characters for the current turn. */
+  reasoningChars?: number;
+  /** Cumulative streamed output characters for the current turn. */
+  outputChars?: number;
+  /** Tool calls observed in the current turn. */
+  toolCount?: number;
+  /** Most recently invoked tool name. */
+  lastTool?: string;
+  /** ISO timestamp of the worker's latest observed session event. */
+  lastEventAt?: string;
 }
 
 /** Input accepted when upserting a worker detail; required fields default safely. */
@@ -32,6 +48,14 @@ export interface WorkerDetailInput {
   variant?: string;
   effort?: string;
   parentId?: string;
+  phase?: string;
+  health?: string;
+  stallReason?: string;
+  reasoningChars?: number;
+  outputChars?: number;
+  toolCount?: number;
+  lastTool?: string;
+  lastEventAt?: string;
 }
 
 /** Patch applied when completing/releasing a worker detail. */
@@ -82,6 +106,12 @@ function normalizeDuration(value: unknown): number | undefined {
     : undefined;
 }
 
+function normalizeCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.round(value)
+    : undefined;
+}
+
 function durationBetween(startedAt?: string, endedAt?: string): number | undefined {
   if (!startedAt || !endedAt) return undefined;
   const start = Date.parse(startedAt);
@@ -104,6 +134,14 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
   const variant = nonEmpty(input.variant);
   const effort = nonEmpty(input.effort);
   const parentId = nonEmpty(input.parentId);
+  const phase = nonEmpty(input.phase);
+  const health = nonEmpty(input.health);
+  const stallReason = nonEmpty(input.stallReason);
+  const reasoningChars = normalizeCount(input.reasoningChars);
+  const outputChars = normalizeCount(input.outputChars);
+  const toolCount = normalizeCount(input.toolCount);
+  const lastTool = nonEmpty(input.lastTool);
+  const lastEventAt = nonEmpty(input.lastEventAt);
   return {
     id,
     roleId,
@@ -118,6 +156,14 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
     ...(variant ? { variant } : {}),
     ...(effort ? { effort } : {}),
     ...(parentId ? { parentId } : {}),
+    ...(phase ? { phase } : {}),
+    ...(health ? { health } : {}),
+    ...(stallReason ? { stallReason } : {}),
+    ...(reasoningChars !== undefined ? { reasoningChars } : {}),
+    ...(outputChars !== undefined ? { outputChars } : {}),
+    ...(toolCount !== undefined ? { toolCount } : {}),
+    ...(lastTool ? { lastTool } : {}),
+    ...(lastEventAt ? { lastEventAt } : {}),
   };
 }
 

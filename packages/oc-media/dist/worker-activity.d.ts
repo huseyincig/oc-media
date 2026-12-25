@@ -13,6 +13,22 @@ export interface WorkerDetail {
     variant?: string;
     effort?: string;
     parentId?: string;
+    /** Current worker execution phase observed by the watchdog. */
+    phase?: string;
+    /** Watchdog health state for the worker. */
+    health?: string;
+    /** Human-readable watchdog stall/loop reason when not healthy. */
+    stallReason?: string;
+    /** Cumulative streamed reasoning characters for the current turn. */
+    reasoningChars?: number;
+    /** Cumulative streamed output characters for the current turn. */
+    outputChars?: number;
+    /** Tool calls observed in the current turn. */
+    toolCount?: number;
+    /** Most recently invoked tool name. */
+    lastTool?: string;
+    /** ISO timestamp of the worker's latest observed session event. */
+    lastEventAt?: string;
 }
 /** Input accepted when upserting a worker detail; required fields default safely. */
 export interface WorkerDetailInput {
@@ -29,6 +45,14 @@ export interface WorkerDetailInput {
     variant?: string;
     effort?: string;
     parentId?: string;
+    phase?: string;
+    health?: string;
+    stallReason?: string;
+    reasoningChars?: number;
+    outputChars?: number;
+    toolCount?: number;
+    lastTool?: string;
+    lastEventAt?: string;
 }
 /** Patch applied when completing/releasing a worker detail. */
 export type WorkerDetailPatch = Partial<Omit<WorkerDetailInput, "id">>;

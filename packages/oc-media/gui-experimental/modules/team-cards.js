@@ -68,13 +68,17 @@ function grid(key, cols, children) {
  * @returns {string}
  */
 function tr(host, key, fallback, args) {
+  var text = fallback !== undefined ? String(fallback) : String(key || "");
   try {
     var raw = host && typeof host.t === "function"
       ? String(args === undefined ? host.t(key) : host.t(key, args))
       : "";
-    if (raw && raw !== key) return raw;
+    if (raw && raw !== key) text = raw;
   } catch (ignored) { /* fall back to English */ }
-  return fallback !== undefined ? String(fallback) : String(key || "");
+  if (!args || typeof args !== "object") return text;
+  return text.replace(/\{\{(\w+)\}\}/g, function (/** @type {string} */ _match, /** @type {string} */ name) {
+    return Object.prototype.hasOwnProperty.call(args, name) ? String(args[name]) : "{{" + name + "}}";
+  });
 }
 
 /** @param {any} host @returns {void} */
@@ -163,6 +167,108 @@ function phaseAppearance(phase) {
 }
 
 /**
+ * Compact value formatter for live worker character counters (12.4k, 1.2M).
+ * @param {number} value
+ * @returns {string}
+ */
+function formatCharCount(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "";
+  if (value >= 1000000) return String(Math.round(value / 100000) / 10) + "M";
+  if (value >= 1000) return String(Math.round(value / 100) / 10) + "k";
+  return String(Math.round(value));
+}
+
+/**
+ * Normalize additive WorkerWatchdog telemetry fields without inventing zeros.
+ * @param {any} worker
+ * @returns {{ phase: string, health: string, stallReason: string, reasoningChars: number, outputChars: number, toolCount: number, lastTool: string, lastEventAt: string, signal: string, present: boolean }}
+ */
+function telemetryOf(worker) {
+  var item = worker && typeof worker === "object" ? worker : {};
+  var phase = typeof item.phase === "string" ? item.phase.trim() : "";
+  var health = typeof item.health === "string" ? item.health.trim() : "";
+  var stallReason = typeof item.stallReason === "string" ? item.stallReason.trim() : "";
+  var reasoningChars = typeof item.reasoningChars === "number" && Number.isFinite(item.reasoningChars) && item.reasoningChars > 0 ? item.reasoningChars : 0;
+  var outputChars = typeof item.outputChars === "number" && Number.isFinite(item.outputChars) && item.outputChars > 0 ? item.outputChars : 0;
+  var toolCount = typeof item.toolCount === "number" && Number.isFinite(item.toolCount) && item.toolCount > 0 ? item.toolCount : 0;
+  var lastTool = typeof item.lastTool === "string" ? item.lastTool.trim() : "";
+  var lastEventAt = typeof item.lastEventAt === "string"
+    ? item.lastEventAt.trim()
+    : (typeof item.lastEventAt === "number" && Number.isFinite(item.lastEventAt) && item.lastEventAt > 0 ? String(item.lastEventAt) : "");
+  var healthLower = health.toLowerCase();
+  var statusLower = String(item.status || item.state || "").toLowerCase();
+  var signal = "";
+  if (/^interrupted/.test(healthLower) || /^interrupted/.test(statusLower)) signal = "interrupted";
+  else if (healthLower === "loop_detected" || statusLower === "loop_detected" || statusLower === "loop") signal = "loop";
+  else if (/^stalled/.test(healthLower) || /^stalled/.test(statusLower)) signal = "stalled";
+  var present = Boolean(phase || signal || stallReason || reasoningChars > 0 || outputChars > 0 || toolCount > 0 || lastTool || lastEventAt);
+  return {
+    phase: phase, health: health, stallReason: stallReason,
+    reasoningChars: reasoningChars, outputChars: outputChars, toolCount: toolCount,
+    lastTool: lastTool, lastEventAt: lastEventAt, signal: signal, present: present
+  };
+}
+
+/**
+ * Compact live status row for a worker card: phase, counters, watchdog health
+ * badge and short stall reason. Returns null when no telemetry is present.
+ * @param {any} host
+ * @param {any} worker
+ * @param {number} index
+ * @returns {any}
+ */
+function workerTelemetryRow(host, worker, index) {
+  var t = telemetryOf(worker);
+  if (!t.present) return null;
+  /** @type {any[]} */
+  var rows = [];
+  /** @type {string[]} */
+  var parts = [];
+  var phaseLower = t.phase.toLowerCase();
+  var toolShown = false;
+  if (t.phase) {
+    if (phaseLower === "tool" && t.lastTool) {
+      parts.push(tr(host, "team.worker.tool", "tool: {{tool}}", { tool: t.lastTool }));
+      toolShown = true;
+    } else {
+      parts.push(tr(host, "team.worker.phase." + phaseLower, t.phase));
+    }
+  }
+  if (t.lastTool && !toolShown) parts.push(tr(host, "team.worker.tool", "tool: {{tool}}", { tool: t.lastTool }));
+  if (t.toolCount > 0) parts.push(tr(host, "team.worker.tools", "{{count}} tools", { count: t.toolCount }));
+  if (t.reasoningChars > 0) parts.push(tr(host, "team.worker.chars", "{{count}} chars", { count: formatCharCount(t.reasoningChars) }));
+  if (t.outputChars > 0) parts.push(tr(host, "team.worker.output", "{{count}} output", { count: formatCharCount(t.outputChars) }));
+  if (parts.length) {
+    rows.push(ui.badge({
+      key: "worker-live-" + index, text: parts.join(" · "),
+      variant: t.signal === "interrupted" ? "danger" : t.signal ? "warning" : "subtle"
+    }));
+  }
+  if (t.signal) {
+    var label = t.signal === "interrupted"
+      ? tr(host, "team.worker.interrupted", "Interrupted")
+      : t.signal === "loop"
+        ? tr(host, "team.worker.loopDetected", "Loop detected")
+        : tr(host, "team.worker.stalled", "Stalled");
+    rows.push(ui.badge({
+      key: "worker-health-" + index, text: label,
+      variant: t.signal === "interrupted" ? "danger" : "warning", icon: "warning"
+    }));
+  }
+  if (t.stallReason) {
+    var reason = t.stallReason.length > 120 ? t.stallReason.slice(0, 119).trim() + "…" : t.stallReason;
+    rows.push(ui.text(reason, { key: "worker-stall-reason-" + index, size: 11, truncate: true, color: "text-weak", selectable: true }));
+  }
+  if (t.lastEventAt) {
+    rows.push(ui.text(tr(host, "team.worker.lastEvent", "last event {{time}}", { time: t.lastEventAt }), {
+      key: "worker-last-event-" + index, size: 10, mono: true, truncate: true, color: "text-weak", selectable: true
+    }));
+  }
+  if (!rows.length) return null;
+  return ui.row({ key: "worker-telemetry-" + index, gap: 4, align: "center", wrap: true }, rows);
+}
+
+/**
  * Merge real worker rows from workerDetails, workerHistory and activeWorkers,
  * then reconcile against live Sessions when a host is provided.
  * @param {any} state
@@ -175,6 +281,8 @@ function mergeWorkers(state, host, sessionId) {
   var out = [];
   /** @type {Record<string, number>} */
   var seen = {};
+  /** @type {{ row: any, phase: string }[]} */
+  var phaseSnapshots = [];
   /** @param {any} entry @param {string} source @returns {void} */
   function addRow(entry, source) {
     var item = entry && typeof entry === "object" ? entry : { id: String(entry || ""), label: String(entry || "") };
@@ -191,13 +299,22 @@ function mergeWorkers(state, host, sessionId) {
     var updatedAt = String(item.updatedAt || item.lastActivityAt || item.startedAt || "");
     var durationMs = typeof item.durationMs === "number" && Number.isFinite(item.durationMs) && item.durationMs >= 0
       ? Math.round(item.durationMs) : 0;
-    out.push({
+    var telemetry = telemetryOf(item);
+    var telemetryPhase = typeof item.phase === "string" ? item.phase.trim() : "";
+    var row = {
       id: id || label,
       label: label || id,
       roleId: roleId,
       role: roleId,
       status: status,
-      phase: workerPhase(status, item),
+      phase: telemetryPhase || workerPhase(status, item),
+      health: telemetry.health,
+      stallReason: telemetry.stallReason,
+      reasoningChars: telemetry.reasoningChars,
+      outputChars: telemetry.outputChars,
+      toolCount: telemetry.toolCount,
+      lastTool: telemetry.lastTool,
+      lastEventAt: telemetry.lastEventAt,
       model: String(item.model || ""),
       variant: String(item.variant || item.modelVariant || ""),
       effort: String(item.effort || item.effortMode || ""),
@@ -211,12 +328,15 @@ function mergeWorkers(state, host, sessionId) {
       path: String(item.path || item.assetPath || ""),
       source: source,
       raw: item
-    });
+    };
+    out.push(row);
+    if (telemetryPhase) phaseSnapshots.push({ row: row, phase: telemetryPhase });
   }
   (Array.isArray(state && state.workerDetails) ? state.workerDetails : []).forEach(function (/** @type {any} */ row) { addRow(row, "details"); });
   (Array.isArray(state && state.workerHistory) ? state.workerHistory : []).forEach(function (/** @type {any} */ row) { addRow(row, "history"); });
   (Array.isArray(state && state.activeWorkers) ? state.activeWorkers : []).forEach(function (/** @type {any} */ row) { addRow(row, "active"); });
   if (host) teamSessions.reconcileWorkers(out, host, state, sessionId);
+  phaseSnapshots.forEach(function (/** @type {{ row: any, phase: string }} */ snap) { snap.row.phase = snap.phase; });
   return out;
 }
 
@@ -299,6 +419,9 @@ module.exports = {
   formatDuration: formatDuration,
   workerPhase: workerPhase,
   phaseAppearance: phaseAppearance,
+  formatCharCount: formatCharCount,
+  telemetryOf: telemetryOf,
+  workerTelemetryRow: workerTelemetryRow,
   mergeWorkers: mergeWorkers,
   sessionContext: teamSessions.sessionContext,
   durationFor: durationFor,

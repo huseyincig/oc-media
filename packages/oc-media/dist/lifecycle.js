@@ -1,10 +1,29 @@
 import { clearDelegationWorkerTracking } from "./delegation-workers.js";
-/** Session lifecycle events consumed by the plugin. */
+/** Session lifecycle and watchdog telemetry events consumed by the plugin. */
 export const SESSION_LIFECYCLE_EVENT_TYPES = [
+    "session.created",
+    "session.execution.started",
     "session.execution.succeeded",
     "session.execution.failed",
     "session.execution.interrupted",
     "session.deleted",
+    "session.reasoning.started",
+    "session.reasoning.delta",
+    "session.reasoning.ended",
+    "session.text.started",
+    "session.text.delta",
+    "session.text.ended",
+    "session.tool.input.started",
+    "session.tool.called",
+    "session.tool.progress",
+    "session.tool.success",
+    "session.tool.failed",
+    "session.shell.started",
+    "session.shell.ended",
+    "session.compaction.started",
+    "session.compaction.ended",
+    "session.compaction.failed",
+    "session.retry.scheduled",
 ];
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -30,6 +49,17 @@ export async function watchSessionLifecycle(ctx, options) {
             const sid = sessionIDOf(event);
             if (!sid)
                 continue;
+            if (options.watchdog) {
+                try {
+                    const pending = options.watchdog.handleEvent(event);
+                    if (pending && typeof pending.then === "function") {
+                        void Promise.resolve(pending).catch(() => undefined);
+                    }
+                }
+                catch {
+                    // Watchdog supervision is best-effort and must never stop lifecycle cleanup.
+                }
+            }
             if (event.type === "session.deleted") {
                 await options.effortState.clearSession(sid);
                 clearDelegationWorkerTracking(options.effortState, sid);

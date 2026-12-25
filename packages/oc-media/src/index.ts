@@ -1,7 +1,9 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { loadConfig } from "./config.js";
+import { loadConfig, resolveWatchdogConfig } from "./config.js";
+import { WorkerWatchdog } from "./worker-watchdog.js";
+import type { WorkerWatchdogContextLike } from "./worker-watchdog.js";
 import { registerInitClientCommand } from "./client-workspace.js";
 import type { InitClientCommandContextLike } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
@@ -37,8 +39,9 @@ import type { SessionWorkspaceContextLike } from "./session-workspace.js";
 
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export {
-  BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig,
-  getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig,
+  BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, DEFAULT_WATCHDOG_CONFIG,
+  createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier,
+  loadConfig, resolveWatchdogConfig,
 } from "./config.js";
 export {
   OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText,
@@ -50,7 +53,7 @@ export type {
 } from "./client-workspace.js";
 export type {
   EffortMode, EffortTier, GlobalConfig, LoadedConfig, OcMediaConfig, RoleConfig,
-  RolePermission, RolePermissions, VariantsByEffort,
+  RolePermission, RolePermissions, VariantsByEffort, WatchdogConfig,
 } from "./config.js";
 export {
   formatModelRef, getAvailableVariantIds, isPersistentVariant, loadModelCatalog,
@@ -61,6 +64,22 @@ export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStora
 export type { RecentPreview, StorageLike, WorkerDetail, WorkerDetailInput, WorkerDetailPatch } from "./effort-state.js";
 export { MAX_ACTIVITY_ENTRIES, MAX_WORKER_HISTORY_ENTRIES, WorkerActivityTracker } from "./worker-activity.js";
 export type { ActivityEntry, ActivityEntryInput, ActivityKind } from "./worker-activity.js";
+export {
+  appendBoundedTail, createToolCallHistory, detectRepetitionLoop, recordToolCall,
+  updateToolCallOutcome,
+} from "./worker-watchdog-detectors.js";
+export type {
+  RepetitionLoopResult, ToolCallEntry, ToolCallHistory, ToolCallLoopResult,
+} from "./worker-watchdog-detectors.js";
+export {
+  WATCHDOG_RECOVERY_INSTRUCTION_KEY, WORKER_DETAIL_EMIT_INTERVAL_MS, WorkerWatchdog,
+  createWorkerWatchdog,
+} from "./worker-watchdog.js";
+export type {
+  WatchdogHealth, WatchdogPhase, WorkerRecoveryInstruction, WorkerWatchdogContextLike,
+  WorkerWatchdogEffortStateLike, WorkerWatchdogInstructionsEntryLike, WorkerWatchdogOptions,
+  WorkerWatchdogSessionLike, WorkerWatchdogUpdateEvent,
+} from "./worker-watchdog.js";
 export {
   HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE,
   MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, createToolSurfaceManager,
@@ -356,6 +375,7 @@ export default Plugin.define({
     let rpcEmit: RpcEmit | undefined;
     let streamDone: Promise<void> | undefined;
     let toolSurfaces: ToolSurfaceManager | undefined;
+    let watchdog: WorkerWatchdog | undefined;
 
     try {
       const workspaceDir = String(ctx.location.directory ?? process.cwd());
@@ -517,13 +537,24 @@ export default Plugin.define({
         await emit(name, data);
       };
 
+      watchdog = new WorkerWatchdog({
+        ctx: ctx as unknown as WorkerWatchdogContextLike,
+        config: resolveWatchdogConfig(config.global.watchdog),
+        effortState,
+        signal: controller.signal,
+        onWorkerChange,
+        emitState,
+      });
+
       streamDone = watchSessionLifecycle(ctx, {
         signal: controller.signal,
         effortState,
         emitState,
+        watchdog,
       });
     } catch (error) {
       controller.abort();
+      watchdog?.dispose();
       if (streamDone) await streamDone.catch(() => undefined);
       if (toolSurfaces) await toolSurfaces.dispose().catch(() => undefined);
       await disposeReverse(handles);
@@ -532,6 +563,7 @@ export default Plugin.define({
 
     return async (): Promise<void> => {
       controller.abort();
+      watchdog?.dispose();
       if (streamDone) await streamDone.catch(() => undefined);
       if (toolSurfaces) await toolSurfaces.dispose().catch(() => undefined);
       await disposeReverse(handles);

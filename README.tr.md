@@ -228,8 +228,8 @@ yalnızca birincil dosya yoksa `%APPDATA%\opencode\oc-media.json`), çalışma a
 (`.opencode/oc-media.json`, yoksa `<workspace>/oc-media.json`) ve eklenti seçenekleri.
 
 Uygulanan şekil iki üst düzey nesneden oluşur: `global` (`defaultEffort`, `directorId`,
-`assetDirs`, isteğe bağlı `sharedLibraryDir`) ve rol kimliğiyle anahtarlanan `roles` nesnesi
-(dizi değil). `assetDirs` varsayılanı
+`assetDirs`, isteğe bağlı `sharedLibraryDir`, isteğe bağlı `watchdog`) ve rol kimliğiyle
+anahtarlanan `roles` nesnesi (dizi değil). `assetDirs` varsayılanı
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]` şeklindedir. Rol
 girdileri `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`,
 `disabled`, `permissions` (ve isteğe bağlı `name`, `description`, `instructions`) alanlarını kabul
@@ -237,6 +237,16 @@ eder. İsteğe bağlı MCP modülleri `oc-media.json` içinde değil, `opencode.
 bölümünde kaydedilir. Tam altı rollü varsayılan yapılandırma
 [`packages/oc-media/examples/oc-media.example.json`](packages/oc-media/examples/oc-media.example.json)
 dosyasındadır.
+
+`global.watchdog` Worker Watchdog'u yapılandırır: `enabled`, `checkIntervalMs`, `silentWarnMs`,
+`graceAfterNudgeMs`, `activeToolMultiplier`, `maxIdenticalToolCalls` ve `maxRepeatedClauses`.
+Kör duvar saati sınırları yerine delege edilen alt oturumların **gerçek ilerlemesini** (akışkan
+muhakeme/çıktı farkları, araç/kabuk etkinliği) ve tekrar/araç döngülerini denetler: etkin ilerleme
+uzmanı ayakta tutar, sessiz çalışan önce uyarılır ve araç etkinken `activeToolMultiplier` ile
+uzatılan hoşgörü penceresinden sonra kesilir; aynı araç çağrıları veya yinelenen cümleler döngü
+olarak algılanır. Donmuş ya da döngüye girmiş çalışan kesildiğinde `oc-media-worker-recovery` notu
+ve telemetrisi (`reason`, `phase`, `reasoningChars`, `toolCount`, `lastTool`) eklenir; Kreatif
+Direktör yalnızca bir kez yeni alt oturumda yeniden dener, sağlıklı ilerleyen uzmanı kesmez.
 
 ## Uyumlu efor: Düşük / Dengeli / Derin
 
