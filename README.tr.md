@@ -1,15 +1,15 @@
 # OC-Media
 
-OC-Media, OpenCode Desktop içinde rol tabanlı yaratıcı işbirliğini koordine eden saf bir OpenCode
+OC-Media, OpenCode Desktop içinde rol tabanlı kreatif işbirliğini koordine eden saf bir OpenCode
 V2 AI ajans çalışma alanıdır; ayrıca çalışma sunumunu, karşılaştırmayı ve incelemeyi kolaylaştıran
-Rune Desktop Studio sağlar. Orkestrasyon eklentisi isteğe bağlı yaratıcı araç entegrasyonlarından
+Rune Desktop Studio sağlar. Orkestrasyon eklentisi isteğe bağlı medya ve tasarım araç entegrasyonlarından
 ayrı tutulur; stüdyo yalnızca gerçekten kullandığı yerel araçları benimseyebilir.
 
 İngilizce kaynak belge: [README.md](README.md).
 
 ## Kime yönelik
 
-- Windows üzerinde OpenCode Desktop ile kampanya yürüten yaratıcı ekipler ve tek kişilik operatörler.
+- Windows üzerinde OpenCode Desktop ile kampanya yürüten kreatif ekipler ve tek kişilik operatörler.
 - Tekrarlanabilir brief'ten teslimata iş akışı kuran stüdyo sorumluları.
 - Yeni yerel araç entegrasyonunu bağımsız bir MCP modülü olarak ekleyen katkıda bulunanlar.
 
@@ -51,7 +51,7 @@ ana sistem arasında çalışır; GUI yüzeyi `plugin.toml` (contract `1.23`) ma
 | İstem | Görev |
 | --- | --- |
 | `creative-director.md` | Birincil koordinatör: brief analizi, `oc_delegate` planlaması ve sentez, önizleme |
-| `brand-strategist.md` | Müşteri ve rakip araştırması, hedef kitle içgörüsü, yaratıcı brief |
+| `brand-strategist.md` | Müşteri ve rakip araştırması, hedef kitle içgörüsü, kreatif brief |
 | `copywriter.md` | Kampanya fikirleri, sloganlar, reklamlar, sosyal gönderiler ve karuseller, kısa video metinleri |
 | `art-director.md` | Görsel yön, sosyal gönderiler, hikâyeler, reklamlar, grafik tasarım, fotoğraf düzenleme, referans uyarlama |
 | `motion-designer.md` | Reels, kısa tanıtım videoları, animasyon ve hareketli grafikler |
@@ -86,7 +86,7 @@ için [eklenti paket kılavuzu](packages/oc-media/README.md) ve
 
 ### Paketlenmiş yöntem becerileri
 
-`packages/oc-media/skills/` altındaki on bir rolden bağımsız beceri; yaratıcı yön, marka stratejisi
+`packages/oc-media/skills/` altındaki on bir rolden bağımsız beceri; kreatif yön, marka stratejisi
 araştırması, sosyal büyüme araştırması, reklam metin yazımı, görsel yön ve tasarım, yerel görsel
 hazırlığı, sahne analizi, hareketli video üretimi, FFmpeg üretimi ve teslimat, seslendirme ve
 senkron altyazı, teslimat öncesi kalite incelemesini kapsar. Yerel araç zinciri: OpenCode Desktop
