@@ -1,0 +1,354 @@
+import { isEffortMode } from "../config.js";
+import { OPENCODE_MCP_SERVERS } from "./doctor-config-patch.js";
+import { pathApiFor } from "./doctor-path.js";
+import { getEnvValue } from "./doctor-proc.js";
+import { probeApps, probeFfmpeg } from "./doctor-probes-apps.js";
+import { probeKritaBridge } from "./doctor-krita-bridge.js";
+import { probeEdgeTts } from "./doctor-local-tools.js";
+import { probeOcStudioModels } from "./doctor-models.js";
+import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
+import type { MakeMyClipPatchOptions } from "./doctor-config-patch.js";
+import { probeRepoUpdate } from "./doctor-repo-probe.js";
+import { DOCTOR_SCOPES } from "./doctor-types.js";
+import {
+  probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel,
+} from "./doctor-video-tools.js";
+import type {
+  DoctorDeps,
+  DoctorItem,
+  DoctorReport,
+  DoctorScope,
+  DoctorTargetId,
+} from "./doctor-types.js";
+
+export {
+  detectMakeMyClipConfig, inspectOpenCodeConfig, isProjectConfigPath, opencodeConfigCandidates,
+  probeOpenCodeConfig, selectOpenCodeConfigPath,
+} from "./doctor-opencode-config.js";
+export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
+export { probeHyperframes } from "./doctor-probes-apps.js";
+export { probeEdgeTts } from "./doctor-local-tools.js";
+export { distNeedsRebuild, probeRepoUpdate, staleWorkspacePackages } from "./doctor-repo-probe.js";
+export { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel } from "./doctor-video-tools.js";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export interface DoctorMcpEntry {
+  name: string;
+  status: string;
+  error?: string;
+}
+function normalizeMcpStatus(value: unknown): { status: string; error?: string } {
+  if (typeof value === "string") return { status: value };
+  if (!isRecord(value)) return { status: "unknown" };
+  const inner = isRecord(value.status) ? value.status : value;
+  const status =
+    typeof value.status === "string"
+      ? value.status
+      : typeof inner.status === "string"
+        ? inner.status
+        : typeof inner.state === "string"
+          ? inner.state
+          : typeof value.state === "string"
+            ? value.state
+            : "unknown";
+  const errorValue = value.error ?? inner.error;
+  return {
+    status,
+    ...(typeof errorValue === "string" && errorValue.length > 0 ? { error: errorValue } : {}),
+  };
+}
+
+/** Normalizes `ctx.mcp.list()` output from verified `{data:[]}` and defensive map/array shapes. */
+export function normalizeMcpEntries(raw: unknown): DoctorMcpEntry[] {
+  const out: DoctorMcpEntry[] = [];
+  const seen = new Set<string>();
+  const add = (name: string, value: unknown): void => {
+    if (!name || seen.has(name)) return;
+    seen.add(name);
+    out.push({ name, ...normalizeMcpStatus(value) });
+  };
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 4 || value === null || value === undefined) return;
+    if (Array.isArray(value)) {
+      for (const entry of value) {
+        if (!isRecord(entry)) continue;
+        const name =
+          typeof entry.name === "string"
+            ? entry.name
+            : typeof entry.server === "string"
+              ? entry.server
+              : "";
+        if (name) add(name, entry);
+      }
+      return;
+    }
+    if (!isRecord(value)) return;
+    if (typeof value.name === "string" && ("status" in value || "state" in value)) {
+      add(value.name, value);
+      return;
+    }
+    if ("data" in value) visit(value.data, depth + 1);
+    if ("servers" in value) visit(value.servers, depth + 1);
+    if ("items" in value) visit(value.items, depth + 1);
+    if (out.length > 0) return;
+    for (const [key, entry] of Object.entries(value)) {
+      if (["location", "data", "servers", "items", "list"].includes(key)) continue;
+      if (typeof entry === "string" || isRecord(entry)) add(key, entry);
+    }
+  };
+  visit(raw, 0);
+  return out;
+}
+
+/** Probes live `ctx.mcp.list()` status for the three oc-studio MCP servers. */
+export async function probeOpenCodeMcp(deps: DoctorDeps): Promise<DoctorItem> {
+  const base: DoctorItem = {
+    id: "opencode-mcp",
+    title: "OpenCode MCP status",
+    status: "warning",
+    summary: "Live MCP status is unavailable.",
+    fixable: false,
+  };
+  if (typeof deps.mcpList !== "function") {
+    return { ...base, hint: "Run inside OpenCode to inspect live MCP connections." };
+  }
+  let entries: DoctorMcpEntry[];
+  try {
+    entries = normalizeMcpEntries(await deps.mcpList());
+  } catch (error) {
+    return {
+      ...base,
+      summary: `Failed to read live MCP status: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  const lines: string[] = [];
+  const notConnected: string[] = [];
+  for (const server of OPENCODE_MCP_SERVERS) {
+    const entry = entries.find((candidate) => candidate.name === server);
+    if (!entry) {
+      lines.push(`${server}: not registered`);
+      notConnected.push(server);
+      continue;
+    }
+    const text = entry.error ? `${entry.status} (${entry.error})` : entry.status;
+    lines.push(`${server}: ${text}`);
+    if (entry.status !== "connected") notConnected.push(server);
+  }
+  if (notConnected.length === 0) {
+    return {
+      ...base,
+      status: "ok",
+      summary: "All oc-studio MCP servers are connected.",
+      detail: lines.join("; "),
+    };
+  }
+  return {
+    ...base,
+    status: "warning",
+    summary: `MCP servers not connected: ${notConnected.join(", ")}.`,
+    detail: lines.join("; "),
+    hint: "Register missing MCP servers with opencode-config, then reload OpenCode.",
+  };
+}
+
+const BUILT_IN_ROLE_IDS = new Set([
+  "creative-director",
+  "brand-strategist",
+  "copywriter",
+  "art-director",
+  "motion-designer",
+  "brand-guardian",
+]);
+
+/** Validates `oc-studio.json` files and surfaces loader-compatible warnings. */
+export function probeOcStudioConfig(deps: DoctorDeps): DoctorItem {
+  const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
+  const api = pathApiFor(deps.platform, deps.homeDir, deps.workspaceDir, xdg);
+  const globalDir = xdg ? api.join(xdg, "opencode") : api.join(deps.homeDir, ".config", "opencode");
+  const candidates = [
+    api.join(globalDir, "oc-studio.json"),
+    api.join(deps.workspaceDir, ".opencode", "oc-studio.json"),
+    api.join(deps.workspaceDir, "oc-studio.json"),
+  ];
+  if (deps.platform === "win32" && !xdg) {
+    const appData = getEnvValue(deps.env, "APPDATA")?.trim();
+    if (appData) candidates.push(api.join(appData, "opencode", "oc-studio.json"));
+  }
+  const warnings: string[] = [];
+  let existingPath: string | undefined;
+  for (const candidate of candidates) {
+    let exists = false;
+    try { exists = deps.existsSync(candidate); } catch { exists = false; }
+    if (!exists) continue;
+    existingPath ??= candidate;
+    const text = (() => {
+      try {
+        return deps.readText(candidate);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        warnings.push(`${candidate}: unable to read oc-studio.json (${detail}).`);
+        return undefined;
+      }
+    })();
+    if (text === undefined) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      warnings.push(`${candidate}: failed to parse oc-studio.json.`);
+      continue;
+    }
+    if (!isRecord(parsed)) {
+      warnings.push(`${candidate}: config must be a JSON object.`);
+      continue;
+    }
+    if (parsed.global !== undefined && !isRecord(parsed.global)) {
+      warnings.push(`${candidate}: global config must be an object.`);
+    }
+    if (parsed.roles !== undefined && !isRecord(parsed.roles)) {
+      warnings.push(`${candidate}: roles config must be an object.`);
+    }
+    const global = isRecord(parsed.global) ? parsed.global : parsed;
+    if (global.defaultEffort !== undefined && !isEffortMode(global.defaultEffort)) {
+      warnings.push(`${candidate}: invalid global.defaultEffort.`);
+    }
+    const roles = isRecord(parsed.roles) ? parsed.roles : {};
+    const directorId =
+      isRecord(parsed.global) && typeof parsed.global.directorId === "string"
+        ? parsed.global.directorId
+        : "creative-director";
+    if (parsed.global !== undefined && !(directorId in roles) && !BUILT_IN_ROLE_IDS.has(directorId)) {
+      warnings.push(`${candidate}: director role "${directorId}" is not defined.`);
+    }
+    if (isRecord(parsed.roles)) {
+      for (const [roleId, rawRole] of Object.entries(parsed.roles)) {
+        if (!isRecord(rawRole)) {
+          warnings.push(`${candidate}: role "${roleId}" is not an object.`);
+          continue;
+        }
+        if (rawRole.mode !== undefined && !["subagent", "primary", "all"].includes(String(rawRole.mode))) {
+          warnings.push(`${candidate}: invalid mode for role "${roleId}".`);
+        }
+        if (rawRole.defaultEffort !== undefined && !isEffortMode(rawRole.defaultEffort)) {
+          warnings.push(`${candidate}: invalid defaultEffort for role "${roleId}".`);
+        }
+        if (rawRole.defaultSkills !== undefined && !Array.isArray(rawRole.defaultSkills)) {
+          warnings.push(`${candidate}: invalid defaultSkills for role "${roleId}".`);
+        }
+      }
+    }
+  }
+  if (warnings.length === 0) {
+    return {
+      id: "oc-studio-config",
+      title: "oc-studio.json configuration",
+      status: "ok",
+      fixable: false,
+      summary: existingPath
+        ? "oc-studio.json configuration is valid."
+        : "No oc-studio.json found; built-in defaults are active.",
+      ...(existingPath ? { path: existingPath } : {}),
+    };
+  }
+  return {
+    id: "oc-studio-config",
+    title: "oc-studio.json configuration",
+    status: "warning",
+    fixable: false,
+    summary: warnings[0]!,
+    detail: warnings.join("\n"),
+    ...(existingPath ? { path: existingPath } : {}),
+  };
+}
+
+export interface ProbeEnvironmentContext {
+  makeMyClip?: DoctorItem;
+  makeMyClipSkills?: DoctorItem;
+}
+
+/** Runs environment/configuration probes in deterministic order. */
+export async function probeEnvironment(
+  deps: DoctorDeps,
+  scope: DoctorScope = "all",
+  context: ProbeEnvironmentContext = {},
+): Promise<DoctorItem[]> {
+  const makeMyClip = context.makeMyClip ?? (await probeMakeMyClip(deps));
+  const makeMyClipSkills =
+    makeMyClip.status === "unsupported"
+      ? undefined
+      : context.makeMyClipSkills ?? (await probeMakeMyClipSkills(deps));
+  const makeMyClipSkillDir = makeMyClipSkills?.status === "ok" && makeMyClipSkills.path
+    ? makeMyClipSkillRootDir(deps.platform, makeMyClipSkills.path)
+    : undefined;
+  let makeMyClipOptions: MakeMyClipPatchOptions | undefined;
+  if (makeMyClip.status === "ok") {
+    const [ffmpeg, whisper, model] = await Promise.all([
+      probeFfmpeg(deps),
+      probeWhisperCpp(deps),
+      probeWhisperModel(deps),
+    ]);
+    makeMyClipOptions = {
+      ...(scope !== "global" ? { workspaceDir: deps.workspaceDir } : {}),
+      ...(ffmpeg.status === "ok" && ffmpeg.path ? { ffmpegPath: ffmpeg.path } : {}),
+      ...(whisper.status === "ok" && whisper.path ? { whisperPath: whisper.path } : {}),
+      ...(model.status === "ok" && model.path ? { whisperModelPath: model.path } : {}),
+      ...(makeMyClipSkillDir ? { skillDir: makeMyClipSkillDir } : {}),
+    };
+  }
+  return [
+    makeMyClip,
+    ...(makeMyClipSkills ? [makeMyClipSkills] : []),
+    probeOpenCodeConfig(deps, scope, {
+      makeMyClipInstalled: makeMyClip.status === "ok",
+      ...(makeMyClipSkillDir ? { makeMyClipSkillDir } : {}),
+      ...(makeMyClipOptions ? { makeMyClip: makeMyClipOptions } : {}),
+    }),
+    await probeOpenCodeMcp(deps),
+    probeOcStudioConfig(deps),
+    await probeRepoUpdate(deps),
+  ];
+}
+
+/** Runs all doctor probes and builds the normalized report consumed by tools and `/oc-doctor`. */
+export async function runDoctor(
+  deps: DoctorDeps,
+  options: { scope?: DoctorScope } = {},
+): Promise<DoctorReport> {
+  const scope = options.scope ?? "all";
+  if (!DOCTOR_SCOPES.includes(scope)) throw new TypeError(`invalid-scope: ${String(scope)}`);
+  const items: DoctorItem[] = [
+    ...(await probeApps(deps)),
+    await probeKritaBridge(deps),
+    await probeScenedetect(deps),
+    await probeEdgeTts(deps),
+    ...(await probeEnvironment(deps, scope)),
+    await probeWhisperCpp(deps),
+    await probeWhisperModel(deps),
+    await probeOcStudioModels(deps, scope),
+  ];
+  const missing: DoctorTargetId[] = [];
+  const outdated: DoctorTargetId[] = [];
+  const warnings: string[] = [];
+  for (const item of items) {
+    if (item.target && item.status === "missing") missing.push(item.target);
+    if (item.target && (item.status === "outdated" || item.status === "unsupported")) {
+      outdated.push(item.target);
+    }
+    if (item.status === "warning" || item.status === "error") {
+      warnings.push(`${item.title}: ${item.summary}`);
+    }
+  }
+  return {
+    ok: items.every((item) => item.status === "ok" || item.status === "skipped"),
+    platform: deps.platform,
+    scope,
+    workspaceDir: deps.workspaceDir,
+    items,
+    missing: [...new Set(missing)],
+    outdated: [...new Set(outdated)],
+    warnings,
+  };
+}

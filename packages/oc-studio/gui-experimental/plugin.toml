@@ -1,0 +1,16 @@
+# OC-Studio — zero-build Rune Desktop GUI plugin (contract 1.23).
+id = "oc-studio"
+name = "OC-Studio"
+version = "0.1.0"
+contract = "1.23"
+description = "Creative agency media studio: preview, compare, assets and team effort controls."
+entry = "init.js"
+os = ["windows", "macos", "linux"]
+capabilities = ["server-rpc", "embeds", "clipboard-read"]
+
+[[settings_search]]
+id = "studio-effort"
+page = "studio"
+title = "OC-Studio effort"
+description = "Open OC-Studio and switch Auto, Low, Balanced or Deep effort."
+keywords = "oc-studio studio effort auto low balanced deep media preview compare"

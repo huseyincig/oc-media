@@ -1,6 +1,6 @@
 ---
 name: example-tool
-description: Template for a tool-specific skill in an OC-Media MCP module; replace with the real tool name, capabilities, prerequisites, and safe operating workflow.
+description: Template for a tool-specific skill in an OC-Studio MCP module; replace with the real tool name, capabilities, prerequisites, and safe operating workflow.
 ---
 
 # Example Tool Skill

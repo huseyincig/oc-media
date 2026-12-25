@@ -1,7 +1,7 @@
 {
   "name": "oc-inkscape",
   "version": "0.1.0",
-  "description": "Zero-dependency Windows-first Inkscape MCP server and modular agency vector design skills for OC-Media",
+  "description": "Zero-dependency Windows-first Inkscape MCP server and modular agency vector design skills for OC-Studio",
   "type": "module",
   "license": "MIT",
   "bin": {

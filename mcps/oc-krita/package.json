@@ -1,7 +1,7 @@
 {
   "name": "oc-krita",
   "version": "0.1.0",
-  "description": "Zero-dependency Windows-first Krita 5.x MCP server, authenticated PyKrita bridge, and modular agency illustration/animation skills for OC-Media",
+  "description": "Zero-dependency Windows-first Krita 5.x MCP server, authenticated PyKrita bridge, and modular agency illustration/animation skills for OC-Studio",
   "type": "module",
   "license": "MIT",
   "bin": {

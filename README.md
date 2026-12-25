@@ -1,11 +1,38 @@
-# OC-Media
+# OC-Studio
 
-OC-Media is a pure OpenCode V2 AI creative agency workspace. It coordinates role-based creative
+OC-Studio is a pure OpenCode V2 AI creative agency workspace. It coordinates role-based creative
 collaboration inside OpenCode Desktop and provides a Rune Desktop Studio for previewing, comparing,
 and presenting campaign work.
 
-The workspace keeps the orchestration plugin separate from optional creative tool integrations, so a
-studio can adopt only the local tools it actually uses.
+The single `oc-studio` npm package ships everything needed for the workflow: the orchestration
+plugin, the Rune Desktop Studio GUI, six agency roles, twelve bundled methodology skills
+(including `oc-creative-lab`), four zero-dependency local MCP servers (`oc-inkscape`, `oc-gimp`,
+`oc-krita`, `oc-pixabay`) with their skills, and Krita's PyKrita bridge source. External creative
+applications remain optional local installs.
+
+## Quick start (single npm package)
+
+Prerequisites: OpenCode Desktop / host v2.6.x. No separate MCP npm packages are needed.
+
+1. Add the plugin to a project's `.opencode/opencode.json` or global
+   `~/.config/opencode/opencode.json` (honoring `XDG_CONFIG_HOME` when set):
+
+   ```json
+   {
+     "$schema": "https://opencode.ai/config.json",
+     "plugins": ["oc-studio"]
+   }
+   ```
+
+2. Reload OpenCode Desktop (approve `gui-experimental` in **Settings › Extensions › Plugins** if
+   prompted), then run `/oc-doctor` in a session. `/oc-doctor` checks local tools, wires the
+   bundled `oc-inkscape`, `oc-gimp`, `oc-krita`, and `oc-pixabay` MCP server paths and their skill
+   directories into `opencode.json`, installs Krita's bundled PyKrita bridge, and offers a single
+   approved batch fix for missing local applications (`oc_doctor_apply`). Re-run `/oc-doctor`
+   after any install to verify the environment before tool-dependent work.
+
+For editing this repository from a git checkout instead, see
+[Local git-checkout development](#local-git-checkout-development-windows-linux-macos).
 
 ## Who this is for
 
@@ -16,11 +43,11 @@ studio can adopt only the local tools it actually uses.
 ## Repository layout
 
 ```text
-oc-media/
+oc-studio/
 |-- package.json                  # npm workspaces root and verification scripts
 |-- tsconfig.base.json            # shared TypeScript settings
 |-- packages/
-|   `-- oc-media/                 # core OpenCode V2 plugin and Desktop Studio
+|   `-- oc-studio/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
 |       |-- skills/               # twelve bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
@@ -29,7 +56,7 @@ oc-media/
 |-- mcps/
 |   |-- README.md                 # module contract and registration guide
 |   |-- _template/                # starting point for a new module
-|   `-- <module>/                 # optional local MCP server + skills
+|   `-- oc-*/                     # four zero-dependency MCP servers + skills + PyKrita bridge
 `-- README.md                     # this overview
 ```
 
@@ -44,14 +71,15 @@ The root `package.json` declares workspaces for `packages/*` and `mcps/*`, exclu
 
 ## Architecture
 
-### Core plugin (`packages/oc-media`)
+### Core plugin (`packages/oc-studio`)
 
 The package exports `.` (and `./server` as an alias), `./rpc`, and `./gui-experimental`:
 
 - The server plugin orchestrates agency roles, configuration, delegation, and previews.
 - The RPC surface supports the Desktop Studio and host integration.
 - The GUI surface ships as a Rune plugin manifest (`plugin.toml`, contract `1.23`) and is
-  loaded by OpenCode Desktop under `./gui-experimental`.
+  loaded by OpenCode Desktop under `./gui-experimental`; it publishes the cross-plugin contract
+  `oc-studio.studio.v1` (with fallback `oc-studio.studio`).
 
 Its peer dependency is `@opencode/plugin >=2.6.0 <3`; the workspace lockfile resolves
 `@opencode/plugin@2.6.7`.
@@ -67,8 +95,8 @@ Its peer dependency is `@opencode/plugin >=2.6.0 <3`; the workspace lockfile res
 | `motion-designer.md` | Reels, short promotional video, animation, motion graphics |
 | `brand-guardian.md` | Pre-delivery consistency, typography, aspect ratio, safe-zone, and alignment review |
 
-See `packages/oc-media/README.md` for the full role and command description, and
-`packages/oc-media/prompts/` for the authoritative prompt text.
+See `packages/oc-studio/README.md` for the full role and command description, and
+`packages/oc-studio/prompts/` for the authoritative prompt text.
 
 ### 3-Layer agency workspace
 
@@ -77,7 +105,7 @@ The role prompts and bundled skills organize multi-client work in three layers (
 
 | Layer | Path | Role |
 | --- | --- | --- |
-| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-media.json` key, e.g. `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client asset pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. `oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the directory exists. Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
+| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-studio.json` key, e.g. `~/OC-Studio-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client asset pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. `oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the directory exists. Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
 | 2. Client / Personal Channel | Active session workspace root (one OpenCode workspace per client/channel, e.g. a `clients/<client>/` or `personal/<channel>/` directory opened as the session root) | Permanent approved brand memory directly at workspace root in `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, plus reusable client assets in top-level `assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`); strict memory boundary keeps campaign briefs, competitor research, drafts, and one-off decisions out of `brand/` |
 | 3. Per-Campaign Project | `projects/YYYY-MM-DD-slug/` | Date-prefixed ASCII-safe slug (chronological, collision-free, OS-safe; UTF-8 DE/TR/EN content); subfolders created incrementally: `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, `deliverables/` |
 
@@ -89,17 +117,17 @@ create the needed folders automatically.
 **OpenCode session workspace:** point the session at the **client/brand root containing `brand/` and
 `projects/`** (for example `clients/acme/`), **not** a campaign subfolder `projects/<id>/`. Opening a
 campaign subfolder hides `brand/` and removes Studio's project selector, which appears only when
-`projects/<id>/` folders are discovered at the workspace root. OC-Media Studio resolves the session's
+`projects/<id>/` folders are discovered at the workspace root. OC-Studio resolves the session's
 `location.directory` as the workspace root and discovers files under `global.assetDirs` (default
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`), pairing masters in
 `projects/<id>/sources/` with exports in the same project. The `__brand__` brand & assets scope
 (labeled "Brand & Shared" in the Studio UI) filters **top-level `brand/` and `assets/` only**; `sharedLibraryDir` stays outside workspace scanning and is copy-in only. See
-[the plugin package guide](packages/oc-media/README.md) and
-[the Studio extension addendum](packages/oc-media/docs/studio-extension-contract.md) for details.
+[the plugin package guide](packages/oc-studio/README.md) and
+[the Studio extension addendum](packages/oc-studio/docs/studio-extension-contract.md) for details.
 
 ### Bundled methodology skills
 
-Twelve role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: **Creative Lab
+Twelve role-agnostic skills under `packages/oc-studio/skills/` teach reusable craft: **Creative Lab
 Council** (`oc-creative-lab`), creative direction, brand strategy research, social growth research,
 advertising copywriting, art direction and design, local image preparation, scene analysis, motion
 and video production, FFmpeg production and delivery, voiceover and synced captions, and
@@ -117,11 +145,14 @@ of their skill bodies name a concrete agency role or embed external application 
 (the folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
 use them alongside their own tools.
 
-### Optional modular MCPs (`mcps/*`)
+### Bundled local MCP modules (`mcps/*`)
 
-Local design and production tools are intentionally independent modules. Each module can provide an
-MCP server and its own skills, registered only when installed. See `mcps/README.md` for the module
-contract and Windows registration examples.
+`mcps/oc-inkscape`, `mcps/oc-gimp`, `mcps/oc-krita`, and `mcps/oc-pixabay` are four
+zero-dependency local MCP servers with their own skills (plus Krita's PyKrita bridge source under
+`mcps/oc-krita/pykrita`). `scripts/bundle-mcps.mjs` copies them into `packages/oc-studio/mcps/` at
+pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wires their paths in
+`opencode.json`. The external applications themselves are still local installs. See
+`mcps/README.md` for the module contract and Windows registration examples.
 
 ## Toolchain and environment setup
 
@@ -129,9 +160,10 @@ contract and Windows registration examples.
 
 | Need | Tool / integration |
 | --- | --- |
-| Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `mcps/oc-inkscape` |
-| Photo retouching, compositing, masks | GIMP 3.x via `mcps/oc-gimp` |
-| Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via `mcps/oc-krita` |
+| Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via bundled `oc-inkscape` MCP |
+| Photo retouching, compositing, masks | GIMP 3.x via bundled `oc-gimp` MCP |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via bundled `oc-krita` MCP + PyKrita bridge |
+| Stock photos, illustrations, vectors, B-roll video | Pixabay via bundled `oc-pixabay` MCP (24h cache, workspace download, attribution) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` (`hyperframes keyframes` is only for authored HyperFrames compositions) |
 | Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
 | Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; never forked) |
@@ -141,27 +173,29 @@ contract and Windows registration examples.
 | Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
 | Fonts for any language/script (keyless search, bounded install, real `checkText` glyph checks) | `oc_fonts` (`list` / `search` / `install`; 1 family, max 4 weights per call; optional `<sharedLibraryDir>/fonts` mirroring) |
 | Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
-| Deliverable review, Split Compare | `oc_media_preview` |
+| Deliverable review, Split Compare | `oc_studio_preview` |
 
 ### Clean upstream strategy
 
-- **Inkscape, GIMP 3, Krita 5+:** connected through the modular `mcps/oc-*` MCP servers in this
-  repository, registered only when installed. Once the `oc_krita_bridge` plugin is installed and
-  enabled, `oc-krita` silently auto-launches a managed background Krita on demand for live bridge
-  operations (`autoLaunchBridge` / `backgroundBridgeActive` in `krita_status`, 10-minute idle stop,
+- **Inkscape, GIMP 3, Krita 5+, Pixabay:** connected through the four zero-dependency MCP servers
+  bundled in `oc-studio` (`oc-inkscape`, `oc-gimp`, `oc-krita`, `oc-pixabay`), wired by
+  `/oc-doctor`; no separate MCP npm packages are needed. Once the `oc_krita_bridge` plugin is
+  installed and enabled, `oc-krita` silently auto-launches a managed background Krita on demand
+  for live bridge operations (`autoLaunchBridge` / `backgroundBridgeActive` in `krita_status`,
+  10-minute idle stop,
   disable with `OC_KRITA_AUTO_LAUNCH=0`); no manual Krita restart is needed. Only ask for a restart
   when Krita is already open while updating the bridge plugin or if auto-launch fails.
 - **PySceneDetect (`scenedetect-headless`):** CPU-only shot/scene detection in an isolated Python
   environment managed by `/oc-doctor` (never global system pip or GIMP/Krita Python; zero
-  GPU/API/LLM requirement), guided by `packages/oc-media/skills/oc-scene-analysis/SKILL.md`.
+  GPU/API/LLM requirement), guided by `packages/oc-studio/skills/oc-scene-analysis/SKILL.md`.
 - **MakeMyClip Editor (`@makemyclip/editor`):** used directly via its upstream `editor` skill and
   `makemyclip-editor` MCP (Node >= 24; interactive `clip ui` timeline previewable in the OpenCode
   Desktop right Browser pane). Always reuses the installed system FFmpeg via
   `MAKEMYCLIP_FFMPEG_PATH` and the single central `whisper.cpp` runtime via
   `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` (set in the `makemyclip-editor` MCP
   server environment, not the agent shell). `oc_doctor`'s `whisper-model` item reports the single
-  central model path: `~/.cache/oc-media/whisper/ggml-small.bin` on Linux/macOS or
-  `%LOCALAPPDATA%\oc-media\cache\whisper\ggml-small.bin` on Windows (~466 MiB multilingual
+  central model path: `~/.cache/oc-studio/whisper/ggml-small.bin` on Linux/macOS or
+  `%LOCALAPPDATA%\oc-studio\cache\whisper\ggml-small.bin` on Windows (~466 MiB multilingual
   TR/DE/EN, CPU-friendly, no GPU or API cost); pass that literal path to direct `whisper-cli`
   commands and never download duplicate Whisper models. Keep timelines and DaVinci Resolve /
   Premiere Pro / Final Cut Pro XML in `projects/YYYY-MM-DD-slug/sources/`, drafts in `exports/`,
@@ -181,7 +215,7 @@ contract and Windows registration examples.
   cloud generation calls unless explicitly approved. Rendered scenes pass through FFmpeg for standalone muxing,
   subtitles, platform re-encoding, and `ffprobe` QA when needed.
 - **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
-  `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, standalone
+  `packages/oc-studio/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, standalone
   sidechain ducking, ASS/SRT burn-in, `blackdetect`/`freezedetect`, and `ffprobe` verification).
   No FFmpeg MCP fork is required. **Single loudness owner:** `hyperframes normalize-audio` inside
   HyperFrames compositions, MakeMyClip for its timelines, or two-pass `ffmpeg loudnorm` only for
@@ -223,12 +257,12 @@ synced subtitles), central `whisper.cpp` (`whisper-cli` + single `ggml-small.bin
 masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
-The optional `oc-media-models` target is explicit-only and is never included in `targets: ["all"]`.
+The optional `oc-studio-models` target is explicit-only and is never included in `targets: ["all"]`.
 When the live model catalog supports the recommended models, `/oc-doctor` can suggest the
 declarative role model & variant preset in
-[`packages/oc-media/examples/oc-media.opencode-go.json`](packages/oc-media/examples/oc-media.opencode-go.json)
-and ask whether to apply it to project (`.opencode/oc-media.json`) or global
-(`~/.config/opencode/oc-media.json`) `oc-media.json`; existing role model assignments and custom
+[`packages/oc-studio/examples/oc-studio.opencode-go.json`](packages/oc-studio/examples/oc-studio.opencode-go.json)
+and ask whether to apply it to project (`.opencode/oc-studio.json`) or global
+(`~/.config/opencode/oc-studio.json`) `oc-studio.json`; existing role model assignments and custom
 roles are preserved, and unsupported variants are filtered out.
 
 `repo-update` is a second explicit-only doctor target (`oc_doctor_apply` with
@@ -236,41 +270,37 @@ roles are preserved, and unsupported variants are filtered out.
 checkouts, requires a clean working tree, and runs `git pull --ff-only`, `npm install`, and
 `npm run build` to update the checkout and rebuild `dist/`.
 
-## OpenCode Desktop installation (Windows, Linux, macOS)
+## Local git-checkout development (Windows, Linux, macOS)
 
-Prerequisites: OpenCode Desktop v2.6.x (the workspace targets host 2.6.7). Node.js with npm is only
-needed if you edit TypeScript sources or run the test suite; prebuilt `packages/oc-media/dist/`
-artifacts are tracked in git so a fresh checkout can be loaded directly.
+For development from source, clone `https://github.com/huseyincig/oc-studio` and register
+`packages/oc-studio` directly. Prerequisites: OpenCode Desktop v2.6.x (the workspace targets host
+2.6.7). Node.js with npm is only needed if you edit TypeScript sources or run the test suite;
+prebuilt `packages/oc-studio/dist/` artifacts are tracked in git so a fresh checkout can be loaded
+directly.
 
 1. Register the local package in a project's `.opencode/opencode.json` (project-local) or in your
-   global V2 config (`~/.config/opencode/opencode.json`, honoring `XDG_CONFIG_HOME` when set). Use a
-   `file:///` URL with forward slashes for local checkouts, or `"oc-media"` once published:
+   global V2 config (`~/.config/opencode/opencode.json`, honoring `XDG_CONFIG_HOME` when set), using
+   a `file:///` URL with forward slashes:
 
    ```json
    {
      "$schema": "https://opencode.ai/config.json",
-     "plugins": ["file:///C:/path/to/oc-media/packages/oc-media"]
+     "plugins": ["file:///C:/path/to/oc-studio/packages/oc-studio"]
    }
    ```
 
-   ```json
-   {
-     "plugins": ["oc-media"]
-   }
-   ```
-
-   The `file:///` form registers **this local repository checkout**. The `"oc-media"` package-name
-   form is for a published npm package; a local checkout is not installed under that name.
+   The `file:///` form loads `packages/oc-studio` from this local git checkout; for the single npm
+   package, use `"plugins": ["oc-studio"]` as in the Quick start above.
 
    OpenCode V2 watches the `gui-experimental/` GUI surface live, while the server plugin loads
-   compiled `dist/` artifacts: after editing `packages/oc-media/src/`, run
-   `npm run build --workspace=packages/oc-media` and reload or restart the OpenCode server.
-   You can verify registration with `opencode plugin list`, which lists `oc-media` as a `local`
-   plugin pointing at `packages/oc-media`.
+   compiled `dist/` artifacts: after editing `packages/oc-studio/src/`, run
+   `npm run build --workspace=packages/oc-studio` and reload or restart the OpenCode server.
+   You can verify registration with `opencode plugin list`, which lists `oc-studio` as a `local`
+   plugin pointing at `packages/oc-studio`.
 
-2. **Desktop GUI approval (`OC-Media Studio` & `oc_media_preview`):** OpenCode Desktop may ask you
+2. **Desktop GUI approval (`OC-Studio` & `oc_studio_preview`):** OpenCode Desktop may ask you
    to approve or enable the `gui-experimental` part in **Settings › Extensions › Plugins** before
-   rendering the **OC-Media Studio** panel and exposing the GUI-registered `oc_media_preview` tool
+   rendering the **OC-Studio** panel and exposing the GUI-registered `oc_studio_preview` tool
    in a session.
 
 3. **If you modify sources locally:** install workspace dependencies and run the full check suite:
@@ -282,25 +312,24 @@ artifacts are tracked in git so a fresh checkout can be loaded directly.
 
    Set `OPENCODE_BIN` if your OpenCode V2 CLI is not on `PATH` or in the default Windows Rune
    Desktop location (`%APPDATA%\rune-opencode.stable\cli\*\opencode-cli.exe`). After editing
-   server-side TypeScript sources under `packages/oc-media/src/`, run
-   `npm run build --workspace=packages/oc-media` and reload or restart the OpenCode server. After
-   editing `packages/oc-media/prompts/*.md`, `packages/oc-media/skills/oc-*/SKILL.md`, or
-   `oc-media.json`, reload or restart the OpenCode server so updated instructions or settings take
+   server-side TypeScript sources under `packages/oc-studio/src/`, run
+   `npm run build --workspace=packages/oc-studio` and reload or restart the OpenCode server. After
+   editing `packages/oc-studio/prompts/*.md`, `packages/oc-studio/skills/oc-*/SKILL.md`, or
+   `oc-studio.json`, reload or restart the OpenCode server so updated instructions or settings take
    effect.
 
-   See `mcps/README.md` for Windows `opencode.json` registration examples, including optional local
-   tool modules.
+   See `mcps/README.md` for the module contract and Windows `opencode.json` registration examples.
 
-## Layered `oc-media.json` configuration
+## Layered `oc-studio.json` configuration
 
-`oc-media.json` configures agency behavior in layers, with later layers overriding earlier ones:
+`oc-studio.json` configures agency behavior in layers, with later layers overriding earlier ones:
 
-1. Bundled defaults defined in `packages/oc-media/src/config.ts`.
-2. User-level configuration: `$XDG_CONFIG_HOME/opencode/oc-media.json` when `XDG_CONFIG_HOME` is
-   set, otherwise `~/.config/opencode/oc-media.json` across Windows, macOS, and Linux (on Windows,
-   `%APPDATA%\opencode\oc-media.json` is also checked as a fallback only if the primary file does
+1. Bundled defaults defined in `packages/oc-studio/src/config.ts`.
+2. User-level configuration: `$XDG_CONFIG_HOME/opencode/oc-studio.json` when `XDG_CONFIG_HOME` is
+   set, otherwise `~/.config/opencode/oc-studio.json` across Windows, macOS, and Linux (on Windows,
+   `%APPDATA%\opencode\oc-studio.json` is also checked as a fallback only if the primary file does
    not exist).
-3. Workspace/project configuration: `.opencode/oc-media.json`, or `<workspace>/oc-media.json` when
+3. Workspace/project configuration: `.opencode/oc-studio.json`, or `<workspace>/oc-studio.json` when
    the former is absent.
 4. Plugin options passed to the plugin.
 
@@ -313,7 +342,7 @@ added to `assetDirs` or MCP write boundaries, while `oc_fonts` reads `<sharedLib
 optionally mirrors installed fonts there when the directory exists. Each role entry accepts
 `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`, `disabled`, and
 `permissions` (plus optional `name`, `description`, and `instructions`). Optional MCP modules are
-registered in `opencode.json` under `mcp`, not in `oc-media.json`.
+registered in `opencode.json` under `mcp`, not in `oc-studio.json`.
 
 `global.watchdog` configures the Worker Watchdog (`enabled`, `checkIntervalMs`, `silentWarnMs`,
 `graceAfterNudgeMs`, `activeToolMultiplier`, `maxIdenticalToolCalls`, `maxRepeatedClauses`). It
@@ -321,13 +350,13 @@ supervises delegated child subagents by **real progress and loop detection** rat
 wall-clock cuts: streamed reasoning/output deltas and tool/shell activity keep a working specialist
 alive, a silent worker is nudged and given a grace window extended while a tool is active, and
 identical tool calls or repeated clauses trigger loop detection. When a genuinely frozen or looping
-worker is interrupted, the watchdog injects an `oc-media-worker-recovery` note with telemetry
+worker is interrupted, the watchdog injects an `oc-studio-worker-recovery` note with telemetry
 (`reason`, `phase`, `reasoningChars`, `toolCount`, `lastTool`) so the Creative Director can retry
 once in a fresh child session.
 
 The snippet below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
 The full six-role default configuration is in
-[`packages/oc-media/examples/oc-media.example.json`](packages/oc-media/examples/oc-media.example.json):
+[`packages/oc-studio/examples/oc-studio.example.json`](packages/oc-studio/examples/oc-studio.example.json):
 
 ```json
 {
@@ -335,7 +364,7 @@ The full six-role default configuration is in
     "defaultEffort": "auto",
     "directorId": "creative-director",
     "assetDirs": ["assets", "outputs", "exports", "deliverables", "brand", "projects"],
-    "sharedLibraryDir": "~/OC-Media-Workspace/shared-assets"
+    "sharedLibraryDir": "~/OC-Studio-Workspace/shared-assets"
   },
   "roles": {
     "creative-director": {
@@ -392,7 +421,7 @@ precedence over a per-delegation `effort` (and switches the session model varian
   social pages, and check live HTML, SVG, or motion previews.
 - **`open_file`**: open produced files directly in the Desktop session.
 - **`Session media`**: attach and review visual or video material within the session.
-- **`oc_media_preview`**: show deliverables in Studio Preview, Split Compare, or Browser mode.
+- **`oc_studio_preview`**: show deliverables in Studio Preview, Split Compare, or Browser mode.
 - **`oc_delegate`**: assign work to roles sequentially or in parallel with an explicit effort level.
 - **`oc_fonts`**: `list` / `search` / `install` keyless open-source fonts with real `checkText` glyph
   checks for any language/script (1 family, max 4 weights per install).
@@ -408,7 +437,7 @@ When adding material, split by concern rather than growing a single file toward 
 
 ## Further reading
 
-- [Plugin package guide](packages/oc-media/README.md)
-- [Role prompts](packages/oc-media/prompts/)
-- [Bundled skills](packages/oc-media/skills/)
+- [Plugin package guide](packages/oc-studio/README.md)
+- [Role prompts](packages/oc-studio/prompts/)
+- [Bundled skills](packages/oc-studio/skills/)
 - [Modular MCPs and registration](mcps/README.md)

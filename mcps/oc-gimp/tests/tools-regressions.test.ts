@@ -140,9 +140,9 @@ describe("oc-gimp tool regressions", () => {
     const xdg = makeTempDir();
     try {
       const fontsDir = path.join(xdg, "fonts"), nestedDir = path.join(fontsDir, "nested");
-      const ocMediaDir = path.join(fontsDir, "oc-media");
+      const ocStudioDir = path.join(fontsDir, "oc-studio");
       mkdirSync(nestedDir, { recursive: true });
-      mkdirSync(ocMediaDir, { recursive: true });
+      mkdirSync(ocStudioDir, { recursive: true });
       writeFileSync(path.join(nestedDir, "First.ttf"), buildTtf(FONT_CHARS, "Xdg First"));
       process.env.XDG_DATA_HOME = xdg;
       const originalNow = Date.now;
@@ -157,9 +157,9 @@ describe("oc-gimp tool regressions", () => {
         now += FONT_DISCOVERY_CACHE_TTL_MS + 1;
         const expired = discoverSystemFonts([]);
         expect(expired.some((font) => font.family === "Xdg Second")).toBe(true);
-        writeFileSync(path.join(ocMediaDir, "Third.ttf"), buildTtf(FONT_CHARS, "Xdg Third"));
-        const ocMediaDiscovered = discoverSystemFonts([]);
-        expect(ocMediaDiscovered.some((font) => font.family === "Xdg Third")).toBe(true);
+        writeFileSync(path.join(ocStudioDir, "Third.ttf"), buildTtf(FONT_CHARS, "Xdg Third"));
+        const ocStudioDiscovered = discoverSystemFonts([]);
+        expect(ocStudioDiscovered.some((font) => font.family === "Xdg Third")).toBe(true);
       } finally {
         Date.now = originalNow;
       }

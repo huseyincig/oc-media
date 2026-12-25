@@ -1,0 +1,72 @@
+{
+  "name": "oc-studio",
+  "version": "0.1.0",
+  "description": "Pure OpenCode V2 AI creative agency orchestration plugin, Rune Desktop Studio, and bundled local media MCP servers",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/huseyincig/oc-studio.git"
+  },
+  "homepage": "https://github.com/huseyincig/oc-studio#readme",
+  "bugs": {
+    "url": "https://github.com/huseyincig/oc-studio/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "opencode-v2",
+    "mcp",
+    "creative-agency",
+    "design",
+    "video",
+    "gimp",
+    "inkscape",
+    "krita",
+    "pixabay"
+  ],
+  "bin": {
+    "oc-inkscape": "./mcps/oc-inkscape/dist/index.js",
+    "oc-gimp": "./mcps/oc-gimp/dist/index.js",
+    "oc-krita": "./mcps/oc-krita/dist/index.js",
+    "oc-pixabay": "./mcps/oc-pixabay/dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./rpc": {
+      "types": "./dist/rpc.d.ts",
+      "default": "./dist/rpc.js"
+    },
+    "./gui-experimental": "./gui-experimental/plugin.toml"
+  },
+  "files": [
+    "dist",
+    "mcps",
+    "prompts",
+    "skills",
+    "examples",
+    "gui-experimental",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "node ../../scripts/bundle-mcps.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck:gui": "tsc --noEmit -p gui-experimental/tsconfig.json",
+    "test": "vitest run"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.6.0 <3"
+  }
+}

@@ -33,7 +33,7 @@ in `src/types.ts`; build the server to produce `dist/index.js`.
 3. Register **both** the MCP server (under OpenCode V2's `mcp.servers` map — server names must
    never be placed directly under `mcp`, and V2 servers are on by default unless `"disabled": true`
    is set) and the skill directory in `~/.config/opencode/opencode.json` (user level) or
-   `.opencode/opencode.json` (project level). Replace `C:/.../oc-media` with your actual checkout
+   `.opencode/opencode.json` (project level). Replace `C:/.../oc-studio` with your actual checkout
    path, using forward slashes:
 
    ```json
@@ -42,11 +42,11 @@ in `src/types.ts`; build the server to produce `dist/index.js`.
        "servers": {
          "oc-gimp": {
            "type": "local",
-           "command": ["node", "C:/.../oc-media/mcps/oc-gimp/dist/index.js"]
+           "command": ["node", "C:/.../oc-studio/mcps/oc-gimp/dist/index.js"]
          }
        }
      },
-     "skills": ["C:/.../oc-media/mcps/oc-gimp/skills"]
+     "skills": ["C:/.../oc-studio/mcps/oc-gimp/skills"]
    }
    ```
 
@@ -56,7 +56,7 @@ in `src/types.ts`; build the server to produce `dist/index.js`.
    You can also register the server via the V2 CLI:
 
    ```powershell
-   opencode mcp add oc-gimp --global -- node C:/.../oc-media/mcps/oc-gimp/dist/index.js
+   opencode mcp add oc-gimp --global -- node C:/.../oc-studio/mcps/oc-gimp/dist/index.js
    ```
 
    OpenCode V2 defaults `protocol` to `"auto"` (probes `2026-07-28` and falls back to standard MCP
@@ -82,11 +82,11 @@ and `skills` registration:
     "servers": {
       "oc-gimp": {
         "type": "local",
-        "command": ["node", "/absolute/path/to/oc-media/mcps/oc-gimp/dist/index.js"]
+        "command": ["node", "/absolute/path/to/oc-studio/mcps/oc-gimp/dist/index.js"]
       }
     }
   },
-  "skills": ["/absolute/path/to/oc-media/mcps/oc-gimp/skills"]
+  "skills": ["/absolute/path/to/oc-studio/mcps/oc-gimp/skills"]
 }
 ```
 

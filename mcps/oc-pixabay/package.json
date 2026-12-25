@@ -1,7 +1,7 @@
 {
   "name": "oc-pixabay",
   "version": "0.1.0",
-  "description": "Zero-dependency Pixabay media search and library MCP server for OC-Media",
+  "description": "Zero-dependency Pixabay media search and library MCP server for OC-Studio",
   "type": "module",
   "license": "MIT",
   "bin": {

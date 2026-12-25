@@ -1,5 +1,5 @@
 {
-  "name": "oc-media-workspace",
+  "name": "oc-studio-workspace",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -8,10 +8,12 @@
     "!mcps/_template"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present && node scripts/bundle-mcps.mjs",
+    "bundle:mcps": "node scripts/bundle-mcps.mjs",
+    "pack:studio": "npm run build && npm pack --workspace=packages/oc-studio",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "typecheck:gui": "npm run typecheck:gui --workspace=packages/oc-media",
+    "typecheck:gui": "npm run typecheck:gui --workspace=packages/oc-studio",
     "verify": "npm run typecheck && npm run typecheck:gui && npm run build && npm run test"
   },
   "devDependencies": {

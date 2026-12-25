@@ -1,15 +1,15 @@
-# OC-Media Studio Extension Contract
+# OC-Studio Extension Contract
 
-**Audience:** developers adding a local MCP server under `mcps/` or building an independent OpenCode V2 Desktop GUI plugin that extends OC-Media Studio. **Status:** as-built, source-checked against `@opencode/plugin@2.6.7` (GUI contract `1.23`, `node_modules/@opencode/plugin/gui-experimental/opencode.d.ts`), `packages/oc-media/gui-experimental/plugin.toml`, `packages/oc-media/gui-experimental/shell/`, `packages/oc-media/gui-experimental/modules/`, `packages/oc-media/src/client-workspace.ts`, `packages/oc-media/src/config.ts`, `packages/oc-media/src/rpc.ts`, `packages/oc-media/src/server-handlers.ts`, and `packages/oc-media/src/workspace-assets.ts`. Real Desktop host verification is **NOT_RUN** for the contract examples below.
+**Audience:** developers adding a local MCP server under `mcps/` or building an independent OpenCode V2 Desktop GUI plugin that extends OC-Studio. **Status:** as-built, source-checked against `@opencode/plugin@2.6.7` (GUI contract `1.23`, `node_modules/@opencode/plugin/gui-experimental/opencode.d.ts`), `packages/oc-studio/gui-experimental/plugin.toml`, `packages/oc-studio/gui-experimental/shell/`, `packages/oc-studio/gui-experimental/modules/`, `packages/oc-studio/src/client-workspace.ts`, `packages/oc-studio/src/config.ts`, `packages/oc-studio/src/rpc.ts`, `packages/oc-studio/src/server-handlers.ts`, and `packages/oc-studio/src/workspace-assets.ts`. Real Desktop host verification is **NOT_RUN** for the contract examples below.
 
-For the additive Active Project Scope & 3-Layer Workspace fields (`projects`, `sharedLibraryDir`, `brandSummary.hasProfile`/`profilePath`, `listAssets` `project`), see the [project scope addendum](packages/oc-media/docs/studio-extension-contract.md).
+For the additive Active Project Scope & 3-Layer Workspace fields (`projects`, `sharedLibraryDir`, `brandSummary.hasProfile`/`profilePath`, `listAssets` `project`), see the [project scope addendum](packages/oc-studio/docs/studio-extension-contract.md).
 
-Studio has two extension paths, neither requiring changes to OC-Media core:
+Studio has two extension paths, neither requiring changes to OC-Studio core:
 
 | Path | Mechanism | Core changes |
 | --- | --- | --- |
 | New MCP server in `mcps/<new-mcp>` | Write into standard workspace directories; Studio discovers files automatically | None |
-| Independent GUI plugin repo | Consume `Contracts.Use("oc-media.studio.v1")` (fallback `"oc-media.studio"`) | None |
+| Independent GUI plugin repo | Consume `Contracts.Use("oc-studio.studio.v1")` (fallback `"oc-studio.studio"`) | None |
 
 ## 1. Zero-Code Integration for New MCP Servers (`mcps/<new-mcp>`)
 
@@ -17,7 +17,7 @@ Create a self-contained module following `mcps/README.md` (`package.json`, `READ
 
 ### Standard workspace directories
 
-`DEFAULT_ASSET_DIRS` in `packages/oc-media/src/config.ts` is `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `listWorkspaceAssets(workspaceDir, assetDirs, kind?, limit?, project?)` recursively scans them:
+`DEFAULT_ASSET_DIRS` in `packages/oc-studio/src/config.ts` is `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `listWorkspaceAssets(workspaceDir, assetDirs, kind?, limit?, project?)` recursively scans them:
 
 - Missing directories, paths escaping the workspace root, symlinked entries, and `SKIP_DIRS` (`node_modules`, `.git`, `.hg`, `.svn`, `dist`, `build`, `.cache`, `.opencode`, `coverage`, `__pycache__`, `.venv`, `target`) are skipped silently.
 - Optional `global.sharedLibraryDir` is **never** added to `assetDirs` or MCP write boundaries; it stays outside workspace scanning and is exposed by `getState` only as read-only metadata (used assets are copied into the active project's `assets/`). The session workspace must be the client/brand root containing `brand/` and `projects/`, not a `projects/<id>/` subfolder.
@@ -36,7 +36,7 @@ Create a self-contained module following `mcps/README.md` (`package.json`, `READ
 | `web` | `html`, `htm` |
 | `document` | `pdf`, `txt`, **`md`**, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `csv`, `rtf`, `odt`, `epub`, **`srt`**, **`ass`**, **`vtt`**, **`json`** |
 
-Subtitles (`.srt`, `.ass`, `.vtt`), Markdown (`.md`), and JSON (`.json`) are therefore `document` assets with no extra registration. Any file whose path starts with `brand/` (case-insensitive) gets `assetRole: "brand"` in `listAssets`. `getState().brandSummary` from `packages/oc-media/src/server-handlers.ts` reports presence of `brand/brand-kit.json` (`hasKit`, optional `kitPath`) and `brand/brand-voice.md` (`hasVoice`, optional `voicePath`), plus optional `hasProfile` and `profilePath` for `brand/profile.md` (and optional `brandName`, `colors`). The `project: "__brand__"` filter matches top-level `brand/` and `assets/` only; `sharedLibraryDir` is not scanned.
+Subtitles (`.srt`, `.ass`, `.vtt`), Markdown (`.md`), and JSON (`.json`) are therefore `document` assets with no extra registration. Any file whose path starts with `brand/` (case-insensitive) gets `assetRole: "brand"` in `listAssets`. `getState().brandSummary` from `packages/oc-studio/src/server-handlers.ts` reports presence of `brand/brand-kit.json` (`hasKit`, optional `kitPath`) and `brand/brand-voice.md` (`hasVoice`, optional `voicePath`), plus optional `hasProfile` and `profilePath` for `brand/profile.md` (and optional `brandName`, `colors`). The `project: "__brand__"` filter matches top-level `brand/` and `assets/` only; `sharedLibraryDir` is not scanned.
 
 ### Automatic Master ↔ Export pairing
 
@@ -52,17 +52,17 @@ Pairing runs over the discovered listing; callers filtering by `kind` only get g
 
 ### Server RPC surface
 
-`OcMediaRpc` (`id: "oc-media"`) defines four methods and two events:
+`OcStudioRpc` (`id: "oc-studio"`) defines four methods and two events:
 
 - `getState({sessionID})` returns effort, director, config paths, roles, worker/activity state, `brandSummary`, and `toolHealth`, plus optional `projects` (discovered `projects/<id>/` summaries) and `sharedLibraryDir` (resolved `global.sharedLibraryDir`, read-only metadata).
 - `setEffort({sessionID, mode})`.
 - `listAssets({sessionID?, kind?, limit?, project?})` (`kind` in `image|video|audio|web|document|other`, `limit` 0–100, optional `project`: omit/`"all"` for all assets, `"__brand__"` for top-level `brand/` + `assets/`, or a single project id; returned assets may include `project`).
 - `requestPreview({sessionID, path, mode, compareWith?})` (`mode` in `preview|compare|browser|studio`).
-- Events `state.updated` and `preview.requested`; the GUI refreshes on `rpc.oc-media.*`. An `oc_media_preview` MCP tool and `Workspace.FileChanged`-driven asset refresh connect produced files to Studio.
+- Events `state.updated` and `preview.requested`; the GUI refreshes on `rpc.oc-studio.*`. An `oc_studio_preview` MCP tool and `Workspace.FileChanged`-driven asset refresh connect produced files to Studio.
 
-## 2. Cross-Plugin GUI Extension Contract (`oc-media.studio.v1`)
+## 2. Cross-Plugin GUI Extension Contract (`oc-studio.studio.v1`)
 
-OC-Media's window half publishes its registry via `ctx.GetService("Contracts").Provide(id, api)`, trying `"oc-media.studio.v1"` first and falling back to `"oc-media.studio"` if the host rejects the id (for example, a host that only accepts `<plugin>.<name>`). `Provide` is window-scoped and legal only under the provider's own plugin id; the provider wraps each attempt in `try/catch` and calls `Contribution.Withdraw()` on host dispose.
+OC-Studio's window half publishes its registry via `ctx.GetService("Contracts").Provide(id, api)`, trying `"oc-studio.studio.v1"` first and falling back to `"oc-studio.studio"` if the host rejects the id (for example, a host that only accepts `<plugin>.<name>`). `Provide` is window-scoped and legal only under the provider's own plugin id; the provider wraps each attempt in `try/catch` and calls `Contribution.Withdraw()` on host dispose.
 
 ### Discovery and reactive attachment
 
@@ -70,8 +70,8 @@ From an independent OpenCode V2.6.7 Rune plugin (`contract = "1.23"`):
 
 ```js
 var contracts = ctx.GetService("Contracts");
-var v1 = contracts.Use("oc-media.studio.v1");
-var fallback = contracts.Use("oc-media.studio");
+var v1 = contracts.Use("oc-studio.studio.v1");
+var fallback = contracts.Use("oc-studio.studio");
 function activeStudio() { return v1.Get() || fallback.Get(); } // null until active
 ```
 
@@ -111,10 +111,10 @@ On `live.Changed` and before every re-registration, withdraw the previous handle
 
 ### Standalone companion plugin example
 
-Works alone via its own panel; enhances Studio when `oc-media.studio.v1` (or the fallback) is active. Zero-build CommonJS, `contract = "1.23"`.
+Works alone via its own panel; enhances Studio when `oc-studio.studio.v1` (or the fallback) is active. Zero-build CommonJS, `contract = "1.23"`.
 
 ```toml
-# plugin.toml — minimal capabilities; no core OC-Media changes required
+# plugin.toml — minimal capabilities; no core OC-Studio changes required
 id = "oc-subtitle-inspect"
 name = "Subtitle Inspector"
 version = "0.1.0"
@@ -132,8 +132,8 @@ var ui = require("@opencode/ui");
 
 module.exports = plugin.defineWindow(function (ctx) {
   var contracts = ctx.GetService("Contracts");
-  var v1 = contracts.Use("oc-media.studio.v1");
-  var fallback = contracts.Use("oc-media.studio");
+  var v1 = contracts.Use("oc-studio.studio.v1");
+  var fallback = contracts.Use("oc-studio.studio");
   var handle = null;
 
   function activeStudio() { return v1.Get() || fallback.Get(); }
@@ -158,7 +158,7 @@ module.exports = plugin.defineWindow(function (ctx) {
     });
   }
 
-  // Standalone surface: always available, even without OC-Media installed.
+  // Standalone surface: always available, even without OC-Studio installed.
   var panel = ctx.AddPanel({
     id: "subtitle-inspect",
     title: "Subtitle inspector",
@@ -169,7 +169,7 @@ module.exports = plugin.defineWindow(function (ctx) {
           return ui.text(String(a.path), { key: "sub-" + i, size: 12 });
         });
         return ui.col({ key: "sub-root", gap: 6, pad: 12 }, [
-          ui.text(studio ? "Workspace subtitles" : "Standalone: install OC-Media Studio for integration", { key: "sub-title", size: 14, weight: "semibold" })
+          ui.text(studio ? "Workspace subtitles" : "Standalone: install OC-Studio for integration", { key: "sub-title", size: 14, weight: "semibold" })
         ].concat(rows));
       });
     }
@@ -189,7 +189,7 @@ module.exports = plugin.defineWindow(function (ctx) {
 
 ## 3. Internal Module Convention & Repo Guardrails
 
-- **Two module directories (as-built):** `packages/oc-media/gui-experimental/shell/` owns core wiring and state (`studio-registry.js` with the five ordered slots and contract facade, `studio-host.js`, `studio-panel.js`, `media-cache.js`, `media-actions.js`, `rpc-helpers.js`, `studio-state.js`, `studio-task.js`, `studio-refresh.js`, `rpc-errors.js`). `packages/oc-media/gui-experimental/modules/` owns feature modules (`assets-module.js`, `preview-module.js`, `previewers-media.js`, `previewers-docs.js`, `compare-module.js`, `team-module.js`, `instance-tabs.js`). Top-level `assets-tab.js`, `preview-tab.js`, `compare-tab.js`, `team-tab.js` are compatibility shims re-exporting `../modules/<name>-module.js`; the other top-level files shim `./shell/<name>.js`. Keep new modules small CommonJS files with narrow responsibilities.
+- **Two module directories (as-built):** `packages/oc-studio/gui-experimental/shell/` owns core wiring and state (`studio-registry.js` with the five ordered slots and contract facade, `studio-host.js`, `studio-panel.js`, `media-cache.js`, `media-actions.js`, `rpc-helpers.js`, `studio-state.js`, `studio-task.js`, `studio-refresh.js`, `rpc-errors.js`). `packages/oc-studio/gui-experimental/modules/` owns feature modules (`assets-module.js`, `preview-module.js`, `previewers-media.js`, `previewers-docs.js`, `compare-module.js`, `team-module.js`, `instance-tabs.js`). Top-level `assets-tab.js`, `preview-tab.js`, `compare-tab.js`, `team-tab.js` are compatibility shims re-exporting `../modules/<name>-module.js`; the other top-level files shim `./shell/<name>.js`. Keep new modules small CommonJS files with narrow responsibilities.
 - **Inspect and instance tabs:** `init.js` registers both the main Studio panel (`buildStudioPanelSpec`) and the optional native instance panel (`buildInspectPanelSpec`, id `"inspect"`, `PanelSpec.list`) and connects `host.openInspect` to `modules/instance-tabs.js` `openInspectInstance(host, target)`. Calling `openInspect({ kind: "asset", path, label })`, `{ kind: "worker", workerId, label }`, or `{ kind: "tab", tabId, label }` records plain metadata under `state.inspectTabs[key]` (`asset:<path>`, `worker:<id>`, `tab:<extId>`) and opens a dedicated side-panel tab via `Layout.OpenPanel("inspect", { instance, sessionId })` (gracefully falling back to host state when `Layout.OpenPanel` is unavailable); `onClose` prunes that entry and releases its video handle.
 - **Contract and build:** `gui-experimental/plugin.toml` declares `contract = "1.23"`, `entry = "init.js"`, `os = ["windows", "macos", "linux"]`, `capabilities = ["server-rpc", "embeds", "clipboard-read"]`. GUI code is zero-build CommonJS using `require("@opencode/plugin")` and `require("@opencode/ui")`. External plugins must declare only the minimum capabilities they actually use; missing optional services or contracts must fail clearly without breaking navigation.
 - **OS-aware controls (as-built):** `modules/previewers-media.js` `renderAudioPreview` gates rich audio controls on `App.Platform !== "linux"` **and** a non-null `Audio.Position()` snapshot (pause/resume, `mm:ss` clock, `ui.slider` seek via `event.numberValue`, `Audio.Seek` / `Audio.SetRate` speed control); without both, only the icon and play/stop buttons render. `ui.openInButton` is feature-detected (`typeof ui.openInButton === "function"`) in `modules/assets-module.js` and `modules/preview-module.js` alongside explicit local-app buttons, because it renders nothing for non-local paths.
@@ -198,5 +198,5 @@ module.exports = plugin.defineWindow(function (ctx) {
 ## Verification and limits
 
 - **Source-checked:** all paths, constants, signatures, callback arities, fallback order, and lifecycle semantics above against the files listed in the header.
-- **NOT_RUN:** real Desktop smoke tests for `Provide("oc-media.studio.v1")` id acceptance, `Live.Changed` attach/detach across hot reload, OS-gated audio controls (`Audio.Position` on Linux vs macOS/Windows), `ui.openInButton` on remote workspaces, and `Layout.OpenPanel("inspect", ...)` wiring. The companion example is source-valid against contract `1.23` declarations but has not been executed in Desktop.
+- **NOT_RUN:** real Desktop smoke tests for `Provide("oc-studio.studio.v1")` id acceptance, `Live.Changed` attach/detach across hot reload, OS-gated audio controls (`Audio.Position` on Linux vs macOS/Windows), `ui.openInButton` on remote workspaces, and `Layout.OpenPanel("inspect", ...)` wiring. The companion example is source-valid against contract `1.23` declarations but has not been executed in Desktop.
 - **Not documented here:** no additional contract ids, undocumented `ctx` fields, or new RPC methods are introduced by this guide; see `mcps/README.md` for MCP module registration and tool permissions.

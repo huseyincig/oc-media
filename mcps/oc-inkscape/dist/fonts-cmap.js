@@ -96,7 +96,7 @@ function systemFontSignature(dirs) {
     for (const dir of dirs) {
         const resolved = path.resolve(dir);
         watched.add(resolved);
-        watched.add(path.join(resolved, "oc-media"));
+        watched.add(path.join(resolved, "oc-studio"));
     }
     return [...watched].sort().map((dir) => {
         try {

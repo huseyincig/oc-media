@@ -1,7 +1,8 @@
 node_modules/
 dist/
-!packages/oc-media/dist/
-!packages/oc-media/dist/**
+packages/oc-studio/mcps/
+!packages/oc-studio/dist/
+!packages/oc-studio/dist/**
 !mcps/oc-inkscape/dist/
 !mcps/oc-inkscape/dist/**
 !mcps/oc-gimp/dist/

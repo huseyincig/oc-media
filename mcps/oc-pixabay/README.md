@@ -43,7 +43,7 @@ unlicensed remote URLs.
 Register the server under OpenCode V2's `mcp.servers` map (V2 servers are enabled by default
 unless `"disabled": true`; V1 top-level server entries and the V1 enable flag do not apply) and
 add the skill directory in `.opencode/opencode.json` inside the workspace or in
-`~/.config/opencode/opencode.json` at user level. Replace `C:/path/to/oc-media` with your real
+`~/.config/opencode/opencode.json` at user level. Replace `C:/path/to/oc-studio` with your real
 checkout path:
 
 ```json
@@ -52,12 +52,12 @@ checkout path:
     "servers": {
       "oc-pixabay": {
         "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/oc-pixabay/dist/index.js"],
+        "command": ["node", "C:/path/to/oc-studio/mcps/oc-pixabay/dist/index.js"],
         "protocol": "legacy"
       }
     }
   },
-  "skills": ["C:/path/to/oc-media/mcps/oc-pixabay/skills"]
+  "skills": ["C:/path/to/oc-studio/mcps/oc-pixabay/skills"]
 }
 ```
 

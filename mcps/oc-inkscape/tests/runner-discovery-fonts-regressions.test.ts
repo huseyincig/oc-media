@@ -174,9 +174,9 @@ describe("font matching, discovery refresh and cmap format-12 bounds", () => {
     const xdg = makeTempDir();
     try {
       const fontsDir = path.join(xdg, "fonts"), nestedDir = path.join(fontsDir, "nested");
-      const ocMediaDir = path.join(fontsDir, "oc-media");
+      const ocStudioDir = path.join(fontsDir, "oc-studio");
       mkdirSync(nestedDir, { recursive: true });
-      mkdirSync(ocMediaDir, { recursive: true });
+      mkdirSync(ocStudioDir, { recursive: true });
       writeFileSync(path.join(nestedDir, "a.ttf"), Buffer.from([1]));
       process.env.XDG_DATA_HOME = xdg;
       const originalNow = Date.now;
@@ -191,9 +191,9 @@ describe("font matching, discovery refresh and cmap format-12 bounds", () => {
         now += 10_001;
         const expired = discoverSystemFonts([]);
         expect(expired.some((font) => font.filePath === path.join(nestedDir, "b.ttf"))).toBe(true);
-        writeFileSync(path.join(ocMediaDir, "c.ttf"), Buffer.from([3]));
-        const ocMediaDiscovered = discoverSystemFonts([]);
-        expect(ocMediaDiscovered.some((font) => font.filePath === path.join(ocMediaDir, "c.ttf"))).toBe(true);
+        writeFileSync(path.join(ocStudioDir, "c.ttf"), Buffer.from([3]));
+        const ocStudioDiscovered = discoverSystemFonts([]);
+        expect(ocStudioDiscovered.some((font) => font.filePath === path.join(ocStudioDir, "c.ttf"))).toBe(true);
       } finally {
         Date.now = originalNow;
       }

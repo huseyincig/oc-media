@@ -1,6 +1,6 @@
 # Modular MCPs and Skills
 
-`mcps/` holds optional, independent integrations for local creative tools. OC-Media does not
+`mcps/` holds optional, independent integrations for local creative tools. OC-Studio does not
 bundle or install external applications; each module connects to a tool that is already present on
 the user's machine, and is activated only when registered in `opencode.json`.
 
@@ -9,7 +9,7 @@ different toolchains. Inkscape, GIMP 3, Krita 5, and Pixabay stock sourcing use 
 `mcps/oc-*` servers here. HyperFrames and FFmpeg are deliberately **not** forked into `mcps/`:
 HyperFrames runs directly via its CLI and skills (refresh with `npx hyperframes skills update`),
 and FFmpeg/ffprobe run directly as system CLIs guided by the bundled
-`packages/oc-media/skills/oc-ffmpeg-production/SKILL.md`.
+`packages/oc-studio/skills/oc-ffmpeg-production/SKILL.md`.
 
 ### Which tool for which job
 
@@ -51,9 +51,9 @@ mcps/<module>/
 
 Rules for every module:
 
-- Own its dependencies and configuration; do not modify `packages/oc-media` to add a tool.
+- Own its dependencies and configuration; do not modify `packages/oc-studio` to add a tool.
 - Expose tool capabilities through MCP so roles can discover them at session time.
-- Keep any tool-specific `SKILL.md` scoped to that tool; the bundled `packages/oc-media/skills/`
+- Keep any tool-specific `SKILL.md` scoped to that tool; the bundled `packages/oc-studio/skills/`
   stay role-agnostic and tool-independent.
 - Document prerequisites, permissions, and supported operations in the module README.
 - Respect the 500-lines-maximum-per-file workspace convention and keep all documentation in English.
@@ -102,28 +102,28 @@ package name from its documentation before use.
     "servers": {
       "oc-inkscape": {
         "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/oc-inkscape/dist/index.js"]
+        "command": ["node", "C:/path/to/oc-studio/mcps/oc-inkscape/dist/index.js"]
       },
       "oc-gimp": {
         "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/oc-gimp/dist/index.js"]
+        "command": ["node", "C:/path/to/oc-studio/mcps/oc-gimp/dist/index.js"]
       },
       "oc-krita": {
         "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/oc-krita/dist/index.js"]
+        "command": ["node", "C:/path/to/oc-studio/mcps/oc-krita/dist/index.js"]
       },
       "oc-pixabay": {
         "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/oc-pixabay/dist/index.js"],
+        "command": ["node", "C:/path/to/oc-studio/mcps/oc-pixabay/dist/index.js"],
         "protocol": "legacy"
       }
     }
   },
   "skills": [
-    "C:/path/to/oc-media/mcps/oc-inkscape/skills",
-    "C:/path/to/oc-media/mcps/oc-gimp/skills",
-    "C:/path/to/oc-media/mcps/oc-krita/skills",
-    "C:/path/to/oc-media/mcps/oc-pixabay/skills"
+    "C:/path/to/oc-studio/mcps/oc-inkscape/skills",
+    "C:/path/to/oc-studio/mcps/oc-gimp/skills",
+    "C:/path/to/oc-studio/mcps/oc-krita/skills",
+    "C:/path/to/oc-studio/mcps/oc-pixabay/skills"
   ]
 }
 ```
@@ -153,10 +153,10 @@ command at its entry instead of `src/index.ts`.
 - If a module is absent or fails to start, the core agency workflow still works: roles fall back to
   producing briefs, copy, direction, and previews without that tool.
 - Use the built-in side Browser (`tools.browser.*`), `open_file`, `Session media`, and
-  `oc_media_preview` for review regardless of which local tools are registered.
+  `oc_studio_preview` for review regardless of which local tools are registered.
 
 ## Related documentation
 
 - [Repository overview](../README.md)
-- [Core plugin guide](../packages/oc-media/README.md)
+- [Core plugin guide](../packages/oc-studio/README.md)
 - [Template module](./_template/README.md)

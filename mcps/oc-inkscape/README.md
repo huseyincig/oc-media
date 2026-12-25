@@ -31,7 +31,7 @@ The module does not install Inkscape or bundle fonts. It operates only on files 
 3. Register **both** the MCP server (under OpenCode V2's `mcp.servers` map — **not** directly
    under `mcp`, and using optional `"disabled": true` rather than V1 `"enabled"`) and the skill
    directory in `~/.config/opencode/opencode.json` (user level) or `.opencode/opencode.json`
-   (project level). Replace `C:/.../oc-media` with your actual checkout path, using forward slashes:
+   (project level). Replace `C:/.../oc-studio` with your actual checkout path, using forward slashes:
 
    ```json
    {
@@ -39,18 +39,18 @@ The module does not install Inkscape or bundle fonts. It operates only on files 
        "servers": {
          "oc-inkscape": {
            "type": "local",
-           "command": ["node", "C:/.../oc-media/mcps/oc-inkscape/dist/index.js"]
+           "command": ["node", "C:/.../oc-studio/mcps/oc-inkscape/dist/index.js"]
          }
        }
      },
-     "skills": ["C:/.../oc-media/mcps/oc-inkscape/skills"]
+     "skills": ["C:/.../oc-studio/mcps/oc-inkscape/skills"]
    }
    ```
 
    You can also register the server via the V2 CLI:
 
    ```powershell
-   opencode mcp add --global oc-inkscape -- node C:/.../oc-media/mcps/oc-inkscape/dist/index.js
+   opencode mcp add --global oc-inkscape -- node C:/.../oc-studio/mcps/oc-inkscape/dist/index.js
    ```
 
    OpenCode V2 defaults `protocol` to `"auto"` (probes `2026-07-28` and automatically falls back to
@@ -77,11 +77,11 @@ registration:
     "servers": {
       "oc-inkscape": {
         "type": "local",
-        "command": ["node", "/absolute/path/to/oc-media/mcps/oc-inkscape/dist/index.js"]
+        "command": ["node", "/absolute/path/to/oc-studio/mcps/oc-inkscape/dist/index.js"]
       }
     }
   },
-  "skills": ["/absolute/path/to/oc-media/mcps/oc-inkscape/skills"]
+  "skills": ["/absolute/path/to/oc-studio/mcps/oc-inkscape/skills"]
 }
 ```
 

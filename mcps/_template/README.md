@@ -1,6 +1,6 @@
 # MCP Module Template
 
-Copy this directory to `mcps/<module-name>/` to start a new, self-contained OC-Media tool module.
+Copy this directory to `mcps/<module-name>/` to start a new, self-contained OC-Studio tool module.
 The template contains no application-specific code or installers; adapt it to the local tool you
 want to expose.
 
@@ -31,7 +31,7 @@ only through the `isMainModule()` guard, so importing the module has no side eff
 1. Choose a lowercase, hyphenated `<module-name>` and copy the folder to `mcps/<module-name>/`.
 2. Update `package.json` (`name`, `description`, `bin`, scripts) and set `SERVER_NAME` /
    `SERVER_VERSION` in `src/index.ts` to the same `<module-name>` identity, replacing the
-   `@oc-media/mcp-template` / `oc-media-mcp-template` placeholder package and bin names.
+   `@oc-studio/mcp-template` / `oc-studio-mcp-template` placeholder package and bin names.
 3. Build the server (`npm run build --workspace=<module-name>`) and implement or configure the MCP
    tools for the local tool's operations.
 4. Replace `skills/example-tool/` with a directory named for your tool and write a focused
@@ -53,13 +53,13 @@ the built module under `mcp.servers`. Replace the placeholder path with the real
     "servers": {
       "<module-name>": {
         "type": "local",
-        "command": ["node", "C:/path/to/oc-media/mcps/<module-name>/dist/index.js"],
+        "command": ["node", "C:/path/to/oc-studio/mcps/<module-name>/dist/index.js"],
         "protocol": "legacy",
         "codemode": false
       }
     }
   },
-  "skills": ["C:/path/to/oc-media/mcps/<module-name>/skills"]
+  "skills": ["C:/path/to/oc-studio/mcps/<module-name>/skills"]
 }
 ```
 
@@ -77,7 +77,7 @@ the built module under `mcp.servers`. Replace the placeholder path with the real
 - All documentation in English.
 - Maximum 500 lines per file (split helpers when a file approaches 475 lines).
 - Zero runtime npm dependencies for local MCP servers; use Node built-ins.
-- No hardcoded role names in skills; keep role-specific instructions in `packages/oc-media/prompts/`.
-- Keep bundled methodology skills in `packages/oc-media/skills/` untouched by module work.
+- No hardcoded role names in skills; keep role-specific instructions in `packages/oc-studio/prompts/`.
+- Keep bundled methodology skills in `packages/oc-studio/skills/` untouched by module work.
 - Never assume the external tool is installed; state prerequisites clearly and fail with an
   actionable message when it is missing.
