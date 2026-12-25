@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "components": {
+    "hyperframes": {
+      "policy": "tested",
+      "source": { "type": "npm", "name": "hyperframes" },
+      "version": "0.10.72",
+      "spec": "hyperframes@{version}"
+    },
+    "makemyclip": {
+      "policy": "tested",
+      "source": { "type": "npm", "name": "@makemyclip/editor" },
+      "version": "0.7.7",
+      "spec": "@makemyclip/editor@{version}"
+    },
+    "ema-lightning": {
+      "policy": "tested",
+      "source": { "type": "pypi", "name": "ema-lightning" },
+      "version": "1.3.0",
+      "spec": "ema-lightning=={version}"
+    },
+    "antv-infographic": {
+      "policy": "exact",
+      "source": { "type": "npm", "name": "@antv/infographic" },
+      "version": "0.2.20",
+      "spec": "@antv/infographic@{version}"
+    },
+    "whisper-cpp": {
+      "policy": "artifact",
+      "source": {
+        "type": "github",
+        "repo": "ggml-org/whisper.cpp",
+        "assetPattern": "^whisper-bin-ubuntu-x64\\.tar\\.gz$",
+        "includePrereleases": true
+      },
+      "version": "b5907",
+      "releasePage": "https://github.com/ggml-org/whisper.cpp/releases/tag/{version}",
+      "assets": {
+        "linux-x64": {
+          "url": "https://github.com/ggml-org/whisper.cpp/releases/download/{version}/whisper-bin-ubuntu-x64.tar.gz",
+          "sha256": "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/ggml-org/whisper.cpp/releases/download/{version}/whisper-bin-ubuntu-arm64.tar.gz",
+          "sha256": "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef"
+        },
+        "win32-x64": {
+          "url": "https://github.com/ggml-org/whisper.cpp/releases/download/{version}/whisper-bin-x64.zip",
+          "sha256": "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b"
+        },
+        "win32-arm64": {
+          "url": "https://github.com/ggml-org/whisper.cpp/releases/download/{version}/whisper-bin-win-cpu-arm64.zip",
+          "sha256": "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd"
+        }
+      }
+    },
+    "realesrgan": {
+      "policy": "artifact",
+      "source": {
+        "type": "github",
+        "repo": "xinntao/Real-ESRGAN",
+        "assetPattern": "^realesrgan-ncnn-vulkan-\\d+-ubuntu\\.zip$"
+      },
+      "version": "0.2.5.0",
+      "releasePage": "https://github.com/xinntao/Real-ESRGAN/releases/tag/v{version}",
+      "assets": {
+        "win32": {
+          "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v{version}/realesrgan-ncnn-vulkan-20220424-windows.zip",
+          "sha256": "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d"
+        },
+        "darwin": {
+          "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v{version}/realesrgan-ncnn-vulkan-20220424-macos.zip",
+          "sha256": "e0ad05580abfeb25f8d8fb55aaf7bedf552c375b5b4d9bd3c8d59764d2cc333a"
+        },
+        "linux": {
+          "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v{version}/realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+          "sha256": "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96"
+        }
+      }
+    },
+    "tessdata": {
+      "policy": "artifact",
+      "source": { "type": "github", "repo": "tesseract-ocr/tessdata_fast" },
+      "version": "4.1.0",
+      "baseUrl": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{version}/",
+      "assets": {
+        "tur": {
+          "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{version}/tur.traineddata",
+          "sha256": "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"
+        },
+        "deu": {
+          "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{version}/deu.traineddata",
+          "sha256": "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d"
+        },
+        "eng": {
+          "url": "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/{version}/eng.traineddata",
+          "sha256": "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2"
+        }
+      }
+    },
+    "whisper-model": {
+      "policy": "artifact",
+      "assets": {
+        "ggml-small": {
+          "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
+          "sha256": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+          "bytes": 487601967
+        }
+      }
+    },
+    "node": { "policy": "floor", "min": "22.19" },
+    "node-makemyclip": { "policy": "floor", "min": "24" },
+    "inkscape": { "policy": "floor", "min": "1.4" },
+    "gimp": { "policy": "floor", "min": "3" },
+    "krita": { "policy": "floor", "min": "5" },
+    "torch": { "policy": "floor", "min": "2.10", "spec": "torch>={version}" },
+    "edge-tts": { "policy": "floor", "min": "6.1.12", "spec": "edge-tts>={version}" },
+    "yt-dlp": { "policy": "rolling" },
+    "scenedetect": { "policy": "rolling", "spec": "scenedetect-headless" },
+    "rembg": { "policy": "rolling", "spec": "rembg[cpu,cli]" },
+    "ffmpeg": { "policy": "rolling" },
+    "tesseract": { "policy": "rolling" },
+    "opencode": {
+      "policy": "host",
+      "source": { "type": "npm", "name": "@opencode/plugin" },
+      "min": "2.6.0",
+      "below": "3"
+    },
+    "gui-contract": { "policy": "host", "version": "1.23" }
+  }
+}

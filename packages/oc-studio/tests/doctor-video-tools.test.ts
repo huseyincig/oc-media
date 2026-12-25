@@ -213,7 +213,7 @@ describe("video tool install planning", () => {
     expect((await planMakeMyClipInstall(nodeDeps)).steps).toEqual([]);
     nodeVersion = "v24.0.0";
     expect((await planMakeMyClipInstall(nodeDeps)).steps[0]).toMatchObject({
-      file: "npm", args: ["install", "-g", "@makemyclip/editor@latest"],
+      file: "npm", args: ["install", "-g", "@makemyclip/editor@0.7.7"],
     });
     const skillFx = makeRepoFixture({ platform: "linux" });
     expect((await planMakeMyClipSkillsInstall(skillFx.deps)).steps[0]).toMatchObject({

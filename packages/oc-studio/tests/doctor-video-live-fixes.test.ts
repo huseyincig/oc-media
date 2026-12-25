@@ -133,9 +133,9 @@ describe("doctor live regression fixes", () => {
     expect(managed).toBe(join(fx.homeDir, ".local", "share", "oc-studio", "npm"));
     const plan = await planMakeMyClipInstall(deps);
     expect(plan.steps[0]).toMatchObject({
-      file: "npm", args: ["install", "-g", "--prefix", managed, "@makemyclip/editor@latest"],
+      file: "npm", args: ["install", "-g", "--prefix", managed, "@makemyclip/editor@0.7.7"],
     });
-    expect(plan.manualCommand).toBe(`npm install -g --prefix ${managed} @makemyclip/editor@latest`);
+    expect(plan.manualCommand).toBe(`npm install -g --prefix ${managed} @makemyclip/editor@0.7.7`);
 
     const writable = join(fx.root, "writable-prefix");
     mkdirSync(join(writable, "bin"), { recursive: true });
@@ -147,7 +147,7 @@ describe("doctor live regression fixes", () => {
           ? execResult(file, args, { stdout: `${writable}\n` }) : baseExec(file, args)) as DoctorExec,
     };
     expect((await planMakeMyClipInstall(writableDeps)).steps[0]).toMatchObject({
-      args: ["install", "-g", "@makemyclip/editor@latest"],
+      args: ["install", "-g", "@makemyclip/editor@0.7.7"],
     });
 
     const managedClip = join(managed, "bin", "clip");
@@ -195,7 +195,7 @@ describe("doctor live regression fixes", () => {
           return execResult(file, args, { stdout: `${missingPrefix}\n` });
         }
         if (basename(file) === "npm" && args[0] === "install") {
-          expect(args).toEqual(["install", "-g", "--prefix", managed, "@makemyclip/editor@latest"]);
+          expect(args).toEqual(["install", "-g", "--prefix", managed, "@makemyclip/editor@0.7.7"]);
           mkdirSync(dirname(managedClip), { recursive: true });
           writeFileSync(managedClip, "#!/bin/sh\n", { mode: 0o755 });
           return execResult(file, args, { stdout: "installed" });
@@ -299,8 +299,8 @@ describe("doctor live regression fixes", () => {
     ]);
     const absent = makeRepoFixture({ platform: "linux" });
     expect((await planInstallTarget("hyperframes", absent.deps)).steps).toMatchObject([
-      { file: "npm", args: ["install", "-g", "hyperframes@latest"] },
-      { file: "npx", args: ["--yes", "hyperframes", "browser", "ensure"], env },
+      { file: "npm", args: ["install", "-g", "hyperframes@0.10.72"] },
+      { file: "npx", args: ["--yes", "hyperframes@0.10.72", "browser", "ensure"], env },
     ]);
   });
 

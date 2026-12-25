@@ -150,7 +150,7 @@ describe("review regression: probes and installers", () => {
     const plan = await planInstallTarget("hyperframes-skills", fx.deps);
     expect(plan.steps[0]).toMatchObject({
       file: "npx",
-      args: ["--yes", "hyperframes", "skills", "update"],
+      args: ["--yes", "hyperframes@0.10.72", "skills", "update"],
       cwd: tmpdir(),
     });
 

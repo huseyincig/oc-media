@@ -12,18 +12,19 @@ import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorApplyAction, DoctorDeps, DoctorErrorCode, DoctorExecResult, DoctorItem } from "./doctor-types.js";
 import type { DoctorInstallStep } from "./doctor-install-catalog.js";
+import { installSpec, upstream } from "./upstream-manifest.js";
 export { REALESRGAN_RELEASE_SHA256, verifyAndExtractRealesrganZip } from "./doctor-realesrgan-zip.js";
 
-export const REALESRGAN_RELEASE_PAGE_URL = "https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0";
+export const REALESRGAN_RELEASE_PAGE_URL = upstream.realesrgan.releasePage;
 export const REALESRGAN_RELEASE_URLS: Partial<Record<NodeJS.Platform, string>> = {
-  win32: "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-windows.zip",
-  darwin: "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-macos.zip",
-  linux: "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip",
+  win32: upstream.realesrgan.assets.win32.url,
+  darwin: upstream.realesrgan.assets.darwin.url,
+  linux: upstream.realesrgan.assets.linux.url,
 };
 const INSTALL_TIMEOUT_MS = 600_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
-const REMBG_SPEC = "rembg[cpu,cli]";
-const EDGE_TTS_SPEC = "edge-tts>=6.1.12";
+const REMBG_SPEC = installSpec("rembg");
+const EDGE_TTS_SPEC = installSpec("edge-tts");
 const EDGE_TTS_NOTE =
   "English + 8 languages are also built into local `hyperframes tts` (Kokoro-82M); `edge-tts` provides Turkish, German, all other languages, and synced captions.";
 

@@ -417,7 +417,7 @@ describe("cross-OS package-manager and HyperFrames installs", () => {
           stderr: "npm ERR! code EACCES\nnpm ERR! Error: EACCES: permission denied",
         });
       }
-      if (file === "npx" && args.join(" ") === "--yes hyperframes browser ensure") return execResult(file, args);
+      if (file === "npx" && args.join(" ") === "--yes hyperframes@0.10.72 browser ensure") return execResult(file, args);
       if (args[0] === "--version") {
         if (basename(file).toLowerCase() === "node") {
           return execResult(file, args, { stdout: "v22.19.0" });
@@ -439,8 +439,8 @@ describe("cross-OS package-manager and HyperFrames installs", () => {
     expect(result.ok).toBe(true);
     expect(fsExistsSync(prefixDir)).toBe(true);
     expect(npmCalls).toEqual([
-      ["install", "-g", "hyperframes@latest"],
-      ["install", "-g", "--prefix", prefixDir, "hyperframes@latest"],
+      ["install", "-g", "hyperframes@0.10.72"],
+      ["install", "-g", "--prefix", prefixDir, "hyperframes@0.10.72"],
     ]);
   });
 });

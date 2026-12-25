@@ -59,7 +59,7 @@ Adapted as a conceptual motion discipline for HyperFrames, MakeMyClip, and FFmpe
 renderer framework required):
 
 - **Beat-locked cuts and kinetic transitions:** derive `beats`, `downbeats`, `bpm`, `sections`,
-  `onsets`, `loudness`, and `silence` locally with HyperFrames v0.10.68 and snap cuts, kinetic text
+  `onsets`, `loudness`, and `silence` locally with HyperFrames and snap cuts, kinetic text
   reveals, camera moves, and transitions to those JSON timestamps rather than guessing frame
   numbers. Reserve the biggest visual resets for downbeats or energy drops.
 - **Layered sound design:** build a three-stem mix — voiceover, ducked music bed, and subtle SFX
@@ -87,9 +87,9 @@ renderer framework required):
    render: check intelligibility, ducking, SFX level, and the tail.
 5. Finish with one two-pass `loudnorm` on the final mix (single owner, §6).
 
-## 4. HyperFrames v0.10.68 built-in local commands (no cloud upload)
+## 4. HyperFrames built-in local commands (no cloud upload)
 
-HyperFrames is used directly upstream, never forked. Its v0.10.68 CLI already ships the local
+HyperFrames is used directly upstream, never forked. Its CLI already ships the local
 analysis, audio, registry, and verification commands below — use them instead of hand-rolling
 equivalents or uploading media to a paid cloud service.
 
@@ -190,7 +190,7 @@ Pick exactly one primary production path per job, then verify with the owning QA
 | --- | --- | --- |
 | Pre-edit scene detection, shot rhythm, reference keyframes for raw/competitor footage | **`oc-scene-analysis` (PySceneDetect, `scenedetect-headless`)** — CPU-only, isolated Python env via `/oc-doctor`; `detect-adaptive`, `detect-content`, `detect-threshold`, `list-scenes`, `save-images -n 1`/`-n 3`, optional `split-video`; `hyperframes keyframes` only inspects animation keyframes of authored compositions | `research/scenes/<video-slug>/` (competitor/reference) or `assets/scenes/<video-slug>/` (raw client footage) |
 | Talking-head and multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, 9:16/1:1/4:5 reframe, -14 LUFS loudness, NLE XML | **MakeMyClip Editor** (upstream `editor` skill / `makemyclip-editor` MCP, `@makemyclip/editor`, Node >= 24) — interactive browser timeline via `clip ui` (previewable in the OpenCode Desktop right Browser pane); DaVinci Resolve / Premiere Pro / Final Cut Pro XML export | Timelines and NLE XML in `sources/`, drafts in `exports/`, approved finals in `deliverables/` |
-| From-scratch HTML/CSS/SVG motion graphics, product commercials, kinetic typography, local beat/audio analysis, local TTS, registry blocks | **HyperFrames v0.10.68** (upstream CLI + upstream skills, never forked) — commands in §4; inspect live HTML previews in the side Browser | Projects in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
+| From-scratch HTML/CSS/SVG motion graphics, product commercials, kinetic typography, local beat/audio analysis, local TTS, registry blocks | **HyperFrames** (upstream CLI + upstream skills, never forked) — commands in §4; inspect live HTML previews in the side Browser | Projects in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
 | Ready-made data, process, or comparison infographics, static or animated | **`oc_infographic`** (AntV, offline), rendered by HyperFrames | Compositions in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
 | Hand-drawn frame-by-frame animation (12 fps PNG sequences) | **Krita 5+ (`oc-krita`, `oc-krita-animation-color`)** — `configure_timeline`, `set_current_frame`, `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`; encode numbered PNG frames with FFmpeg | `.kra` master in `sources/`, frame sequences/drafts in `exports/`, approved finals in `deliverables/` |
 | Standalone muxing, sidechain ducking, ASS subtitle burn-in, `blackdetect`/`freezedetect`, transcoding, `ffprobe` QC | **FFmpeg (`oc-ffmpeg-production`)** — system `ffmpeg`/`ffprobe` CLI, H.264/AAC delivery encoding, two-pass `loudnorm` only when FFmpeg owns loudness | Drafts in `exports/`, approved finals in `deliverables/` |

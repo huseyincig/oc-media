@@ -49,7 +49,7 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      `XDG_CACHE_HOME` when set (Linux default `~/.cache/oc-studio/whisper/ggml-small.bin`;
      Windows `%LOCALAPPDATA%\oc-studio\cache\whisper\ggml-small.bin` on Windows); pass that literal path to
      direct `whisper-cli` commands and never download duplicate Whisper models.
-   - **Upstream HyperFrames v0.10.68 CLI and upstream skills:** generated motion graphics,
+   - **Upstream HyperFrames CLI and upstream skills:** generated motion graphics,
      kinetic typography, and Reels-style HTML/CSS/GSAP scenes; preview live HTML in the Desktop
      Browser. Use its built-in local commands instead of hand-rolled equivalents:
      `hyperframes beats <audio> --json` and

@@ -2,6 +2,7 @@ import { posix, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { expandWindowsEnv, findOnPath, getEnvValue } from "./doctor-proc.js";
 import type { DoctorDeps, DoctorExecResult, DoctorItem } from "./doctor-types.js";
+import { isOlderVersion, upstream } from "./upstream-manifest.js";
 
 export interface VersionParts {
   version: string;
@@ -56,7 +57,7 @@ export function parseHyperframesVersion(output: string): VersionParts | undefine
 export function isSupportedNodeVersion(value: string | VersionParts): boolean {
   const parts = typeof value === "string" ? parseNodeVersion(value) : value;
   if (!parts) return false;
-  return parts.major > 22 || (parts.major === 22 && parts.minor >= 19);
+  return !isOlderVersion(parts.version, upstream.node.min);
 }
 
 export interface WindowsLocations {

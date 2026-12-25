@@ -248,8 +248,8 @@ describe("optional doctor targets", () => {
     const python = "/home/u/.local/share/oc-studio/venvs/ema-lightning/bin/python";
     const probe = (stdout: string) => probeEmaLightning(fakeDeps("linux", [python], async (file, args) =>
       execResult(file, args, { stdout })));
-    expect(await probe("1.0.0\n2.10.0+cpu\n")).toMatchObject({ status: "ok", fixable: false, version: "1.0.0" });
-    expect(await probe("1.0.0\n2.9.1\n")).toMatchObject({ status: "ok", fixable: true });
+    expect(await probe("1.3.0\n2.10.0+cpu\n")).toMatchObject({ status: "ok", fixable: false, version: "1.3.0" });
+    expect(await probe("1.3.0\n2.9.1\n")).toMatchObject({ status: "ok", fixable: true });
     expect(await probeEmaLightning(fakeDeps("linux", [python]))).toMatchObject({ status: "ok", fixable: true });
   });
 

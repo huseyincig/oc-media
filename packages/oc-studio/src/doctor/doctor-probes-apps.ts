@@ -22,6 +22,12 @@ import {
 import { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
+import { installSpec, isOlderVersion, newerThanTestedNote, shortVersion, upstream } from "./upstream-manifest.js";
+
+const INKSCAPE_MIN = shortVersion(upstream.inkscape.min);
+const GIMP_MIN_MAJOR = Number.parseInt(upstream.gimp.min, 10);
+const KRITA_MIN_MAJOR = Number.parseInt(upstream.krita.min, 10);
+const NODE_MIN = shortVersion(upstream.node.min);
 
 export {
   isSupportedNodeVersion,
@@ -58,7 +64,7 @@ const HYPERFRAMES_CORE_SET = new Set<string>(
   HYPERFRAMES_CORE_SKILLS.map((name) => name.toLowerCase()),
 );
 
-/** Probes Inkscape (requires 1.4+). */
+/** Probes Inkscape against the manifest version floor. */
 export async function probeInkscape(deps: DoctorDeps): Promise<DoctorItem> {
   const known: string[] = [];
   if (deps.platform === "win32") {
@@ -79,16 +85,15 @@ export async function probeInkscape(deps: DoctorDeps): Promise<DoctorItem> {
   const inkscapeOverride = getEnvValue(deps.env, "INKSCAPE_BIN")?.trim();
   const found = await probeBinary(deps, ["inkscape", "inkscape.com"], known, parseInkscapeVersion, {
     preferredPaths: inkscapeOverride ? [inkscapeOverride] : [],
-    supported: (version) => version.major > 1 || (version.major === 1 && version.minor >= 4),
+    supported: (version) => !isOlderVersion(version.version, upstream.inkscape.min),
   });
   if (!found?.version) {
     return missingItem("inkscape", "inkscape", doctorTargetTitle("inkscape"), "Inkscape is not installed.", "Install Inkscape with oc_doctor_apply.");
   }
   const base = { id: "inkscape", target: "inkscape" as const, title: doctorTargetTitle("inkscape"), path: found.path, version: found.version.version };
-  const supported = found.version.major > 1 || (found.version.major === 1 && found.version.minor >= 4);
-  return supported
+  return !isOlderVersion(found.version.version, upstream.inkscape.min)
     ? { ...base, status: "ok", fixable: false, summary: `Inkscape ${found.version.version} is installed.` }
-    : { ...base, status: "outdated", fixable: true, summary: `Inkscape ${found.version.version} is older than 1.4.`, hint: "Update Inkscape with oc_doctor_apply." };
+    : { ...base, status: "outdated", fixable: true, summary: `Inkscape ${found.version.version} is older than ${INKSCAPE_MIN}.`, hint: "Update Inkscape with oc_doctor_apply." };
 }
 
 const GIMP3_WINDOWS_EXES = [
@@ -169,15 +174,15 @@ export async function probeGimp(deps: DoctorDeps): Promise<DoctorItem> {
     parseGimpVersion,
     {
       preferredPaths: gimpOverride ? [gimpOverride] : [],
-      supported: (version) => version.major >= 3,
+      supported: (version) => version.major >= GIMP_MIN_MAJOR,
     },
   );
   if (!found?.version) {
     return missingItem("gimp", "gimp", doctorTargetTitle("gimp"), "GIMP 3 is not installed.", "Install GIMP 3 with oc_doctor_apply.");
   }
   const base = { id: "gimp", target: "gimp" as const, title: doctorTargetTitle("gimp"), path: found.path, version: found.version.version };
-  if (found.version.major < 3) {
-    return { ...base, status: "unsupported", fixable: true, summary: `GIMP ${found.version.version} is unsupported; GIMP 3.x is required.`, hint: "Install GIMP 3 with oc_doctor_apply." };
+  if (found.version.major < GIMP_MIN_MAJOR) {
+    return { ...base, status: "unsupported", fixable: true, summary: `GIMP ${found.version.version} is unsupported; GIMP ${GIMP_MIN_MAJOR}.x is required.`, hint: `Install GIMP ${GIMP_MIN_MAJOR} with oc_doctor_apply.` };
   }
   return { ...base, status: "ok", fixable: false, summary: `GIMP ${found.version.version} is installed.` };
 }
@@ -202,14 +207,14 @@ export async function probeKrita(deps: DoctorDeps): Promise<DoctorItem> {
   }
   const found = await probeBinary(deps, ["krita"], known, parseKritaVersion, {
     preferredPaths: override ? [override] : [],
-    supported: (version) => version.major >= 5,
+    supported: (version) => version.major >= KRITA_MIN_MAJOR,
   });
   if (!found?.version) {
     return missingItem("krita", "krita", doctorTargetTitle("krita"), "Krita 5+ is not installed.", "Install Krita 5+ with oc_doctor_apply.");
   }
   const base = { id: "krita", target: "krita" as const, title: doctorTargetTitle("krita"), path: found.path, version: found.version.version };
-  if (found.version.major < 5) {
-    return { ...base, status: "unsupported", fixable: true, summary: `Krita ${found.version.version} is unsupported; Krita 5+ is required.`, hint: "Install Krita 5+ with oc_doctor_apply." };
+  if (found.version.major < KRITA_MIN_MAJOR) {
+    return { ...base, status: "unsupported", fixable: true, summary: `Krita ${found.version.version} is unsupported; Krita ${KRITA_MIN_MAJOR}+ is required.`, hint: `Install Krita ${KRITA_MIN_MAJOR}+ with oc_doctor_apply.` };
   }
   return { ...base, status: "ok", fixable: false, summary: `Krita ${found.version.version} is installed.` };
 }
@@ -269,7 +274,7 @@ export async function probeFfmpeg(deps: DoctorDeps): Promise<DoctorItem> {
   };
 }
 
-/** Probes Node.js and requires >= 22.19 for HyperFrames. */
+/** Probes Node.js against the HyperFrames version floor. */
 export async function probeNode(deps: DoctorDeps): Promise<DoctorItem> {
   const known: string[] = [];
   if (deps.platform === "win32") {
@@ -285,7 +290,7 @@ export async function probeNode(deps: DoctorDeps): Promise<DoctorItem> {
     supported: (version) => isSupportedNodeVersion(version),
   });
   if (!found?.version) {
-    return missingItem("node", undefined, "Node.js", "Node.js was not found on PATH; Node.js >= 22.19 is required for HyperFrames.", "Install Node.js 22.19 or newer manually.", false);
+    return missingItem("node", undefined, "Node.js", `Node.js was not found on PATH; Node.js >= ${NODE_MIN} is required for HyperFrames.`, `Install Node.js ${NODE_MIN} or newer manually.`, false);
   }
   if (!isSupportedNodeVersion(found.version)) {
     return {
@@ -293,10 +298,10 @@ export async function probeNode(deps: DoctorDeps): Promise<DoctorItem> {
       title: "Node.js",
       status: "outdated",
       fixable: false,
-      summary: `Node.js ${found.version.version} is older than 22.19 required for HyperFrames.`,
+      summary: `Node.js ${found.version.version} is older than ${NODE_MIN} required for HyperFrames.`,
       path: found.path,
       version: found.version.version,
-      hint: "Upgrade Node.js to 22.19 or newer, then re-run oc_doctor.",
+      hint: `Upgrade Node.js to ${NODE_MIN} or newer, then re-run oc_doctor.`,
     };
   }
   return {
@@ -385,9 +390,24 @@ async function isHyperframesChromeMissing(deps: DoctorDeps, path: string): Promi
 export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
   const found = await findHyperframesBinary(deps);
   if (!found) {
-    return missingItem("hyperframes", "hyperframes", doctorTargetTitle("hyperframes"), "HyperFrames CLI is not installed.", "Install HyperFrames with oc_doctor_apply (requires Node.js >= 22.19).");
+    return missingItem("hyperframes", "hyperframes", doctorTargetTitle("hyperframes"), "HyperFrames CLI is not installed.", `Install HyperFrames with oc_doctor_apply (requires Node.js >= ${NODE_MIN}).`);
   }
   const version = found.version?.version;
+  const tested = upstream.hyperframes.version;
+  if (isOlderVersion(version, tested)) {
+    return {
+      id: "hyperframes",
+      target: "hyperframes",
+      title: doctorTargetTitle("hyperframes"),
+      status: "outdated",
+      fixable: true,
+      path: found.path,
+      version: version!,
+      summary: `HyperFrames ${version} is older than the tested ${tested}.`,
+      hint: 'Upgrade with oc_doctor_apply (targets: ["hyperframes"]).',
+    };
+  }
+  const note = newerThanTestedNote(version, tested);
   if (await isHyperframesChromeMissing(deps, found.path)) {
     return {
       id: "hyperframes",
@@ -409,7 +429,7 @@ export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
     title: doctorTargetTitle("hyperframes"),
     status: "ok",
     fixable: false,
-    summary: version ? `HyperFrames ${version} is installed.` : "HyperFrames CLI is installed.",
+    summary: version ? `HyperFrames ${version} is installed${note ? ` (${note})` : ""}.` : "HyperFrames CLI is installed.",
     path: found.path,
     ...(version ? { version } : {}),
   };
@@ -493,7 +513,7 @@ export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorIt
       "hyperframes-skills",
       doctorTargetTitle("hyperframes-skills"),
       `HyperFrames upstream skills were not found in OpenCode or agents skill directories. Missing core skills: ${missingCore.join(", ")}.`,
-      `Run npx --yes hyperframes skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to install: ${missingCore.join(", ")}.`,
+      `Run npx --yes ${installSpec("hyperframes")} skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to install: ${missingCore.join(", ")}.`,
     );
   }
   if (missingCore.length > 0) {
@@ -506,7 +526,7 @@ export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorIt
       summary: `HyperFrames core skills incomplete: found ${[...foundCore].join(", ")}; missing ${missingCore.join(", ")}.`,
       detail: matches.join("; "),
       path: matches[0]!,
-      hint: `Run npx --yes hyperframes skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to restore missing core skills: ${missingCore.join(", ")}.`,
+      hint: `Run npx --yes ${installSpec("hyperframes")} skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to restore missing core skills: ${missingCore.join(", ")}.`,
     };
   }
   return {

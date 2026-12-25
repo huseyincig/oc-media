@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { extraPathDirs, managedNpmPrefixDir, missingItem, parseNodeVersion, parseVersionParts, probeBinary, windowsLocations } from "./doctor-probe-helper.js";
@@ -7,25 +7,28 @@ import { tmpdir } from "node:os";
 import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorExecResult, DoctorItem } from "./doctor-types.js";
+import { isOlderVersion, newerThanTestedNote, shortVersion, upstream } from "./upstream-manifest.js";
 export { managedNpmPrefixDir };
-export const WHISPER_CPP_RELEASE_TAG = "b5907";
-const WHISPER_CPP_RELEASE_BASE = `https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_CPP_RELEASE_TAG}`;
+const WHISPER_CPP_ASSETS = upstream["whisper-cpp"].assets;
+const WHISPER_MODEL_ASSET = upstream["whisper-model"].assets["ggml-small"];
+export const WHISPER_CPP_RELEASE_TAG = upstream["whisper-cpp"].version;
+export const WHISPER_CPP_RELEASE_PAGE_URL = upstream["whisper-cpp"].releasePage;
 export const WHISPER_CPP_RELEASE_URLS = {
-  linux: { x64: `${WHISPER_CPP_RELEASE_BASE}/whisper-bin-ubuntu-x64.tar.gz`, arm64: `${WHISPER_CPP_RELEASE_BASE}/whisper-bin-ubuntu-arm64.tar.gz` },
-  win32: { x64: `${WHISPER_CPP_RELEASE_BASE}/whisper-bin-x64.zip`, arm64: `${WHISPER_CPP_RELEASE_BASE}/whisper-bin-win-cpu-arm64.zip` },
+  linux: { x64: WHISPER_CPP_ASSETS["linux-x64"].url, arm64: WHISPER_CPP_ASSETS["linux-arm64"].url },
+  win32: { x64: WHISPER_CPP_ASSETS["win32-x64"].url, arm64: WHISPER_CPP_ASSETS["win32-arm64"].url },
 } as const;
 export const WHISPER_CPP_RELEASE_SHA256 = {
-  linux: { x64: "a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd", arm64: "da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef" },
-  win32: { x64: "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b", arm64: "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd" },
+  linux: { x64: WHISPER_CPP_ASSETS["linux-x64"].sha256, arm64: WHISPER_CPP_ASSETS["linux-arm64"].sha256 },
+  win32: { x64: WHISPER_CPP_ASSETS["win32-x64"].sha256, arm64: WHISPER_CPP_ASSETS["win32-arm64"].sha256 },
 } as const;
-export const WHISPER_SMALL_MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin";
-export const WHISPER_SMALL_MODEL_BYTES = 487_601_967;
-export const WHISPER_SMALL_MODEL_SHA256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b";
+export const WHISPER_SMALL_MODEL_URL = WHISPER_MODEL_ASSET.url;
+export const WHISPER_SMALL_MODEL_BYTES = WHISPER_MODEL_ASSET.bytes;
+export const WHISPER_SMALL_MODEL_SHA256 = WHISPER_MODEL_ASSET.sha256;
 export const WHISPER_MODEL_MIN_BYTES = 400_000_000;
 export const WHISPER_MODEL_OVERRIDE_MIN_BYTES = 50_000_000;
 export const MAX_WHISPER_CPP_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_WHISPER_MODEL_DOWNLOAD_BYTES = 600 * 1024 * 1024;
-export const MAKEMYCLIP_MIN_NODE_MAJOR = 24;
+export const MAKEMYCLIP_MIN_NODE_MAJOR = Number.parseInt(upstream["node-makemyclip"].min, 10);
 export function whisperCppReleaseUrl(platform: NodeJS.Platform, arch: string): string | undefined {
   if (platform !== "linux" && platform !== "win32") return undefined;
   if (arch !== "x64" && arch !== "arm64") return undefined;
@@ -181,6 +184,64 @@ function clipKnownPaths(deps: DoctorDeps): string[] {
   ];
 }
 
+/** An outdated install is still installed and keeps its MCP and environment wiring. */
+export function isMakeMyClipInstalled(item: DoctorItem): boolean {
+  return item.status === "ok" || item.status === "outdated";
+}
+
+function makeMyClipPackageVersion(deps: DoctorDeps, packageDir: string): string | undefined {
+  try {
+    const text = deps.readText(basePathApi(deps.platform, packageDir).join(packageDir, "package.json"));
+    if (!text) return undefined;
+    const parsed = JSON.parse(text) as { name?: unknown; version?: unknown };
+    if (parsed.name !== undefined && parsed.name !== "@makemyclip/editor") return undefined;
+    return typeof parsed.version === "string" && parsed.version.trim() ? parsed.version.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Version of the install that owns this `clip` binary, never of another npm root. */
+function owningPackageVersion(deps: DoctorDeps, clipPath: string): string | undefined {
+  const api = basePathApi(deps.platform, clipPath);
+  let real = clipPath;
+  try { real = realpathSync(clipPath); } catch { /* virtual or nonexistent test paths */ }
+  for (let dir = api.dirname(real), depth = 0; depth < 6 && dir !== api.dirname(dir); dir = api.dirname(dir), depth += 1) {
+    // Only a manifest that names the package may claim an ancestor directory.
+    let name: unknown;
+    try {
+      name = (JSON.parse(deps.readText(api.join(dir, "package.json")) ?? "null") as { name?: unknown } | null)?.name;
+    } catch { continue; }
+    if (name === "@makemyclip/editor") return makeMyClipPackageVersion(deps, dir);
+  }
+  const binDir = api.dirname(clipPath);
+  return makeMyClipPackageVersion(deps, api.join(binDir, "..", "lib", "node_modules", "@makemyclip", "editor")) ??
+    makeMyClipPackageVersion(deps, api.join(binDir, "node_modules", "@makemyclip", "editor"));
+}
+
+/** Accepts only a line that is a version, so help text such as a URL is never mistaken for one. */
+function parseClipVersion(raw: string): string | undefined {
+  return raw.match(
+    /^\s*(?:(?:@makemyclip\/editor|makemyclip(?: editor)?|clip)[\s@/:-]*(?:version\s*)?)?v?(\d+\.\d+\.\d+(?:-[\w.]+)?)\s*$/im,
+  )?.[1];
+}
+
+/** Another tool may also be called `clip`, so its version counts only once it identifies as MakeMyClip. */
+async function clipReportedVersion(
+  deps: DoctorDeps, clipPath: string, identified: boolean,
+): Promise<string | undefined> {
+  try {
+    const result = await deps.exec(clipPath, ["--version"], {
+      timeoutMs: 8_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    if (!result.ok || result.status !== 0) return undefined;
+    const output = `${result.stdout}\n${result.stderr}`;
+    return identified || /makemyclip/i.test(output) ? parseClipVersion(output) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Probes MakeMyClip Editor CLI after enforcing its Node.js >= 24 requirement. */
 export async function probeMakeMyClip(deps: DoctorDeps): Promise<DoctorItem> {
   const title = doctorTargetTitle("makemyclip");
@@ -200,32 +261,39 @@ export async function probeMakeMyClip(deps: DoctorDeps): Promise<DoctorItem> {
   const known = [...clipKnownPaths(deps), ...(await npmGlobalPrefixClipCandidates(deps))];
   const names = deps.platform === "win32" ? ["clip.cmd"] : ["clip"];
   const helpFound = await probeBinary(deps, names, known, () => undefined, { versionArgs: ["--help"] });
-  const found =
-    (helpFound && /makemyclip/i.test(helpFound.raw) ? helpFound : undefined) ??
-    (await probeBinary(deps, names, known, parseVersionParts));
+  const identified = helpFound && /makemyclip/i.test(helpFound.raw) ? helpFound : undefined;
+  const found = identified ?? (await probeBinary(deps, names, known, () => undefined));
   if (!found) {
-    return missingItem("makemyclip", "makemyclip", title, "MakeMyClip Editor CLI is not installed.", "Install MakeMyClip Editor CLI with oc_doctor_apply (requires Node.js >= 24).");
+    return missingItem("makemyclip", "makemyclip", title, "MakeMyClip Editor CLI is not installed.", `Install MakeMyClip Editor CLI with oc_doctor_apply (requires Node.js >= ${shortVersion(upstream["node-makemyclip"].min)}).`);
   }
-  let version = found.version?.version;
+  const attributed = owningPackageVersion(deps, found.path) ??
+    (await clipReportedVersion(deps, found.path, identified !== undefined));
+  let version = attributed;
   if (!version) {
+    // Display only: a package in some other npm root must not decide the status.
     for (const root of await npmGlobalNodeModulesRoots(deps)) {
-      let text: string | undefined;
-      try {
-        text = deps.readText(basePathApi(deps.platform, root).join(root, "@makemyclip", "editor", "package.json"));
-      } catch {
-        continue;
-      }
-      if (!text) continue;
-      try {
-        const parsed = JSON.parse(text) as { version?: unknown };
-        if (typeof parsed.version === "string" && parsed.version.trim()) { version = parsed.version.trim(); break; }
-      } catch { /* ignore invalid package.json */ }
+      const api = basePathApi(deps.platform, root);
+      version = makeMyClipPackageVersion(deps, api.join(root, "@makemyclip", "editor"));
+      if (version) break;
     }
   }
+  const base = {
+    id: "makemyclip", target: "makemyclip" as const, title, path: found.path, ...(version ? { version } : {}),
+  };
+  const tested = upstream.makemyclip.version;
+  if (isOlderVersion(attributed, tested)) {
+    return {
+      ...base, status: "outdated", fixable: true,
+      summary: `MakeMyClip Editor ${attributed} is older than the tested ${tested}.`,
+      hint: 'Upgrade with oc_doctor_apply (targets: ["makemyclip"]).',
+    };
+  }
+  const note = newerThanTestedNote(attributed, tested);
   return {
-    id: "makemyclip", target: "makemyclip", title, status: "ok", fixable: false,
-    summary: version ? `MakeMyClip Editor ${version} is installed.` : "MakeMyClip Editor CLI is installed.",
-    path: found.path, ...(version ? { version } : {}),
+    ...base, status: "ok", fixable: false,
+    summary: note
+      ? `MakeMyClip Editor ${version} is installed (${note}).`
+      : version ? `MakeMyClip Editor ${version} is installed.` : "MakeMyClip Editor CLI is installed.",
   };
 }
 

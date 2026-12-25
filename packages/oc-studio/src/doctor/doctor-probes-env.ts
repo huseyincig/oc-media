@@ -12,7 +12,7 @@ import type { MakeMyClipPatchOptions } from "./doctor-config-patch.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
 import {
-  probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel,
+  isMakeMyClipInstalled, probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel,
 } from "./doctor-video-tools.js";
 import type {
   DoctorDeps,
@@ -285,7 +285,7 @@ export async function probeEnvironment(
     ? makeMyClipSkillRootDir(deps.platform, makeMyClipSkills.path)
     : undefined;
   let makeMyClipOptions: MakeMyClipPatchOptions | undefined;
-  if (makeMyClip.status === "ok") {
+  if (isMakeMyClipInstalled(makeMyClip)) {
     const [ffmpeg, whisper, model] = await Promise.all([
       probeFfmpeg(deps),
       probeWhisperCpp(deps),
@@ -303,7 +303,7 @@ export async function probeEnvironment(
     makeMyClip,
     ...(makeMyClipSkills ? [makeMyClipSkills] : []),
     probeOpenCodeConfig(deps, scope, {
-      makeMyClipInstalled: makeMyClip.status === "ok",
+      makeMyClipInstalled: isMakeMyClipInstalled(makeMyClip),
       ...(makeMyClipSkillDir ? { makeMyClipSkillDir } : {}),
       ...(makeMyClipOptions ? { makeMyClip: makeMyClipOptions } : {}),
     }),

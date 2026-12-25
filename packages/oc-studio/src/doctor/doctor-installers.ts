@@ -12,6 +12,9 @@ import { completeWindowsTesseract, inspectTesseract } from "./doctor-optional-to
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
 import { applyWhisperCppInstall, applyWhisperModelInstall, linkManagedMakeMyClip } from "./doctor-video-install.js";
+import { probeHyperframes } from "./doctor-probes-apps.js";
+import { isMakeMyClipInstalled, probeMakeMyClip } from "./doctor-video-tools.js";
+import { compareVersions, installSpec, shortVersion, upstream } from "./upstream-manifest.js";
 import {
   DOCTOR_ALL_TARGETS, DOCTOR_OPTIONAL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle,
 } from "./doctor-types.js";
@@ -164,15 +167,29 @@ function nodeGateFailure(before: DoctorReport, target: DoctorTargetId): DoctorAp
   const node = before.items.find((item) => item.id === "node");
   if (node?.status === "ok") return undefined;
   const version = node?.version ? `Node.js ${node.version}` : "Node.js";
-  return failedAction(target, `${version} does not meet the HyperFrames requirement (Node.js >= 22.19).`, "node-too-old");
+  return failedAction(target, `${version} does not meet the HyperFrames requirement (Node.js >= ${shortVersion(upstream.node.min)}).`, "node-too-old");
 }
 
 function makeMyClipNodeGate(before: DoctorReport): DoctorApplyAction | undefined {
   const node = before.items.find((item) => item.id === "node");
-  const major = node?.version ? Number.parseInt(node.version.split(".")[0] ?? "", 10) : NaN;
-  if (Number.isFinite(major) && major >= 24) return undefined;
+  const min = upstream["node-makemyclip"].min;
+  const order = node?.version ? compareVersions(node.version, min) : undefined;
+  if (order === 0 || order === 1) return undefined;
   const detected = node?.version ? `Node.js ${node.version}` : "Node.js";
-  return failedAction("makemyclip", `${detected} does not meet the MakeMyClip Editor requirement (Node.js >= 24). Upgrade Node.js from https://nodejs.org and retry.`, "node-too-old");
+  return failedAction("makemyclip", `${detected} does not meet the MakeMyClip Editor requirement (Node.js >= ${shortVersion(min)}). Upgrade Node.js from https://nodejs.org and retry.`, "node-too-old");
+}
+
+/** An install can succeed while an older copy earlier on PATH keeps winning. */
+async function shadowedUpgradeFailure(deps: DoctorDeps, target: DoctorTargetId): Promise<DoctorApplyAction | undefined> {
+  if (target !== "hyperframes" && target !== "makemyclip") return undefined;
+  const item = target === "hyperframes" ? await probeHyperframes(deps) : await probeMakeMyClip(deps);
+  if (item.status !== "outdated") return undefined;
+  return failedAction(
+    target,
+    `Installed ${installSpec(target)}, but ${item.path} (version ${item.version}) is still the one that resolves. ` +
+      "Remove or update that copy, or put the new install earlier on PATH.",
+    "command-failed",
+  );
 }
 
 function executableName(file: string): string {
@@ -241,7 +258,7 @@ async function runInstallPlan(
       fallbackPrefix = prefix;
       activeCommand = {
         ...command,
-        args: ["install", "-g", "--prefix", prefix, "hyperframes@latest"],
+        args: ["install", "-g", "--prefix", prefix, command.args.at(-1) ?? installSpec("hyperframes")],
       };
       result = await runCommandStep(deps, activeCommand, signal);
     }
@@ -291,7 +308,7 @@ function planFailureAction(
   }
   const manualCommand =
     fallbackPrefix !== undefined
-      ? `npm install -g --prefix ${fallbackPrefix} hyperframes@latest`
+      ? `npm ${command.args.join(" ")}`
       : planManualCommand;
   const manual =
     errorCode === "permission-denied"
@@ -409,6 +426,8 @@ async function applyInstallTarget(
     return planFailureAction(target, outcome, plan.manualCommand);
   }
   if (target === "makemyclip") linkManagedMakeMyClip(deps);
+  const shadowed = await shadowedUpgradeFailure(deps, target);
+  if (shadowed) return shadowed;
   return {
     target,
     status: "installed",
@@ -470,9 +489,9 @@ export async function applyDoctor(
     }
   }
   for (const target of validated) if (target !== "all") selected.add(target);
-  const beforeMakeMyClipOk = before.items.find((item) => item.target === "makemyclip")?.status === "ok";
-  const makeMyClipInBatch =
-    selected.has("makemyclip") && !beforeMakeMyClipOk && !unsupportedSkip("makemyclip");
+  const beforeMakeMyClip = before.items.find((item) => item.target === "makemyclip");
+  const makeMyClipInBatch = selected.has("makemyclip") &&
+    !(beforeMakeMyClip && isMakeMyClipInstalled(beforeMakeMyClip)) && !unsupportedSkip("makemyclip");
   if (makeMyClipInBatch) selected.add("opencode-config");
   const requested = DOCTOR_TARGET_IDS.filter((target) => selected.has(target));
   const actions: DoctorApplyAction[] = [];

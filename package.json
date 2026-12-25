@@ -10,6 +10,7 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present && node scripts/bundle-mcps.mjs",
     "bundle:mcps": "node scripts/bundle-mcps.mjs",
+    "check:upstream": "node scripts/check-upstream-drift.mjs",
     "pack:studio": "npm run build && npm pack --workspace=packages/oc-studio",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
