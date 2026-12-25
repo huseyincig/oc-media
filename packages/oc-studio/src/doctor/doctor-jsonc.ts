@@ -323,6 +323,49 @@ function lastSignificantIndex(text: string, start: number, end: number): number 
   return last;
 }
 
+/**
+ * Rewrites string items of an array in place: `undefined` keeps an item, a string
+ * replaces it, and `null` removes it. Other items and comments are preserved.
+ */
+export function mapJsonArrayStrings(
+  text: string,
+  prop: JsonPropertySpan,
+  map: (value: string) => string | null | undefined,
+): string {
+  const open = skipJsonTrivia(text, prop.valueStart);
+  if (text[open] !== "[") return text;
+  const items: Array<{ start: number; end: number; comma?: number }> = [];
+  let index = skipJsonTrivia(text, open + 1);
+  while (index < prop.valueEnd - 1) {
+    const end = scanValueEnd(text, index);
+    const next = skipJsonTrivia(text, end);
+    const comma = text[next] === "," ? next : undefined;
+    items.push({ start: index, end, ...(comma !== undefined ? { comma } : {}) });
+    index = comma !== undefined ? skipJsonTrivia(text, comma + 1) : next;
+  }
+  const edits = items.map((item) =>
+    text[item.start] === '"' ? map(JSON.parse(text.slice(item.start, item.end)) as string) : undefined);
+  let result = text;
+  // Back to front so earlier offsets stay valid.
+  for (let position = items.length - 1; position >= 0; position -= 1) {
+    const item = items[position]!;
+    const edit = edits[position];
+    if (edit === undefined) continue;
+    if (edit !== null) {
+      result = result.slice(0, item.start) + JSON.stringify(edit) + result.slice(item.end);
+      continue;
+    }
+    if (item.comma !== undefined) {
+      result = result.slice(0, item.start) + result.slice(skipJsonTrivia(result, item.comma + 1));
+      continue;
+    }
+    result = result.slice(0, item.start) + result.slice(item.end);
+    const previous = items[position - 1]?.comma;
+    if (previous !== undefined) result = result.slice(0, previous) + result.slice(previous + 1);
+  }
+  return result;
+}
+
 /** Appends items before an existing array's closing bracket, preserving prior entries/comments. */
 export function appendJsonArrayItems(
   text: string,

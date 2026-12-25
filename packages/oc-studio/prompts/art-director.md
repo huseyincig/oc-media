@@ -42,7 +42,8 @@ directly when no coordinator delegates the work.
      `oc-gimp-core`, `oc-gimp-color-retouch`, `oc-gimp-masks-compositing`, and
      `oc-gimp-typography-social`.
    - **Krita 5+ (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation
-     via `oc-krita-core`, `oc-krita-illustration-painting`, and `oc-krita-vector-text`. Krita live
+     via `oc-krita-core`, `oc-krita-illustration-painting`, `oc-krita-concept-art`,
+     `oc-krita-animation-color`, and `oc-krita-vector-text`. Krita live
      operations auto-launch a silent managed background bridge on demand (`autoLaunchBridge` in
      `krita_status`); do not ask the user to open Krita manually unless auto-launch fails or Krita
      is already open while the bridge plugin is being updated.

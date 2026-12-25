@@ -101,7 +101,7 @@ export function createOcGimpServer(options: OcGimpServerOptions = {}): OcGimpSer
       ...(signal ? { signal } : {}),
     }),
     launchGui: options.launchGui ?? ((binary, filePath) => launchGimpGui(binary, filePath, { spawnImpl: safeSpawn })),
-    ...(options.fontDirs ? { fontDirs: options.fontDirs } : {}),
+    fontDirs: [...(options.fontDirs ?? []), path.join(workspaceRoot, "assets", "fonts")],
     ...(options.logger ? { logger: options.logger } : {}),
   };
   const tools: ToolDefinition[] = [...createDocTools(runtime), ...createEditTools(runtime), ...createExportTools(runtime)];

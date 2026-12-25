@@ -1,8 +1,8 @@
 "use strict";
 
 // Elevated Studio panel chrome: framed header card with brand badge and
-// active-work progress, plus the compact Overview KPI strip. Kept in a small
-// helper so studio-panel.js stays comfortably within the module line budget.
+// active-work progress. Kept in a small helper so studio-panel.js stays
+// comfortably within the module line budget.
 
 var ui = require("@opencode/ui");
 var projectScope = require("./project-scope.js");
@@ -100,12 +100,6 @@ function scopedAssetCount(state) {
   return Math.max(count, unfilteredProjectTotal, cached);
 }
 
-/** @param {any} state @returns {number} */
-function specialistCount(state) {
-  if (state && Array.isArray(state.workerDetails) && state.workerDetails.length) return state.workerDetails.length;
-  return state && Array.isArray(state.activeWorkers) ? state.activeWorkers.length : 0;
-}
-
 /**
  * Build the framed Studio header card.
  * @param {any} host
@@ -179,49 +173,6 @@ function buildStudioHeader(host, state, layout) {
     pad: 8,
     gap: 4
   }, cardChildren);
-}
-
-/** @param {string} key @param {string} label @param {string} value @param {string} fill @returns {any} */
-function kpiTile(key, label, value, fill) {
-  return ui.row({
-    key: "studio-kpi-" + key,
-    fill: /** @type {any} */ (fill),
-    border: "border-weak",
-    radius: 6,
-    pad: 4,
-    gap: 4,
-    align: "center",
-    minW: 0
-  }, [
-    ui.text(label, { key: "studio-kpi-" + key + "-label", size: 10, weight: "medium", color: "text-weak", truncate: true, minW: 0, grow: 1 }),
-    ui.text(value, { key: "studio-kpi-" + key + "-value", size: 12, weight: "semibold", color: "text-strong", truncate: true })
-  ]);
-}
-
-/**
- * Build the compact Studio Overview KPI strip.
- * @param {any} host
- * @param {any} state
- * @param {any} layout
- * @returns {any}
- */
-function buildStudioKpis(host, state, layout) {
-  var st = state && typeof state === "object" ? state : {};
-  var compact = Boolean(layout && layout.isCompact);
-  var assets = scopedAssetCount(st);
-  var projects = Array.isArray(st.projects) ? st.projects.length : 0;
-  var specialists = specialistCount(st);
-  return ui.box({ key: "studio-kpi-strip", cols: compact ? 2 : 4, gap: 4, pad: 4 }, [
-    kpiTile("assets", safeT(host, "kpi.assets", "Assets"), String(assets), "surface-2"),
-    kpiTile("projects", safeT(host, "kpi.projects", "Projects"), String(projects), "surface-2"),
-    kpiTile(
-      "specialists",
-      safeT(host, "kpi.specialists", "Active specialists"),
-      String(specialists),
-      specialists > 0 ? "status-success-bg" : "surface-2"
-    ),
-    kpiTile("effort", safeT(host, "kpi.effort", "Effort"), effortLabel(host, st.effortMode), "surface-2")
-  ]);
 }
 
 /**
@@ -334,11 +285,9 @@ module.exports = {
   effortLabel: effortLabel,
   assetTotal: assetTotal,
   scopedAssetCount: scopedAssetCount,
-  specialistCount: specialistCount,
   normalizeServerKey: normalizeServerKey,
   normalizeDirectory: normalizeDirectory,
   resolveAgencySession: resolveAgencySession,
   routesMatch: routesMatch,
-  buildStudioHeader: buildStudioHeader,
-  buildStudioKpis: buildStudioKpis
+  buildStudioHeader: buildStudioHeader
 };

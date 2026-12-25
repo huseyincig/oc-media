@@ -319,8 +319,8 @@ function renderTaskGraph(host, sessionId, layout) {
       }
     });
     var hasCanvas = typeof ui.canvas === "function";
-    var leftCanvas = hasCanvas ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: leftShapes, label: "Director to specialists hierarchy edges" })) : null;
-    var rightCanvas = hasCanvas && qaVisible ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: rightShapes, label: "Specialists to brand QA hierarchy edges" })) : null;
+    var leftCanvas = hasCanvas ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-left", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: leftShapes, label: teamCards.tr(host, "team.graph.wiresIn", "Director to specialists connections") })) : null;
+    var rightCanvas = hasCanvas && qaVisible ? ui.canvas(/** @type {any} */ ({ key: "team-graph-wires-right", w: wireW, h: wireH, viewBox: [wireW, wireH], shapes: rightShapes, label: teamCards.tr(host, "team.graph.wiresOut", "Specialists to Brand QA connections") })) : null;
     /** @type {any[]} */
     var wideChildren = [
       ui.col({ key: "team-graph-director-col", w: 140, minW: 140, gap: 4, shrink: false }, [directorCaption, nodeCard(host, graph.director, compact)]),

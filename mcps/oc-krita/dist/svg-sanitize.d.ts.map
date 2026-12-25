@@ -1,1 +1,1 @@
-{"version":3,"file":"svg-sanitize.d.ts","sources":["../src/svg-sanitize.ts"],"names":[],"mappings":"AAAA,0FAA0F;AAC1F,eAAO,MAAM,sBAAsB,QAAkB,CAAC;AAoBtD,oFAAoF;AACpF,wBAAgB,qBAAqB,CAAC,KAAK,EAAE,MAAM,GAAG,OAAO,CAM5D;AAMD,oGAAoG;AACpG,wBAAgB,gBAAgB,CAAC,GAAG,EAAE,MAAM,GAAG,MAAM,CA6BpD"}
+{"version":3,"file":"svg-sanitize.d.ts","sources":["../src/svg-sanitize.ts"],"names":[],"mappings":"AAAA,0FAA0F;AAC1F,eAAO,MAAM,sBAAsB,QAAkB,CAAC;AAyBtD,oFAAoF;AACpF,wBAAgB,qBAAqB,CAAC,KAAK,EAAE,MAAM,GAAG,OAAO,CAM5D;AAsCD;;;GAGG;AACH,wBAAgB,gBAAgB,CAAC,GAAG,EAAE,MAAM,GAAG,MAAM,CA8DpD"}

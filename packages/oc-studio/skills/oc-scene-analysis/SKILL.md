@@ -27,15 +27,17 @@ top-level `assets/`, `exports/`, and `deliverables/` remain accepted for simple 
 ## 2. Tooling and ownership
 
 **Single ownership:** PySceneDetect (`scenedetect-headless`) owns scene/shot boundary detection and
-reference keyframes for **raw client footage and competitor videos**. `hyperframes keyframes` is
-only for **authored HyperFrames compositions**; never use it as a substitute for pre-edit analysis
-of raw or third-party footage. When handing off to HyperFrames, keep its upstream core skills
+reference keyframes for **raw client footage and competitor videos**. `hyperframes keyframes`
+inspects animation keyframes in **authored HyperFrames compositions**; it does not extract video
+frames or analyze footage. When handing off to HyperFrames, keep its upstream core skills
 intact and prefer local workflows (`oc-scene-analysis` owns raw footage detection; avoid unapproved
 paid cloud generation calls).
 
 `scenedetect-headless` (PySceneDetect CLI, `scenedetect`) is the default detector. It runs on CPU
 with zero GPU, API, or LLM requirement and is managed in an **isolated Python environment** via
-`/oc-doctor` / `oc_doctor` (read-only check) followed by a single approved `oc_doctor_apply`.
+`/oc-doctor` / `oc_doctor` (read-only check) followed by a single approved
+`oc_doctor_apply { confirm: true, targets: ["scenedetect"] }`. That tool exists only in the
+coordinator/primary session; a subagent reports the missing tool back instead.
 
 - Never install `scenedetect-headless` with global system `pip`, and never into the embedded Python
   bundled with GIMP or Krita; mixing packages into those interpreters can break host applications

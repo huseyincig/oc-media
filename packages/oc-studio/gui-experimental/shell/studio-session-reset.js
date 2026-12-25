@@ -52,6 +52,7 @@ function resetSessionFields(state, editors) {
   state.inspectTarget = null;
   state.inspectOpen = false;
   state.assetFolder = "all";
+  state.assetKind = "all";
   state.assetShowAll = false;
   state.assetGridLimit = 24;
   state.audioPlaying = false;
@@ -62,6 +63,7 @@ function resetSessionFields(state, editors) {
   state.assetsLoading = false;
   state.error = "";
   state.refreshedAt = 0;
+  if (editors && editors.search && typeof editors.search.SetText === "function") editors.search.SetText("");
   if (editors && editors.path && typeof editors.path.SetText === "function") editors.path.SetText("");
   if (editors && editors.compareA && typeof editors.compareA.SetText === "function") editors.compareA.SetText("");
   if (editors && editors.compareB && typeof editors.compareB.SetText === "function") editors.compareB.SetText("");

@@ -1,4 +1,9 @@
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
+/**
+ * A monorepo checkout with its own `.git`. Asking git instead would accept an
+ * unrelated ancestor repository.
+ */
+export declare function isGitMonorepoCheckout(deps: DoctorDeps): boolean;
 /** Lists workspace package roots whose dist output is missing or older than src. */
 export declare function staleWorkspacePackages(deps: DoctorDeps, packageRoot?: string): string[];
 /** Checks whether compiled dist output exists and is at least as new as all src files across workspace packages. */

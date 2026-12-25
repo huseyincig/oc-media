@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn } from "node:child_process";
+import { spawn as nodeSpawn, spawnSync } from "node:child_process";
 import { existsSync as fsExistsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
@@ -144,11 +144,13 @@ export function terminateChild(child: ToolSurfaceChildLike, graceMs: number): Pr
       const taskkill = resolveWindowsSystemBinary(["System32", "taskkill.exe"], { env: scrubSecretEnv(process.env) });
       if (taskkill) {
         try {
-          nodeSpawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
+          // Synchronous: killing the cmd.exe shim first would orphan its Node grandchild.
+          spawnSync(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
             shell: false,
             windowsHide: true,
             stdio: "ignore",
             env: scrubSecretEnv(process.env),
+            timeout: 5_000,
           });
         } catch { /* fallback to child.kill below */ }
       }

@@ -295,7 +295,7 @@ describe("application probes", () => {
     expect(partial.hint).toContain("hyperframes-skills");
   });
 
-  it("skips symlinked skill roots and intermediate directories when probing", async () => {
+  it("follows symlinked skill roots when probing", async () => {
     if (process.platform === "win32") return;
     const fx = makeRepoFixture();
     const external = join(fx.root, "external-skills");
@@ -305,7 +305,21 @@ describe("application probes", () => {
     }
     mkdirSync(join(fx.workspaceDir, ".opencode"), { recursive: true });
     symlinkSync(external, join(fx.workspaceDir, ".opencode", "skills"), "dir");
+    expect((await probeHyperframesSkills(fx.deps)).status).toBe("ok");
+  });
+
+  it("follows a symlinked .agents parent and ignores dangling skill links", async () => {
+    if (process.platform === "win32") return;
+    const fx = makeRepoFixture();
+    mkdirSync(join(fx.workspaceDir, ".opencode"), { recursive: true });
+    symlinkSync(join(fx.root, "nowhere"), join(fx.workspaceDir, ".opencode", "skills"), "dir");
     expect((await probeHyperframesSkills(fx.deps)).status).toBe("missing");
+    const external = join(fx.root, "dotfiles-agents");
+    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use"]) {
+      mkdirSync(join(external, "skills", name), { recursive: true });
+    }
+    symlinkSync(external, join(fx.homeDir, ".agents"), "dir");
+    expect((await probeHyperframesSkills(fx.deps)).status).toBe("ok");
   });
 });
 

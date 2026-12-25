@@ -352,6 +352,29 @@ describe("font catalog security, search, bounded weights, and cross-OS paths", (
     expect(listed[0]?.glyphCoverage?.complete).toBe(true);
   });
 
+  it("copies a workspace-only font into the user font directory", async () => {
+    const homeDir = makeTempDir();
+    const workspaceDir = makeTempDir();
+    mkdirSync(join(workspaceDir, "assets", "fonts"), { recursive: true });
+    writeFileSync(join(workspaceDir, "assets", "fonts", "Local.ttf"), buildMinimalTtf("ABC", "Local Sans", "Regular"));
+    const options = {
+      platform: "linux" as const,
+      env: { XDG_DATA_HOME: "~/data" },
+      homeDir,
+      workspaceDir,
+      weights: [400],
+      fetchImpl: (async () => {
+        throw new Error("must not download");
+      }) as typeof fetch,
+      refreshFontCache: async () => "cached",
+    };
+    const result = await installGoogleFont("Local Sans", options);
+    expect(result.status).toBe("installed");
+    expect(result.files[0]?.userPath).toBe(join(homeDir, "data", "fonts", "oc-studio", "Local.ttf"));
+    expect(existsSync(result.files[0]!.userPath)).toBe(true);
+    expect((await installGoogleFont("Local Sans", options)).status).toBe("already_installed");
+  });
+
   it("deduplicates variable-range downloads and recognizes ranges on repeat install", async () => {
     const variableCss = "@font-face { font-family: 'Variable Sans'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/s/variablesans/v1/VariableSans.ttf) format('truetype'); }";
     const ttf = buildMinimalTtf("ABC", "Variable Sans", "Regular", { weight: 400 });

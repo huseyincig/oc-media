@@ -24,6 +24,7 @@ export interface OpenCodeConfigFindings {
         file: string;
     }>;
     missingSkills: string[];
+    staleManaged: string[];
     errors: string[];
     patchPath: string;
     makeMyClipInstalled: boolean;

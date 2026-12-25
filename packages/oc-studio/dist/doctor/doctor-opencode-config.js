@@ -1,6 +1,6 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
-import { OPENCODE_MCP_SERVERS, existingMcpSkillDirs, isOcStudioPluginReference, isUsableMcpEntry, parseJsonc, } from "./doctor-config-patch.js";
+import { OPENCODE_MCP_SERVERS, existingMcpSkillDirs, isOcStudioPluginReference, isUsableMcpEntry, parseJsonc, staleManagedMcpCommand, staleManagedSkillDir, } from "./doctor-config-patch.js";
 import { resolvedMakeMyClipEnv } from "./doctor-makemyclip-config.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
@@ -240,6 +240,25 @@ export function inspectOpenCodeConfig(deps, scope = "all", options = {}) {
     catch {
         patchPath = candidates.global[0] ?? "";
     }
+    // Only the file opencode-config patches can be repaired, so only it is reported.
+    const staleManaged = [];
+    for (const record of records.filter((item) => item.path === patchPath)) {
+        const mcp = record.data.mcp;
+        const servers = isRecord(mcp) && isRecord(mcp.servers) ? mcp.servers : {};
+        for (const server of OPENCODE_MCP_SERVERS) {
+            const entry = servers[server];
+            if (!isRecord(entry) || entry.type !== "local" || !isUsableMcpEntry(entry, deps.existsSync))
+                continue;
+            if (staleManagedMcpCommand(entry.command, server, deps.packageRoot, deps.platform, deps.existsSync)) {
+                staleManaged.push(`mcp.servers.${server}`);
+            }
+        }
+        for (const entry of Array.isArray(record.data.skills) ? record.data.skills : []) {
+            if (typeof entry === "string" && staleManagedSkillDir(entry, deps.packageRoot, deps.platform, deps.existsSync)) {
+                staleManaged.push(`skills: ${entry}`);
+            }
+        }
+    }
     const makeMyClipInstalled = options.makeMyClipInstalled === true;
     const missingMakeMyClip = [];
     const missingMakeMyClipServers = [];
@@ -311,6 +330,7 @@ export function inspectOpenCodeConfig(deps, scope = "all", options = {}) {
         pluginFound &&
         missingServers.length === 0 &&
         missingSkills.length === 0 &&
+        staleManaged.length === 0 &&
         missingMakeMyClip.length === 0 &&
         legacyEnabled.length === 0 &&
         legacyTopLevel.length === 0 &&
@@ -324,6 +344,7 @@ export function inspectOpenCodeConfig(deps, scope = "all", options = {}) {
         legacyEnabled,
         legacyTopLevel,
         missingSkills,
+        staleManaged,
         errors,
         patchPath,
         makeMyClipInstalled,
@@ -421,6 +442,16 @@ export function probeOpenCodeConfig(deps, scope = "all", options = {}) {
             summary: `OpenCode configuration is missing ${missing.join(", ")}.`,
             ...(f.files.length > 0 ? { detail: `files=${f.files.join("; ")}` } : {}),
             hint: "Apply the opencode-config target to merge the required entries safely.",
+        };
+    }
+    if (f.staleManaged.length > 0) {
+        return {
+            ...base,
+            status: "outdated",
+            fixable: true,
+            summary: `OpenCode configuration points at an outdated oc-studio location: ${f.staleManaged.join(", ")}.`,
+            detail: `files=${f.files.join("; ")}`,
+            hint: "Apply the opencode-config target to repoint managed MCP commands and skill paths.",
         };
     }
     if (f.missingMakeMyClip.length > 0) {

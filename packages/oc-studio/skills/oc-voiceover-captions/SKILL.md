@@ -1,6 +1,6 @@
 ---
 name: oc-voiceover-captions
-description: Produce multilingual voiceover and synced Reels/Shorts captions with zero-install local HyperFrames TTS (Kokoro-82M), doctor-managed edge-tts and optional offline Turkish ONNX engines, central whisper.cpp word-level transcription, 9:16 safe-zone caption design, single-owner loudness and ducking, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
+description: Produce multilingual voiceover and synced Reels/Shorts captions with doctor-managed edge-tts, optional offline engines (HyperFrames Kokoro-82M, Turkish ONNX), central whisper.cpp word-level transcription, 9:16 safe-zone caption design, single-owner loudness and ducking, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
 ---
 
 # Voiceover and Synced Captions Method
@@ -22,31 +22,32 @@ install multiple TTS stacks for one job.
 
 | Need | Engine | Install / runtime | License / delivery note |
 | --- | --- | --- | --- |
-| English (`en-us`, `en-gb`) and `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh` | **`hyperframes tts` (Kokoro-82M local)** | **Already installed with HyperFrames v0.10.68 — zero extra install**; local ONNX, 0 VRAM | Primary route; do **not** install `kokoro-onnx` separately (it duplicates bundled Kokoro-82M) |
-| Turkish (`tr`), German (`de`), other non-Kokoro locales, and fast synced subtitles | **`edge-tts`** | Doctor-managed local CLI installed/probed in an isolated environment via `/oc-doctor`; `--write-media` + `--write-subtitles` in one call | 0 local model weight; local delivery with no cloud TTS upload and no required API key |
+| **Default, all languages** (English, Turkish, German, etc.) and fast synced subtitles | **`edge-tts`** | Doctor-managed local CLI in an isolated environment via `/oc-doctor`; `--write-media` + `--write-subtitles` in one call | No API key or model weights; needs internet (the script is sent to Microsoft's online speech service) |
+| Optional offline: English (`en-us`, `en-gb`) and `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh` | `hyperframes tts` (Kokoro-82M) | Needs Python `kokoro-onnx` + `soundfile` (isolated env, or point `HYPERFRAMES_PYTHON` at one) | Local ONNX, 0 VRAM |
 | Offline Turkish (expressive, local CPU ONNX) | `seslen-tts` (optional: `uv tool install "seslen-tts[hepsi]"`) | ~330 MB pure ONNX Runtime, no PyTorch, 0 VRAM; 16 voices, 9 emotions, auto emotion, Turkish stress and question intonation | Code MIT; voice weights CC BY-SA 4.0 (attribution / share-alike) |
 | Offline Turkish voice cloning / CLI | `pocket-tts-turkish` (optional: `uv tool install pocket-tts-turkish`) | ~440 MB; `pocket-tts-turkish generate`; 1.5-2 s voice cloning, 5 emotions | CC-BY-4.0; attribution and voice consent required |
 | Turkish commercial local 48 kHz option | `FreyaTTS-small` (`freyavoice/freya-tts-small`, optional) | ~1.8 GB VRAM; 48 kHz output | Apache-2.0 |
 | **Strictly opt-in commercial upgrade** | Microsoft Azure AI Speech / ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service; paid plan and explicit client approval | **Never required**; use only when the client explicitly requests an SLA-backed vendor or commercial voice cloning |
 | Local word-level subtitles (any Whisper language) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; see central Whisper path callout below | Works on client footage and TTS tracks; never download a second Whisper model |
 
-**Routing rule:** try `hyperframes tts` first for the nine Kokoro locales (`en-us`, `en-gb`, `es`,
-`fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh`). For Turkish, German, any locale outside that list, or
-fast synced subtitles, use `edge-tts`; choose optional offline CPU ONNX `seslen-tts` or
-`pocket-tts-turkish` when offline Turkish synthesis, emotion, or voice cloning is needed. Cloud
-TTS APIs are strictly opt-in commercial upgrades, never a prerequisite for delivery.
+**Routing rule:** use `edge-tts` by default. When synthesis must be offline or the script must not
+leave the machine, use `hyperframes tts` for its Kokoro locales, or `seslen-tts` /
+`pocket-tts-turkish` for Turkish (also for emotion or voice cloning). Paid cloud TTS APIs are
+strictly opt-in, never a prerequisite for delivery.
 
 ```bash
-# Kokoro-82M local via HyperFrames (already installed; confirm exact flags with `hyperframes tts --help`)
-hyperframes tts --text "Your approved script." --voice en-us --output vo_en.wav
-
-# Turkish / German / fast synced subtitles via doctor-managed edge-tts
+# Default: doctor-managed edge-tts
 edge-tts --voice tr-TR-EmelNeural --text "Onaylanmış metin." \
   --write-media vo_tr.mp3 --write-subtitles vo_tr.srt
+
+# Optional offline Kokoro: text or file is positional (no --text); --voice is a voice id,
+# --lang the language code. Confirm flags with `hyperframes tts --help`.
+hyperframes tts "Your approved script." --voice af_heart --lang en-us --output vo_en.wav
 ```
 
 **Isolated environment policy:** `/oc-doctor` installs `edge-tts` in an isolated environment. If an
-optional Python engine (`seslen-tts`, `pocket-tts-turkish`) must be installed manually, use
+optional Python engine or dependency (`kokoro-onnx`, `soundfile`, `seslen-tts`,
+`pocket-tts-turkish`) must be installed manually, use
 `uv tool install <pkg>`, `pipx install <pkg>`, or a dedicated managed venv only after user
 confirmation — never global system Python or the embedded Python bundled with GIMP or Krita, which
 can break the host applications and their MCP bridges.
@@ -66,8 +67,7 @@ can break the host applications and their MCP bridges.
 - German: `de-DE-SeraphinaMultilingualNeural`, `de-DE-FlorianMultilingualNeural`,
   `de-DE-KatjaNeural`, `de-DE-ConradNeural`.
 - Turkish: `tr-TR-EmelNeural`, `tr-TR-AhmetNeural`.
-- English: `en-US-AvaMultilingualNeural` (when an `edge-tts` draft or subtitle sidecar is preferred
-  over `hyperframes tts`).
+- English: `en-US-AvaMultilingualNeural`.
 
 ## 2. Speech-ready text normalization
 
@@ -136,8 +136,8 @@ which govern static art and headlines; do not merge the two standards.
   via `oc_fonts { action: "search" | "install", checkText }` (keyless, bounded to 1 family / 4
   weights).
 
-Align captions from the synthesis path when possible (`edge-tts --write-subtitles`, HyperFrames
-TTS/audio timing cues, or opt-in Azure `WordBoundary` events). For recorded or generated audio
+Align captions from the synthesis path when possible (`edge-tts --write-subtitles` or opt-in Azure
+`WordBoundary` events). For recorded or generated audio
 without word timing, transcribe locally with the central `whisper.cpp` CLI (`whisper-cli`) and
 cache the word/segment timestamps:
 
@@ -162,17 +162,19 @@ never ship raw ASR errors.
 
 **Mandatory chain for spoken deliverables** (unless silent video is explicitly requested):
 
-1. **Synthesize:** `hyperframes tts` for the nine Kokoro locales, otherwise `edge-tts` or optional
-   offline `seslen-tts` / `pocket-tts-turkish`.
-2. **Align captions:** use `--write-subtitles`, HyperFrames timing cues, or a single central
-   `whisper-cli` word-timestamp pass; write UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
+1. **Synthesize:** `edge-tts`, or an optional offline engine from §1.
+2. **Align captions:** use `--write-subtitles` or a single central `whisper-cli` word-timestamp
+   pass; write UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
 3. **Beat sync:** run `hyperframes beats <audio> --json` or
    `hyperframes audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`
    (100% local, never cloud/HeyGen upload); snap cuts and kinetic text to `beats`, `downbeats`,
    and `onsets` timestamps.
-4. **Mix:** voiceover stem + ducked music bed + subtle SFX from `oc-pixabay` positioned on visual
-   beats via `hyperframes audio --place-at` inside a HyperFrames composition, or sidechain ducking
-   via `oc-ffmpeg-production` for standalone mixes.
+4. **Mix:** voiceover stem + ducked music bed + subtle SFX snapped to beat timestamps, as `<audio>`
+   elements in the HyperFrames composition HTML or with FFmpeg `adelay` + `amix`.
+   (`hyperframes audio --place-at` only analyzes audio as if at that offset; it places nothing.)
+   Source audio from HyperFrames' bundled royalty-free SFX (`media-use/audio/assets/sfx/*.mp3`),
+   workspace or `shared-assets/{music,sfx}/` libraries, or subtle FFmpeg-synthesized cues when no
+   file exists. `oc-pixabay` has images and videos only, no audio.
 5. **QC:** `ffprobe` confirms an audible voice stream and tail integrity; check loudness and caption
    timing before delivery.
 
@@ -180,9 +182,11 @@ never ship raw ASR errors.
 
 | Production path | Sole loudness owner | Rule |
 | --- | --- | --- |
-| HyperFrames composition | `hyperframes normalize-audio` | Do not run FFmpeg `loudnorm` on the same mix |
 | MakeMyClip timeline | MakeMyClip (-14 LUFS) | Hand off clean stems/mix; no second `loudnorm` |
-| Standalone render or final muxing outside HyperFrames | `oc-ffmpeg-production` two-pass `ffmpeg loudnorm` (-14 LUFS, <= -1.0 dBTP) | Only when neither HyperFrames nor MakeMyClip already normalized |
+| HyperFrames renders, standalone renders, final muxing | `oc-ffmpeg-production` two-pass `ffmpeg loudnorm` (-14 LUFS, <= -1.0 dBTP) | Only when the mix is not already normalized |
+
+`hyperframes normalize-audio --target <audio-element-id> --write` (dry run without `--write`) only
+adjusts one clip's volume inside a composition; it does not replace final-mix loudness.
 
 Prepare every voiceover as a clean, unnormalized stem before mixing:
 
@@ -199,8 +203,7 @@ Prepare every voiceover as a clean, unnormalized stem before mixing:
 - **HyperFrames composition:** give the approved voice stem, music stem, caption file, and
   `beats`/`audio` JSON timing cues so scene beats and text reveals land on spoken words. Keep
   HyperFrames' upstream core skills intact and use local commands only (no unapproved paid cloud
-  generators). `hyperframes normalize-audio`
-  is the sole loudness owner inside the composition.
+  generators).
 - **MakeMyClip Editor (upstream `editor` skill / `makemyclip-editor` MCP):** for talking-head or
   transcript-driven edits, hand the 16 kHz WAV, cached word timestamps, and `.srt` so transcript
   cuts, silence/retake removal, and word-highlighted captions reuse the same central model; keep
@@ -239,9 +242,8 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 
 ## 6. Local-first delivery and opt-in commercial upgrades
 
-- **Default local path (no API keys, no cloud TTS upload):** `hyperframes tts` (Kokoro-82M, nine
-  locales) + `edge-tts` (TR/DE/others and fast synced subtitles) + optional offline Turkish ONNX
-  (`seslen-tts` / `pocket-tts-turkish`). This is the complete, ungated delivery path.
+- **Default path (no API keys):** local `edge-tts` CLI backed by Microsoft's online voices.
+  **Offline alternatives:** `hyperframes tts` (Kokoro-82M) and `seslen-tts` / `pocket-tts-turkish`.
 - **Strictly opt-in commercial upgrades:** Microsoft Azure AI Speech (paid S0+ tier for a formal
   commercial SLA with `WordBoundary` timestamps; free F0 tier for internal testing only) or an
   ElevenLabs commercial plan. Use only when the client explicitly requests a paid SLA-backed vendor
@@ -254,16 +256,14 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 
 ## Quality checklist
 
-- Local-first engine selected from the matrix; no redundant `kokoro-onnx` install; optional Python
+- Engine selected from the matrix (offline when the script must stay local); optional Python
   engines installed only in isolated `uv tool` / `pipx` / managed venvs, never system or
   GIMP/Krita Python.
 - Script normalized for German/Turkish (or English) before synthesis; no raw symbols left for TTS.
 - Spoken-video chain executed end to end (TTS -> captions -> local beat sync -> ducked mix ->
   `ffprobe` QC) unless silent video was explicitly requested.
 - Voiceover mastered to 48 kHz stereo AAC 192 kbps at -14 LUFS (-1.5 dBTP stem headroom, final
-  container <= -1.0 dBTP) with ducked music; final loudness normalized once by a single owner
-  (`hyperframes normalize-audio` inside HyperFrames, MakeMyClip, or `oc-ffmpeg-production` for
-  standalone/final muxing), never double-processed.
+  container <= -1.0 dBTP) with ducked music; normalized once by the §4 owner.
 - Captions are UTF-8 without BOM, synced to word timings (<= 20 chars/s), max 2 lines, inside 9:16 safe zones.
 - Burned-in preview frames checked for Turkish/German glyphs, cue timing alignment, and right-rail clearance.
-- Cloud TTS (Azure/ElevenLabs) used only when explicitly opted in and approved; local delivery needs no cloud service.
+- Paid cloud TTS (Azure/ElevenLabs) used only when explicitly opted in and approved.

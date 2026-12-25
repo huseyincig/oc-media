@@ -1,4 +1,5 @@
 /** Cross-platform Krita resource, configuration, and home path resolution helpers. */
+import { existsSync as fsExistsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -34,10 +35,51 @@ export function resolveHome(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, h
   return homeDir?.trim() || fromEnv?.trim() || homedir();
 }
 
+/** True for files inside Flatpak Krita's sandbox home; PIDs recorded there are not host PIDs. */
+export function isFlatpakKritaPath(candidatePath: string): boolean {
+  return candidatePath.includes("/.var/app/org.kde.krita/");
+}
+
+/**
+ * Flatpak Krita's sandbox XDG paths, or undefined when a native Krita takes precedence.
+ * Parity with `packages/oc-studio/src/doctor/doctor-krita-bridge.ts`.
+ */
+export function resolveFlatpakKritaPaths(
+  platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, homeDir?: string,
+  existsSync: (candidatePath: string) => boolean = fsExistsSync,
+): KritaResourcePaths | undefined {
+  if (platform !== "linux") return undefined;
+  const posix = path.posix, home = resolveHome(platform, env, homeDir);
+  const appDir = posix.join(home, ".var", "app", "org.kde.krita");
+  const dataDir = posix.join(appDir, "data", "krita"), kritaRcPath = posix.join(appDir, "config", "kritarc");
+  const override = getEnv(env, "KRITA_BIN")?.trim().replace(/^"(.*)"$/, "$1");
+  if (override) {
+    if (!/(?:^|\/)(?:org\.kde\.krita|flatpak)$/.test(override)) return undefined;
+  } else {
+    const binDirs = ["/usr/bin", "/usr/local/bin", ...(getEnv(env, "PATH") ?? "").split(":")]
+      .filter((dir) => dir.startsWith("/") && !dir.includes("/flatpak/exports/"));
+    if (binDirs.some((dir) => safeExists(existsSync, posix.join(dir, "krita")))) return undefined;
+    const evidence = [
+      posix.join(home, ".local", "share", "flatpak", "exports", "bin", "org.kde.krita"),
+      "/var/lib/flatpak/exports/bin/org.kde.krita", dataDir, kritaRcPath,
+    ];
+    if (!evidence.some((candidate) => safeExists(existsSync, candidate))) return undefined;
+  }
+  const pykritaDir = posix.join(dataDir, "pykrita");
+  return {
+    dataDir, pykritaDir, pluginDir: posix.join(pykritaDir, "oc_krita_bridge"),
+    desktopFilePath: posix.join(pykritaDir, "oc_krita_bridge.desktop"), kritaRcPath,
+    discoveryPath: posix.join(dataDir, "oc_krita_bridge.json"),
+  };
+}
+
 /** Resolve kritarc candidates in Krita's read order (`LOCALAPPDATA` first on Windows). */
 export function resolveKritaRcPathCandidates(
   platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, homeDir?: string,
+  existsSync: (candidatePath: string) => boolean = fsExistsSync,
 ): string[] {
+  const flatpak = resolveFlatpakKritaPaths(platform, env, homeDir, existsSync);
+  if (flatpak) return [flatpak.kritaRcPath];
   if (platform === "win32") {
     const win = path.win32, home = resolveHome(platform, env, homeDir);
     const appData = getEnv(env, "APPDATA")?.trim() || win.join(home, "AppData", "Roaming");
@@ -58,7 +100,10 @@ export function resolveKritaRcPathCandidates(
 /** Resolve Krita resource, plugin, and config paths for the target platform. */
 export function resolveKritaResourcePaths(
   platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, homeDir?: string,
+  existsSync: (candidatePath: string) => boolean = fsExistsSync,
 ): KritaResourcePaths {
+  const flatpak = resolveFlatpakKritaPaths(platform, env, homeDir, existsSync);
+  if (flatpak) return flatpak;
   const home = resolveHome(platform, env, homeDir);
   if (platform === "win32") {
     const win = path.win32;

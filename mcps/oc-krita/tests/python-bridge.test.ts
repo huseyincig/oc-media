@@ -374,6 +374,21 @@ doc, _ = make_doc(4, 4); layer = FakeNode("06-vector-text", "vectorlayer", doc);
 ops.dispatch_op("doc_vector_text", {"svg": '<svg><image href="local.png"/><text>ok</text></svg>'})
 assert "local.png" not in layer.last_svg and "<text>ok</text>" in layer.last_svg
 
+# 5b. Parsed-tree sanitizer: quote-in-text, aliased prefixes and CSS bypasses.
+X = 'xmlns:xlink="http://www.w3.org/1999/xlink"'
+quoted = '<svg %s><desc> a="</desc><image xlink:href="/home/u/private.png" width="9" height="9"/></svg>' % X
+clean = ops._sanitize_svg(quoted)
+assert "private.png" not in clean and "<image" in clean, clean
+expect_error("INVALID_ARGUMENT", lambda: ops._sanitize_svg('<svg><desc> a="</desc><image xlink:href="/home/u/private.png"/></svg>'))
+aliased = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink"><image x:href="/home/u/private.png"/><rect x:src="/a" x:data="/b" x:action="/c"/></svg>'
+clean = ops._sanitize_svg(aliased)
+assert 'xmlns="http://www.w3.org/2000/svg"' in clean and not any(v in clean for v in ("private.png", '"/a"', '"/b"', '"/c"')), clean
+for css in ("u<!---->rl(/home/u/p.png)", "u\\72l(/home/u/p.png)", "u<![CDATA[rl(/home/u/p.png)]]>", "@imp<!---->ort '/home/u/p.css';", "url(/home/u/p.png", "ufile:rl(/home/u/p.png)"):
+    clean = ops._sanitize_svg("<svg><style>a{fill:%s}</style></svg>" % css)
+    assert "p.png" not in clean and "p.css" not in clean, (css, clean)
+clean = ops._sanitize_svg('<svg><rect style="fill:u\\72l(/home/u/p.png)" fill="url(/home/u/p.png)" stroke="url(#g)"/><text>a<script>x</script>b</text></svg>')
+assert "p.png" not in clean and "url(#g)" in clean and "<text>ab</text>" in clean, clean
+
 # 6. Origin rejection + timeout fencing + no permanent BRIDGE_BUSY lock wedge.
 import socket
 sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()

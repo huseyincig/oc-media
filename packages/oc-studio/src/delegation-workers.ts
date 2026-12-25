@@ -50,19 +50,25 @@ interface PendingWorker {
   agent: string;
   childSessionID?: string;
   startedAt: string;
+  /** Set when the host launched the child asynchronously; its own terminal event releases it. */
+  background?: boolean;
 }
 
 interface WorkerTracker {
   byCall: Map<string, PendingWorker>;
   bySession: Map<string, PendingWorker[]>;
+  /** Recently ended sessions, so a child that ends before `execute.after` is not left running. */
+  finished: Map<string, string>;
 }
+
+const MAX_FINISHED_CHILDREN = 200;
 
 const trackers = new WeakMap<object, WorkerTracker>();
 
 function trackerFor(state: object): WorkerTracker {
   let tracker = trackers.get(state);
   if (!tracker) {
-    tracker = { byCall: new Map(), bySession: new Map() };
+    tracker = { byCall: new Map(), bySession: new Map(), finished: new Map() };
     trackers.set(state, tracker);
   }
   return tracker;
@@ -190,6 +196,7 @@ export function trackDelegatedWorker(
     typeof state.recordActivity === "function";
   if (!tracked && !hasDetailHooks) return workerKey;
   const tracker = trackerFor(effortState);
+  if (resolvedChildSessionID) tracker.finished.delete(resolvedChildSessionID);
   const entry: PendingWorker = {
     sessionID,
     workerKey,
@@ -306,14 +313,29 @@ export function releaseDelegatedWorker(
     }
   }
   if (!entry) return undefined;
+  const failed = event.status === "error" || event.status === "failed";
+  return releaseEntry(effortState, tracker, entry, {
+    ...releaseOptions,
+    status: releaseOptions.status ?? (failed ? "failed" : "completed"),
+    ...(onWorkerChange ? { onWorkerChange } : {}),
+  });
+}
+
+function releaseEntry(
+  effortState: object,
+  tracker: WorkerTracker,
+  entry: PendingWorker,
+  releaseOptions: WorkerReleaseOptions & { status: string },
+): string {
   if (entry.callKey) tracker.byCall.delete(entry.callKey);
+  const sessionList = tracker.bySession.get(entry.sessionID);
   if (sessionList) {
     removeEntry(sessionList, entry);
-    if (sessionList.length === 0) tracker.bySession.delete(trackerSessionID);
+    if (sessionList.length === 0) tracker.bySession.delete(entry.sessionID);
   }
   const state = effortState as DelegationWorkerStateLike;
-  const failed = event.status === "error" || event.status === "failed";
-  const status = releaseOptions.status ?? (failed ? "failed" : "completed");
+  const status = releaseOptions.status;
+  const outcome = status === "failed" || status === "interrupted" ? status : "completed";
   const endedAt = releaseOptions.endedAt ?? new Date().toISOString();
   const startedMs = Date.parse(entry.startedAt);
   const endedMs = Date.parse(endedAt);
@@ -342,15 +364,134 @@ export function releaseDelegatedWorker(
       ? () =>
           state.recordActivity!(entry.sessionID, {
             kind: "delegation",
-            label: `${failed ? "Delegation failed" : "Delegation completed"}: ${entry.agent}`,
+            label: `Delegation ${outcome}: ${entry.agent}`,
             roleId: entry.agent,
-            status: failed ? "failed" : "completed",
+            status: outcome,
             timestamp: endedAt,
           })
       : undefined,
   );
-  notifyWorker(entry.sessionID, entry.workerKey, entry.agent, status, onWorkerChange);
+  notifyWorker(entry.sessionID, entry.workerKey, entry.agent, status, releaseOptions.onWorkerChange);
   return entry.workerKey;
+}
+
+function detailOf(effortState: object, entry: PendingWorker): WorkerDetailInput | undefined {
+  const state = effortState as { getWorkerDetails?(sessionID: string): WorkerDetailInput[] };
+  return state.getWorkerDetails?.(entry.sessionID).find((detail) => detail.id === entry.workerKey);
+}
+
+/**
+ * Binds an asynchronously launched child session to its tracked worker instead of
+ * releasing it. The worker then lives until the child session itself ends.
+ */
+export function attachDelegatedChild(
+  effortState: object,
+  event: DelegationCallEventLike,
+  childSessionID: string,
+  onWorkerChange?: WorkerChangeHandler,
+): string | undefined {
+  const tracker = trackers.get(effortState);
+  if (!tracker) return undefined;
+  const callID = callIDOf(event);
+  const role = roleOf(event);
+  const list = tracker.bySession.get(event.sessionID) ?? [];
+  const entry = callID
+    ? tracker.byCall.get(`${event.sessionID}:${callID}`)
+    : list.find((item) => !item.background && (!role || item.agent === role));
+  if (!entry) return undefined;
+  entry.childSessionID = childSessionID;
+  entry.background = true;
+  const existing = detailOf(effortState, entry);
+  const state = effortState as DelegationWorkerStateLike;
+  if (existing) {
+    safeCall(() => state.upsertWorkerDetail?.(entry.sessionID, { ...existing, childSessionID }));
+  }
+  const finished = tracker.finished.get(childSessionID);
+  if (finished) {
+    releaseEntry(effortState, tracker, entry, {
+      status: finished,
+      ...(onWorkerChange ? { onWorkerChange } : {}),
+    });
+  }
+  return entry.workerKey;
+}
+
+/** Forgets an earlier terminal status when a (resumed) session starts executing again. */
+export function noteDelegatedChildStarted(effortState: object, childSessionID: string): void {
+  trackers.get(effortState)?.finished.delete(childSessionID);
+}
+
+/** Releases background workers bound to a child session that ended; returns their parent sessions. */
+export function releaseBackgroundChild(
+  effortState: object,
+  childSessionID: string,
+  status: string,
+  onWorkerChange?: WorkerChangeHandler,
+): string[] {
+  const tracker = trackerFor(effortState);
+  tracker.finished.delete(childSessionID);
+  tracker.finished.set(childSessionID, status);
+  if (tracker.finished.size > MAX_FINISHED_CHILDREN) {
+    tracker.finished.delete(tracker.finished.keys().next().value!);
+  }
+  const parents = new Set<string>();
+  for (const list of [...tracker.bySession.values()]) {
+    for (const entry of [...list]) {
+      if (!entry.background || entry.childSessionID !== childSessionID) continue;
+      releaseEntry(effortState, tracker, entry, {
+        status,
+        ...(onWorkerChange ? { onWorkerChange } : {}),
+      });
+      parents.add(entry.sessionID);
+    }
+  }
+  return [...parents];
+}
+
+/**
+ * Cleans up a session whose execution ended while keeping workers whose child
+ * session is still running. Returns `false` when nothing has to be kept, so the
+ * caller can clear the whole session.
+ */
+export function releaseIdleSessionWorkers(
+  effortState: object,
+  sessionID: string,
+  status: string,
+  isChildActive: (childSessionID: string) => boolean,
+): boolean {
+  const state = effortState as DelegationWorkerStateLike & {
+    getActiveWorkers?(sessionID: string): string[];
+    getWorkerDetails?(sessionID: string): Array<{ id: string; childSessionID?: string }>;
+  };
+  const tracker = trackers.get(effortState);
+  const list = tracker?.bySession.get(sessionID) ?? [];
+  const kept = list.filter((entry) => {
+    const child = entry.childSessionID ?? detailOf(effortState, entry)?.childSessionID;
+    if (!entry.background && !(child && isChildActive(child))) return false;
+    entry.childSessionID = child;
+    entry.background = true;
+    return true;
+  });
+  const keptKeys = new Set(kept.map((entry) => entry.workerKey));
+  const details = state.getWorkerDetails?.(sessionID) ?? [];
+  for (const detail of details) {
+    if (detail.childSessionID && isChildActive(detail.childSessionID)) keptKeys.add(detail.id);
+  }
+  if (keptKeys.size === 0) return false;
+  for (const entry of list) {
+    if (!kept.includes(entry) && entry.callKey) tracker!.byCall.delete(entry.callKey);
+  }
+  if (kept.length > 0) tracker!.bySession.set(sessionID, kept);
+  else tracker?.bySession.delete(sessionID);
+  for (const workerKey of state.getActiveWorkers?.(sessionID) ?? []) {
+    if (!keptKeys.has(workerKey)) safeCall(() => state.removeWorker?.(sessionID, workerKey));
+  }
+  for (const detail of details) {
+    if (!keptKeys.has(detail.id)) {
+      safeCall(() => state.removeWorkerDetail?.(sessionID, detail.id, { status }));
+    }
+  }
+  return true;
 }
 
 /** Drops all pending delegation tracker state for a cleared or deleted session. */

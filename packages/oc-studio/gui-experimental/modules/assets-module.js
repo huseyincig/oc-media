@@ -344,6 +344,7 @@ function renderAssets(view, host, sessionId, layout) {
     showLabels: true,
     items: [
       { id: "grid", label: label(host, "assets.view.grid", "Grid"), icon: "grid-plus" },
+      { id: "cards", label: label(host, "assets.view.cards", "Cards"), icon: "photo" },
       { id: "list", label: label(host, "assets.view.list", "List"), icon: "bullet-list" }
     ],
     onChange: function (/** @type {any} */ event) {
@@ -355,10 +356,6 @@ function renderAssets(view, host, sessionId, layout) {
   });
   if (compact) viewProps.w = "full";
   controls.push(ui.segmented(viewProps));
-  controls.push(btn("assets-view-cards", label(host, "assets.view.cards", "Cards"), "photo", function () {
-    state.assetView = "cards";
-    safeFire(host);
-  }, { pressed: viewMode === "cards", variant: viewMode === "cards" ? "primary" : "ghost" }));
   rows.push(ui.row({ key: "assets-controls", w: "full", minW: 0, gap: 6, wrap: true, align: "center" }, controls));
   rows.push(ui.row({ key: "assets-folder-pills", w: "full", minW: 0, gap: 4, wrap: true, align: "center" }, folderButtons(host, state, true)));
   var kindProps = /** @type {any} */ ({
@@ -368,7 +365,7 @@ function renderAssets(view, host, sessionId, layout) {
       { id: "image", label: label(host, "assets.filter.image", "Images"), icon: "photo" },
       { id: "video", label: label(host, "assets.filter.video", "Videos"), icon: "outline-video" },
       { id: "audio", label: label(host, "assets.filter.audio", "Audio"), icon: "outline-audio" },
-      { id: "other", label: label(host, "assets.filter.other", "Other") }
+      { id: "other", label: label(host, "assets.filter.other", "Other"), icon: "file-document" }
     ],
     onChange: async function (/** @type {any} */ event) { state.assetKind = event && event.value ? String(event.value) : "all"; safeFire(host); await refreshAssets(host, sid); }
   });

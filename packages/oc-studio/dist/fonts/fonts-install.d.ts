@@ -10,7 +10,7 @@ export interface LocalFontRecord {
     };
     italic: boolean;
     path: string;
-    format: "ttf" | "otf";
+    format: "ttf" | "otf" | "ttc";
     source: "user" | "shared" | "workspace" | "system";
     glyphCount: number;
     glyphCoverage?: TextGlyphCoverage;

@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
-import { applyOpenCodeConfigPatch } from "./doctor-config-patch.js";
+import { applyOpenCodeConfigPatch, repoRootOf } from "./doctor-config-patch.js";
+import { isGitMonorepoCheckout } from "./doctor-repo-probe.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
 import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./doctor-install-catalog.js";
 import type { DoctorInstallPlan, DoctorInstallStep } from "./doctor-install-catalog.js";
@@ -73,17 +74,11 @@ const step = (file: string, args: string[], timeoutMs: number, cwd?: string): Do
 
 async function applyRepoUpdate(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction> {
   const target: DoctorTargetId = "repo-update";
-  const api = pathApiFor(deps.platform, deps.packageRoot);
-  const repoRoot = api.resolve(deps.packageRoot, "..", "..");
-  const plan = await planInstallTarget(target, deps);
-  let checkout = false;
-  try { checkout = deps.existsSync(api.join(repoRoot, ".git")); } catch { checkout = false; }
-  if (!checkout) {
-    const probe = await runCommandStep(deps, step("git", ["rev-parse", "--is-inside-work-tree"], 5_000, repoRoot), signal);
-    if (!probe.ok || probe.stdout.trim() !== "true") {
-      return failedAction(target, "Not a git checkout; repository update is unavailable.", "not-a-checkout", ["git", "rev-parse", "--is-inside-work-tree"]);
-    }
+  const repoRoot = repoRootOf(deps.packageRoot, deps.platform);
+  if (!isGitMonorepoCheckout(deps)) {
+    return { target, status: "skipped", message: "Not a git checkout; repository update is unavailable.", errorCode: "not-a-checkout" };
   }
+  const plan = await planInstallTarget(target, deps);
   const status = await runCommandStep(deps, step("git", ["status", "--porcelain"], 10_000, repoRoot), signal);
   if (!status.ok) {
     return failedAction(target, `Unable to inspect git status: ${failureDetail(status)}`, classifyExecFailure(status), ["git", "status", "--porcelain"], status.status);

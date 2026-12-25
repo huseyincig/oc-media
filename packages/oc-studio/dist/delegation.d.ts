@@ -175,7 +175,8 @@ export declare function createContextHook(config?: ConfigLike): ContextHook;
 export declare function createBeforeExecuteHook(options: BeforeExecuteHookOptions): BeforeExecuteHook;
 /**
  * Creates the tool `execute.after` hook that removes the active worker
- * recorded for a completed or failed delegated call.
+ * recorded for a completed or failed delegated call. Background launches keep
+ * the worker and bind it to the child session.
  */
 export declare function createAfterExecuteHook(options: AfterExecuteHookOptions): AfterExecuteHook;
 //# sourceMappingURL=delegation.d.ts.map

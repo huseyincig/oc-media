@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync as fsExistsSync, lstatSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { win32 } from "node:path";
-import { writeFileAtomicSync } from "./doctor-config-patch.js";
+import { isMonorepoCheckout, writeFileAtomicSync } from "./doctor-config-patch.js";
 import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
@@ -37,8 +37,60 @@ function resolveKritaRcCandidates(platform, env, homeDir) {
     const configHome = xdg || api.join(home, ".config");
     return [api.join(configHome, "kritarc")];
 }
+/** Flatpak Krita's sandbox XDG paths, or undefined when a native Krita takes precedence. */
+function resolveFlatpakKritaPaths(platform, env, homeDir, existsSync) {
+    if (platform !== "linux")
+        return undefined;
+    const home = resolveHome(platform, env, homeDir);
+    if (!home)
+        return undefined;
+    const api = pathApiFor(platform, home);
+    const exists = (candidatePath) => {
+        try {
+            return existsSync(candidatePath);
+        }
+        catch {
+            return false;
+        }
+    };
+    const appDir = api.join(home, ".var", "app", "org.kde.krita");
+    const dataDir = api.join(appDir, "data", "krita");
+    const kritaRcPath = api.join(appDir, "config", "kritarc");
+    const override = getEnvValue(env, "KRITA_BIN")?.trim().replace(/^"(.*)"$/, "$1");
+    if (override) {
+        if (!/(?:^|\/)(?:org\.kde\.krita|flatpak)$/.test(override))
+            return undefined;
+    }
+    else {
+        const binDirs = ["/usr/bin", "/usr/local/bin", ...(getEnvValue(env, "PATH") ?? "").split(":")]
+            .filter((dir) => dir.startsWith("/") && !dir.includes("/flatpak/exports/"));
+        if (binDirs.some((dir) => exists(api.join(dir, "krita"))))
+            return undefined;
+        const evidence = [
+            api.join(home, ".local", "share", "flatpak", "exports", "bin", "org.kde.krita"),
+            "/var/lib/flatpak/exports/bin/org.kde.krita",
+            dataDir,
+            kritaRcPath,
+        ];
+        if (!evidence.some(exists))
+            return undefined;
+    }
+    const pykritaDir = api.join(dataDir, "pykrita");
+    return {
+        dataDir,
+        pykritaDir,
+        pluginDir: api.join(pykritaDir, KRITA_BRIDGE_PLUGIN_NAME),
+        desktopFilePath: api.join(pykritaDir, KRITA_BRIDGE_DESKTOP_FILE),
+        kritaRcPath,
+        kritaRcCandidates: [kritaRcPath],
+        discoveryPath: api.join(dataDir, KRITA_BRIDGE_DISCOVERY_FILE),
+    };
+}
 /** Resolves Krita resource paths with parity to `mcps/oc-krita/src/krita-paths.ts`. */
-export function resolveKritaBridgePaths(platform, env, homeDir) {
+export function resolveKritaBridgePaths(platform, env, homeDir, existsSync = fsExistsSync) {
+    const flatpak = resolveFlatpakKritaPaths(platform, env, homeDir, existsSync);
+    if (flatpak)
+        return flatpak;
     const candidates = resolveKritaRcCandidates(platform, env, homeDir);
     if (platform === "win32") {
         const win = win32;
@@ -140,7 +192,9 @@ export function setPluginEnabledInRc(content, enabled) {
 export function resolveBundledPykritaDir(packageRoot, _workspaceDir, platform = process.platform, existsSync = fsExistsSync) {
     const api = pathApiFor(platform, packageRoot, _workspaceDir);
     const candidates = [
-        api.resolve(packageRoot, "..", "..", "mcps", "oc-krita", "pykrita"),
+        ...(isMonorepoCheckout(packageRoot, existsSync, platform)
+            ? [api.resolve(packageRoot, "..", "..", "mcps", "oc-krita", "pykrita")]
+            : []),
         api.resolve(packageRoot, "mcps", "oc-krita", "pykrita"),
     ];
     for (const candidate of candidates) {
@@ -283,7 +337,7 @@ function findOutdatedBridgeFiles(deps, paths, readText = (candidatePath) => deps
 }
 /** Probes bridge files, OS kritarc enablement, discovery file, and live loopback ping. */
 export async function probeKritaBridge(deps) {
-    const paths = resolveKritaBridgePaths(deps.platform, deps.env, deps.homeDir);
+    const paths = resolveKritaBridgePaths(deps.platform, deps.env, deps.homeDir, deps.existsSync);
     const safe = (candidatePath) => { try {
         return deps.existsSync(candidatePath);
     }
@@ -436,7 +490,7 @@ function assertRegularSourceDir(dirPath) {
 }
 /** Atomically installs the bundled bridge files and enables them in kritarc. */
 export function installKritaBridge(deps) {
-    const paths = resolveKritaBridgePaths(deps.platform, deps.env, deps.homeDir);
+    const paths = resolveKritaBridgePaths(deps.platform, deps.env, deps.homeDir, deps.existsSync);
     assertSafePluginDir(paths.pluginDir, deps.platform);
     const sourceDir = resolveBundledPykritaDir(deps.packageRoot, deps.workspaceDir, deps.platform, deps.existsSync);
     if (!sourceDir) {

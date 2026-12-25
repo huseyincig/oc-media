@@ -4,6 +4,8 @@ export declare function localName(name: string): string;
 export declare function isStyleTag(name: string): boolean;
 /** Validate one CSS style declaration value (including every `url(...)`). */
 export declare function assertSafeStyleValue(prop: string, value?: string): void;
+/** Validate the combined text of a `<style>` element: no escapes, `@import` or any `url(` except local `#id` references. */
+export declare function assertSafeStyleSheet(css: string): void;
 export declare function assertSafeComment(text: string): void;
 /** Reject event handlers, dangerous schemes, unsafe URLs and xmlns escapes. */
 export declare function assertSafeAttribute(name: string, value: string): void;

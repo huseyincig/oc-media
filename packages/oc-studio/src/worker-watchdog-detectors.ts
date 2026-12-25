@@ -31,6 +31,7 @@ export interface ToolCallLoopResult {
 const TOOL_HISTORY_LIMIT = 10;
 const CLAUSE_MIN_CHARS = 36;
 const BLOCK_CHARS = 48;
+const MIN_DISTINCT_CHARS = 6;
 const DEFAULT_TAIL_CHARS = 8192;
 
 interface ToolCallStreakState {
@@ -343,6 +344,16 @@ function normalizeClause(value: string): string {
   return value.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/** Rejects divider, table-border and whitespace runs, which repeat by nature. */
+function hasLexicalContent(value: string): boolean {
+  const distinct = new Set<string>();
+  for (const match of value.matchAll(/[\p{L}\p{N}]/gu)) {
+    distinct.add(match[0]);
+    if (distinct.size >= MIN_DISTINCT_CHARS) return true;
+  }
+  return false;
+}
+
 /**
  * Detects genuine reasoning/output spin: either the same normalized clause
  * (>= 36 chars) repeats `minRepeats` times, or an identical normalized
@@ -358,7 +369,7 @@ export function detectRepetitionLoop(buffer: string, minRepeats: number): Repeti
   const clauseCounts = new Map<string, { count: number; sample: string }>();
   for (const rawClause of text.split(/[.!?;\r\n。！？]+/)) {
     const clause = normalizeClause(rawClause);
-    if (clause.length < CLAUSE_MIN_CHARS) continue;
+    if (clause.length < CLAUSE_MIN_CHARS || !hasLexicalContent(clause)) continue;
     const existing = clauseCounts.get(clause);
     if (existing) {
       existing.count += 1;
@@ -381,7 +392,7 @@ export function detectRepetitionLoop(buffer: string, minRepeats: number): Repeti
       const block = normalized.slice(index, index + BLOCK_CHARS);
       const count = (blockCounts.get(block) ?? 0) + 1;
       blockCounts.set(block, count);
-      if (count > blockMaxCount) {
+      if (count > blockMaxCount && hasLexicalContent(block)) {
         blockMaxCount = count;
         blockSample = block;
       }

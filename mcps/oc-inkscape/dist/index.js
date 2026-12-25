@@ -88,7 +88,7 @@ export function createOcInkscapeServer(options = {}) {
             ...(signal ? { signal } : {}),
         }),
         launchGui: options.launchGui ?? ((binary, svgPath) => launchInkscapeGui(binary, svgPath, { spawnImpl: safeSpawn })),
-        ...(options.fontDirs ? { fontDirs: options.fontDirs } : {}),
+        fontDirs: [...(options.fontDirs ?? []), path.join(workspaceRoot, "assets", "fonts")],
         ...(options.logger ? { logger: options.logger } : {}),
     };
     const tools = [...createDocTools(runtime), ...createEditTools(runtime), ...createExportTools(runtime)];

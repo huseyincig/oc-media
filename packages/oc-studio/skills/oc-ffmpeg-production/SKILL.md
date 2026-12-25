@@ -18,20 +18,19 @@ talking-head and multi-source editing in an interactive browser timeline. This m
 standalone muxing, sidechain ducking, ASS/SRT burn-in, and `ffprobe` QC — with zero overlap:
 
 - **HyperFrames:** generated motion graphics, kinetic typography, local `beats`/`audio` analysis,
-  local `tts`, `catalog`/`add` registry blocks, `check`/`compare`/`grade-compare`, `keyframes`,
-  and `snapshot`. **`hyperframes normalize-audio` is the sole loudness-normalization owner inside
-  HyperFrames compositions**; do not run `ffmpeg loudnorm` on a mix HyperFrames already normalized.
+  optional `tts`, `catalog`/`add` registry blocks, `check`/`compare`/`grade-compare`, `keyframes`,
+  and `snapshot`. `normalize-audio` adjusts single clips, not final-mix loudness (§4).
 - **MakeMyClip Editor:** transcript-driven cuts, silence/retake removal, J/L-cuts, word-highlighted
   captions, 9:16/1:1/4:5 reframe, its own -14 LUFS loudness pass, and NLE XML export. It reuses
   this same **system FFmpeg** via `MAKEMYCLIP_FFMPEG_PATH` (plus central `whisper.cpp` via
   `MAKEMYCLIP_WHISPER_PATH` and `MAKEMYCLIP_WHISPER_MODEL`) — do not install a second FFmpeg.
 - **FFmpeg (this skill):** standalone muxing, sidechain ducking (`sidechaincompress`), two-pass
-  `loudnorm` only for standalone/MakeMyClip/final muxing where another owner did not normalize,
+  `loudnorm` for final mixes not already normalized,
   `blackdetect`/`freezedetect`, final assembly of rendered scenes or numbered frames, 9:16
   reframing, UTF-8 ASS/SRT subtitle burn-in, platform re-encoding, and `ffprobe` QC.
 - **`oc-scene-analysis`:** PySceneDetect owns raw client footage and competitor-video scene
-  detection and reference keyframes; `hyperframes keyframes` is only for authored HyperFrames
-  compositions.
+  detection and reference keyframes; `hyperframes keyframes` only inspects animation keyframes of
+  authored HyperFrames compositions.
 
 Treat HyperFrames renders and MakeMyClip exports as high-quality master inputs, not automatically
 finished social uploads. Pass them through the delivery profile, loudness, subtitle, and
@@ -87,11 +86,11 @@ ffmpeg -i master.mp4 \
 
 ## 4. Audio loudness and mixing
 
-**Single loudness owner (never double-normalize):** `hyperframes normalize-audio` owns loudness
-inside HyperFrames compositions; MakeMyClip owns -14 LUFS for its native timelines; this method
-owns two-pass `loudnorm` for standalone renders, MakeMyClip handoffs, and final muxing **only when
-no other owner has already normalized the mix**. When a HyperFrames or MakeMyClip master is already
-normalized, mux it without a second `loudnorm` pass.
+**Single loudness owner (never double-normalize):** MakeMyClip owns -14 LUFS for its timelines.
+This method owns two-pass `loudnorm` for everything else (HyperFrames renders, standalone renders,
+final muxing) **only when the mix is not already normalized**.
+`hyperframes normalize-audio --target <audio-element-id> --write` only adjusts one clip's volume
+inside a composition.
 
 Where this method owns loudness, target **-14 LUFS integrated** and **-1 dBTP true peak**. Use
 two-pass `loudnorm` so the measurement-derived values avoid the dynamic mode's pumping artifacts.
@@ -102,12 +101,13 @@ Pass 1 — measure:
 ffmpeg -i mixed.wav -af "loudnorm=I=-14:TP=-1:LRA=11:print_format=json" -f null -
 ```
 
-Pass 2 — apply using the `measured_I`, `measured_TP`, `measured_LRA`, `measured_thresh`, and
-`offset` values printed by pass 1:
+Pass 2 — map the pass 1 JSON fields to filter options: `input_i` -> `measured_I`, `input_tp` ->
+`measured_TP`, `input_lra` -> `measured_LRA`, `input_thresh` -> `measured_thresh`, and
+`target_offset` -> `offset`:
 
 ```bash
 ffmpeg -i mixed.wav \
-  -af "loudnorm=I=-14:TP=-1:LRA=11:measured_I=<I>:measured_TP=<TP>:measured_LRA=<LRA>:measured_thresh=<thresh>:offset=<offset>:linear=true:print_format=summary" \
+  -af "loudnorm=I=-14:TP=-1:LRA=11:measured_I=<input_i>:measured_TP=<input_tp>:measured_LRA=<input_lra>:measured_thresh=<input_thresh>:offset=<target_offset>:linear=true:print_format=summary" \
   -c:a aac -b:a 192k -ar 48000 -ac 2 normalized.m4a
 ```
 
@@ -141,11 +141,16 @@ script (German `äöüÄÖÜßẞ„“€–` and Turkish `ğüşöçıİĞÜŞ
 inside single quotes, for example `subtitles='C\:/path/subs.srt'`. Escape any additional colons in
 directories the same way (`C\:/Users/name/proj/subs.srt`).
 
-SRT burn-in with explicit UTF-8 encoding and Reels/Stories safe margins:
+For pixel-accurate 9:16 safe zones, prefer `.ass` with explicit `PlayResX: 1080` and
+`PlayResY: 1920`. FFmpeg converts SRT onto a `384x288` PlayRes canvas, so `force_style` sizes are
+**not** video pixels: on 1080x1920, horizontal values scale by about 2.8 and vertical by about 6.7.
+
+SRT burn-in with explicit UTF-8 encoding and `384x288`-scaled values (about 93 px text, 280 px
+bottom, 98 px left, 180 px right):
 
 ```bash
 ffmpeg -i master.mp4 \
-  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,subtitles='C\:/path/subs.srt':charenc=UTF-8:force_style='FontName=Segoe UI,FontSize=42,MarginV=280,MarginL=96,MarginR=180,Outline=2'" \
+  -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,subtitles='C\:/path/subs.srt':charenc=UTF-8:force_style='FontName=Segoe UI,FontSize=14,MarginV=42,MarginL=35,MarginR=64,Outline=1'" \
   -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart \
   -c:a aac -b:a 192k -ar 48000 -ac 2 captioned.mp4
 ```
@@ -218,8 +223,9 @@ specifically.
 
 If `ffmpeg` or `ffprobe` is unavailable, suggest running `/oc-doctor` or calling `oc_doctor` for a
 read-only environment check. Present missing items in the user's language, ask once whether to
-install/fix all or selected targets, and then run a single `oc_doctor_apply` (`confirm: true`). On
-Windows, an installation may trigger UAC elevation and require a PATH refresh before the CLI is
+install/fix all or selected targets, and then run a single
+`oc_doctor_apply { confirm: true, targets: ["ffmpeg"] }`. That tool exists only in the
+coordinator/primary session; a subagent reports the missing tool back instead. On Windows, an installation may trigger UAC elevation and require a PATH refresh before the CLI is
 visible in a new session; re-run `ffmpeg -version` and `ffprobe -version` to confirm.
 
 ## Quality checklist
@@ -228,8 +234,7 @@ visible in a new session; re-run `ffmpeg -version` and `ffprobe -version` to con
 - `libx264` / `yuv420p` / `+faststart` and AAC 192k 48 kHz stereo verified by `ffprobe`.
 - CRF 18 master preserved; CRF 23 used for social delivery.
 - Voiceover intelligible over ducked music; -14 LUFS / -1 dBTP verified with only one loudness
-  normalization owner (standalone `ffmpeg loudnorm` here; `hyperframes normalize-audio` inside
-  HyperFrames compositions).
+  normalization owner (§4).
 - UTF-8 burned-in captions use an `oc_fonts` `checkText`-verified font for the target script, the
   video-caption safe zones (150 / 260-320 / 180-240 / >= 96 px), and correctly escaped Windows
   paths.

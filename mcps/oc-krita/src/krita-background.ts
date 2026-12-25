@@ -1,8 +1,9 @@
 /** Single-flight on-demand background Krita bridge launcher and lifecycle controller. */
 import process from "node:process";
 import type { KritaBinary, KritaBridgeDiscovery, KritaBridgeStatus } from "./types.js";
+import { isFlatpakKritaPath } from "./krita-paths.js";
 import {
-  launchKritaBackground, stopBackgroundKrita,
+  isFlatpakKritaBinary, launchKritaBackground, stopBackgroundKrita,
   type LaunchKritaBackgroundResult,
 } from "./krita-runner.js";
 
@@ -136,6 +137,7 @@ export function createBackgroundBridgeController(
   let managedLauncherPid: number | null = null;
   let pendingBridgePid: number | null = null;
   let pendingLauncherPid: number | null = null;
+  let managedInFlatpak = false;
   let lastStoppedBridgePid: number | null = null;
   let idleTimer: NodeJS.Timeout | null = null;
   let activeActivities = 0;
@@ -179,9 +181,21 @@ export function createBackgroundBridgeController(
   const startAndWait = async (binary: KritaBinary): Promise<KritaBridgeStatus> => {
     const existing = await options.probeStatus();
     if (existing?.running) return existing;
+    // Flatpak discovery PIDs belong to the container namespace and must never be signalled on the host.
+    let inFlatpak = isFlatpakKritaBinary(binary);
+    const noteDiscoveryPath = (discoveryPath: string | undefined): void => {
+      if (discoveryPath && isFlatpakKritaPath(discoveryPath)) inFlatpak = true;
+    };
+    noteDiscoveryPath(existing?.discoveryPath);
     const readDiscoverySnapshot = async (): Promise<DiscoverySnapshot | null> => {
       if (options.readDiscovery) {
-        try { return snapshotFromDiscovery(await options.readDiscovery()); } catch { return null; }
+        try {
+          const discovery = await options.readDiscovery();
+          noteDiscoveryPath(discovery?.discoveryPath);
+          return snapshotFromDiscovery(discovery);
+        } catch {
+          return null;
+        }
       }
       if (options.readDiscoveryPid) {
         try {
@@ -219,6 +233,8 @@ export function createBackgroundBridgeController(
       current: DiscoverySnapshot | null,
       probe: KritaBridgeStatus | null,
     ): number | null => {
+      noteDiscoveryPath(probe?.discoveryPath);
+      if (inFlatpak) return null;
       const changed = discoveryChanged(preLaunchDiscovery, current);
       if (!changed) return null;
       const verified = probe?.running === true;
@@ -271,6 +287,7 @@ export function createBackgroundBridgeController(
         }
         pendingBridgePid = null;
         pendingLauncherPid = null;
+        managedInFlatpak = inFlatpak;
         scheduleIdleStop();
         options.logger?.(`background Krita bridge ready (mode=${launchMode}, pid=${managedBridgePid ?? "unknown"})`);
         return probe;
@@ -305,7 +322,10 @@ export function createBackgroundBridgeController(
   ): Promise<KritaBridgeStatus | null> => {
     if (signal?.aborted) throw abortError(signal);
     if (initialStatus?.running) {
-      if (managedBridgePid !== null && initialStatus.pid === managedBridgePid) scheduleIdleStop();
+      const ownsBridge = managedBridgePid !== null
+        ? initialStatus.pid === managedBridgePid
+        : managedInFlatpak && managedLauncherPid !== null;
+      if (ownsBridge) scheduleIdleStop();
       return initialStatus;
     }
     if (!options.enabled || disposed) return null;

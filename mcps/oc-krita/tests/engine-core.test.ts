@@ -320,6 +320,7 @@ describe("krita-runner", () => {
   it("exports through Krita CLI with safe flags, scrubbed env and distinct fresh outputs", async () => {
     expect(buildKritaEnv("win32", { LANG: "de_DE", LC_ALL: "C", Path: "C:\\bin", GITHUB_TOKEN: "x", SECRET_KEY: "y", KEEP: "1" }))
       .toEqual({ Path: "C:\\bin", KEEP: "1" });
+    expect(buildKritaEnv("darwin", { DATABASE_URL: "a", REDIS_URL: "b", MYSQL_PWD: "c", DB_PASS: "d", OLDPWD: "/tmp" })).toEqual({ OLDPWD: "/tmp" });
     expect(buildKritaEnv("linux", { PATH: "/usr/bin", API_KEY: "x" })).toEqual({ PATH: "/usr/bin", DBUS_SESSION_BUS_ADDRESS: "disabled:" });
     const root = makeTempDir();
     const inputPath = path.join(root, "input.kra");

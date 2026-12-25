@@ -1,5 +1,5 @@
 /** Zero-dependency, namespace-aware, XXE-safe SVG XML engine with sanitized AST parsing, serialization, style helpers and defs pruning. */
-import { FORBIDDEN_ELEMENTS, assertSafeAttribute, assertSafeComment, assertSafeStyleValue, assertSafeSvgMarkup, assertValidXmlChars, decodeEntities, escapeAttr, escapeText, isStyleTag, localName, stripSafeDoctype, } from "./svg-xml-sanitize.js";
+import { FORBIDDEN_ELEMENTS, assertSafeAttribute, assertSafeComment, assertSafeStyleSheet, assertSafeStyleValue, assertSafeSvgMarkup, assertValidXmlChars, decodeEntities, escapeAttr, escapeText, isStyleTag, localName, stripSafeDoctype, } from "./svg-xml-sanitize.js";
 export { assertSafeAttribute, assertSafeStyleValue, assertSafeSvgMarkup } from "./svg-xml-sanitize.js";
 const TEXT_TAGS = new Set(["text", "tspan", "textpath", "style", "title", "desc", "metadata"]);
 const MAX_SVG_BYTES = 10 * 1024 * 1024, MAX_NESTING_DEPTH = 512, MAX_NODES = 50_000;
@@ -28,6 +28,14 @@ export function cloneSvgNode(node) {
     const clone = { type: node.type, name: node.name, attrs: { ...node.attrs }, text: node.text, parent: null, children: [] };
     clone.children = node.children.map((child) => { const copy = cloneSvgNode(child); copy.parent = clone; return copy; });
     return clone;
+}
+/** Join a `<style>` element's text (comments ignored) and validate it as one stylesheet. */
+function readSafeStyleSheet(node) {
+    if (node.children.some((child) => child.type === "element"))
+        fail(`Unsafe child element rejected in <${node.name}>`);
+    const css = node.children.filter((child) => child.type === "text").map((child) => child.text).join("");
+    assertSafeStyleSheet(css);
+    return css;
 }
 /** Parse sanitized SVG XML into a mutable AST. Throws on malformed or unsafe markup. */
 export function parseSvg(xml) {
@@ -64,9 +72,7 @@ export function parseSvg(xml) {
                 throw new Error("Text content outside root SVG element");
             return;
         }
-        if (isStyleTag(parent.name))
-            assertSafeStyleValue("style", decoded);
-        if (!TEXT_TAGS.has(parent.name.toLowerCase()) && decoded.trim() === "")
+        if (!isStyleTag(parent.name) && !TEXT_TAGS.has(parent.name.toLowerCase()) && decoded.trim() === "")
             return;
         append(createTextNode(decoded));
     };
@@ -94,12 +100,8 @@ export function parseSvg(xml) {
             const end = source.indexOf("]]>", pos + 9);
             if (end < 0)
                 throw new Error("Unterminated CDATA section");
-            const cdata = source.slice(pos + 9, end), parent = stack[stack.length - 1];
-            if (stack.length > 0) {
-                if (parent && isStyleTag(parent.name))
-                    assertSafeStyleValue("style", cdata);
-                append(createTextNode(cdata));
-            }
+            if (stack.length > 0)
+                append(createTextNode(source.slice(pos + 9, end)));
             pos = end + 3;
             continue;
         }
@@ -117,6 +119,11 @@ export function parseSvg(xml) {
             const name = source.slice(pos + 2, end).trim(), open = stack.pop();
             if (!open || open.name !== name)
                 throw new Error(`Mismatched closing tag </${name}>`);
+            if (isStyleTag(open.name)) {
+                const css = readSafeStyleSheet(open), leaf = createTextNode(css);
+                leaf.parent = open;
+                open.children = css ? [leaf] : [];
+            }
             pos = end + 1;
             continue;
         }
@@ -186,6 +193,8 @@ export function parseSvg(xml) {
 /** Serialize an AST back to compact, well-formed SVG XML. */
 export function serializeSvg(root) {
     const write = (node) => node.type === "comment" ? (assertSafeComment(node.text), `<!--${node.text}-->`) : node.type === "text" ? escapeText(node.text) : (() => {
+        if (isStyleTag(node.name))
+            readSafeStyleSheet(node);
         const attrs = Object.entries(node.attrs).map(([key, value]) => ` ${key}="${escapeAttr(value)}"`).join("");
         return node.children.length === 0 ? `<${node.name}${attrs}/>` : `<${node.name}${attrs}>${node.children.map(write).join("")}</${node.name}>`;
     })();

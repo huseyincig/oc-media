@@ -29,6 +29,11 @@ export declare function insertJsonProperty(text: string, scan: JsonObjectScan, k
 export declare function setJsonPropertyValue(text: string, scan: JsonObjectScan, key: string, value: unknown): string;
 /** Deletes a property span, fixing the neighboring comma so the result stays valid. */
 export declare function deleteJsonProperty(text: string, scan: JsonObjectScan, prop: JsonPropertySpan): string;
+/**
+ * Rewrites string items of an array in place: `undefined` keeps an item, a string
+ * replaces it, and `null` removes it. Other items and comments are preserved.
+ */
+export declare function mapJsonArrayStrings(text: string, prop: JsonPropertySpan, map: (value: string) => string | null | undefined): string;
 /** Appends items before an existing array's closing bracket, preserving prior entries/comments. */
 export declare function appendJsonArrayItems(text: string, prop: JsonPropertySpan, items: unknown[], warnings: string[]): string;
 //# sourceMappingURL=doctor-jsonc.d.ts.map

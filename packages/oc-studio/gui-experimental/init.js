@@ -378,6 +378,11 @@ module.exports = plugin.defineWindow(function (ctx) {
   var fileChangedConnection = null;
   var assetRefresh = tasks.debounce(0.4, function () {
     if (disposed) return;
+    // A file rewritten under the same name must not keep its old pixels or text.
+    if (typeof host.releaseImages === "function") host.releaseImages();
+    state.textPreviews = {};
+    state.mediaRevision = (state.mediaRevision || 0) + 1;
+    host.fire();
     var sid = state.sessionId;
     if (!sid) return;
     tasks.spawn(function () { return host.refreshAssets(sid, { silent: true }); });

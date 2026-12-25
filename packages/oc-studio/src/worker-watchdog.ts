@@ -40,6 +40,8 @@ const MAX_TOOL_NAMES = 64;
 const MAX_PARENT_HOPS = 8;
 const MAX_LOOKUP_QUEUE = 32;
 const MAX_INTERRUPT_ATTEMPTS = 2;
+const LOOP_SCAN_MIN_CHARS = 256;
+const LOOP_SCAN_INTERVAL_MS = 2_000;
 
 const TERMINAL_EXECUTION_EVENTS: ReadonlySet<string> = new Set([
   "session.execution.succeeded",
@@ -63,7 +65,19 @@ export type WatchdogHealth =
   | "interrupted_stall"
   | "interrupted_loop";
 
-type WatchdogStatus = "running" | "stalled" | "interrupted";
+type WatchdogOutcome = "completed" | "failed" | "interrupted";
+
+type WatchdogStatus = "running" | "stalled" | WatchdogOutcome;
+
+interface LoopScan {
+  pending: string;
+  chars: number;
+  at: number;
+}
+
+function newLoopScan(): LoopScan {
+  return { pending: "", chars: 0, at: Number.NEGATIVE_INFINITY };
+}
 
 export interface WorkerWatchdogInstructionsEntryLike {
   put?(input: { sessionID: string; key: string; value: unknown }): Promise<unknown> | unknown;
@@ -92,7 +106,7 @@ export interface WorkerWatchdogEffortStateLike {
   getActiveWorkers?(sessionID: string): string[];
   getWorkerDetails?(sessionID: string): WorkerDetail[];
   upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
-  removeWorkerDetail?(sessionID: string, workerId: string): unknown;
+  removeWorkerDetail?(sessionID: string, workerId: string, patch?: { status?: string }): unknown;
   recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
 
@@ -152,6 +166,7 @@ interface SessionLookupResult {
 interface NudgeProgressSnap {
   reasoningChars: number;
   outputChars: number;
+  toolInputChars: number;
   toolCount: number;
   lastProgressAt: number;
 }
@@ -184,6 +199,9 @@ interface WatchdogState {
   executionStarted: boolean;
   reasoningChars: number;
   outputChars: number;
+  toolInputChars: number;
+  reasoningScan: LoopScan;
+  textScan: LoopScan;
   toolCount: number;
   lastTool?: string;
   activeToolIds: Set<string>;
@@ -447,6 +465,9 @@ export class WorkerWatchdog {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const sessionID of new Set([...this.recoveryParents, ...this.pendingRecoveryPuts])) {
+      this.removeRecoveryInstruction(sessionID);
+    }
     if (this.timer) {
       clearInterval(this.timer);
     }
@@ -478,6 +499,11 @@ export class WorkerWatchdog {
     return Promise.resolve();
   }
 
+  /** True while a supervised child session is still executing. */
+  isChildActive(sessionID: string): boolean {
+    return this.workers.get(sessionID)?.active === true;
+  }
+
   /**
    * Runs one periodic liveness check with an optional explicit clock value.
    * Never blocks on host RPCs; all side effects are invoked best-effort.
@@ -488,6 +514,9 @@ export class WorkerWatchdog {
       const current = Number.isFinite(now) ? now : this.now();
       for (const state of [...this.workers.values()]) {
         if (!state.active || state.interrupted || state.interruptInFlight) continue;
+        this.scanStream(state, "reasoning", "", current);
+        this.scanStream(state, "text", "", current);
+        if (state.interrupted || state.interruptInFlight) continue;
         if (state.phase === "starting" && !state.executionStarted) continue;
         const activeWork =
           state.activeToolIds.size > 0 || state.activeShellIds.size > 0 || state.compacting;
@@ -575,7 +604,7 @@ export class WorkerWatchdog {
     if (type === "session.deleted") {
       const state = this.workers.get(sessionID);
       if (state) {
-        this.retireFallbackDetail(state);
+        this.retireFallbackDetail(state, "interrupted");
         this.workers.delete(sessionID);
       }
       this.rootResolutionInFlight.delete(sessionID);
@@ -633,7 +662,15 @@ export class WorkerWatchdog {
     if (terminal) {
       const state = this.workers.get(sessionID);
       if (state) {
-        this.finishWorker(state, now);
+        this.finishWorker(
+          state,
+          now,
+          type === "session.execution.succeeded"
+            ? "completed"
+            : type === "session.execution.failed"
+              ? "failed"
+              : "interrupted",
+        );
         this.workers.delete(sessionID);
       }
       this.rootResolutionInFlight.delete(sessionID);
@@ -916,6 +953,9 @@ export class WorkerWatchdog {
       executionStarted: false,
       reasoningChars: 0,
       outputChars: 0,
+      toolInputChars: 0,
+      reasoningScan: newLoopScan(),
+      textScan: newLoopScan(),
       toolCount: 0,
       activeToolIds: new Set(),
       activeShellIds: new Set(),
@@ -950,6 +990,9 @@ export class WorkerWatchdog {
     state.executionStarted = true;
     state.reasoningChars = 0;
     state.outputChars = 0;
+    state.toolInputChars = 0;
+    state.reasoningScan = newLoopScan();
+    state.textScan = newLoopScan();
     state.toolCount = 0;
     state.lastTool = undefined;
     state.activeToolIds.clear();
@@ -983,7 +1026,8 @@ export class WorkerWatchdog {
     if (state.fallbackWorkerKey) this.retireFallbackDetail(state);
   }
 
-  private finishWorker(state: WatchdogState, now: number): void {
+  private finishWorker(state: WatchdogState, now: number, outcome: WatchdogOutcome): void {
+    state.status = state.interrupted ? "interrupted" : outcome;
     state.active = false;
     state.phase = "idle";
     state.lastEventAt = now;
@@ -991,8 +1035,19 @@ export class WorkerWatchdog {
     state.activeToolIds.clear();
     state.activeShellIds.clear();
     state.compacting = false;
-    if (state.workerKey) this.maybePublishDetail(state, now, true);
-    this.retireFallbackDetail(state);
+    const key = state.workerKey;
+    const details = this.effortState?.getWorkerDetails?.(state.rootSessionID);
+    // Never re-create a detail that `execute.after` already released.
+    const publish = key && (!details || details.some((detail) => detail.id === key));
+    if (publish) this.publishDetail(state, true);
+    const fallback = state.fallbackWorkerKey;
+    this.retireFallbackDetail(state, state.status);
+    // A fallback-only worker must not be re-resolved here: it could claim a sibling's detail.
+    const ended = key ?? fallback;
+    if (!publish && ended) {
+      this.emitUpdate(state, ended, state.agent, true);
+      safeCall(() => this.emitState?.(state.rootSessionID));
+    }
   }
 
   private dispatch(
@@ -1031,6 +1086,7 @@ export class WorkerWatchdog {
           state.reasoningTail = appendBoundedTail(state.reasoningTail, text, TAIL_MAX_CHARS);
           this.processStreamOutput(state, "reasoning", text, now);
         }
+        this.scanStream(state, "reasoning", "", now, true);
         this.maybePublishDetail(state, now);
         return;
       }
@@ -1062,6 +1118,31 @@ export class WorkerWatchdog {
           state.outputChars += text.length;
           state.textTail = appendBoundedTail(state.textTail, text, TAIL_MAX_CHARS);
           this.processStreamOutput(state, "text", text, now);
+        }
+        this.scanStream(state, "text", "", now, true);
+        this.maybePublishDetail(state, now);
+        return;
+      }
+      case "session.step.started": {
+        if (state.phase === "starting") state.phase = "thinking";
+        state.executionStarted = true;
+        this.touch(state, now, true);
+        this.maybePublishDetail(state, now);
+        return;
+      }
+      case "session.tool.input.delta": {
+        const delta = deltaString(data);
+        state.phase = "tool";
+        state.executionStarted = true;
+        this.touch(state, now, isMeaningfulDelta(delta));
+        state.toolInputChars += delta.length;
+        if (
+          state.nudgeSentAt !== undefined &&
+          state.nudgeReason === "silent" &&
+          !state.interruptInFlight &&
+          this.hasSubstantialOutputProgressSinceNudge(state)
+        ) {
+          this.clearWarning(state, now);
         }
         this.maybePublishDetail(state, now);
         return;
@@ -1451,6 +1532,27 @@ export class WorkerWatchdog {
     delta: string,
     now: number,
   ): void {
+    const scan = kind === "reasoning" ? state.reasoningScan : state.textScan;
+    scan.pending = appendBoundedTail(scan.pending, delta, TAIL_MAX_CHARS);
+    scan.chars += delta.length;
+    this.scanStream(state, kind, delta, now);
+  }
+
+  /** Runs the (costly) repetition scan over the text streamed since the previous one. */
+  private scanStream(
+    state: WatchdogState,
+    kind: "reasoning" | "text",
+    latest: string,
+    now: number,
+    force = false,
+  ): void {
+    const scan = kind === "reasoning" ? state.reasoningScan : state.textScan;
+    if (scan.chars === 0) return;
+    if (!force && scan.chars < LOOP_SCAN_MIN_CHARS && now - scan.at < LOOP_SCAN_INTERVAL_MS) return;
+    const delta = scan.pending;
+    scan.pending = "";
+    scan.chars = 0;
+    scan.at = now;
     const previous =
       kind === "reasoning" ? state.lastReasoningLoop : state.lastTextLoop;
     const buffer = kind === "reasoning" ? state.reasoningTail : state.textTail;
@@ -1505,7 +1607,12 @@ export class WorkerWatchdog {
       state.nudgeCleanTail = "";
       this.maybePublishDetail(state, now, true);
       state.postNudgeLoopHits += 1;
-      const fullBurst = this.isFullPostNudgeBurst(result, previous, delta);
+      // A batch spanning many deltas is not a single burst.
+      const fullBurst = this.isFullPostNudgeBurst(
+        result,
+        delta === latest ? previous : undefined,
+        latest,
+      );
       if (fullBurst || state.postNudgeLoopHits >= 2) {
         this.triggerInterrupt(
           state,
@@ -1586,7 +1693,8 @@ export class WorkerWatchdog {
     if (!snap) return false;
     const growth =
       Math.max(0, state.reasoningChars - snap.reasoningChars) +
-      Math.max(0, state.outputChars - snap.outputChars);
+      Math.max(0, state.outputChars - snap.outputChars) +
+      Math.max(0, state.toolInputChars - snap.toolInputChars);
     return growth >= SILENT_HEAL_MIN_CHARS;
   }
 
@@ -1620,6 +1728,7 @@ export class WorkerWatchdog {
     state.nudgeProgressSnap = {
       reasoningChars: state.reasoningChars,
       outputChars: state.outputChars,
+      toolInputChars: state.toolInputChars,
       toolCount: state.toolCount,
       lastProgressAt: state.lastProgressAt,
     };
@@ -1763,12 +1872,12 @@ export class WorkerWatchdog {
     );
   }
 
-  private retireFallbackDetail(state: WatchdogState): void {
+  private retireFallbackDetail(state: WatchdogState, status = "superseded"): void {
     const fallback = state.fallbackWorkerKey;
     const root = state.fallbackDetailRootSessionID ?? state.rootSessionID;
     if (!fallback) return;
     if (fallback !== state.workerKey) {
-      safeCall(() => this.effortState?.removeWorkerDetail?.(root, fallback));
+      safeCall(() => this.effortState?.removeWorkerDetail?.(root, fallback, { status }));
     }
     state.fallbackWorkerKey = undefined;
     state.fallbackDetailRootSessionID = undefined;
@@ -1876,24 +1985,35 @@ export class WorkerWatchdog {
     const statusChanged = state.lastEmittedStatus !== state.status;
     const due = now - state.lastDetailEmitAt >= WORKER_DETAIL_EMIT_INTERVAL_MS;
     if (!force && !phaseChanged && !healthChanged && !statusChanged && !due) return;
+    // `state.updated` triggers a full GUI refresh, so routine telemetry skips it.
+    const transition = healthChanged || statusChanged;
     state.lastEmittedPhase = state.phase;
     state.lastEmittedHealth = state.health;
     state.lastEmittedStatus = state.status;
     state.lastDetailEmitAt = now;
-    this.publishDetail(state);
+    this.publishDetail(state, transition);
   }
 
-  private publishDetail(state: WatchdogState): void {
+  private publishDetail(state: WatchdogState, transition: boolean): void {
     const workerKey = this.resolveWorkerKey(state);
     const detail = this.buildWorkerDetail(state, workerKey, state.lastEventAt);
     if (state.fallbackWorkerKey === workerKey && !state.workerKey) {
       state.fallbackDetailRootSessionID = state.rootSessionID;
     }
     safeCall(() => this.effortState?.upsertWorkerDetail?.(state.rootSessionID, detail));
+    this.emitUpdate(state, workerKey, String(detail.roleId ?? state.agent ?? "subagent"), transition);
+  }
+
+  private emitUpdate(
+    state: WatchdogState,
+    workerKey: string,
+    roleId: string,
+    transition: boolean,
+  ): void {
     const event: WorkerWatchdogUpdateEvent = {
       sessionID: state.rootSessionID,
       workerId: workerKey,
-      roleId: String(detail.roleId ?? state.agent ?? "subagent"),
+      roleId,
       status: state.status,
       phase: state.phase,
       health: state.health,
@@ -1905,7 +2025,7 @@ export class WorkerWatchdog {
       lastEventAt: iso(state.lastEventAt),
     };
     safeCall(() => this.onWorkerChange?.(event));
-    safeCall(() => this.emitState?.(state.rootSessionID));
+    if (transition) safeCall(() => this.emitState?.(state.rootSessionID));
   }
 
   private async putRecoveryInstruction(state: WatchdogState, now: number): Promise<void> {
@@ -1951,7 +2071,10 @@ export class WorkerWatchdog {
       return;
     }
     this.pendingRecoveryPuts.delete(rootSessionID);
-    if (this.disposed || !this.config.enabled) return;
+    if (this.disposed) {
+      this.removeRecoveryInstruction(rootSessionID);
+      return;
+    }
     if ((this.recoveryEpochs.get(rootSessionID) ?? 0) !== epoch) {
       this.removeRecoveryInstruction(rootSessionID);
       return;

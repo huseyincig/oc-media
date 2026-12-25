@@ -45,17 +45,17 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    ratio/resolution, fps, duration, and AAC audio with `ffprobe`, extract representative frames to
    spot-check captions, diacritics, safe zones, and clean endings, and compare the candidate beside
    the reference or previous cut with `oc_studio_preview` compare mode. For HyperFrames outputs,
-   also run `hyperframes check` and `hyperframes compare` / `hyperframes grade-compare` alongside
-   `oc_studio_preview` and `ffprobe`, and confirm no paid cloud generation API was invoked without
+   also run `hyperframes check` alongside `oc_studio_preview` and `ffprobe` (`hyperframes compare`
+   for 2+ composition variants; `grade-compare --for` with `--grades` or `--luts`), and confirm no paid cloud generation API was invoked without
    explicit user approval. When voiceover or captions are present, apply the `oc-voiceover-captions`
    checks: 48 kHz AAC speech at -14 LUFS (-1.5 dBTP stem headroom, final container <= -1.0 dBTP),
-   normalized once by a single owner (`hyperframes normalize-audio`, MakeMyClip, or
-   `oc-ffmpeg-production` two-pass `loudnorm` for standalone/final muxing, never double-normalized),
+   normalized once by a single owner (MakeMyClip for its timelines, otherwise
+   `oc-ffmpeg-production` two-pass `loudnorm`; `hyperframes normalize-audio` is per-clip only),
    stream `start_time`/tail integrity via `ffprobe` plus caption timing aligned to synthesis
    subtitles or central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word timestamps and cue
    frames, captions in 9:16 safe zones (right action-rail clearance, <= 20 chars/s) with clean
-   UTF-8 glyphs for the target script, and local-first TTS licensing (`hyperframes tts`, `edge-tts`,
-   optional offline `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs only if explicitly
+   UTF-8 glyphs for the target script, and TTS licensing (`edge-tts` default; optional offline
+   `hyperframes tts`, `seslen-tts` / `pocket-tts-turkish`; paid cloud Azure/ElevenLabs only if explicitly
    opted in and approved).
    **Spoken-video blocker:** if the brief requested narration, voiceover Reels/Shorts, or talking
    captions (and silent video was not explicitly requested), fail the review as a blocker when the

@@ -20,7 +20,7 @@ export interface KritaBridgeInstallResult {
     desktopFilePath: string;
 }
 /** Resolves Krita resource paths with parity to `mcps/oc-krita/src/krita-paths.ts`. */
-export declare function resolveKritaBridgePaths(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, homeDir: string): KritaBridgePaths;
+export declare function resolveKritaBridgePaths(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, homeDir: string, existsSync?: (candidatePath: string) => boolean): KritaBridgePaths;
 export declare function isPluginEnabledInRc(content: string): boolean;
 export declare function setPluginEnabledInRc(content: string, enabled: boolean): string;
 /** Finds the bundled pykrita source (monorepo `../../mcps/oc-krita/pykrita` or npm-bundled `<packageRoot>/mcps/oc-krita/pykrita`). */

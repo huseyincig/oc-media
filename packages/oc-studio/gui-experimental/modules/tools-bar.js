@@ -264,13 +264,13 @@ function renderToolsBar(view, host, sessionId, layout) {
         key: "studio-tools-stale", text: safeT(host, "tools.staleBadge", "Stale"), variant: "warning"
       }));
     }
-    strip.push(ui.row({ key: "studio-tools-pills", gap: 4, align: "center", grow: 1, shrink: true, minW: 0 }, surfaces.map(function (/** @type {any} */ surface) {
+    strip.push(ui.row({ key: "studio-tools-pills", gap: 4, align: "center", wrap: true, grow: 1, shrink: true, minW: 0 }, surfaces.map(function (/** @type {any} */ surface) {
       return collapsedPill(host, state, surface);
     })));
     strip.push(toggleButton(host, state, false));
     return ui.row({
       key: "studio-tools-bar", fill: "surface-1", border: "border-weak", radius: 10,
-      pad: layoutObj.isCompact ? 5 : 6, gap: 6, align: "center", minW: 0
+      pad: layoutObj.isCompact ? 5 : 6, gap: 6, align: "center", wrap: true, minW: 0
     }, strip);
   }
   var header = /** @type {any[]} */ ([

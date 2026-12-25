@@ -240,6 +240,7 @@ export default Plugin.define({
                 effortState,
                 emitState,
                 watchdog,
+                onWorkerChange,
             });
         }
         catch (error) {

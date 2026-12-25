@@ -152,10 +152,10 @@ toolchain for the whole engagement:
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via `oc-krita` (live ops auto-launch a silent managed background bridge) |
 | Fonts for any language/script | `oc_fonts` (`list` / `search` / `install` with real-copy `checkText`, keyless, bounded to 1 family / 4 weights) |
-| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI — `beats`, `audio --quality=local --json`, `tts`, `normalize-audio`, `catalog`/`add`, `check`, `compare`, `grade-compare`, `keyframes`, `snapshot` — with allowlisted upstream skills only (below) |
+| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI — `beats`, `audio --quality=local --json`, `tts`, `normalize-audio`, `catalog`/`add`, `check`, `compare` (2+ variants), `grade-compare` (`--for` + `--grades`/`--luts`), `keyframes` (animation inspection), `snapshot` — with upstream skills (below) |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP) with interactive `clip ui` browser timeline; timelines & XML in `sources/`, drafts in `exports/`, finals in `deliverables/`; reuse system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH` and central `whisper.cpp` via `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` |
-| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions`: local `hyperframes tts` (Kokoro-82M, zero extra install) for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh`; doctor-managed `edge-tts` for TR/DE/others and fast synced subtitles; optional offline `seslen-tts` / `pocket-tts-turkish`; cloud TTS strictly opt-in; central `whisper.cpp` (`ggml-small.bin`) word timestamps |
-| Standalone muxing, sidechain ducking, ASS burn-in, custom filters (`blackdetect`/`freezedetect`), transcoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded); two-pass `loudnorm` only where FFmpeg owns loudness, never double-normalizing `hyperframes normalize-audio` or MakeMyClip |
+| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions`: doctor-managed `edge-tts` by default for all languages (no API key; online voices); optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`) and `seslen-tts` / `pocket-tts-turkish`; paid cloud TTS strictly opt-in; central `whisper.cpp` (`ggml-small.bin`) word timestamps |
+| Standalone muxing, sidechain ducking, ASS burn-in, custom filters (`blackdetect`/`freezedetect`), transcoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded); two-pass `loudnorm` for final mixes MakeMyClip has not already normalized |
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_studio_preview` (`studio` / `compare` / `browser`; contract in engagement step 7) |
 
@@ -175,18 +175,19 @@ supplies keys or credits.
 
 **Spoken-video and ownership rules to pass in delegation briefs:** when a brief requests spoken
 narration, voiceover Reels/Shorts, or talking captions (unless silent video is explicitly requested),
-require the full chain — TTS (`hyperframes tts` or `edge-tts` / optional offline Turkish ONNX) ->
+require the full chain — TTS (`edge-tts`, or an optional offline engine) ->
 caption alignment -> local beat sync (`hyperframes beats` or `audio --quality=local --json`, never
 cloud/HeyGen upload) -> ducked music + SFX mix -> `ffprobe` QC with audible voiceover. Assign
-loudness to exactly one owner: `hyperframes normalize-audio` inside HyperFrames compositions,
-MakeMyClip for its timelines, or `oc-ffmpeg-production` `loudnorm` for standalone/final muxing.
-PySceneDetect (`oc-scene-analysis`) owns raw/competitor scene detection; `hyperframes keyframes` is
-only for authored HyperFrames compositions.
+final-mix loudness to exactly one owner: MakeMyClip for its timelines, otherwise
+`oc-ffmpeg-production` `loudnorm`. SFX go in as composition `<audio>` elements or FFmpeg mixes,
+sourced from HyperFrames' bundled SFX, workspace/shared libraries, or synthesized cues (Pixabay has
+no audio). PySceneDetect (`oc-scene-analysis`) owns raw/competitor scene detection.
 
 For environment questions or missing tools, run `oc_doctor` first as a read-only check. Present
 what is missing or outdated in the user's language, ask **once** whether to install/fix all or only
-selected targets, and then run a single `oc_doctor_apply` (`confirm: true`). Let the user handle any
-Windows UAC prompt or application restart the check calls out, then re-check before assigning
+selected targets, and then run a single `oc_doctor_apply { confirm: true, targets: ["all"] }` (or the
+selected target ids). Only you, the coordinator, have this tool; specialists report missing tools
+back to you. Let the user handle any Windows UAC prompt or application restart the check calls out, then re-check before assigning
 tool-dependent work. Pass the chosen route on to the relevant specialist in the delegation brief.
 
 ## Working principles

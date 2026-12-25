@@ -613,11 +613,11 @@ describe("WorkerWatchdog liveness supervision", () => {
     const child = await startChild(harness);
     const clause = "I must check the render output again and verify every frame carefully.";
     for (let repeat = 0; repeat < 3; repeat += 1) {
-      harness.clock.now += 1_000;
+      harness.clock.now += 2_000;
       await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
       expect(harness.prompts).toHaveLength(0);
     }
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     expect(harness.prompts).toHaveLength(1);
     expect(harness.prompts[0]!.delivery).toBe("steer");
@@ -628,10 +628,10 @@ describe("WorkerWatchdog liveness supervision", () => {
       health: "loop_detected",
     });
 
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     expect(harness.interrupts).toHaveLength(0);
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     await settle();
     expect(harness.interrupts).toEqual([{ sessionID: child }]);
@@ -648,11 +648,11 @@ describe("WorkerWatchdog liveness supervision", () => {
     const child = await startChild(harness);
     const clause = "The same caption line is being drafted over and over without any new detail.";
     for (let repeat = 0; repeat < 4; repeat += 1) {
-      harness.clock.now += 1_000;
+      harness.clock.now += 2_000;
       await emit(harness, "session.text.delta", { sessionID: child, delta: clause });
     }
     expect(harness.prompts).toHaveLength(1);
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.text.delta", {
       sessionID: child,
       delta: "Short",
@@ -661,7 +661,7 @@ describe("WorkerWatchdog liveness supervision", () => {
       health: "loop_detected",
       status: "stalled",
     });
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     const clean = Array.from({ length: 8 }, (_, index) => distinctReasoning(index + 20)).join(" ");
     expect(clean.length).toBeGreaterThanOrEqual(200);
     await emit(harness, "session.text.delta", { sessionID: child, delta: clean });
@@ -993,13 +993,86 @@ describe("lifecycle watchdog wiring and disposal", () => {
   });
 });
 
+describe("watchdog false-positive and telemetry regressions", () => {
+  it("treats streaming tool input as progress", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await emit(harness, "session.tool.input.started", { sessionID: child });
+    for (let chunk = 0; chunk < 5; chunk += 1) {
+      harness.clock.now += 60_000;
+      await emit(harness, "session.tool.input.delta", { sessionID: child, delta: "<div>hero</div>" });
+      harness.watchdog.check();
+    }
+    expect(harness.prompts).toHaveLength(0);
+    expect(harness.interrupts).toHaveLength(0);
+    expect(SESSION_LIFECYCLE_EVENT_TYPES).toEqual(
+      expect.arrayContaining(["session.tool.input.delta", "session.step.started"]),
+    );
+  });
+
+  it("ignores divider and table-border runs but not repeated prose", () => {
+    for (const run of ["-".repeat(400), "=".repeat(400), "| --- | --- |\n".repeat(30), " \n".repeat(200)]) {
+      expect(detectRepetitionLoop(run, 4).detected).toBe(false);
+    }
+    expect(detectRepetitionLoop("render the frame again now. ".repeat(20), 4).detected).toBe(true);
+  });
+
+  it("batches repetition scans until enough text or time has passed", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    const clause = "I must check the render output again and verify every frame carefully. ";
+    await emit(harness, "session.text.delta", { sessionID: child, delta: clause });
+    for (let repeat = 0; repeat < 3; repeat += 1) {
+      await emit(harness, "session.text.delta", { sessionID: child, delta: clause });
+    }
+    expect(harness.prompts).toHaveLength(0);
+    harness.clock.now += 2_000;
+    harness.watchdog.check();
+    expect(harness.prompts).toHaveLength(1);
+  });
+
+  it("emits state only on transitions and records the terminal status", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    const states = harness.emittedStates.length;
+    const updates = harness.updates.length;
+    harness.clock.now += 5_000;
+    await emit(harness, "session.text.delta", { sessionID: child, delta: distinctReasoning(1) });
+    harness.clock.now += 5_000;
+    await emit(harness, "session.text.delta", { sessionID: child, delta: distinctReasoning(2) });
+    expect(harness.updates.length).toBeGreaterThan(updates);
+    // Only the phase changed, so no full state refresh is requested.
+    expect(harness.emittedStates).toHaveLength(states);
+
+    await emit(harness, "session.execution.failed", { sessionID: child });
+    expect(harness.updates.at(-1)).toMatchObject({ sessionID: "root-1", status: "failed" });
+    expect(harness.emittedStates.at(-1)).toBe("root-1");
+    expect(harness.effortState.getWorkerHistory("root-1")[0]?.status).toBe("failed");
+  });
+
+  it("removes a lingering recovery instruction on dispose", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await emit(harness, "session.reasoning.started", { sessionID: child });
+    harness.clock.now += 90_000;
+    harness.watchdog.check();
+    harness.clock.now += 60_000;
+    harness.watchdog.check();
+    await settle(20);
+    expect(harness.puts).toHaveLength(1);
+    harness.watchdog.dispose();
+    await settle();
+    expect(harness.removes).toContainEqual({ sessionID: "root-1", key: WATCHDOG_RECOVERY_INSTRUCTION_KEY });
+  });
+});
+
 describe("watchdog review regressions", () => {
   it("keeps repetition loop hits and tails intact across interleaved one-character growth", async () => {
     const harness = createHarness();
     const child = await startChild(harness);
     const clause = "I must check the render output again and verify every frame carefully.";
     for (let repeat = 0; repeat < 4; repeat += 1) {
-      harness.clock.now += 1_000;
+      harness.clock.now += 2_000;
       await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     }
     expect(harness.prompts).toHaveLength(1);
@@ -1008,17 +1081,17 @@ describe("watchdog review regressions", () => {
       status: "stalled",
     });
 
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: "a" });
     expect(harness.effortState.getWorkerDetails("root-1")[0]?.health).toBe("loop_detected");
 
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     expect(harness.interrupts).toHaveLength(0);
 
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: "a" });
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     await settle();
     expect(harness.interrupts).toEqual([{ sessionID: child }]);
@@ -1273,13 +1346,13 @@ describe("watchdog review regressions", () => {
 
     const clause = "The grandchild worker keeps repeating the same retry reasoning line.";
     for (let repeat = 0; repeat < 4; repeat += 1) {
-      harness.clock.now += 1_000;
+      harness.clock.now += 2_000;
       await emit(harness, "session.reasoning.delta", { sessionID: grand, delta: clause });
     }
     expect(harness.prompts).toHaveLength(1);
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: grand, delta: clause });
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: grand, delta: clause });
     await settle();
     expect(harness.interrupts).toEqual([{ sessionID: grand }]);
@@ -1318,7 +1391,7 @@ describe("watchdog review regressions", () => {
   it("keeps session.created, execution.started, and starting exemption idempotent", async () => {
     const harness = createHarness();
     const child = await startChild(harness);
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", {
       sessionID: child,
       delta: distinctReasoning(4),
@@ -1336,7 +1409,7 @@ describe("watchdog review regressions", () => {
 
     const clause = "The worker repeats this exact reasoning sentence over and over again now.";
     for (let repeat = 0; repeat < 4; repeat += 1) {
-      harness.clock.now += 1_000;
+      harness.clock.now += 2_000;
       await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     }
     expect(harness.prompts).toHaveLength(1);
@@ -1345,9 +1418,9 @@ describe("watchdog review regressions", () => {
       health: "loop_detected",
       status: "stalled",
     });
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
-    harness.clock.now += 1_000;
+    harness.clock.now += 2_000;
     await emit(harness, "session.reasoning.delta", { sessionID: child, delta: clause });
     await settle();
     expect(harness.interrupts).toEqual([{ sessionID: child }]);

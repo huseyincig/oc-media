@@ -36,8 +36,9 @@ Open the deliverable in a preview that matches its intended placement, and compa
 with the brief or reference when possible: call
 `oc_studio_preview { path, mode: "compare", compareWith }` with a workspace-relative `path` and
 workspace-relative `compareWith` (brief, approved reference, or earlier version). For HyperFrames
-outputs, also run `hyperframes check` and `hyperframes compare` / `hyperframes grade-compare`
-alongside `oc_studio_preview` and `ffprobe`, and confirm no paid cloud generation API was invoked
+outputs, also run `hyperframes check` alongside `oc_studio_preview` and `ffprobe` (use
+`hyperframes compare` for 2+ composition variants, and `grade-compare --for` with `--grades` or
+`--luts` for grade choices), and confirm no paid cloud generation API was invoked
 without explicit user approval. When the Desktop
 GUI preview is unavailable, fall back to `open_file`, the side Browser (`tools.browser.*`), or
 `Session media` and state that Split Compare was not available. Check in this order:
@@ -77,10 +78,9 @@ For rendered video, verify the technical container before visual sign-off (see
 - `ffprobe`: H.264 video, `yuv420p`, exact dimensions and display aspect ratio, square pixels,
   target fps, expected duration, and AAC 48 kHz stereo audio.
 - Audio loudness around -14 LUFS with final-container true peak at or below -1.0 dBTP (and
-  -1.5 dBTP stem headroom before final AAC encode), normalized once by a single owner
-  (`hyperframes normalize-audio` inside HyperFrames compositions, MakeMyClip, or
-  `oc-ffmpeg-production` two-pass `loudnorm` for standalone/final muxing — never double-normalized);
-  captions still carry the message when muted.
+  -1.5 dBTP stem headroom before final AAC encode), normalized once by a single owner (MakeMyClip
+  for its timelines, otherwise `oc-ffmpeg-production` two-pass `loudnorm`; `hyperframes
+  normalize-audio` is only a per-clip volume adjustment); captions still carry the message when muted.
 - **Spoken-video deliverables must not be accidentally silent:** when the brief asked for narration,
   voiceover Reels/Shorts, or talking captions (and silent video was not explicitly requested),
   confirm an audible voice stream via `ffprobe` + loudness/ear check, plus the complete
@@ -89,13 +89,13 @@ For rendered video, verify the technical container before visual sign-off (see
   speech, `ffprobe` stream `start_time`/tail integrity plus caption alignment against synthesis
   subtitles or central `whisper.cpp` word timestamps and rendered cue frames, UTF-8 glyphs for the
   target script, 9:16 safe zones (including right action-rail clearance and <= 20 chars/s
-  readability), local-first TTS licensing (`hyperframes tts`, `edge-tts`, optional offline
-  `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs only if explicitly opted in and
+  readability), TTS licensing (`edge-tts` default; optional offline `hyperframes tts`,
+  `seslen-tts` / `pocket-tts-turkish`; paid cloud Azure/ElevenLabs only if explicitly opted in and
   approved), and music/SFX licensing (track license, attribution, and commercial clearance for
   every bed, sting, or effect).
-- For HyperFrames compositions, verify `hyperframes check` and `compare` / `grade-compare` results
-  and that only allowlisted upstream skills were used; for raw/competitor footage, confirm scene
-  evidence came from `oc-scene-analysis` (PySceneDetect), not `hyperframes keyframes`.
+- For HyperFrames compositions, verify `hyperframes check` results (and any variant or grade
+  comparisons); for raw/competitor footage, confirm scene evidence came from `oc-scene-analysis`
+  (PySceneDetect).
 - Extract representative frames (hook, midpoints, subtitle samples, final frame) and spot-check
   legibility, script glyphs, UI safe zones, and clean endings.
 - For talking-head or transcript-driven edits routed through MakeMyClip Editor (`@makemyclip/editor`,
@@ -151,7 +151,7 @@ approved, approved with notes, or blocked pending specific corrections.
   `oc_studio_preview` compare mode (or stated non-GUI fallback), and Desktop
   Browser live viewport previews.
 - Video `ffprobe` metadata and extracted frames checked when a clip is delivered, with `hyperframes
-  check` / `compare` for HyperFrames outputs, audible voiceover and legible safe-zone captions on
+  check` for HyperFrames outputs, audible voiceover and legible safe-zone captions on
   spoken deliverables, and MakeMyClip timeline/XML and PySceneDetect scene-keyframe evidence
   verified when edited footage is reviewed.
 - Findings ranked by severity with exact locations and concrete fixes.

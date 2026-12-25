@@ -45,17 +45,18 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      `XDG_CACHE_HOME` when set (Linux default `~/.cache/oc-studio/whisper/ggml-small.bin`;
      Windows `%LOCALAPPDATA%\oc-studio\cache\whisper\ggml-small.bin` on Windows); pass that literal path to
      direct `whisper-cli` commands and never download duplicate Whisper models.
-   - **Upstream HyperFrames v0.10.68 CLI and allowlisted skills:** generated motion graphics,
+   - **Upstream HyperFrames v0.10.68 CLI and upstream skills:** generated motion graphics,
      kinetic typography, and Reels-style HTML/CSS/GSAP scenes; preview live HTML in the Desktop
      Browser. Use its built-in local commands instead of hand-rolled equivalents:
      `hyperframes beats <audio> --json` and
      `hyperframes audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`
      for 100% local beat-sync and energy/drop detection (explicit `--quality=local`, never cloud
-     HeyGen upload, no Librosa needed); `hyperframes tts` for local Kokoro-82M voiceover;
-     `hyperframes audio --place-at` to position subtle `oc-pixabay` SFX on visual beats;
-     `hyperframes normalize-audio` as the sole loudness owner inside compositions;
+     HeyGen upload, no Librosa needed); place SFX as `<audio>` elements in the composition HTML
+     (`audio --place-at` only analyzes at an offset); `hyperframes normalize-audio --target
+     <audio-element-id> --write` for one clip's volume (dry run without `--write`);
      `hyperframes catalog` / `hyperframes add` (~450 editable registry blocks before hand-building);
-     `hyperframes check`, `compare`, `grade-compare`, `keyframes` (only for authored compositions),
+     `hyperframes check`, `compare` (2+ variants), `grade-compare` (`--for` + `--grades`/`--luts`),
+     `keyframes` (animation inspection via `--selector`, `--runtime`),
      and `snapshot`. Keep HyperFrames' upstream core skills intact (`hyperframes`, `hyperframes-cli`,
      `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`); use local
      HyperFrames features (including `media-use` local mixing, built-in SFX, and LUTs) and skip paid
@@ -72,19 +73,20 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      `ffprobe` QA. For any language/script, verify and install fonts with
      `oc_fonts { action: "list" | "search" | "install", checkText: "<real copy>" }` so captions and
      kinetic type render with verified local glyph coverage.
-   - **Voiceover and synced captions with `oc-voiceover-captions`:** route `en-us`, `en-gb`, `es`,
-     `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh` to zero-install local `hyperframes tts` (Kokoro-82M;
-     no separate `kokoro-onnx` install). Route Turkish, German, other non-Kokoro locales and fast
-     synced subtitles to doctor-managed local `edge-tts`, with optional offline CPU ONNX
-     `seslen-tts` / `pocket-tts-turkish` for Turkish. Cloud TTS (Azure/ElevenLabs) is strictly
-     opt-in and never required. Normalize scripts for speech, time captions inside 9:16 safe zones
+   - **Voiceover and synced captions with `oc-voiceover-captions`:** use the doctor-managed
+     `edge-tts` CLI by default for every language (no API key; online voices). Optional offline:
+     `hyperframes tts "<text or file>" --voice <id> --lang <code>` (needs `kokoro-onnx` +
+     `soundfile` or `HYPERFRAMES_PYTHON`) and `seslen-tts` / `pocket-tts-turkish` for Turkish.
+     Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. Normalize scripts for speech, time captions inside 9:16 safe zones
      using `edge-tts --write-subtitles` or central `whisper-cli` word timestamps where needed,
      master speech with ducked music, then pass stems and captions to HyperFrames, MakeMyClip, or
      FFmpeg.
    - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations,
      vectors, and B-roll video; export locally into the active project's `assets/stock/` with
      attribution preserved (never hotlinking), then feed B-roll into HyperFrames / FFmpeg edits and
-     stock stills into `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP.
+     stock stills into `oc-local-image-prep` (`realesrgan` -> `rembg`) or GIMP. Pixabay has no
+     audio: take music/SFX from HyperFrames' bundled SFX (`media-use/audio/assets/sfx/*.mp3`),
+     workspace or `shared-assets/{music,sfx}/` libraries, or subtle FFmpeg-synthesized cues.
    - **Shared media library (`sharedLibraryDir`):** if a user-configured shared asset is needed,
      copy it into `projects/YYYY-MM-DD-slug/assets/` with attribution preserved; never link or
      hotlink outside the workspace and do not duplicate the central `oc-pixabay` stock library.
@@ -99,17 +101,16 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    **Single-owner audio discipline (CPU / <= 4 GB VRAM):** assign transcription to exactly one
    owner for each source — either direct central `whisper-cli` or MakeMyClip's reuse of the same
    central model, never both — transcribe once, and cache the UTF-8 `.srt` plus JSON word
-   timestamps for reuse. Assign loudness normalization to exactly one owner — `hyperframes
-   normalize-audio` inside HyperFrames compositions, MakeMyClip at -14 LUFS, or
-   `oc-ffmpeg-production` two-pass `loudnorm` for standalone/MakeMyClip/final muxing — normalize
-   once, never double-normalize, and avoid unnecessary extra H.264/AAC re-encodes.
+   timestamps for reuse. Normalize final-mix loudness exactly once —
+   MakeMyClip at -14 LUFS for its timelines, otherwise `oc-ffmpeg-production` two-pass `loudnorm`
+   — and avoid unnecessary extra H.264/AAC re-encodes.
 
    **Spoken-video execution (unless silent video is explicitly requested):** when the brief asks
    for spoken narration, voiceover Reels/Shorts, or talking captions, execute the full chain:
-   TTS (`hyperframes tts` or `edge-tts` / optional offline Turkish ONNX) -> caption alignment ->
+   TTS (`edge-tts`, or an optional offline engine) -> caption alignment ->
    beat sync snapped to `hyperframes beats` / `audio --quality=local --json` timestamps -> ducked
-   music bed + subtle `oc-pixabay` SFX positioned on visual beats via `hyperframes audio --place-at`
-   (or standalone sidechain ducking) -> `ffprobe` QC confirming audible voiceover and legible
+   music bed + subtle SFX on visual beats (composition `<audio>`
+   elements, or FFmpeg `adelay`+`amix` with sidechain ducking) -> `ffprobe` QC confirming audible voiceover and legible
    safe-zone captions. Apply beat-locked cuts, a 1.5 s hook, and shot-rhythm variety (establish ->
    kinetic callout -> product zoom/detail -> CTA inside 9:16 safe zones).
 

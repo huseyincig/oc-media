@@ -98,14 +98,14 @@ function statusVariant(status) {
 /** @param {any} host @param {any} worker @param {number} index @returns {any} */
 function workerRow(host, worker, index) {
   var item = worker && typeof worker === "object" ? worker : { id: String(worker || ""), label: String(worker || "") };
-  var id = String(item.id || item.workerId || item.label || ""), label = String(item.label || item.name || id || "Worker");
+  var id = String(item.id || item.workerId || item.label || ""), label = String(item.label || item.name || id || safeT(host, "team.trajectory.kind.worker", undefined, "Worker"));
   var role = String(item.roleId || item.role || ""), status = String(item.status || item.state || "active");
   var child = String(item.childSessionID || item.childSessionId || "");
   var started = String(item.startedAt || item.updatedAt || ""), task = String(item.taskSummary || item.task || item.description || "");
   /** @type {any[]} */
-  var actions = [ui.button({ key: "worker-inspect-" + index, text: "Inspect", icon: "eye", size: "small", variant: "ghost",
+  var actions = [ui.button({ key: "worker-inspect-" + index, text: safeT(host, "team.graph.inspect", undefined, "Inspect"), icon: "eye", size: "small", variant: "ghost",
     onPress: function () { if (typeof host.openInspect === "function") host.openInspect({ kind: "worker", workerId: id, label: label }); } })];
-  if (child) actions.push(ui.button({ key: "worker-subagent-" + index, text: "Open Subagent", icon: "branch", size: "small", variant: "ghost",
+  if (child) actions.push(ui.button({ key: "worker-subagent-" + index, text: safeT(host, "team.trajectory.openSubagent", undefined, "Open Subagent"), icon: "branch", size: "small", variant: "ghost",
     onPress: function () { openSubagent(host, child); } }));
   /** @type {any[]} */
   var children = [ui.row({ key: "worker-head-" + index, gap: 6, align: "center", wrap: true }, [
@@ -139,7 +139,7 @@ function activityRow(host, sessionId, entry, index) {
   /** @type {any[]} */
   var meta = [ui.badge({
     key: "activity-kind-" + index, text: kind, icon: icon,
-    variant: kind === "export" ? "success" : kind === "preview" ? "subtle" : kind === "delegation" || kind === "effort" ? "accent" : "neutral"
+    variant: kind === "export" ? "success" : kind === "preview" ? "subtle" : kind === "delegation" || kind === "effort" ? "accent" : "subtle"
   })];
   if (path) meta.push(ui.text(path, { key: "activity-path-" + index, size: 11, mono: true, truncate: true, selectable: true }));
   if (timestamp) meta.push(ui.text(timestamp, { key: "activity-time-" + index, size: 10, mono: true, truncate: true }));
@@ -392,14 +392,13 @@ function renderTeam(view, host, sessionId, layout) {
     teamCards.card("team-director-col", [
       ui.row({ key: "team-director-row", gap: 8, align: "center" }, [
         ui.icon("brain", { key: "team-director-icon", size: 16 }),
-        ui.text(safeT(host, "team.director"), { key: "team-director-label", size: 13, weight: "semibold", color: "text-strong" }),
-        state.directorId ? ui.text(state.directorId, { key: "team-director-id", size: 11, mono: true, color: "text-weak" }) : null
+        ui.text(safeT(host, "team.director"), { key: "team-director-label", size: 13, weight: "semibold", color: "text-strong" })
       ]),
       ui.text(safeT(host, "team.directorVariant") + ": " + (state.resolvedDirectorVariant || none), { key: "team-director-variant", size: 12, selectable: true, color: "text-weak" }),
       ui.text(safeT(host, "team.directorId") + ": " + (state.directorId || none), { key: "team-director-id-text", size: 12, mono: true, selectable: true, truncate: true, color: "text-weak" })
     ]),
     teamCards.card("team-config-col", [
-      ui.text(safeT(host, "team.configLoaded"), { key: "team-config-heading", size: 13, weight: "semibold", color: "text-strong" }),
+      ui.text(safeT(host, "team.configTitle", undefined, "Configuration"), { key: "team-config-heading", size: 13, weight: "semibold", color: "text-strong" }),
       ui.row({ key: "team-config-global-row", gap: 6 }, [
         ui.text(safeT(host, "team.configGlobal") + ":", { key: "team-config-global-label", size: 12, color: "text-weak" }),
         configRow(host, config.global || none, true, "team-config-global-value")
@@ -458,7 +457,7 @@ function registerTeamModule(registry, host) {
         if (count > 0) items.push({ id: "team-workers", text: safeT(target, "worker.active", { count: count }), variant: "success" });
         var health = toolHealthSnapshot(state);
         if (health.mcpNames.length) items.push({ id: "team-mcp", text: "MCP: " + health.mcpNames.length, variant: "success" });
-        if (health.stale) items.push({ id: "team-stale", text: "Stale", variant: "warning" });
+        if (health.stale) items.push({ id: "team-stale", text: safeT(target, "team.toolHealth.stale", undefined, "Stale"), variant: "warning" });
         return items;
       }
     });

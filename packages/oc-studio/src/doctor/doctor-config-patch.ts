@@ -21,6 +21,7 @@ import {
   deleteJsonProperty,
   findJsonProperty,
   insertJsonProperty,
+  mapJsonArrayStrings,
   parseJsonc,
   scanJsonObject,
   setJsonPropertyValue,
@@ -75,6 +76,25 @@ function safeExists(existsSync: (candidatePath: string) => boolean, candidatePat
 }
 
 /**
+ * True only for `<repoRoot>/packages/oc-studio` next to `<repoRoot>/mcps`. An npm
+ * install under `node_modules` never counts, even beside an unrelated `mcps` folder.
+ */
+export function isMonorepoCheckout(
+  packageRoot: string,
+  existsSync: (candidatePath: string) => boolean = fsExistsSync,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const api = pathApiFor(platform, packageRoot);
+  const resolved = api.resolve(packageRoot);
+  const fold = (value: string): string =>
+    platform === "win32" || isWindowsRootedPath(packageRoot) ? value.toLowerCase() : value;
+  if (resolved.split(/[\\/]/).some((segment) => fold(segment) === "node_modules")) return false;
+  if (fold(api.basename(resolved)) !== "oc-studio") return false;
+  if (fold(api.basename(api.dirname(resolved))) !== "packages") return false;
+  return safeExists(existsSync, api.resolve(repoRootOf(resolved, platform), "mcps"));
+}
+
+/**
  * Resolves the MCP servers root for both layouts:
  * git monorepo checkout (`<repoRoot>/mcps`) and single-package npm install
  * (`<packageRoot>/mcps` bundled by `scripts/bundle-mcps.mjs`).
@@ -86,10 +106,11 @@ export function mcpsRootOf(
 ): string {
   const api = pathApiFor(platform, packageRoot);
   const repoMcps = api.resolve(repoRootOf(packageRoot, platform), "mcps");
-  if (safeExists(existsSync, repoMcps)) return repoMcps;
+  if (isMonorepoCheckout(packageRoot, existsSync, platform)) return repoMcps;
   const packageMcps = api.resolve(packageRoot, "mcps");
   if (safeExists(existsSync, packageMcps)) return packageMcps;
-  return repoMcps;
+  // Nothing on disk yet: the path layout alone decides which root to report.
+  return isMonorepoCheckout(packageRoot, () => true, platform) ? repoMcps : packageMcps;
 }
 
 /** Returns the forward-slash normalized default MCP entry script for a server. */
@@ -129,17 +150,11 @@ function defaultPluginEntry(
   platform: NodeJS.Platform,
   existsSync: (candidatePath: string) => boolean,
 ): string {
-  const api = pathApiFor(platform, packageRoot);
   // Only a git monorepo checkout registers the local package file URL;
   // single-package npm installs use the published package specifier.
-  try {
-    if (existsSync(api.join(repoRootOf(packageRoot, platform), "mcps"))) {
-      return fileUrlFor(packageRoot, platform);
-    }
-  } catch {
-    // Fall back to the package name.
-  }
-  return "oc-studio";
+  return isMonorepoCheckout(packageRoot, existsSync, platform)
+    ? fileUrlFor(packageRoot, platform)
+    : "oc-studio";
 }
 
 function hasOcStudioPlugin(
@@ -206,6 +221,75 @@ function readEntryState(text: string, server: string): EntryState | undefined {
   }
 }
 
+function isAbsoluteEntry(value: string): boolean {
+  return /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value);
+}
+
+/** The server named by an absolute path inside an oc-studio/oc-media tree, if recognizably ours. */
+function managedServerOf(value: string, leaf: "dist/index.js" | "skills"): string | undefined {
+  if (!isAbsoluteEntry(value)) return undefined;
+  const normalized = value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const match = normalized.match(/\/(?:oc-studio|oc-media)[^/]*\/(?:[^/]+\/)*mcps\/([^/]+)\/(.+)$/i);
+  return match?.[2] === leaf ? match[1] : undefined;
+}
+
+/** Returns the repaired command when a managed MCP command points at an outdated root. */
+export function staleManagedMcpCommand(
+  command: unknown,
+  server: OpenCodeMcpServerName,
+  packageRoot: string,
+  platform: NodeJS.Platform = process.platform,
+  existsSync: (candidatePath: string) => boolean = fsExistsSync,
+): unknown[] | undefined {
+  if (!Array.isArray(command)) return undefined;
+  const [executable, entrypoint, ...rest] = command;
+  if (typeof executable !== "string" || typeof entrypoint !== "string") return undefined;
+  if (!/(?:^|[\\/])node(?:\.exe)?$/i.test(executable.trim())) return undefined;
+  if (managedServerOf(entrypoint, "dist/index.js") !== server) return undefined;
+  const current = defaultMcpCommand(packageRoot, server, platform, existsSync);
+  if (skillKey(entrypoint, platform) === skillKey(current, platform)) return undefined;
+  return safeExists(existsSync, current) ? [executable, current, ...rest] : undefined;
+}
+
+/** Returns the current directory when a managed skill path points at an outdated root. */
+export function staleManagedSkillDir(
+  entry: string,
+  packageRoot: string,
+  platform: NodeJS.Platform = process.platform,
+  existsSync: (candidatePath: string) => boolean = fsExistsSync,
+): string | undefined {
+  const server = managedServerOf(entry, "skills");
+  if (!server || !(OPENCODE_MCP_SERVERS as readonly string[]).includes(server)) return undefined;
+  const current = pathApiFor(platform, packageRoot)
+    .resolve(mcpsRootOf(packageRoot, existsSync, platform), server, "skills")
+    .replace(/\\/g, "/");
+  if (skillKey(entry, platform) === skillKey(current, platform)) return undefined;
+  return safeExists(existsSync, current) ? current : undefined;
+}
+
+function repairStaleSkillDirs(
+  text: string,
+  packageRoot: string,
+  platform: NodeJS.Platform,
+  existsSync: (candidatePath: string) => boolean,
+): string {
+  const prop = findJsonProperty(scanRoot(text), "skills");
+  const data = parseJsonc(text);
+  if (!prop || !isRecord(data) || !Array.isArray(data.skills)) return text;
+  const present = new Set(
+    data.skills
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => skillKey(entry, platform)),
+  );
+  return mapJsonArrayStrings(text, prop, (entry) => {
+    const current = staleManagedSkillDir(entry, packageRoot, platform, existsSync);
+    if (!current) return undefined;
+    if (present.has(skillKey(current, platform))) return null;
+    present.add(skillKey(current, platform));
+    return current;
+  });
+}
+
 function commandIsUsable(
   value: unknown,
   existsSync?: (candidatePath: string) => boolean,
@@ -218,6 +302,8 @@ function commandIsUsable(
       if (executable === "node" || executable === "node.exe") {
         const entrypoint = value[1];
         if (typeof entrypoint !== "string" || entrypoint.trim().length === 0) return false;
+        // Node flags and relative scripts are user-authored; their target cannot be checked here.
+        if (entrypoint.startsWith("-") || !isAbsoluteEntry(entrypoint)) return true;
         try {
           return existsSync(entrypoint);
         } catch {
@@ -272,11 +358,15 @@ function patchOurServerEntry(
     state = readEntryState(text, server);
     if (!state) return text;
   }
-  if (state.parsed.type === "local" && !commandIsUsable(state.parsed.command)) {
-    const command = ["node", defaultMcpCommand(packageRoot, server, platform, existsSync)];
-    text = setJsonPropertyValue(text, state.scan, "command", command);
-    state = readEntryState(text, server);
-    if (!state) return text;
+  if (state.parsed.type === "local") {
+    const command = commandIsUsable(state.parsed.command, existsSync)
+      ? staleManagedMcpCommand(state.parsed.command, server, packageRoot, platform, existsSync)
+      : ["node", defaultMcpCommand(packageRoot, server, platform, existsSync)];
+    if (command) {
+      text = setJsonPropertyValue(text, state.scan, "command", command);
+      state = readEntryState(text, server);
+      if (!state) return text;
+    }
   }
   const enabledProp = findJsonProperty(state.scan, "enabled");
   if (enabledProp) {
@@ -329,7 +419,8 @@ export function patchOpenCodeConfigText(
     text = upsertTopLevelArray(text, "plugins", [pluginEntry], warnings);
   }
 
-  // 2. skills: union with existing MCP skill directories on disk.
+  // 2. skills: repair outdated managed paths, then union with existing MCP skill directories on disk.
+  text = repairStaleSkillDirs(text, options.packageRoot, platform, exists);
   const afterPlugins = parseJsonc(text);
   if (isRecord(afterPlugins)) {
     if (afterPlugins.skills !== undefined && !Array.isArray(afterPlugins.skills)) {

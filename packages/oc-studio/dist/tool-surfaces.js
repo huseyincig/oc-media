@@ -121,6 +121,17 @@ export function createToolSurfaceManager(options = {}) {
     const managedClips = new Map();
     const pendingClips = new Map();
     const pendingHyperframes = new Map();
+    const managedHyperframes = new Map();
+    /** Live clip of the requested directory, else one nested inside it; never a sibling project's. */
+    const liveClipFor = (targetDir) => {
+        if (!targetDir)
+            return undefined;
+        const isLive = (entry) => !entry.exited && isAlive(entry.child);
+        const exact = managedClips.get(targetKey(targetDir));
+        if (exact && isLive(exact))
+            return exact;
+        return [...managedClips.values()].filter((entry) => isLive(entry) && isDirWithin(entry.targetDir, targetDir)).at(-1);
+    };
     const terminateLaunch = (holder) => {
         if (!holder.child)
             return Promise.resolve();
@@ -204,20 +215,29 @@ export function createToolSurfaceManager(options = {}) {
         extraDirs: binaryExtraDirs(platform),
         platform,
     };
-    const detectHyperframes = async (workspace) => {
+    const hasLocalHyperframes = (workspace) => exists(join(workspace, "node_modules", ".bin", "hyperframes")) ||
+        exists(join(workspace, "node_modules", "hyperframes")) ||
+        exists(join(workspace, "node_modules", "hyperframes", "package.json"));
+    /** Configured or globally installed CLI only; safe for passive probes. */
+    const detectGlobalHyperframes = async () => {
         if (nonEmpty(options.hyperframesBinary))
             return { file: options.hyperframesBinary.trim(), prefix: [] };
         const direct = await Promise.resolve().then(() => find("hyperframes", findOptions)).catch(() => undefined);
-        if (direct)
-            return { file: direct, prefix: [] };
-        const npx = await Promise.resolve().then(() => find("npx", findOptions)).catch(() => undefined);
-        if (!npx)
-            return undefined;
-        const local = exists(join(workspace, "node_modules", ".bin", "hyperframes")) ||
-            exists(join(workspace, "node_modules", "hyperframes")) ||
-            exists(join(workspace, "node_modules", "hyperframes", "package.json"));
-        return local ? { file: npx, prefix: ["--no-install", "hyperframes"] } : undefined;
+        return direct ? { file: direct, prefix: [] } : undefined;
     };
+    /** May resolve the workspace-local CLI, so only for explicit user actions. */
+    const detectHyperframes = async (workspace) => {
+        const global = await detectGlobalHyperframes();
+        if (global)
+            return global;
+        if (!hasLocalHyperframes(workspace))
+            return undefined;
+        const npx = await Promise.resolve().then(() => find("npx", findOptions)).catch(() => undefined);
+        return npx ? { file: npx, prefix: ["--no-install", "hyperframes"] } : undefined;
+    };
+    const unprobedHyperframes = (workspace, fields) => hasLocalHyperframes(workspace)
+        ? hyperframesSurface("available", fields)
+        : hyperframesSurface("unavailable", { detail: "HyperFrames CLI is not installed." });
     const detectClip = async (workspace) => {
         if (nonEmpty(options.clipBinary)) {
             const file = options.clipBinary.trim();
@@ -356,10 +376,10 @@ export function createToolSurfaceManager(options = {}) {
         const workspace = resolveWorkspace(call.workspaceDir);
         const listGen = snapshotGen;
         const targetDir = resolveTargetDir(workspace, call).dir;
-        const [hyperframes, clip] = await Promise.all([detectHyperframes(workspace), detectClip(workspace)]);
+        const [hyperframes, clip] = await Promise.all([detectGlobalHyperframes(), detectClip(workspace)]);
         let hyperframesInfo;
         if (!hyperframes) {
-            hyperframesInfo = hyperframesSurface("unavailable", { detail: "HyperFrames CLI is not installed." });
+            hyperframesInfo = unprobedHyperframes(workspace, targetDir ? { projectDir: targetDir } : {});
         }
         else {
             const run = await runExec(hyperframes, ["preview", "--list", "--json"], workspace, commandTimeoutMs);
@@ -373,9 +393,9 @@ export function createToolSurfaceManager(options = {}) {
                 })
                 : hyperframesSurface("available", { ...(targetDir ? { projectDir: targetDir } : {}) });
         }
-        const clipEntry = targetDir ? managedClips.get(targetKey(targetDir)) : undefined;
+        const clipEntry = liveClipFor(targetDir);
         let clipInfo;
-        if (clipEntry && !clipEntry.exited && isAlive(clipEntry.child)) {
+        if (clipEntry) {
             clipInfo = makemyclipSurface("running", { url: clipEntry.url, projectDir: clipEntry.targetDir });
         }
         else if (!clip) {
@@ -419,6 +439,13 @@ export function createToolSurfaceManager(options = {}) {
                 ? targetDir
                 : (findHyperframesCompositionDir(targetDir, exists) ?? targetDir);
             const run = await runExec(detected, ["preview", "--background", "--no-open", "--json", launchDir], workspace, launchTimeoutMs);
+            if (resultOk(run)) {
+                if (disposed) {
+                    await runExec(detected, ["preview", "--stop", launchDir], workspace, commandTimeoutMs);
+                    return { ok: false, error: "HyperFrames launch was cancelled." };
+                }
+                managedHyperframes.set(targetKey(launchDir), { detected, dir: launchDir, workspace });
+            }
             const parsed = resultOk(run) ? selectedUrlFromOutput(run.stdout ?? "", run.stderr ?? "") : { error: resultError(run) };
             if (parsed.url) {
                 const surface = hyperframesSurface("running", { url: parsed.url, projectDir: launchDir });
@@ -488,11 +515,19 @@ export function createToolSurfaceManager(options = {}) {
         if (!detected)
             return { ok: false, stopped: false, error: "HyperFrames CLI is not installed." };
         const cachedHf = (snapshots.get(workspaceKey(workspace)) ?? []).find((entry) => entry.id === "hyperframes");
-        const stopDir = cachedHf?.projectDir || findHyperframesCompositionDir(target.dir, exists) || target.dir;
+        const cachedDir = cachedHf?.projectDir;
+        const cachedInScope = Boolean(cachedDir && isDirWithin(resolveNativePath(cachedDir), target.dir));
+        const stopDir = cachedInScope
+            ? cachedDir
+            : (findHyperframesCompositionDir(target.dir, exists) ?? target.dir);
         const run = await runExec(detected, ["preview", "--stop", stopDir], workspace, commandTimeoutMs);
         if (!resultOk(run))
             return { ok: false, stopped: false, error: resultError(run) };
-        mergeSnapshot(workspace, hyperframesSurface("stopped", { projectDir: target.dir }));
+        managedHyperframes.delete(targetKey(stopDir));
+        // Another project's running preview stays recorded.
+        if (cachedInScope || cachedHf?.status !== "running" || !cachedDir) {
+            mergeSnapshot(workspace, hyperframesSurface("stopped", { projectDir: target.dir }));
+        }
         notify({ sessionID: call.sessionID ?? "", toolId: "hyperframes", status: "stopped" });
         return { ok: true, stopped: true };
     };
@@ -587,11 +622,12 @@ export function createToolSurfaceManager(options = {}) {
         const probeExpired = Date.now() - (hyperframesProbeAt.get(wsKey) ?? 0) >= HYPERFRAMES_PROBE_TTL_MS;
         const resolveHyperframes = async () => {
             const existing = cached.get("hyperframes");
-            if (existing && (existing.status === "running" || !probeExpired))
+            if (existing && !probeExpired)
                 return existing;
-            const present = await detectHyperframes(workspace);
+            const present = await detectGlobalHyperframes();
+            // A preview launched through the workspace CLI cannot be re-probed passively.
             if (!present)
-                return hyperframesSurface("unavailable", { detail: "HyperFrames CLI is not installed." });
+                return existing?.status === "running" ? existing : unprobedHyperframes(workspace, project);
             const probeGen = snapshotGen;
             const run = await runExec(present, ["preview", "--list", "--json"], workspace, commandTimeoutMs);
             hyperframesProbeAt.set(wsKey, Date.now());
@@ -606,31 +642,30 @@ export function createToolSurfaceManager(options = {}) {
                 mergeSnapshot(workspace, running);
                 return running;
             }
+            if (existing?.status === "running") {
+                if (!resultOk(run))
+                    return existing;
+                const available = hyperframesSurface("available", project);
+                mergeSnapshot(workspace, available);
+                return available;
+            }
             return existing && existing.status === "stopped" ? existing : hyperframesSurface("available", project);
         };
-        const [hyperframesInfo, clipInfo] = await Promise.all([
-            resolveHyperframes(),
-            cached.get("makemyclip") ?? detectClip(workspace).then((present) => present ? makemyclipSurface("available", project) : makemyclipSurface("unavailable", { detail: "MakeMyClip Editor CLI is not installed." })),
-        ]);
-        const byId = new Map([
-            ["hyperframes", hyperframesInfo],
-            ["makemyclip", clipInfo],
-        ]);
-        for (const [id, surface] of cached)
-            byId.set(id, surface);
-        let live;
-        const requested = targetDir ? managedClips.get(targetKey(targetDir)) : undefined;
-        if (requested && !requested.exited && isAlive(requested.child))
-            live = requested;
-        if (!live) {
-            for (const entry of managedClips.values()) {
-                if (!entry.exited && isAlive(entry.child))
-                    live = entry;
+        const resolveClip = async () => {
+            const live = liveClipFor(targetDir);
+            if (live) {
+                return makemyclipSurface("running", { url: live.url, projectDir: live.targetDir });
             }
-        }
-        if (live)
-            byId.set("makemyclip", makemyclipSurface("running", { url: live.url, projectDir: live.targetDir }));
-        return [...byId.values()].map(cloneSurface);
+            const existing = cached.get("makemyclip");
+            if (existing && existing.status !== "running" &&
+                (!existing.projectDir || (targetDir && targetKeyMatch(existing.projectDir, targetDir))))
+                return existing;
+            return (await detectClip(workspace))
+                ? makemyclipSurface("available", project)
+                : makemyclipSurface("unavailable", { detail: "MakeMyClip Editor CLI is not installed." });
+        };
+        const surfaces = await Promise.all([resolveHyperframes(), resolveClip()]);
+        return surfaces.map(cloneSurface);
     };
     const dispose = async () => {
         disposed = true;
@@ -654,6 +689,10 @@ export function createToolSurfaceManager(options = {}) {
                 tasks.push(launch.promise);
             }
         }
+        for (const { detected, dir, workspace } of managedHyperframes.values()) {
+            tasks.push(runExec(detected, ["preview", "--stop", dir], workspace, commandTimeoutMs));
+        }
+        managedHyperframes.clear();
         await Promise.allSettled(tasks);
     };
     return { list, launch, stop, readContext, getCachedSurfaces, dispose, isLoopbackUrl };

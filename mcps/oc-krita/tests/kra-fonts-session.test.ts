@@ -211,6 +211,29 @@ describe("kra-inspect", () => {
     expect(clean).not.toMatch(/<script|onload=|<foreignObject|javascript:|file:/i);
     expect(sanitizeKritaSvg(`<svg><a href="java&#x73;cript:alert(1)">x</a></svg>`)).not.toMatch(/javascript/i);
   });
+  it("checks tags behind quotes in text content and local attribute names", () => {
+    const quoted = sanitizeKritaSvg(`<svg><desc> a="</desc><image xlink:href="/home/u/private.png" width="9" height="9"/></svg>`);
+    expect(quoted).toBe(`<svg><desc> a="</desc><image width="9" height="9"/></svg>`);
+    const aliased = sanitizeKritaSvg(`<svg xmlns:x="http://www.w3.org/1999/xlink"><image x:href="/home/u/a.png"/><rect x:src="/home/u/b" x:data="/home/u/c" x:action="/home/u/d"/></svg>`);
+    expect(aliased).not.toContain("/home/u");
+    expect(() => sanitizeKritaSvg(`<svg><image href="/home/u/p.png"`)).toThrow(/malformed/);
+  });
+  it.each([
+    ["split comment", "u<!---->rl(/home/u/p.png)"],
+    ["hex escape", "u\\72l(/home/u/p.png)"],
+    ["split CDATA", "u<![CDATA[rl(/home/u/p.png)]]>"],
+    ["split import", "@imp<!---->ort '/home/u/p.png';"],
+    ["unterminated url", "url(/home/u/p.png"],
+    ["scheme removal rejoin", "ufile:rl(/home/u/p.png)"],
+  ])("strips CSS bypass in <style>: %s", (_name, css) => {
+    expect(sanitizeKritaSvg(`<svg><style>a{fill:${css}}</style></svg>`)).not.toContain("p.png");
+  });
+  it("keeps CDATA and attribute CSS from reintroducing references", () => {
+    expect(sanitizeKritaSvg(`<svg><![CDATA[]]file:><image href="/home/u/p.png"/>]]></svg>`)).not.toContain("<image");
+    const clean = sanitizeKritaSvg(`<svg><rect style="fill:u\\72l(/home/u/p.png)" fill="url(/home/u/p.png)" stroke="url(#g)"/></svg>`);
+    expect(clean).not.toContain("p.png");
+    expect(clean).toContain('stroke="url(#g)"');
+  });
 });
 
 describe("fonts-cmap", () => {

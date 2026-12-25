@@ -1,6 +1,6 @@
 import { isEffortTier } from "./config.js";
 import { formatModelRef, parseModelRef } from "./variants.js";
-import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
+import { attachDelegatedChild, releaseDelegatedWorker, trackDelegatedWorker, } from "./delegation-workers.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { effectiveTierForDelegate, loadCatalogSafe, readSessionState, resolveDelegatedModelRef, resolveTargetBase, } from "./delegation-models.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
@@ -205,9 +205,23 @@ export function createBeforeExecuteHook(options) {
         });
     };
 }
+/** Child session id of a `subagent` call that returned while the child is still running. */
+function backgroundChildOf(event) {
+    if (event.status === "error" || !isRecord(event.result))
+        return undefined;
+    for (const candidate of [event.result, event.result.output, event.result.metadata]) {
+        if (!isRecord(candidate) || candidate.status !== "running")
+            continue;
+        const sessionID = stringValue(candidate.sessionID);
+        if (sessionID)
+            return sessionID;
+    }
+    return undefined;
+}
 /**
  * Creates the tool `execute.after` hook that removes the active worker
- * recorded for a completed or failed delegated call.
+ * recorded for a completed or failed delegated call. Background launches keep
+ * the worker and bind it to the child session.
  */
 export function createAfterExecuteHook(options) {
     const { effortState } = options;
@@ -216,6 +230,11 @@ export function createAfterExecuteHook(options) {
             return;
         if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME)
             return;
+        const backgroundChild = backgroundChildOf(event);
+        if (backgroundChild) {
+            attachDelegatedChild(effortState, event, backgroundChild, options.onWorkerChange);
+            return;
+        }
         releaseDelegatedWorker(effortState, event, options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : undefined);
     };
 }

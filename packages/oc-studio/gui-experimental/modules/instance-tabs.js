@@ -215,7 +215,7 @@ function buildInspectPanelSpec(host, registry, callbacks) {
       ui.badge({ key: "inspect-worker-status", text: status, variant: "subtle" })
     ])];
     if (task) children.push(ui.text(task, { key: "inspect-worker-task", size: 12, truncate: true }));
-    if (started) children.push(ui.text("Started: " + started, { key: "inspect-worker-started", size: 11, mono: true, truncate: true }));
+    if (started) children.push(ui.text(safeT(host, "team.started", undefined, "Started") + ": " + started, { key: "inspect-worker-started", size: 11, mono: true, truncate: true }));
     var related = (Array.isArray(state.activity) ? state.activity : []).filter(function (/** @type {any} */ row) {
       if (!row || typeof row !== "object") return false;
       var owner = String(row.workerId || row.worker || row.roleId || row.role || "");
@@ -227,8 +227,8 @@ function buildInspectPanelSpec(host, registry, callbacks) {
       return ui.button({ key: "inspect-worker-activity-" + index, text: text + " — " + path, icon: "eye", size: "small", variant: "ghost",
         onPress: async function () { if (typeof host.requestOpen === "function") await host.requestOpen({ sessionId: String(state.sessionId || ""), path: path, mode: "studio" }); } });
     });
-    children.push(ui.col({ key: "inspect-worker-activity", gap: 4 }, rows.length ? rows : [ui.text("No related activity", { key: "inspect-worker-activity-empty", size: 12 })]));
-    if (child) children.push(ui.button({ key: "inspect-worker-subagent", text: "Open Subagent", icon: "branch", size: "small", variant: "ghost",
+    children.push(ui.col({ key: "inspect-worker-activity", gap: 4 }, rows.length ? rows : [ui.text(safeT(host, "inspect.noActivity", undefined, "No related activity"), { key: "inspect-worker-activity-empty", size: 12 })]));
+    if (child) children.push(ui.button({ key: "inspect-worker-subagent", text: safeT(host, "team.trajectory.openSubagent", undefined, "Open Subagent"), icon: "branch", size: "small", variant: "ghost",
       onPress: function () { if (typeof host.openSubagentSession === "function") { host.openSubagentSession(child); return; } try { var tabs = typeof host.svc === "function" ? host.svc("Tabs") : null; if (tabs && typeof tabs.Open === "function") tabs.Open({ sessionId: child, focus: true }); } catch (ignored) { /* Tabs unavailable */ } } }));
     return ui.col({ key: "inspect-worker", w: "full", h: "full", grow: 1, minH: 0, minW: 0, fill: "bg-base" }, [
       ui.col({ key: "inspect-worker-scroll", w: "full", grow: 1, minH: 0, minW: 0, scrollY: true }, [
@@ -311,6 +311,6 @@ function buildInspectPanelSpec(host, registry, callbacks) {
       if (typeof cb.onClose === "function") cb.onClose(props);
     } catch (ignored) { /* lifecycle hooks never break the host */ }
   }
-  return { id: "inspect", title: "Studio Inspect", icon: "photo", order: 41, width: 440, wide: true, list: list, render: render, onFocus: onFocus, onClose: onClose };
+  return { id: "inspect", title: safeT(host, "inspect.title", undefined, "Studio Inspect"), icon: "photo", order: 41, width: 440, wide: true, list: list, render: render, onFocus: onFocus, onClose: onClose };
 }
 module.exports = { buildInspectPanelSpec: buildInspectPanelSpec, openInspectInstance: openInspectInstance };

@@ -249,7 +249,7 @@ describe("OC-Studio visual upgrade", () => {
     const tree = render();
     const toggle = findNode(tree, (n) => n.kind === "segmented" && n.props.key === "assets-view");
     expect(toggle.props).toMatchObject({ value: "grid", showLabels: true });
-    expect(toggle.props.items.map((item: any) => item.id)).toEqual(["grid", "list"]);
+    expect(toggle.props.items.map((item: any) => item.id)).toEqual(["grid", "cards", "list"]);
     expect(findNode(tree, (n) => n.kind === "virtualList")).toBeUndefined();
     expect(findNode(tree, (n) => n.props.key === "assets-grid").props).toMatchObject({ cols: 3, gap: 8 });
     const midTree = render({ width: 680, height: 500, isWide: true });

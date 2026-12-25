@@ -105,7 +105,14 @@ function paneMedia(host, slot, path) {
   if (kind === "audio") return ui.col({ key: "compare-audio-" + slot, gap: 8 }, [
     ui.icon("outline-audio", { size: 20 }),
     ui.button({ key: "compare-audio-play-" + slot, text: safeT(host, "preview.audioPlay"), size: "small", variant: "ghost",
-      onPress: async function () { if (typeof host.playAudioFile === "function") await host.playAudioFile(path); } })
+      onPress: async function () { if (typeof host.playAudioFile === "function") await host.playAudioFile(path); } }),
+    state.audioPlaying && state.audioPath === path
+      ? ui.button({ key: "compare-audio-stop-" + slot, text: safeT(host, "preview.audioStop", undefined, "Stop audio"), icon: "stop", size: "small", variant: "ghost",
+        onPress: function () {
+          if (typeof host.stopAudio === "function") host.stopAudio();
+          if (typeof host.fire === "function") host.fire();
+        } })
+      : null
   ]);
   return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-other-" + slot, size: 12, color: "text-weak" });
 }
@@ -120,7 +127,7 @@ function metadataStrip(host, state, slot, path) {
   var badges = [];
   if (kind) badges.push(ui.badge({ key: "compare-meta-kind-" + slot, text: kind, variant: "subtle" }));
   if (asset.assetRole) badges.push(ui.badge({ key: "compare-meta-role-" + slot, text: String(asset.assetRole), variant: "accent" }));
-  if (sizeText) badges.push(ui.badge({ key: "compare-meta-size-" + slot, text: sizeText, variant: "neutral" }));
+  if (sizeText) badges.push(ui.badge({ key: "compare-meta-size-" + slot, text: sizeText, variant: "subtle" }));
   /** @type {any[]} */
   var rows = [];
   if (badges.length) rows.push(ui.row({ key: "compare-meta-row-" + slot, gap: 4, wrap: true, align: "center" }, badges));
@@ -228,13 +235,18 @@ function findQuickPairs(state) {
   });
   return pairs.slice(0, 3);
 }
+/** Middle-truncate long filenames, keeping the version suffix and extension visible. @param {string} name @returns {string} */
+function shortName(name) {
+  return name.length > 18 ? name.slice(0, 8) + "…" + name.slice(-9) : name;
+}
 /** @param {any} host @param {any} state @returns {any} */
 function quickPairsRow(host, state) {
   var pairs = findQuickPairs(state);
   if (!pairs.length) return null;
   var pills = pairs.map(function (/** @type {any} */ pair, /** @type {number} */ index) {
-    return ui.button({ key: "compare-pair-" + index, text: "Load Pair", label: "Load Pair: " + helpers.baseName(pair.a) + " / " + helpers.baseName(pair.b),
-      help: helpers.baseName(pair.a) + " ↔ " + helpers.baseName(pair.b), icon: "split", size: "small", variant: "ghost",
+    var names = helpers.baseName(pair.a) + " ↔ " + helpers.baseName(pair.b);
+    return ui.button({ key: "compare-pair-" + index, text: shortName(helpers.baseName(pair.a)) + " ↔ " + shortName(helpers.baseName(pair.b)), label: names,
+      help: names, icon: "split", size: "small", variant: "ghost",
       onPress: function () {
         state.compareA = pair.a; state.compareB = pair.b;
         if (host.editors && host.editors.compareA) host.editors.compareA.SetText(pair.a);

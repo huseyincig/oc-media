@@ -155,7 +155,7 @@ describe("Architect review fixes — compare-curtain safe zones", () => {
     };
     const tree = curtain.renderCurtainCompare({}, host, "s1", { width: 400 });
     const overlay = findKey(tree, "compare-curtain-safe-overlay");
-    expect(overlay.props).toMatchObject({ w: 180, h: 320, pin: { left: 110, top: 0 } });
+    expect(overlay.props).toMatchObject({ w: 180, h: 320, pin: { left: 78, top: 0 } });
     expect(svgs).toHaveLength(0);
     await wait(0);
     expect(svgs).toHaveLength(1);

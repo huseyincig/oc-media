@@ -94,6 +94,8 @@ export declare function resolveTaskkillPath(env?: NodeJS.ProcessEnv): string;
 export declare function buildKritaEnv(platform?: NodeJS.Platform, baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 /** Force the offscreen QPA plugin on headless Linux to avoid xcb/SIGABRT probes. */
 export declare function applyHeadlessLinuxQtEnv(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+/** True when launching this binary runs Krita inside a Flatpak PID namespace. */
+export declare function isFlatpakKritaBinary(binary: KritaBinary): boolean;
 /** Export a `.kra` or image through Krita's headless CLI and verify a fresh output file. */
 export declare function exportWithKritaCli(binary: KritaBinary | string, inputPath: string, outputPath: string, options?: KritaCliExportOptions): Promise<KritaCliExportResult>;
 /** Launch the detached Krita GUI for a file and resolve once the spawn event fires. */

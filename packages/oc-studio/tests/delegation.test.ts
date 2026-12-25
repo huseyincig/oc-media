@@ -6,8 +6,10 @@ import type { Plugin } from "@opencode/plugin";
 import { createDefaultConfig } from "../src/config.js";
 import type { OcStudioConfig } from "../src/config.js";
 import { EffortStateManager } from "../src/effort-state.js";
+import { watchSessionLifecycle } from "../src/lifecycle.js";
 import {
   DELEGATE_TOOL_NAME,
+  createAfterExecuteHook,
   createBeforeExecuteHook,
   createContextHook,
   registerDelegationTool,
@@ -450,6 +452,66 @@ function makeHostMock(options: { failRpc?: boolean } = {}): HostMock {
   mock.ctx = ctx as unknown as Plugin.Context;
   return mock;
 }
+
+describe("background subagent lifecycle", () => {
+  async function launch(effortState: EffortStateManager): Promise<void> {
+    effortState.setEffortSync("s1", "deep");
+    const hook = createBeforeExecuteHook({
+      ctx: makeCtx(),
+      config: makeConfig(),
+      effortState,
+      getModelCatalog: async () => [modelWith(FULL_VARIANTS)],
+    });
+    await hook({ ...delegateEvent({}), id: "call-1" } as BeforeExecuteEventLike);
+  }
+
+  const afterRunning = {
+    tool: "subagent",
+    sessionID: "s1",
+    id: "call-1",
+    status: "completed",
+    input: { agent: "copywriter" },
+    result: { output: { status: "running", sessionID: "child-1" } },
+  };
+
+  async function run(effortState: EffortStateManager, ...events: Array<[string, string]>): Promise<void> {
+    const ctx = {
+      event: {
+        subscribe: () =>
+          (async function* () {
+            for (const [type, sessionID] of events) yield { type, data: { sessionID } };
+          })(),
+      },
+    } as unknown as Plugin.Context;
+    await watchSessionLifecycle(ctx, {
+      signal: new AbortController().signal,
+      effortState,
+      emitState: async () => undefined,
+    });
+  }
+
+  it("keeps a running child until it ends, even after the parent turn finishes", async () => {
+    const effortState = new EffortStateManager();
+    await launch(effortState);
+    await createAfterExecuteHook({ effortState })(afterRunning as never);
+    expect(effortState.getWorkerDetails("s1")[0]?.childSessionID).toBe("child-1");
+
+    await run(effortState, ["session.execution.succeeded", "s1"]);
+    expect(effortState.getActiveWorkers("s1")).toHaveLength(1);
+
+    await run(effortState, ["session.execution.failed", "child-1"]);
+    expect(effortState.getActiveWorkers("s1")).toHaveLength(0);
+    expect(effortState.getWorkerHistory("s1")[0]?.status).toBe("failed");
+  });
+
+  it("releases a child that ended before execute.after returned", async () => {
+    const effortState = new EffortStateManager();
+    await launch(effortState);
+    await run(effortState, ["session.execution.succeeded", "child-1"]);
+    await createAfterExecuteHook({ effortState })(afterRunning as never);
+    expect(effortState.getActiveWorkers("s1")).toHaveLength(0);
+  });
+});
 
 describe("plugin setup and dispose lifecycle", () => {
   it("registers roles, skills, commands, hooks, and RPC, then disposes in reverse order", async () => {

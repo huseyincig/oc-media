@@ -100,6 +100,14 @@ function suspendAudioForTab(host, state) {
   state.audioPath = "";
   state.audioPaused = false;
 }
+/** Pause the shared video handle when leaving the Preview tab. @param {any} host @param {any} state */
+function pauseVideoForTab(host, state) {
+  if (!state.videoId) return;
+  try {
+    var video = serviceOf(host, "Video");
+    if (video && typeof video.Pause === "function") video.Pause(state.videoId);
+  } catch (ignored) { /* released */ }
+}
 /** @param {any} host @param {string} name @returns {number | string} */
 function editorVersion(host, name) {
   var editor = host && host.editors ? host.editors[name] : null;
@@ -326,6 +334,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
       if (!event || !event.value) return;
       var nextTab = String(event.value);
       if (String(state.tab || "preview") !== nextTab && nextTab !== "preview") suspendAudioForTab(host, state);
+      if (activeId === "preview" && nextTab !== "preview") pauseVideoForTab(host, state);
       state.tab = nextTab;
       if (typeof host.fire === "function") host.fire();
       var chosen = null;

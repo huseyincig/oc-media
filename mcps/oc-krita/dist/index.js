@@ -91,7 +91,7 @@ export function createOcKritaServer(options = {}) {
         get backgroundBridge() { return backgroundBridge; },
         ...(options.resourcePaths ? { resourcePaths: options.resourcePaths } : {}),
         ...(options.bridgeClient ? { bridge: options.bridgeClient } : {}),
-        ...(options.fontDirs ? { fontDirs: options.fontDirs } : {}),
+        fontDirs: [...(options.fontDirs ?? []), path.join(workspaceRoot, "assets", "fonts")],
         ...(options.logger ? { logger: options.logger } : {}),
         resolveBinary,
         exportCli,

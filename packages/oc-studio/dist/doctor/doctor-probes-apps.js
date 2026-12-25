@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
@@ -297,74 +297,56 @@ export async function probeHyperframes(deps) {
         ...(version ? { version } : {}),
     };
 }
-function hyperframesSkillRootDescriptors(deps) {
+function hyperframesSkillRootCandidates(deps) {
     const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
     const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
     const raw = [
-        { base: deps.workspaceDir, segments: [".opencode", "skills"], root: api.join(deps.workspaceDir, ".opencode", "skills") },
-        { base: deps.homeDir, segments: [".config", "opencode", "skills"], root: api.join(deps.homeDir, ".config", "opencode", "skills") },
-        ...(xdg ? [{ base: xdg, segments: ["opencode", "skills"], root: api.join(xdg, "opencode", "skills") }] : []),
-        { base: deps.homeDir, segments: [".agents", "skills"], root: api.join(deps.homeDir, ".agents", "skills") },
+        api.join(deps.workspaceDir, ".opencode", "skills"),
+        api.join(deps.homeDir, ".config", "opencode", "skills"),
+        ...(xdg ? [api.join(xdg, "opencode", "skills")] : []),
+        api.join(deps.homeDir, ".agents", "skills"),
     ];
     const seen = new Set();
-    const descriptors = [];
-    for (const descriptor of raw) {
-        const key = deps.platform === "win32" || api === win32 ? descriptor.root.toLowerCase() : descriptor.root;
+    const roots = [];
+    for (const root of raw) {
+        const key = deps.platform === "win32" || api === win32 ? root.toLowerCase() : root;
         if (seen.has(key))
             continue;
         seen.add(key);
-        descriptors.push(descriptor);
+        roots.push(root);
     }
-    return { api, descriptors };
+    return { api, roots };
 }
 /** Returns deduplicated OpenCode/agents skill root directories inspected for HyperFrames skills. */
 export function hyperframesSkillRoots(deps) {
-    return hyperframesSkillRootDescriptors(deps).descriptors.map((descriptor) => descriptor.root);
+    return hyperframesSkillRootCandidates(deps).roots;
 }
-function validateSkillRoot(deps, api, descriptor) {
-    let current = api.resolve(descriptor.base);
-    for (const segment of descriptor.segments) {
-        current = api.join(current, segment);
-        let stat;
-        try {
-            stat = lstatSync(current);
-        }
-        catch {
-            return undefined;
-        }
-        if (stat.isSymbolicLink() || !stat.isDirectory())
-            return undefined;
-    }
-    let realBase;
-    let realRoot;
-    try {
-        realBase = realpathSync(api.resolve(descriptor.base));
-        realRoot = realpathSync(current);
-    }
-    catch {
-        return undefined;
-    }
-    const expected = api.resolve(api.join(realBase, ...descriptor.segments));
-    const windowsPath = deps.platform === "win32" || api === win32;
-    if (windowsPath ? realRoot.toLowerCase() !== expected.toLowerCase() : realRoot !== expected)
-        return undefined;
-    return realRoot;
-}
-function safeHyperframesSkillRoots(deps) {
-    const { api, descriptors } = hyperframesSkillRootDescriptors(deps);
-    const safe = [];
-    for (const descriptor of descriptors) {
-        const realRoot = validateSkillRoot(deps, api, descriptor);
-        if (realRoot)
-            safe.push({ api, root: descriptor.root, realRoot });
-    }
-    return safe;
+/** Existing skill roots, following symlinks (dotfile managers) since the probe only reads. */
+function readableHyperframesSkillRoots(deps) {
+    const { api, roots } = hyperframesSkillRootCandidates(deps);
+    const seen = new Set();
+    return {
+        api,
+        roots: roots.filter((root) => {
+            try {
+                const real = realpathSync(root);
+                if (seen.has(real) || !statSync(real).isDirectory())
+                    return false;
+                seen.add(real);
+                return true;
+            }
+            catch {
+                return false;
+            }
+        }),
+    };
 }
 /** Scans OpenCode and agents skill roots for installed upstream HyperFrames core skills (never deletes upstream skills). */
 export async function probeHyperframesSkills(deps) {
     const matches = [];
     const foundCore = new Set();
-    for (const { api: rootApi, root } of safeHyperframesSkillRoots(deps)) {
+    const { api: rootApi, roots } = readableHyperframesSkillRoots(deps);
+    for (const root of roots) {
         let entries;
         try {
             entries = deps.readDir(root);

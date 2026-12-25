@@ -63,9 +63,13 @@ renderer framework required):
   reveals, camera moves, and transitions to those JSON timestamps rather than guessing frame
   numbers. Reserve the biggest visual resets for downbeats or energy drops.
 - **Layered sound design:** build a three-stem mix — voiceover, ducked music bed, and subtle SFX
-  from `oc-pixabay` positioned on visual beats via `hyperframes audio --place-at` (or standalone
-  sidechain ducking in `oc-ffmpeg-production`). Keep speech intelligible; never let music or SFX
-  fight the narration.
+  snapped to `beats`/`downbeats`/`onsets` timestamps. Place them as `<audio>` elements in the
+  HyperFrames composition HTML, or with FFmpeg `adelay` + `amix` (sidechain ducking via
+  `oc-ffmpeg-production`). Keep speech intelligible; never let music or SFX fight the narration.
+- **Music and SFX sources:** HyperFrames' bundled royalty-free SFX
+  (`media-use/audio/assets/sfx/*.mp3`, e.g. `whoosh-cinematic.mp3`, `impact-bass-1.mp3`, `pop.mp3`,
+  `riser.mp3`, `click-soft.mp3`), workspace or `shared-assets/{music,sfx}/` libraries, or subtle
+  FFmpeg-synthesized cues when no library file exists. `oc-pixabay` has images and videos only.
 - **Intentional pacing and camera choreography:** match tempo and easing to the brand character
   (measured for calm identities, brisk for energetic launches); vary scale, angle, and framing
   across establish -> kinetic callout -> product zoom/detail -> CTA; give every cut a story reason.
@@ -82,13 +86,14 @@ equivalents or uploading media to a paid cloud service:
 | --- | --- |
 | `hyperframes beats <audio> --json` | Local beat timestamps for beat-locked cuts and kinetic transitions |
 | `hyperframes audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json` | 100% local beat, energy/drop, loudness, and silence analysis; **always `--quality=local`**, never cloud/HeyGen upload; no Librosa needed |
-| `hyperframes audio --place-at <timestamp>` | Position subtle `oc-pixabay` SFX on visual beats inside a composition |
-| `hyperframes tts` | Local Kokoro-82M voiceover for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh` (zero extra install); TR/DE/others use `edge-tts` or optional offline `seslen-tts` |
-| `hyperframes normalize-audio` | **Sole loudness-normalization owner inside HyperFrames compositions** (-14 LUFS target); never double-normalize with `ffmpeg loudnorm` |
+| `hyperframes audio <file> --place-at <timestamp>` | Analyze audio as if placed at that offset; does **not** add it to a composition |
+| `hyperframes tts "<text or file>" --voice <id> --lang <code>` | Optional offline Kokoro-82M voiceover (e.g. `--voice af_heart`); needs Python `kokoro-onnx` + `soundfile` or `HYPERFRAMES_PYTHON`; check `--help` |
+| `hyperframes normalize-audio --target <audio-element-id> --write` | Adjust one audio clip's volume inside a composition (dry run without `--write`); not final-mix loudness |
 | `hyperframes catalog` / `hyperframes add` | Browse and add from ~450 editable registry blocks before hand-building a scene from scratch |
 | `hyperframes check` | Structural/technical verification of a HyperFrames composition |
-| `hyperframes compare` / `hyperframes grade-compare` | Candidate-vs-reference and color/grade comparison of HyperFrames outputs |
-| `hyperframes keyframes` | Extract keyframes **only from authored HyperFrames compositions** (raw/competitor footage belongs to `oc-scene-analysis` / PySceneDetect) |
+| `hyperframes compare` | Compare two or more composition variants |
+| `hyperframes grade-compare --for <target>` with `--grades` or `--luts` | Compare color grades or LUTs |
+| `hyperframes keyframes` | Inspect animation keyframes of authored compositions (`--selector`, `--runtime gsap\|css\|anime`); does not extract video frames |
 | `hyperframes snapshot` | Capture a composition snapshot for live/review presentation |
 
 **Upstream HyperFrames core skills:** keep HyperFrames' upstream core skills intact (`hyperframes`,
@@ -102,20 +107,17 @@ user explicitly supplies API keys or credits.
 Whenever a brief requests spoken narration, voiceover Reels/Shorts, or talking captions, execute
 the full chain instead of treating audio as optional:
 
-1. **TTS:** `hyperframes tts` for the nine Kokoro locales; `edge-tts` (doctor-managed local CLI)
-   or optional offline CPU ONNX `seslen-tts` / `pocket-tts-turkish` for Turkish, German, and other
-   non-Kokoro locales. Cloud TTS (Azure/ElevenLabs) is strictly opt-in, never required. See
-   `oc-voiceover-captions` for script normalization and licensing.
-2. **Caption alignment:** `edge-tts --write-subtitles`, HyperFrames timing cues, or a single
-   central `whisper-cli` (`ggml-small.bin`) pass; deliver UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
+1. **TTS:** `edge-tts` (doctor-managed local CLI, online voices) by default in every language;
+   optional offline `hyperframes tts` (Kokoro locales) or `seslen-tts` / `pocket-tts-turkish`
+   (Turkish). Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. See `oc-voiceover-captions`
+   for routing, script normalization, and licensing.
+2. **Caption alignment:** `edge-tts --write-subtitles` or a single central `whisper-cli`
+   (`ggml-small.bin`) pass; deliver UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
 3. **Beat sync:** `hyperframes beats <audio> --json` or
    `hyperframes audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`;
    snap visual cuts, kinetic type, and SFX to `beats`/`downbeats`/`onsets`.
-4. **Ducked music + SFX mix:** voiceover stem + ducked music bed + subtle `oc-pixabay` SFX placed
-   on visual beats via `hyperframes audio --place-at` inside HyperFrames, or sidechain ducking via
-   `oc-ffmpeg-production` for standalone mixes. Inside HyperFrames, `hyperframes normalize-audio`
-   is the sole loudness owner; for standalone/MakeMyClip/final muxing, `oc-ffmpeg-production` owns
-   two-pass `loudnorm`. Never run both on the same mix.
+4. **Ducked music + SFX mix:** combine the three stems as described in §3, with one final-mix
+   loudness owner (§6).
 5. **`ffprobe` QC:** confirm an audible voice stream, correct codec/duration/sample rate, caption
    timing, loudness, and clean tail (see `oc-ffmpeg-production` and `oc-brand-guardian-qa`).
 
@@ -125,9 +127,9 @@ Pick exactly one primary production path per job, then verify with the owning QA
 
 | Job | Sole owner / tool | Output location |
 | --- | --- | --- |
-| Pre-edit scene detection, shot rhythm, reference keyframes for raw/competitor footage | **`oc-scene-analysis` (PySceneDetect, `scenedetect-headless`)** — CPU-only, isolated Python env via `/oc-doctor`; `detect-adaptive`, `detect-content`, `detect-threshold`, `list-scenes`, `save-images -n 1`/`-n 3`, optional `split-video`; `hyperframes keyframes` is only for authored HyperFrames compositions | `research/scenes/<video-slug>/` (competitor/reference) or `assets/scenes/<video-slug>/` (raw client footage) |
+| Pre-edit scene detection, shot rhythm, reference keyframes for raw/competitor footage | **`oc-scene-analysis` (PySceneDetect, `scenedetect-headless`)** — CPU-only, isolated Python env via `/oc-doctor`; `detect-adaptive`, `detect-content`, `detect-threshold`, `list-scenes`, `save-images -n 1`/`-n 3`, optional `split-video`; `hyperframes keyframes` only inspects animation keyframes of authored compositions | `research/scenes/<video-slug>/` (competitor/reference) or `assets/scenes/<video-slug>/` (raw client footage) |
 | Talking-head and multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, 9:16/1:1/4:5 reframe, -14 LUFS loudness, NLE XML | **MakeMyClip Editor** (upstream `editor` skill / `makemyclip-editor` MCP, `@makemyclip/editor`, Node >= 24) — interactive browser timeline via `clip ui` (previewable in the OpenCode Desktop right Browser pane); DaVinci Resolve / Premiere Pro / Final Cut Pro XML export | Timelines and NLE XML in `sources/`, drafts in `exports/`, approved finals in `deliverables/` |
-| From-scratch HTML/CSS/SVG motion graphics, product commercials, kinetic typography, local beat/audio analysis, local TTS, registry blocks | **HyperFrames v0.10.68** (upstream CLI + allowlisted upstream skills, never forked) — commands in §4; inspect live HTML previews in the side Browser | Projects in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
+| From-scratch HTML/CSS/SVG motion graphics, product commercials, kinetic typography, local beat/audio analysis, local TTS, registry blocks | **HyperFrames v0.10.68** (upstream CLI + upstream skills, never forked) — commands in §4; inspect live HTML previews in the side Browser | Projects in `sources/`, renders in `exports/`, approved finals in `deliverables/` |
 | Hand-drawn frame-by-frame animation (12 fps PNG sequences) | **Krita 5+ (`oc-krita`, `oc-krita-animation-color`)** — `configure_timeline`, `set_current_frame`, `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`; encode numbered PNG frames with FFmpeg | `.kra` master in `sources/`, frame sequences/drafts in `exports/`, approved finals in `deliverables/` |
 | Standalone muxing, sidechain ducking, ASS subtitle burn-in, `blackdetect`/`freezedetect`, transcoding, `ffprobe` QC | **FFmpeg (`oc-ffmpeg-production`)** — system `ffmpeg`/`ffprobe` CLI, H.264/AAC delivery encoding, two-pass `loudnorm` only when FFmpeg owns loudness | Drafts in `exports/`, approved finals in `deliverables/` |
 
@@ -141,10 +143,9 @@ safe zones, ducking, and loudness ownership.
 
 **Single-owner transcription and loudness (CPU / <= 4 GB VRAM):** transcribe each source **once**
 with the central `whisper-cli` or MakeMyClip's shared model, never both, then reuse the cached
-`.srt` and JSON word timestamps. Normalize loudness **once** with exactly one owner:
-`hyperframes normalize-audio` inside HyperFrames compositions, MakeMyClip (-14 LUFS) for
-MakeMyClip timelines, or `oc-ffmpeg-production` two-pass `loudnorm` for standalone renders and
-final muxing; never double `loudnorm` passes or redundant H.264/AAC re-encodes.
+`.srt` and JSON word timestamps. Normalize final-mix loudness **once**: MakeMyClip (-14 LUFS) for
+its timelines, otherwise (including HyperFrames renders) `oc-ffmpeg-production` two-pass
+`loudnorm`; never double `loudnorm` passes or redundant H.264/AAC re-encodes.
 
 Render frame-accurate scenes or editor timelines first, then assemble and verify the
 platform-ready file with FFmpeg when custom filters, muxing, captions, or re-encoding are needed.
@@ -161,8 +162,8 @@ Check every rendered or live preview before delivery:
 - Safe zones are clear of platform UI and edge cropping.
 - Spoken deliverables contain an audible voiceover over a ducked bed, with captions carrying the
   message when muted; audio does not conflict with the visual beats.
-- For HyperFrames outputs, `hyperframes check` and `compare` / `grade-compare` back up the visual
-  and `ffprobe` review; denylisted upstream skills were not used.
+- For HyperFrames outputs, `hyperframes check` (plus `compare` / `grade-compare` when there are
+  variants or grades to choose between) backs up the visual and `ffprobe` review.
 - No frame ends mid-word, mid-motion, or on an unintended blank.
 
 ## 8. Present for review
@@ -177,12 +178,11 @@ previous cut so reviewers can judge pacing and legibility directly.
   zoom/detail -> CTA with a clear closing action.
 - Cuts and kinetic transitions snap to local `beats`/`downbeats`/`onsets` JSON timestamps
   (`--quality=local`, no cloud upload, no Librosa).
-- VO + ducked music + subtle `oc-pixabay` SFX layered on visual beats via `hyperframes audio --place-at`.
+- VO + ducked music + subtle licensed SFX layered on visual beats (`<audio>` elements or FFmpeg).
 - Spoken chain executed (TTS -> caption alignment -> beat sync -> ducked mix -> `ffprobe` QC)
   unless silent video was explicitly requested.
 - Only local HyperFrames commands used (no unapproved paid cloud generation calls).
 - Captions readable without sound at phone size; safe zones and ratios checked on the final export.
 - `ffprobe` and frame spot-checks confirm codec, `yuv420p`, ratio, fps, audible audio, and captions.
-- Loudness normalized once by a single owner (`hyperframes normalize-audio`, MakeMyClip, or
-  `oc-ffmpeg-production` for standalone/final muxing).
+- Final-mix loudness normalized once by a single owner (§6).
 - Motion character matches the brand and the campaign concept.

@@ -58,7 +58,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "prepack": "node ../../scripts/bundle-mcps.mjs",
+    "prepack": "tsc -p tsconfig.build.json && tsc -p ../../mcps/oc-inkscape/tsconfig.build.json && tsc -p ../../mcps/oc-gimp/tsconfig.build.json && tsc -p ../../mcps/oc-krita/tsconfig.build.json && tsc -p ../../mcps/oc-pixabay/tsconfig.build.json && node ../../scripts/bundle-mcps.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:gui": "tsc --noEmit -p gui-experimental/tsconfig.json",
     "test": "vitest run"

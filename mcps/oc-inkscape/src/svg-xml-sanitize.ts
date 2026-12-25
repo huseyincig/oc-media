@@ -13,7 +13,8 @@ export const FORBIDDEN_ELEMENTS = new Set([
   "link",
   "base",
 ]);
-const URL_ATTRS = new Set(["href", "xlink:href", "src", "data", "action"]);
+const URL_ATTRS = new Set(["href", "src", "data", "action"]);
+const CSS_PRESENTATION_ATTRS = new Set(["fill", "stroke", "filter", "clip-path", "mask", "marker", "marker-start", "marker-mid", "marker-end", "cursor"]);
 const XMLNS_PREFIXES = [
   "http://www.w3.org/",
   "http://www.inkscape.org/",
@@ -75,9 +76,20 @@ export function assertSafeStyleValue(prop: string, value?: string): void {
     value = prop;
     prop = "style";
   }
+  if (value.includes("\\")) fail(`Unsafe CSS escape rejected in style property "${prop}"`);
   if (/@import\b/i.test(value)) fail(`Unsafe @import rejected in style property "${prop}"`);
   assertNoDangerousScheme(value, `style property "${prop}"`);
   assertSafeCssUrls(value, `style property "${prop}"`);
+}
+
+const LOCAL_CSS_URL_RE = /url\(\s*(["']?)#[A-Za-z_][A-Za-z0-9_.-]*\1\s*\)/gi;
+
+/** Validate the combined text of a `<style>` element: no escapes, `@import` or any `url(` except local `#id` references. */
+export function assertSafeStyleSheet(css: string): void {
+  if (css.includes("\\")) fail("Unsafe CSS escape rejected in <style>");
+  if (/url\s*\(/i.test(css.replace(LOCAL_CSS_URL_RE, " "))) fail("Unsafe url(...) rejected in <style>: only local #id references are allowed");
+  if (/@import/i.test(css)) fail("Unsafe @import rejected in <style>");
+  assertNoDangerousScheme(css, "<style>");
 }
 
 export function assertSafeComment(text: string): void {
@@ -99,7 +111,8 @@ export function assertSafeAttribute(name: string, value: string): void {
     }
     return;
   }
-  if (URL_ATTRS.has(lower) && !isAllowedUrl(value)) {
+  if (CSS_PRESENTATION_ATTRS.has(lower) && value.includes("\\")) fail(`Unsafe CSS escape rejected in attribute "${name}"`);
+  if (URL_ATTRS.has(localName(lower)) && !isAllowedUrl(value)) {
     fail(`Unsafe URL rejected in attribute "${name}": only #fragment or capped base64 image data URLs are allowed`);
   }
   if (lower === "style") {

@@ -290,7 +290,9 @@ final slide at thumbnail size in the Desktop Browser before export.
      `projects/YYYY-MM-DD-slug/assets/scenes/<video-slug>/` for raw client footage), and review
      hook pacing, shot rhythm, and visual transitions before choosing clips.
    - **Missing-tool / fallback:** use `/oc-doctor` / `oc_doctor` (read-only check) plus one approved
-     `oc_doctor_apply` to install/verify `whisper-cli` + `ggml-small.bin` and `scenedetect-headless`.
+     `oc_doctor_apply { confirm: true, targets: ["whisper-cpp", "whisper-model", "scenedetect"] }`
+     to install/verify `whisper-cli`, `ggml-small.bin`, and `scenedetect-headless` (coordinator/primary
+     session only; a subagent reports missing tools back instead).
      When transcription is unavailable, use existing client-provided or platform auto captions
      (`.srt` / `.vtt` / `.json3`) or manual timecode cueing, state which caption source was used,
      and do not claim word-level transcription ran. If `scenedetect` is missing,

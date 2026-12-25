@@ -3,6 +3,7 @@ import {
   FORBIDDEN_ELEMENTS,
   assertSafeAttribute,
   assertSafeComment,
+  assertSafeStyleSheet,
   assertSafeStyleValue,
   assertSafeSvgMarkup,
   assertValidXmlChars,
@@ -43,6 +44,13 @@ export function cloneSvgNode(node: SvgNode): SvgNode {
   clone.children = node.children.map((child) => { const copy = cloneSvgNode(child); copy.parent = clone; return copy; });
   return clone;
 }
+/** Join a `<style>` element's text (comments ignored) and validate it as one stylesheet. */
+function readSafeStyleSheet(node: SvgNode): string {
+  if (node.children.some((child) => child.type === "element")) fail(`Unsafe child element rejected in <${node.name}>`);
+  const css = node.children.filter((child) => child.type === "text").map((child) => child.text).join("");
+  assertSafeStyleSheet(css);
+  return css;
+}
 /** Parse sanitized SVG XML into a mutable AST. Throws on malformed or unsafe markup. */
 export function parseSvg(xml: string): SvgNode {
   if (typeof xml !== "string" || !xml.trim()) throw new Error("SVG XML input is empty");
@@ -64,8 +72,7 @@ export function parseSvg(xml: string): SvgNode {
     if (!raw) return;
     const decoded = decodeEntities(raw), parent = stack[stack.length - 1];
     if (!parent) { if (decoded.trim() !== "") throw new Error("Text content outside root SVG element"); return; }
-    if (isStyleTag(parent.name)) assertSafeStyleValue("style", decoded);
-    if (!TEXT_TAGS.has(parent.name.toLowerCase()) && decoded.trim() === "") return;
+    if (!isStyleTag(parent.name) && !TEXT_TAGS.has(parent.name.toLowerCase()) && decoded.trim() === "") return;
     append(createTextNode(decoded));
   };
   while (pos < length) {
@@ -84,11 +91,7 @@ export function parseSvg(xml: string): SvgNode {
     if (source.startsWith("<![CDATA[", pos)) {
       const end = source.indexOf("]]>", pos + 9);
       if (end < 0) throw new Error("Unterminated CDATA section");
-      const cdata = source.slice(pos + 9, end), parent = stack[stack.length - 1];
-      if (stack.length > 0) {
-        if (parent && isStyleTag(parent.name)) assertSafeStyleValue("style", cdata);
-        append(createTextNode(cdata));
-      }
+      if (stack.length > 0) append(createTextNode(source.slice(pos + 9, end)));
       pos = end + 3; continue;
     }
     if (source.startsWith("<?", pos)) {
@@ -101,6 +104,11 @@ export function parseSvg(xml: string): SvgNode {
       if (end < 0) throw new Error("Unterminated closing tag");
       const name = source.slice(pos + 2, end).trim(), open = stack.pop();
       if (!open || open.name !== name) throw new Error(`Mismatched closing tag </${name}>`);
+      if (isStyleTag(open.name)) {
+        const css = readSafeStyleSheet(open), leaf = createTextNode(css);
+        leaf.parent = open;
+        open.children = css ? [leaf] : [];
+      }
       pos = end + 1; continue;
     }
     let i = pos + 1;
@@ -146,6 +154,7 @@ export function parseSvg(xml: string): SvgNode {
 /** Serialize an AST back to compact, well-formed SVG XML. */
 export function serializeSvg(root: SvgNode): string {
   const write = (node: SvgNode): string => node.type === "comment" ? (assertSafeComment(node.text), `<!--${node.text}-->`) : node.type === "text" ? escapeText(node.text) : (() => {
+    if (isStyleTag(node.name)) readSafeStyleSheet(node);
     const attrs = Object.entries(node.attrs).map(([key, value]) => ` ${key}="${escapeAttr(value)}"`).join("");
     return node.children.length === 0 ? `<${node.name}${attrs}/>` : `<${node.name}${attrs}>${node.children.map(write).join("")}</${node.name}>`;
   })();

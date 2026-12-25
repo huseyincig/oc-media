@@ -90,7 +90,7 @@ rembg i -m isnet-general-use \
   projects/YYYY-MM-DD-slug/assets/clean/product.png
 
 # Hair, fur, glass, or fine translucent edges: alpha matting + color decontamination
-rembg i -m isnet-general-use -a -dc \
+rembg i -m isnet-general-use -a \
   projects/YYYY-MM-DD-slug/assets/work/portrait_up.jpg \
   projects/YYYY-MM-DD-slug/assets/clean/portrait.png
 
@@ -101,8 +101,8 @@ rembg i -m u2net \
 ```
 
 - `isnet-general-use` is the default general-purpose model for products and most subjects.
-- `-a` enables alpha matting and `-dc` applies color decontamination to remove background color
-  bleed around hair, fur, glass, and soft edges.
+- `-a` enables alpha matting, which also decontaminates background color bleed around hair, fur,
+  glass, and soft edges.
 - `u2net` is the fallback if the primary model produces holes or drops part of the subject.
 - CPU ONNX execution runs through `[cpu,cli]` with 0 VRAM, typically around 1-3 s per image on a
   standard desktop CPU; no GPU or API key is required.
@@ -141,7 +141,9 @@ pipx install "rembg[cpu,cli]"
 Prefer the `[cpu,cli]` extra for zero-VRAM reliability on <= 4 GB VRAM machines.
 `realesrgan-ncnn-vulkan` is a standalone executable and does not need a Python environment. Both
 local CLIs are discoverable via `/oc-doctor` (slash command) or `oc_doctor` (read-only check) and
-installable through one approved `oc_doctor_apply` batch fix, alongside `yt-dlp`. On Windows, allow
+installable through one approved
+`oc_doctor_apply { confirm: true, targets: ["realesrgan", "rembg"] }` batch fix. That tool exists
+only in the coordinator/primary session; a subagent reports missing tools back instead. On Windows, allow
 any UAC prompt or PATH refresh, then re-check with `oc_doctor` before starting tool-dependent work.
 
 ## 3. Fallback policy when a CLI is unavailable
@@ -149,7 +151,8 @@ any UAC prompt or PATH refresh, then re-check with `oc_doctor` before starting t
 If `realesrgan-ncnn-vulkan` or `rembg` is missing or fails:
 
 1. Run `/oc-doctor` or `oc_doctor` (read-only) and offer the single batch install/fix
-   (`oc_doctor_apply` with `confirm: true`) only after user approval.
+   (`oc_doctor_apply { confirm: true, targets: ["realesrgan", "rembg"] }`, coordinator/primary
+   session only) after user approval; a subagent reports back instead.
 2. If the user declines or the tool remains unavailable, fall back cleanly to **GIMP 3 (`oc-gimp`)**
    for manual foreground-select / path masks and edge feathering, plus high-quality interpolation
    for enlargement: in GIMP 3's Scale Image dialog choose **LoHalo** or **NoHalo** interpolation
@@ -162,7 +165,7 @@ If `realesrgan-ncnn-vulkan` or `rembg` is missing or fails:
 - Source inspected for dimensions, compression artifacts, and target canvas before processing.
 - Upscaling ran FIRST with `realesrgan-ncnn-vulkan` (photo `x4plus`, flat art `x4plus-anime`,
   `-t 128` / `-t 256` for <= 4 GB VRAM).
-- Background removal ran SECOND with `rembg` (`isnet-general-use`, `-a -dc` for difficult edges,
+- Background removal ran SECOND with `rembg` (`isnet-general-use`, `-a` for difficult edges,
   `u2net` fallback); **never** before upscaling.
 - Alpha, halos, and sRGB PNG output verified over light and dark backgrounds.
 - Final `projects/YYYY-MM-DD-slug/assets/clean/*.png` handed off to GIMP, Inkscape, Krita, or

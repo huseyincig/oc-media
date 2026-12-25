@@ -98,6 +98,67 @@ describe("managed npm binary discovery", () => {
   });
 });
 
+describe("HyperFrames scoping and probe safety", () => {
+  it("never executes a workspace-local CLI from the passive probe", async () => {
+    const workspace = makeTempDir();
+    const calls: string[] = [];
+    const manager = createToolSurfaceManager({
+      workspaceDir: workspace,
+      exec: async (file) => {
+        calls.push(file);
+        return okResult("{}");
+      },
+      findOnPath: async (command) => (command === "npx" ? "/usr/bin/npx" : undefined),
+      existsSync: (path) => path.includes("node_modules"),
+      env: { PATH: "/usr/bin" },
+    });
+    const surfaces = await manager.getCachedSurfaces({ sessionID: "s1", workspaceDir: workspace });
+    await manager.list({ sessionID: "s1", workspaceDir: workspace });
+    expect(surfaces.find((surface) => surface.id === "hyperframes")?.status).toBe("available");
+    expect(calls).toEqual([]);
+  });
+
+  it("stops only the requested project and stops managed previews on dispose", async () => {
+    const workspace = makeTempDir();
+    const stopped: string[] = [];
+    const manager = hyperframesManager(workspace, async (_file, args) => {
+      if (args.includes("--stop")) stopped.push(String(args.at(-1)));
+      return okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }));
+    });
+    const call = { sessionID: "s1", toolId: "hyperframes", workspaceDir: workspace } as const;
+    await manager.launch({ ...call, project: "a" });
+    await manager.stop({ ...call, project: "b" });
+    expect(stopped).toEqual([join(workspace, "projects", "b")]);
+    await manager.dispose();
+    expect(stopped).toEqual([join(workspace, "projects", "b"), join(workspace, "projects", "a")]);
+  });
+});
+
+describe("MakeMyClip discovery scoping", () => {
+  it("never returns a sibling project's live URL", async () => {
+    const workspace = makeTempDir();
+    const manager = createToolSurfaceManager({
+      workspaceDir: workspace,
+      exec: async () => okResult("MakeMyClip Editor CLI"),
+      findOnPath: async (command) => (command === "clip" ? "/usr/bin/clip" : undefined),
+      existsSync: () => false,
+      spawn: () => {
+        const child = new FakeChild();
+        setImmediate(() => child.stdout.emit("data", Buffer.from("http://127.0.0.1:4321\n")));
+        return child as unknown as ToolSurfaceChildLike;
+      },
+    });
+    await manager.launch({ sessionID: "s1", toolId: "makemyclip", workspaceDir: workspace, project: "a" });
+    const other = { sessionID: "s1", workspaceDir: workspace, project: "b" };
+    for (const surfaces of [await manager.getCachedSurfaces(other), await manager.list(other)]) {
+      const clip = surfaces.find((surface) => surface.id === "makemyclip");
+      expect(clip?.status).toBe("available");
+      expect(clip?.url).toBeUndefined();
+    }
+    await manager.dispose();
+  });
+});
+
 describe("HyperFrames tool surface", () => {
   it("launches preview with --background --no-open --json and only accepts loopback URLs", async () => {
     const workspace = makeTempDir();

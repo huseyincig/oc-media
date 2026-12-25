@@ -46,7 +46,9 @@ export interface WorkerWatchdogEffortStateLike {
     getActiveWorkers?(sessionID: string): string[];
     getWorkerDetails?(sessionID: string): WorkerDetail[];
     upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
-    removeWorkerDetail?(sessionID: string, workerId: string): unknown;
+    removeWorkerDetail?(sessionID: string, workerId: string, patch?: {
+        status?: string;
+    }): unknown;
     recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
 /** Extended worker update payload emitted by the watchdog. */
@@ -120,6 +122,8 @@ export declare class WorkerWatchdog {
      * session lookups run asynchronously and are deduplicated per session.
      */
     handleEvent(event: unknown): Promise<void>;
+    /** True while a supervised child session is still executing. */
+    isChildActive(sessionID: string): boolean;
     /**
      * Runs one periodic liveness check with an optional explicit clock value.
      * Never blocks on host RPCs; all side effects are invoked best-effort.
@@ -150,6 +154,8 @@ export declare class WorkerWatchdog {
     private handleToolFailed;
     private handleToolLoopResult;
     private processStreamOutput;
+    /** Runs the (costly) repetition scan over the text streamed since the previous one. */
+    private scanStream;
     private loopDetail;
     private isNewLoopActivity;
     private isFullPostNudgeBurst;
@@ -165,6 +171,7 @@ export declare class WorkerWatchdog {
     private buildWorkerDetail;
     private maybePublishDetail;
     private publishDetail;
+    private emitUpdate;
     private putRecoveryInstruction;
     private removeRecoveryInstruction;
 }

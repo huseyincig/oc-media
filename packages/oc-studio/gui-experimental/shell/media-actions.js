@@ -1,7 +1,5 @@
 "use strict";
-// Media actions split out of studio-host.js: opening deliverables in the
-// Desktop Browser pane, applying server-normalized preview requests, audio
-// playback, reference picking, text previews and subagent tab opening.
+// Media actions split out of studio-host.js: Browser pane, previews, audio, reference picking and subagent tabs.
 var helpers = require("./rpc-helpers.js");
 var tasks = require("./studio-task.js");
 var textPreviewStore = require("./text-preview-store.js");
@@ -9,15 +7,8 @@ var MAX_TEXT_PREVIEW_BYTES = 64 * 1024;
 var MAX_TEXT_PREVIEW_READ_BYTES = 256 * 1024;
 var TEXT_PREVIEW_CACHE_LIMIT = textPreviewStore.TEXT_PREVIEW_CACHE_LIMIT, storeTextPreview = textPreviewStore.storeTextPreview;
 /** @param {string} value @returns {string} */
-function normalizeSlashes(value) {
-  return String(value || "").replace(/\\/g, "/");
-}
-/**
- * Validate a text preview path before it reaches Workspace.ReadFileAsync.
- * @param {string} path
- * @param {any} state
- * @returns {string} error message, or "" when allowed
- */
+function normalizeSlashes(value) { return String(value || "").replace(/\\/g, "/"); }
+/** Validate a text preview path before Workspace.ReadFileAsync. @param {string} path @param {any} state @returns {string} */
 function textPreviewPathError(path, state) {
   if (helpers.isUrlLike(path)) return "URLs cannot be read as text previews.";
   var norm = normalizeSlashes(path);
@@ -200,6 +191,7 @@ function createMediaActions(deps) {
     if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
     if (mode === "compare") {
       if (state.audioPlaying || state.audioTimer) pauseAudio();
+      if (state.videoId) { try { svc("Video").Pause(state.videoId); } catch (ignored) { /* released */ } }
       state.compareA = normalized;
       state.compareB = normalizedCompare || state.compareB || "";
       editors.compareA.SetText(state.compareA);
@@ -246,8 +238,8 @@ function createMediaActions(deps) {
         return Promise.resolve(cached);
       }
     }
-    var sid = state.sessionId;
-    var pendingKey = sid + "|" + cacheKey;
+    var sid = state.sessionId, revision = state.mediaRevision || 0;
+    var pendingKey = sid + "|" + revision + "|" + cacheKey;
     var pending = textPreviewPending.get(pendingKey);
     if (pending) return pending;
     storeTextPreview(state, cacheKey, {
@@ -290,7 +282,7 @@ function createMediaActions(deps) {
         truncated: Boolean(outcome.truncated),
         error: outcome.error ? String(outcome.error) : ""
       };
-      if (state.sessionId === sid && helpers.workspaceCacheKey(state, target) === cacheKey) {
+      if (state.sessionId === sid && (state.mediaRevision || 0) === revision && helpers.workspaceCacheKey(state, target) === cacheKey) {
         storeTextPreview(state, cacheKey, record);
         if (typeof fire === "function") fire();
       }

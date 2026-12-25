@@ -6,6 +6,7 @@ var projectScope = require("../shell/project-scope.js");
 var tasks = require("../shell/studio-task.js");
 
 var BASE_STAGE_H = 320;
+var MIN_STAGE_W = 160;
 var ZOOM_PRESETS = [
   { id: "fit", label: "Fit", factor: 1 },
   { id: "100%", label: "100%", factor: 1.35 },
@@ -36,6 +37,12 @@ function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
 function layoutWidth(layout) {
   var w = typeof layout === "number" ? layout : layout && typeof layout === "object" ? layout.width || layout.paneWidth || 0 : 0;
   return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 440;
+}
+/** Panel width minus the body, compare-root and curtain-card padding, so the stage never clips. @param {any} layout @returns {number} */
+function stageWidth(layout) {
+  var width = layoutWidth(layout);
+  var wide = width >= 560 && !(layout && layout.isCompact);
+  return Math.max(MIN_STAGE_W, Math.round(width) - (wide ? 72 : 64));
 }
 /** @param {any} state @returns {number} */
 function curtainRatio(state) {
@@ -339,7 +346,7 @@ function renderCurtainCompare(view, host, sessionId, layout) {
   var pathA = state.compareA ? projectScope.relativizePath(state, String(state.compareA)) : "";
   var pathB = state.compareB ? projectScope.relativizePath(state, String(state.compareB)) : "";
   if (!pathA || !pathB || pathKind(h, pathA) !== "image" || pathKind(h, pathB) !== "image") return fallbackCard(h, state);
-  var ratio = curtainRatio(state), stageW = layoutWidth(layout), stageH = BASE_STAGE_H;
+  var ratio = curtainRatio(state), stageW = stageWidth(layout), stageH = BASE_STAGE_H;
   var beforeW = Math.round(stageW * ratio);
   var zoom = typeof state.compareZoom === "string" && ZOOM_PRESETS.some(function (/** @type {any} */ e) { return e.id === state.compareZoom; }) ? state.compareZoom : "fit";
   var imageH = Math.round(stageH * zoomFactor(zoom));
@@ -392,9 +399,10 @@ function renderCurtainCompare(view, host, sessionId, layout) {
       })
     : ui.row({ key: "compare-curtain-slider-fallback", gap: 4, wrap: true, align: "center" }, []);
   var presetButtons = [
-    { key: "compare-curtain-preset-before", pct: 0, labelKey: "compare.curtain.before", fallback: "Before 0%" },
+    // The ratio is the visible share of Before (A): 100 shows only A, 0 only B.
+    { key: "compare-curtain-preset-before", pct: 100, labelKey: "compare.curtain.before", fallback: "Before 100%" },
     { key: "compare-curtain-preset-split", pct: 50, labelKey: "compare.curtain.split", fallback: "Split 50%" },
-    { key: "compare-curtain-preset-after", pct: 100, labelKey: "compare.curtain.after", fallback: "After 100%" }
+    { key: "compare-curtain-preset-after", pct: 0, labelKey: "compare.curtain.after", fallback: "After 100%" }
   ].map(function (/** @type {any} */ entry) {
     var active = Math.abs(ratio * 100 - entry.pct) < 0.5;
     return ui.button({ key: entry.key, text: tr(h, entry.labelKey, undefined, entry.fallback), size: "small", variant: active ? "primary" : "ghost", pressed: active,

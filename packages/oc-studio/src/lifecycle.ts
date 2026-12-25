@@ -1,5 +1,11 @@
 import type { Plugin } from "@opencode/plugin";
-import { clearDelegationWorkerTracking } from "./delegation-workers.js";
+import {
+  clearDelegationWorkerTracking,
+  noteDelegatedChildStarted,
+  releaseBackgroundChild,
+  releaseIdleSessionWorkers,
+} from "./delegation-workers.js";
+import type { WorkerChangeHandler } from "./delegation-workers.js";
 import type { EffortStateManager } from "./effort-state.js";
 
 /** Session lifecycle and watchdog telemetry events consumed by the plugin. */
@@ -17,6 +23,8 @@ export const SESSION_LIFECYCLE_EVENT_TYPES = [
   "session.text.delta",
   "session.text.ended",
   "session.tool.input.started",
+  "session.tool.input.delta",
+  "session.step.started",
   "session.tool.called",
   "session.tool.progress",
   "session.tool.success",
@@ -32,6 +40,7 @@ export const SESSION_LIFECYCLE_EVENT_TYPES = [
 /** Minimal watchdog surface fed by the lifecycle event stream. */
 export interface SessionLifecycleWatchdogLike {
   handleEvent(event: unknown): Promise<void> | void;
+  isChildActive?(sessionID: string): boolean;
 }
 
 export interface SessionLifecycleOptions {
@@ -39,6 +48,7 @@ export interface SessionLifecycleOptions {
   effortState: EffortStateManager;
   emitState: (sessionID: string) => Promise<void>;
   watchdog?: SessionLifecycleWatchdogLike;
+  onWorkerChange?: WorkerChangeHandler;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -52,7 +62,8 @@ function sessionIDOf(event: unknown): string {
 
 /**
  * Watches terminal execution events and session deletions. Terminal execution
- * events clear only finished workers and notify RPC listeners so effort locks
+ * events clear only finished workers (background children that are still running
+ * are kept) and notify RPC listeners so effort locks
  * and preview history survive across turns; session deletion clears all state.
  */
 export async function watchSessionLifecycle(
@@ -78,7 +89,12 @@ export async function watchSessionLifecycle(
           // Watchdog supervision is best-effort and must never stop lifecycle cleanup.
         }
       }
+      if (event.type === "session.execution.started") {
+        noteDelegatedChildStarted(options.effortState, sid);
+        continue;
+      }
       if (event.type === "session.deleted") {
+        releaseBackgroundChild(options.effortState, sid, "interrupted", options.onWorkerChange);
         await options.effortState.clearSession(sid);
         clearDelegationWorkerTracking(options.effortState, sid);
         continue;
@@ -88,12 +104,31 @@ export async function watchSessionLifecycle(
         event.type === "session.execution.failed" ||
         event.type === "session.execution.interrupted"
       ) {
-        options.effortState.clearWorkers(sid);
-        clearDelegationWorkerTracking(options.effortState, sid);
-        try {
-          await options.emitState(sid);
-        } catch {
-          // RPC refresh is best-effort and must not stop the lifecycle stream.
+        const status =
+          event.type === "session.execution.succeeded"
+            ? "completed"
+            : event.type === "session.execution.failed"
+              ? "failed"
+              : "interrupted";
+        const parents = releaseBackgroundChild(
+          options.effortState,
+          sid,
+          status,
+          options.onWorkerChange,
+        );
+        const keptRunningChildren = releaseIdleSessionWorkers(
+          options.effortState,
+          sid,
+          status,
+          (childID) => options.watchdog?.isChildActive?.(childID) === true,
+        );
+        if (!keptRunningChildren) options.effortState.clearWorkers(sid);
+        for (const sessionID of new Set([sid, ...parents])) {
+          try {
+            await options.emitState(sessionID);
+          } catch {
+            // RPC refresh is best-effort and must not stop the lifecycle stream.
+          }
         }
       }
     }

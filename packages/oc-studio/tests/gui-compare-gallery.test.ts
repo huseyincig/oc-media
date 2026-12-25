@@ -90,13 +90,17 @@ describe("Pro Creative Review — compare-curtain.js", () => {
     const mod = env.load("modules/compare-curtain.js");
     const tree = mod.renderCurtainCompare({}, host, "s1", { width: 400 });
     const stage = findNode(tree, (n) => n.props.key === "compare-curtain-stage");
-    expect(stage.props).toMatchObject({ w: 400, h: 320, cursor: "ew-resize", clip: true });
+    // The stage leaves room for the surrounding padding so nothing clips off the right edge.
+    expect(stage.props).toMatchObject({ w: 336, h: 320, cursor: "ew-resize", clip: true });
     expect(typeof stage.props.onDrag).toBe("function");
-    expect(findNode(tree, (n) => n.props.key === "compare-curtain-after-image").props).toMatchObject({ w: 400, h: 320, fit: "contain" });
+    expect(findNode(tree, (n) => n.props.key === "compare-curtain-after-image").props).toMatchObject({ w: 336, h: 320, fit: "contain" });
     const clip = findNode(tree, (n) => n.props.key === "compare-curtain-before-clip");
-    expect(clip.props).toMatchObject({ clip: true, w: 200, h: 320, pin: { left: 0, top: 0 } });
-    expect(findNode(clip, (n) => n.kind === "image").props).toMatchObject({ w: 400, h: 320, fit: "contain" });
-    expect(findNode(tree, (n) => n.props.key === "compare-curtain-divider").props).toMatchObject({ w: 1, h: 320, pin: { left: 200, top: 0 } });
+    expect(clip.props).toMatchObject({ clip: true, w: 168, h: 320, pin: { left: 0, top: 0 } });
+    expect(findNode(clip, (n) => n.kind === "image").props).toMatchObject({ w: 336, h: 320, fit: "contain" });
+    expect(findNode(tree, (n) => n.props.key === "compare-curtain-divider").props).toMatchObject({ w: 1, h: 320, pin: { left: 168, top: 0 } });
+    for (const [width, stageWidth] of [[960, 888], [320, 256], [100, 160]]) {
+      expect(findNode(mod.renderCurtainCompare({}, host, "s1", { width }), (n) => n.props.key === "compare-curtain-stage").props.w).toBe(stageWidth);
+    }
     expect(findNode(tree, (n) => n.props.key === "compare-curtain-handle").props.cursor).toBe("ew-resize");
 
     const slider = findNode(tree, (n) => n.kind === "slider" && n.props.key === "compare-curtain-slider");
@@ -105,13 +109,14 @@ describe("Pro Creative Review — compare-curtain.js", () => {
     expect(state.compareCurtainRatio).toBe(0.25);
     expect(calls.fires).toBeGreaterThan(0);
     const quarter = mod.renderCurtainCompare({}, host, "s1", { width: 400 });
-    expect(findNode(quarter, (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(100);
+    expect(findNode(quarter, (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(84);
 
     const preset = (key: string) => findNode(quarter, (n) => n.kind === "button" && n.props.key === key);
-    preset("compare-curtain-preset-after").props.onPress();
-    expect(state.compareCurtainRatio).toBe(1);
-    expect(findNode(mod.renderCurtainCompare({}, host, "s1", { width: 400 }), (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(400);
+    // Before shows only A (the clipped Before layer covers the stage); After shows only B.
     preset("compare-curtain-preset-before").props.onPress();
+    expect(state.compareCurtainRatio).toBe(1);
+    expect(findNode(mod.renderCurtainCompare({}, host, "s1", { width: 400 }), (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(336);
+    preset("compare-curtain-preset-after").props.onPress();
     expect(state.compareCurtainRatio).toBe(0);
     expect(findNode(mod.renderCurtainCompare({}, host, "s1", { width: 400 }), (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(0);
     preset("compare-curtain-preset-split").props.onPress();
@@ -120,7 +125,7 @@ describe("Pro Creative Review — compare-curtain.js", () => {
     stage.props.onDrag({ phase: "move", fx: 0.75 });
     expect(state.compareCurtainRatio).toBe(0.75);
     const dragged = mod.renderCurtainCompare({}, host, "s1", { width: 400 });
-    expect(findNode(dragged, (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(300);
+    expect(findNode(dragged, (n) => n.props.key === "compare-curtain-before-clip").props.w).toBe(252);
     stage.props.onDrag({ phase: "move", fx: 0.1, cancelled: true });
     expect(state.compareCurtainRatio).toBe(0.75);
   });
@@ -345,11 +350,13 @@ describe("Pro Creative Review — Nyx-grade Assets gallery", () => {
     const compactTree = mod.renderAssets({}, host, "s1", { width: 960, isCompact: true });
     expect(findNode(compactTree, (n) => n.kind === "virtualList" && n.props.key === "assets-vlist").props.count).toBe(2);
     const segmented = findNode(gridWide, (n) => n.kind === "segmented" && n.props.key === "assets-view");
-    expect(segmented.props.items.map((item: any) => item.id)).toEqual(["grid", "list"]);
+    expect(segmented.props.items.map((item: any) => item.id)).toEqual(["grid", "cards", "list"]);
     segmented.props.onChange({ value: "cards" });
     expect(state.assetView).toBe("cards");
-    findNode(gridWide, (n) => n.kind === "button" && n.props.key === "assets-view-cards").props.onPress();
-    expect(state.assetView).toBe("cards");
+    expect(findNode(gridWide, (n) => n.props.key === "assets-view-cards")).toBeUndefined();
+    const kinds = findNode(compactTree, (n) => n.kind === "segmented" && n.props.key === "assets-filter");
+    expect(kinds.props.showLabels).toBe(false);
+    expect(kinds.props.items.every((item: any) => Boolean(item.icon))).toBe(true);
   });
 
   it("uses virtualList for Cards past 12 items and for List", () => {
@@ -438,7 +445,7 @@ describe("Pro Creative Review — Nyx-grade Assets gallery", () => {
     const fittedMod = fitted.load("modules/compare-curtain.js");
     const tree = fittedMod.renderCurtainCompare({}, fitted.host, "s1", { width: 400 });
     const overlay = findNode(tree, (n) => n.props.key === "compare-curtain-safe-overlay");
-    expect(overlay.props).toMatchObject({ w: 180, h: 320, pin: { left: 110, top: 0 } });
+    expect(overlay.props).toMatchObject({ w: 180, h: 320, pin: { left: 78, top: 0 } });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(images.svgs).toHaveLength(1);
     expect(images.svgs[0]).toContain('width="180" height="320" viewBox="0 0 180 320"');

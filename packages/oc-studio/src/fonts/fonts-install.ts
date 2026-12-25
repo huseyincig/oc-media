@@ -16,7 +16,8 @@ import {
 import { resolveWindowsSystemBinary, scrubSecretEnv } from "../doctor/doctor-proc.js";
 
 const execFileAsync = promisify(execFile);
-const FONT_EXTS = new Set([".ttf", ".otf"]);
+const FONT_EXTS = new Set([".ttf", ".otf", ".ttc"]);
+const MAX_TTC_FACES = 64;
 const MAX_SCAN_FILES = 1500;
 
 export interface LocalFontRecord {
@@ -27,7 +28,7 @@ export interface LocalFontRecord {
   weightRange?: { min: number; max: number };
   italic: boolean;
   path: string;
-  format: "ttf" | "otf";
+  format: "ttf" | "otf" | "ttc";
   source: "user" | "shared" | "workspace" | "system";
   glyphCount: number;
   glyphCoverage?: TextGlyphCoverage;
@@ -90,8 +91,40 @@ export function resolveUserFontsDir(
   if (platform === "darwin") {
     return posix.join(home, "Library", "Fonts", "oc-studio");
   }
-  const xdgData = getEnv(env, "XDG_DATA_HOME")?.trim() || posix.join(home, ".local", "share");
-  return posix.join(xdgData, "fonts", "oc-studio");
+  return posix.join(xdgDataHome(env, home), "fonts", "oc-studio");
+}
+
+function xdgDataHome(env: NodeJS.ProcessEnv, home: string): string {
+  const value = getEnv(env, "XDG_DATA_HOME")?.trim();
+  if (!value) return posix.join(home, ".local", "share");
+  if (value === "~") return home;
+  return value.startsWith("~/") ? posix.join(home, value.slice(2)) : value;
+}
+
+/** Faces of a font file; TTC members are rebuilt as standalone SFNT buffers for inspection. */
+function inspectFontFaces(buf: Buffer): Array<ReturnType<typeof inspectFontBuffer>> {
+  if (buf.length < 12 || buf.toString("ascii", 0, 4) !== "ttcf") return [inspectFontBuffer(buf)];
+  const faces: Array<ReturnType<typeof inspectFontBuffer>> = [];
+  const count = Math.min(buf.readUInt32BE(8), MAX_TTC_FACES);
+  for (let index = 0; index < count && 16 + index * 4 <= buf.length; index += 1) {
+    const offset = buf.readUInt32BE(12 + index * 4);
+    if (offset + 12 > buf.length) continue;
+    const directorySize = 12 + buf.readUInt16BE(offset + 4) * 16;
+    if (offset + directorySize > buf.length) continue;
+    const directory = Buffer.from(buf.subarray(offset, offset + directorySize));
+    const tables: Buffer[] = [];
+    let cursor = directorySize;
+    for (let record = 12; record < directorySize; record += 16) {
+      const start = directory.readUInt32BE(record + 8);
+      const table = buf.subarray(start, start + directory.readUInt32BE(record + 12));
+      directory.writeUInt32BE(cursor, record + 8);
+      tables.push(table);
+      cursor += table.length;
+      if (cursor > buf.length + directorySize) return faces;
+    }
+    faces.push(inspectFontBuffer(Buffer.concat([directory, ...tables])));
+  }
+  return faces;
 }
 
 function systemFontDirs(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): Array<{ dir: string; source: LocalFontRecord["source"] }> {
@@ -108,9 +141,9 @@ function systemFontDirs(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home:
       { dir: "/System/Library/Fonts", source: "system" },
     );
   } else {
-    const xdgData = getEnv(env, "XDG_DATA_HOME")?.trim() || posix.join(home, ".local", "share");
     dirs.push(
-      { dir: posix.join(xdgData, "fonts"), source: "user" },
+      { dir: posix.join(xdgDataHome(env, home), "fonts"), source: "user" },
+      { dir: posix.join(home, ".fonts"), source: "user" },
       { dir: "/usr/local/share/fonts", source: "system" },
       { dir: "/usr/share/fonts", source: "system" },
     );
@@ -166,7 +199,8 @@ export function listLocalFonts(options: FontEnvOptions & { query?: string; check
       seenPaths.add(key);
       let buf: Buffer;
       try { buf = readFileSync(filePath); } catch { continue; }
-      const parsed = inspectFontBuffer(buf);
+      const collection = extname(filePath).toLowerCase() === ".ttc";
+      for (const parsed of inspectFontFaces(buf)) {
       if (!parsed.valid || parsed.format === "unknown") continue;
       const family = parsed.family ?? basename(filePath, extname(filePath));
       const fullName = parsed.fullName ?? "";
@@ -191,12 +225,13 @@ export function listLocalFonts(options: FontEnvOptions & { query?: string; check
         ...(weightRange ? { weightRange } : {}),
         italic: parsed.italic,
         path: filePath,
-        format: parsed.format,
+        format: collection ? "ttc" : parsed.format,
         source: root.source,
         glyphCount: parsed.glyphCount,
         ...(coverage ? { glyphCoverage: coverage } : {}),
       });
       if (results.length >= limit) return results;
+      }
     }
   }
   return results;
@@ -429,6 +464,11 @@ async function defaultRefreshFontCache(
   return "Installed to ~/Library/Fonts/oc-studio (available immediately to macOS apps).";
 }
 
+/** Workspace and shared-library files are not visible to applications until copied. */
+function isLibraryOnly(font: LocalFontRecord): boolean {
+  return font.source === "workspace" || font.source === "shared";
+}
+
 /** Installs one Google Font family (bounded weights) locally if not already installed. */
 export async function installGoogleFont(
   family: string,
@@ -469,7 +509,10 @@ export async function installGoogleFont(
       query: cleanFamily,
       ...(options.checkText ? { checkText: options.checkText } : {}),
       limit: 200,
-    }).filter((item) => matchesRequestedFamily(item, cleanFamily));
+    }).filter((item) => matchesRequestedFamily(item, cleanFamily))
+      // Prefer copies that applications can already load over workspace/shared ones.
+      .sort((a, b) => Number(isLibraryOnly(a)) - Number(isLibraryOnly(b)));
+    const faceKey = (face: LocalFontRecord): string => `${face.path}\0${face.weight}\0${face.italic}`;
     const chosen = new Map<string, {
       match: LocalFontRecord;
       style: "normal" | "italic";
@@ -494,11 +537,11 @@ export async function installGoogleFont(
       }
       if (!selection) {
         const exact = local.find((candidate) =>
-          !chosen.has(candidate.path) && candidate.italic === italic && candidate.weight === tuple.weight,
+          !chosen.has(faceKey(candidate)) && candidate.italic === italic && candidate.weight === tuple.weight,
         );
         const ranged = local.find((candidate) => {
           const range = candidate.weightRange;
-          return !chosen.has(candidate.path) &&
+          return !chosen.has(faceKey(candidate)) &&
             candidate.italic === italic &&
             range !== undefined &&
             tuple.weight >= range.min &&
@@ -507,7 +550,7 @@ export async function installGoogleFont(
         const match = exact ?? ranged;
         if (match) {
           selection = { match, style: tuple.style, weights: [] };
-          chosen.set(match.path, selection);
+          chosen.set(faceKey(match), selection);
         }
       }
       if (!selection) {
@@ -517,6 +560,14 @@ export async function installGoogleFont(
       selection.weights.push(tuple.weight);
     }
     if (covered) {
+      const copies = new Map<string, string>();
+      for (const { match } of chosen.values()) {
+        if (!isLibraryOnly(match) || copies.has(match.path)) continue;
+        const fileName = basename(match.path);
+        const userPath = platform === "win32" ? win32.join(installDir, fileName) : join(installDir, fileName);
+        atomicWriteBuffer(userPath, readFileSync(match.path));
+        copies.set(match.path, userPath);
+      }
       const files: InstalledFontFile[] = [...chosen.values()].map((selection) => {
         const sharedPath = mirrorExistingToShared(selection.match.path);
         const coveredWeights = [...selection.weights].sort((a, b) => a - b);
@@ -526,15 +577,22 @@ export async function installGoogleFont(
           weight: coveredWeights[0] ?? selection.match.weight,
           ...(selection.match.weightRange ? { weightRange: selection.match.weightRange } : {}),
           style: selection.style,
-          userPath: selection.match.path,
+          userPath: copies.get(selection.match.path) ?? selection.match.path,
           ...(sharedPath ? { sharedPath } : {}),
           bytes: 0,
           glyphCount: selection.match.glyphCount,
           ...(selection.match.glyphCoverage ? { glyphCoverage: selection.match.glyphCoverage } : {}),
         };
       });
+      const copied = files.filter((file) => [...copies.values()].includes(file.userPath));
+      const cacheRefreshNote = copied.length === 0
+        ? undefined
+        : options.refreshFontCache
+          ? await options.refreshFontCache(copied)
+          : await defaultRefreshFontCache(platform, env, installDir, copied, options.existsSync ?? existsSync);
       return {
-        status: "already_installed",
+        status: copied.length > 0 ? "installed" : "already_installed",
+        ...(cacheRefreshNote ? { cacheRefreshNote } : {}),
         family: files[0]?.family ?? local[0]?.family ?? cleanFamily,
         installDir,
         ...(files.some((file) => file.sharedPath) && sharedFontsDir ? { sharedFontsDir } : {}),

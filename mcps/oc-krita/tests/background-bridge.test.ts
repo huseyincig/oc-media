@@ -2,12 +2,15 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createBackgroundBridgeController, createOcKritaServer, findXvfbRun, launchKritaBackground,
   resolveMacAppBundle, stopBackgroundKrita,
   type KritaBinary, type KritaBridgeStatus, type OcKritaBridgeClient,
 } from "../src/index";
+import {
+  isFlatpakKritaPath, resolveFlatpakKritaPaths, resolveKritaRcPathCandidates, resolveKritaResourcePaths,
+} from "../src/krita-paths";
 
 const tempDirs: string[] = [];
 function makeTempDir(): string {
@@ -36,6 +39,91 @@ function fakeSpawn() {
   }) as unknown as Parameters<typeof launchKritaBackground>[1] extends { spawnImpl?: infer S } ? S : never;
   return { calls, spawnImpl };
 }
+
+describe("Flatpak Krita path resolution", () => {
+  it("resolves sandbox paths and recognizes them as non-host PID sources", () => {
+    const exists = (p: string): boolean => p === "/var/lib/flatpak/exports/bin/org.kde.krita";
+    const paths = resolveFlatpakKritaPaths("linux", {}, "/home/u", exists);
+    expect(paths?.discoveryPath).toBe("/home/u/.var/app/org.kde.krita/data/krita/oc_krita_bridge.json");
+    expect(paths?.kritaRcPath).toBe("/home/u/.var/app/org.kde.krita/config/kritarc");
+    expect(isFlatpakKritaPath(paths!.discoveryPath)).toBe(true);
+    expect(isFlatpakKritaPath("/home/u/.local/share/krita/oc_krita_bridge.json")).toBe(false);
+    expect(resolveFlatpakKritaPaths("darwin", {}, "/home/u", exists)).toBeUndefined();
+  });
+
+  it("routes the public resolvers to the sandbox unless a native Krita takes precedence", () => {
+    const flatpakOnly = (p: string): boolean => p === "/var/lib/flatpak/exports/bin/org.kde.krita";
+    const env = { XDG_DATA_HOME: "/srv/data", XDG_CONFIG_HOME: "/srv/config" };
+    expect(resolveKritaResourcePaths("linux", env, "/home/u", flatpakOnly))
+      .toEqual(resolveFlatpakKritaPaths("linux", env, "/home/u", flatpakOnly));
+    expect(resolveKritaRcPathCandidates("linux", env, "/home/u", flatpakOnly))
+      .toEqual(["/home/u/.var/app/org.kde.krita/config/kritarc"]);
+    const withNative = (p: string): boolean => p === "/usr/bin/krita" || flatpakOnly(p);
+    expect(resolveKritaResourcePaths("linux", env, "/home/u", withNative).discoveryPath)
+      .toBe("/srv/data/krita/oc_krita_bridge.json");
+    expect(resolveKritaRcPathCandidates("linux", env, "/home/u", withNative)).toEqual(["/srv/config/kritarc"]);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("Flatpak discovery PIDs are never signalled on the host", () => {
+  const native: KritaBinary = {
+    executablePath: "/usr/bin/krita", version: "5.2.0",
+    versionParts: { major: 5, minor: 2, patch: 0, raw: "krita 5.2.0" },
+    platform: "linux", source: "path", supported: true, rawVersion: "krita 5.2.0",
+  };
+  const flatpakBinary: KritaBinary = { ...native, executablePath: "/usr/bin/flatpak", source: "flatpak" };
+  const nativeDiscovery = "/home/u/.local/share/krita/oc_krita_bridge.json";
+  const flatpakDiscovery = "/home/u/.var/app/org.kde.krita/data/krita/oc_krita_bridge.json";
+  const cases = [
+    { name: "Flatpak discovery path", binary: native, discoveryPath: flatpakDiscovery },
+    { name: "Flatpak launch", binary: flatpakBinary, discoveryPath: nativeDiscovery },
+  ];
+
+  for (const { name, binary, discoveryPath } of cases) {
+    for (const ready of [true, false]) {
+      it(`${name}: stops only the spawned launcher (bridge ${ready ? "ready" : "timed out"})`, async () => {
+        const signalled: number[] = [];
+        const kill = vi.spyOn(process, "kill").mockImplementation((pid) => {
+          signalled.push(pid);
+          throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+        });
+        try {
+          let launched = false, clock = 0;
+          const status = (running: boolean): KritaBridgeStatus => ({
+            installed: true, enabledInKritaRc: true, running, discoveryPath,
+            pluginDir: "/mock/plugin", desktopFilePath: "/mock/plugin.desktop", kritaRcPath: "/mock/kritarc",
+            ...(launched ? { pid: 4242, port: 19797 } : {}),
+          });
+          const controller = createBackgroundBridgeController({
+            enabled: true,
+            resolveBinary: async () => binary,
+            probeStatus: async () => { if (launched && !ready) clock += 1000; return status(launched && ready); },
+            readDiscovery: () => launched ? {
+              url: "http://127.0.0.1:19797", port: 19797, token: "t".repeat(40), pid: 4242,
+              startedAt: "new", discoveryPath,
+            } : null,
+            launchBackground: async () => { launched = true; return { ok: true, pid: 9000, mode: "background" }; },
+            now: () => clock,
+            pollIntervalMs: 25,
+            startupTimeoutMs: 500,
+          });
+          const pending = controller.ensureRunning(status(false));
+          if (ready) {
+            await expect(pending).resolves.toMatchObject({ running: true });
+            expect(controller.managedPid()).toBe(9000);
+          } else {
+            await expect(pending).rejects.toThrow(/Timed out/);
+          }
+          controller.dispose();
+          expect(signalled).toContain(9000);
+          expect(signalled.filter((pid) => Math.abs(pid) !== 9000)).toEqual([]);
+        } finally {
+          kill.mockRestore();
+        }
+      });
+    }
+  }
+});
 
 describe("cross-OS background Krita launcher", () => {
   it("uses xvfb-run with QT_QPA_PLATFORM=xcb and OC_KRITA_BACKGROUND=1 on Linux when available", async () => {

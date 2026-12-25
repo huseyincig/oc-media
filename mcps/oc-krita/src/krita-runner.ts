@@ -7,7 +7,7 @@ import type { KritaBinary } from "./types.js";
 
 export const DEFAULT_KRITA_EXPORT_TIMEOUT_MS = 120_000;
 export const MAX_KRITA_OUTPUT_BYTES = 1024 * 1024;
-export const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API[_-]?KEY|PASSWORD|PASSWD|PRIVATE[_-]?KEY|CREDENTIAL|AUTH|ACCESS[_-]?KEY|SESSION|COOKIE|BEARER|OAUTH|SIGNING[_-]?KEY)/i;
+export const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API[_-]?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE[_-]?KEY|CREDENTIAL|AUTH|ACCESS[_-]?KEY|SESSION|COOKIE|BEARER|OAUTH|SIGNING[_-]?KEY|DATABASE_URL|REDIS_URL)/i;
 
 export interface KritaCommandResult {
   exitCode: number | null; status?: number | null; signal?: NodeJS.Signals | null;
@@ -130,6 +130,11 @@ function executableOf(binary: KritaBinary | string): { command: string; platform
   }
   const base = path.basename(command.replace(/\\/g, "/")).toLowerCase();
   return { command, platform, flatpak: base === "flatpak" || base === "flatpak.exe" };
+}
+/** True when launching this binary runs Krita inside a Flatpak PID namespace. */
+export function isFlatpakKritaBinary(binary: KritaBinary): boolean {
+  if (binary.platform !== "linux") return false;
+  return binary.source === "flatpak" || /(?:^|\/)(?:flatpak|org\.kde\.krita)$/.test(binary.executablePath);
 }
 function assertSafeInputPath(value: string, label: string): string {
   const valid = typeof value === "string" && value.length > 0 && !value.includes("\0")

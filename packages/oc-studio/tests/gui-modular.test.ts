@@ -99,6 +99,24 @@ describe("OC-Studio modular Studio bootstrap", () => {
     expect(env.calls.hot.get()).toMatchObject({ compareRatio: 0.5, assetFolder: "all", assetKind: "all", tab: "preview" });
     studio.onClose({}); env.disposing.emit(); expect(env.calls.withdrawn).toBe(1);
   });
+  it("pauses video when leaving Preview and reloads cached media after a workspace file change", async () => {
+    const paused: any[] = [], released: any[] = [], env = makeInitEnv();
+    env.services.Video.Pause = (id: any) => { paused.push(id); };
+    env.services.Images.Release = (handle: any) => { released.push(handle); };
+    const studio = env.calls.panels[0];
+    studio.onFocus({ sessionId: "s1", directory: "/ws" });
+    const host = env.load("studio-panel.js"), state: any = { sessionId: "s1", tab: "preview", videoId: "vid-1", assets: [] };
+    const fake: any = { state, t: (key: string) => key, fire: () => undefined, svc: (name: string) => env.services[name] || {}, editors: {} };
+    const tree = host.renderStudioPanel(null, fake, { sessionId: "s1", width: 600 }, null);
+    findNode(tree, (node: any) => node.kind === "tabs").props.onChange({ value: "compare" });
+    expect(paused).toEqual(["vid-1"]);
+
+    studio.render({ Memo: (_k: string, _v: string, build: () => any) => build() }, { sessionId: "s1", directory: "/ws", width: 600 });
+    env.load("shell/media-cache.js").imageFor((name: string) => env.services[name], "out/hero.png", "full", "/ws");
+    env.services.Workspace.FileChanged.emit("out/hero.png");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(released).toHaveLength(1);
+  });
   it("subscribes to Sessions.Changed filtered to the routed campaign, debounces redraws and refreshes server snapshots", async () => {
     const sessionsChanged = makeSignal();
     const routed = { id: "root-1", parentId: "", busy: false };

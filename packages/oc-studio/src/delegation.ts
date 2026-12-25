@@ -2,7 +2,11 @@ import { isEffortTier } from "./config.js";
 import type { EffortMode, EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
 import { formatModelRef, parseModelRef } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
-import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
+import {
+  attachDelegatedChild,
+  releaseDelegatedWorker,
+  trackDelegatedWorker,
+} from "./delegation-workers.js";
 import type {
   WorkerChangeHandler,
   WorkerTrackingOptions,
@@ -364,9 +368,21 @@ export function createBeforeExecuteHook(
   };
 }
 
+/** Child session id of a `subagent` call that returned while the child is still running. */
+function backgroundChildOf(event: AfterExecuteEventLike): string | undefined {
+  if (event.status === "error" || !isRecord(event.result)) return undefined;
+  for (const candidate of [event.result, event.result.output, event.result.metadata]) {
+    if (!isRecord(candidate) || candidate.status !== "running") continue;
+    const sessionID = stringValue(candidate.sessionID);
+    if (sessionID) return sessionID;
+  }
+  return undefined;
+}
+
 /**
  * Creates the tool `execute.after` hook that removes the active worker
- * recorded for a completed or failed delegated call.
+ * recorded for a completed or failed delegated call. Background launches keep
+ * the worker and bind it to the child session.
  */
 export function createAfterExecuteHook(
   options: AfterExecuteHookOptions,
@@ -375,6 +391,11 @@ export function createAfterExecuteHook(
   return async (event: AfterExecuteEventLike): Promise<void> => {
     if (!event || typeof event !== "object") return;
     if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME) return;
+    const backgroundChild = backgroundChildOf(event);
+    if (backgroundChild) {
+      attachDelegatedChild(effortState, event, backgroundChild, options.onWorkerChange);
+      return;
+    }
     releaseDelegatedWorker(
       effortState,
       event,

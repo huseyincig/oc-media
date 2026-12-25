@@ -1,4 +1,4 @@
-import { repoRootOf } from "./doctor-config-patch.js";
+import { isMonorepoCheckout, repoRootOf } from "./doctor-config-patch.js";
 import { pathApiFor } from "./doctor-path.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
@@ -101,6 +101,16 @@ function safeReadDir(deps: DoctorDeps, candidatePath: string): string[] {
   }
 }
 
+/**
+ * A monorepo checkout with its own `.git`. Asking git instead would accept an
+ * unrelated ancestor repository.
+ */
+export function isGitMonorepoCheckout(deps: DoctorDeps): boolean {
+  if (!isMonorepoCheckout(deps.packageRoot, deps.existsSync, deps.platform)) return false;
+  const repoRoot = repoRootOf(deps.packageRoot, deps.platform);
+  return safeExists(deps, pathApiFor(deps.platform, repoRoot).join(repoRoot, ".git"));
+}
+
 /** Lists workspace package roots whose dist output is missing or older than src. */
 export function staleWorkspacePackages(
   deps: DoctorDeps,
@@ -119,13 +129,13 @@ export function staleWorkspacePackages(
   const explicitRootApi = pathApiFor(deps.platform, packageRoot);
   const explicitLabel = explicitRootApi.relative(repoRoot, packageRoot).replace(/\\/g, "/");
   addPackage(packageRoot, explicitLabel && !explicitLabel.startsWith("..") ? explicitLabel : packageRoot);
-  const repoSelf = repoApi.join(repoRoot, "packages", "oc-studio");
-  if (repoSelf !== packageRoot && safeExists(deps, repoSelf)) {
-    addPackage(repoSelf, "packages/oc-studio");
-  }
-  const mcpsRoot = repoApi.join(repoRoot, "mcps");
-  const entries = safeReadDir(deps, mcpsRoot).slice().sort();
-  if (safeExists(deps, mcpsRoot) || entries.length > 0) {
+  if (isMonorepoCheckout(deps.packageRoot, deps.existsSync, deps.platform)) {
+    const repoSelf = repoApi.join(repoRoot, "packages", "oc-studio");
+    if (repoSelf !== packageRoot && safeExists(deps, repoSelf)) {
+      addPackage(repoSelf, "packages/oc-studio");
+    }
+    const mcpsRoot = repoApi.join(repoRoot, "mcps");
+    const entries = safeReadDir(deps, mcpsRoot).slice().sort();
     for (const entry of entries) {
       if (entry.startsWith("_") || entry.startsWith(".")) continue;
       const packageDir = repoApi.join(mcpsRoot, entry);
@@ -149,7 +159,6 @@ export function distNeedsRebuild(deps: DoctorDeps, packageRoot: string = deps.pa
 /** Probes git checkout state and dist freshness for the explicit-only repo-update target. */
 export async function probeRepoUpdate(deps: DoctorDeps): Promise<DoctorItem> {
   const repoRoot = repoRootOf(deps.packageRoot, deps.platform);
-  const api = pathApiFor(deps.platform, repoRoot);
   const base: DoctorItem = {
     id: "repo-update",
     target: "repo-update",
@@ -159,26 +168,7 @@ export async function probeRepoUpdate(deps: DoctorDeps): Promise<DoctorItem> {
     fixable: false,
     path: repoRoot,
   };
-  let checkout = false;
-  try {
-    checkout = deps.existsSync(api.join(repoRoot, ".git"));
-  } catch {
-    checkout = false;
-  }
-  if (!checkout) {
-    try {
-      const probe = await deps.exec("git", ["rev-parse", "--is-inside-work-tree"], {
-        cwd: repoRoot,
-        timeoutMs: 4_000,
-        env: deps.env,
-        ...(deps.signal ? { signal: deps.signal } : {}),
-      });
-      checkout = probe.ok && probe.stdout.trim() === "true";
-    } catch {
-      checkout = false;
-    }
-  }
-  if (!checkout) return base;
+  if (!isGitMonorepoCheckout(deps)) return base;
   let dirty = false;
   let statusKnown = true;
   try {

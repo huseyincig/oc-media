@@ -2,39 +2,8 @@
 // Shared Studio snapshot redaction + tool-surface collection, selection context and host action orchestration.
 var stateHelpers = require("./studio-state.js"), rpcHelpers = require("./rpc-helpers.js");
 function embedSurface() { return require("./embed-surface.js"); }
-/** @param {any} value @param {Map<any, any>} [seen] @returns {any} */
-function clonePlain(value, seen) {
-  if (value === null || typeof value !== "object") return value;
-  var map = seen || new Map(); if (map.has(value)) return map.get(value);
-  if (Array.isArray(value)) {
-    var list = /** @type {any[]} */ ([]); map.set(value, list);
-    value.forEach(function (item) { list.push(clonePlain(item, map)); }); return list;
-  }
-  var out = /** @type {any} */ ({}); map.set(value, out);
-  Object.keys(value).forEach(function (key) { if (typeof value[key] !== "function") out[key] = clonePlain(value[key], map); });
-  return out;
-}
-/** @param {any} value @param {Set<any>} seen @returns {void} */
-function stripAbsolutePaths(value, seen) {
-  if (!value || typeof value !== "object" || seen.has(value)) return;
-  seen.add(value);
-  if (Array.isArray(value)) { value.forEach(function (item) { stripAbsolutePaths(item, seen); }); return; }
-  if (Object.prototype.hasOwnProperty.call(value, "absolutePath")) delete value.absolutePath;
-  Object.keys(value).forEach(function (key) { stripAbsolutePaths(value[key], seen); });
-}
-/** @param {any} state @returns {any} */
-function redactSnapshot(state) {
-  var out = clonePlain(state);
-  if (!out || typeof out !== "object") return out;
-  delete out.textPreviews; delete out.configPaths; delete out.workspaceRoot; delete out.sessionDirectory; delete out.sharedLibraryDir;
-  ["workerDetails", "workerHistory"].forEach(function (key) {
-    if (!Array.isArray(out[key])) return;
-    out[key] = out[key].map(function (/** @type {any} */ worker) { if (worker && typeof worker === "object") { delete worker.taskSummary; delete worker.task; } return worker; });
-  });
-  if (Array.isArray(out.assets)) out.assets.forEach(function (/** @type {any} */ asset) { stripAbsolutePaths(asset, new Set()); });
-  if (Array.isArray(out.toolSurfaces)) out.toolSurfaces.forEach(function (/** @type {any} */ surface) { if (surface && typeof surface === "object") { delete surface.projectDir; delete surface.url; } });
-  return out;
-}
+var snapshot = require("./studio-snapshot.js");
+var clonePlain = snapshot.clonePlain, stripAbsolutePaths = snapshot.stripAbsolutePaths, redactSnapshot = snapshot.redactSnapshot;
 /** @param {any} host @param {string} key @param {string} fallback @param {any} [args] @returns {string} */
 function safeT(host, key, fallback, args) {
   var value = "";
