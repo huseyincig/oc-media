@@ -86,6 +86,8 @@ export interface ToolSurfaceInfo {
     projectDir?: string;
     capabilities?: string[];
     detail?: string;
+    /** False when launching is known to fail, e.g. no HyperFrames composition yet. */
+    launchable?: boolean;
 }
 /** Input for `listToolSurfaces`. */
 export interface ListToolSurfacesInput {
@@ -182,6 +184,9 @@ declare const toolSurfaceInfoSchema: {
         readonly detail: {
             readonly type: "string";
         };
+        readonly launchable: {
+            readonly type: "boolean";
+        };
     };
     readonly required: readonly ["id", "title", "status"];
     readonly additionalProperties: false;
@@ -235,6 +240,9 @@ export declare const TOOL_SURFACE_RPC_METHODS: {
                             };
                             readonly detail: {
                                 readonly type: "string";
+                            };
+                            readonly launchable: {
+                                readonly type: "boolean";
                             };
                         };
                         readonly required: readonly ["id", "title", "status"];
@@ -301,6 +309,9 @@ export declare const TOOL_SURFACE_RPC_METHODS: {
                         };
                         readonly detail: {
                             readonly type: "string";
+                        };
+                        readonly launchable: {
+                            readonly type: "boolean";
                         };
                     };
                     readonly required: readonly ["id", "title", "status"];

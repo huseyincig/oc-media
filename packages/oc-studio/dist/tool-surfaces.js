@@ -7,6 +7,7 @@ import { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, M
 export { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, TOOL_SURFACE_LIST_TIMEOUT_MS, isLoopbackUrl, normalizeLoopbackUrl, } from "./rpc-tool-surfaces.js";
 const HYPERFRAMES_SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".oc-gimp", ".oc-inkscape", ".oc-krita", ".oc-pixabay"]);
 const HYPERFRAMES_PROBE_TTL_MS = 3_000;
+export const HYPERFRAMES_NO_COMPOSITION_DETAIL = "No HyperFrames composition in this workspace yet (needs hyperframes.json or index.html with data-composition-id).";
 function isDirWithin(candidateDir, rootDir) {
     const rel = relative(rootDir, candidateDir);
     return rel === "" || (!rel.startsWith("..") && !/^[a-zA-Z]:/.test(rel));
@@ -230,6 +231,17 @@ export function createToolSurfaceManager(options = {}) {
         return direct && !isWorkspaceModule(workspace, direct) ? { file: direct, prefix: [] } : undefined;
     };
     const unavailableHyperframes = () => hyperframesSurface("unavailable", { detail: "HyperFrames CLI is not installed." });
+    /** Installed CLI with no running preview; a local fs check only, so it is safe on every read. */
+    const idleHyperframesSurface = (targetDir) => {
+        const compDir = targetDir ? findHyperframesCompositionDir(targetDir, exists) : undefined;
+        return compDir
+            ? hyperframesSurface("available", { projectDir: compDir, launchable: true })
+            : hyperframesSurface("stopped", {
+                ...(targetDir ? { projectDir: targetDir } : {}),
+                launchable: false,
+                detail: HYPERFRAMES_NO_COMPOSITION_DETAIL,
+            });
+    };
     const detectClip = async (workspace) => {
         if (nonEmpty(options.clipBinary)) {
             const file = options.clipBinary.trim();
@@ -390,7 +402,7 @@ export function createToolSurfaceManager(options = {}) {
                     url: chosen.url,
                     ...(chosen.dir ? { projectDir: chosen.dir } : targetDir ? { projectDir: targetDir } : {}),
                 })
-                : hyperframesSurface("available", { ...(targetDir ? { projectDir: targetDir } : {}) });
+                : idleHyperframesSurface(targetDir);
         }
         const clipEntry = liveClipFor(targetDir);
         let clipInfo;
@@ -440,9 +452,25 @@ export function createToolSurfaceManager(options = {}) {
                 return cancelled;
             if (!detected)
                 return { ok: false, error: "HyperFrames CLI is not installed." };
-            const launchDir = call.path
-                ? targetDir
-                : (findHyperframesCompositionDir(targetDir, exists) ?? targetDir);
+            const adoptRunningPreview = async () => {
+                const listed = await runExec(detected, ["preview", "--list", "--json"], workspace, commandTimeoutMs);
+                if (launching.cancelled || disposed)
+                    return cancelled;
+                const existing = resultOk(listed) ? pickHyperframesSession(parsePreviewItems(listed.stdout ?? ""), targetDir) : undefined;
+                if (!existing?.url)
+                    return undefined;
+                const surface = hyperframesSurface("running", {
+                    url: existing.url,
+                    projectDir: existing.dir ?? targetDir,
+                });
+                hyperframesProbeAt.set(workspaceKey(workspace), Date.now());
+                mergeSnapshot(workspace, surface);
+                notify({ sessionID: call.sessionID ?? "", toolId: "hyperframes", status: "running", url: existing.url });
+                return { ok: true, surface };
+            };
+            const launchDir = call.path ? targetDir : findHyperframesCompositionDir(targetDir, exists);
+            if (!launchDir)
+                return (await adoptRunningPreview()) ?? { ok: false, error: HYPERFRAMES_NO_COMPOSITION_DETAIL };
             launching.launchDir = launchDir;
             const run = await runExec(detected, ["preview", "--background", "--no-open", "--json", launchDir], workspace, launchTimeoutMs);
             if (resultOk(run)) {
@@ -463,20 +491,9 @@ export function createToolSurfaceManager(options = {}) {
             // If starting on targetDir failed (e.g. "No composition found" at workspace root),
             // adopt an already-running HyperFrames preview server if one is active.
             if (!call.path) {
-                const listed = await runExec(detected, ["preview", "--list", "--json"], workspace, commandTimeoutMs);
-                if (launching.cancelled || disposed)
-                    return cancelled;
-                const existing = resultOk(listed) ? pickHyperframesSession(parsePreviewItems(listed.stdout ?? ""), targetDir) : undefined;
-                if (existing?.url) {
-                    const surface = hyperframesSurface("running", {
-                        url: existing.url,
-                        projectDir: existing.dir ?? targetDir,
-                    });
-                    hyperframesProbeAt.set(workspaceKey(workspace), Date.now());
-                    mergeSnapshot(workspace, surface);
-                    notify({ sessionID: call.sessionID ?? "", toolId: "hyperframes", status: "running", url: existing.url });
-                    return { ok: true, surface };
-                }
+                const adopted = await adoptRunningPreview();
+                if (adopted)
+                    return adopted;
             }
             return { ok: false, error: parsed.error ?? resultError(run) };
         })();
@@ -645,10 +662,12 @@ export function createToolSurfaceManager(options = {}) {
         const cached = new Map((snapshots.get(wsKey) ?? []).map((surface) => [surface.id, cloneSurface(surface)]));
         const project = targetDir ? { projectDir: targetDir } : {};
         const probeExpired = Date.now() - (hyperframesProbeAt.get(wsKey) ?? 0) >= HYPERFRAMES_PROBE_TTL_MS;
+        // Idle snapshots are re-derived so composition changes show without waiting for the probe TTL.
+        const refreshIdle = (surface) => surface.status === "running" || surface.status === "unavailable" ? surface : idleHyperframesSurface(targetDir);
         const resolveHyperframes = async () => {
             const existing = cached.get("hyperframes");
             if (existing && !probeExpired)
-                return existing;
+                return refreshIdle(existing);
             const present = await detectHyperframes(workspace);
             if (!present)
                 return existing?.status === "running" ? existing : unavailableHyperframes();
@@ -658,7 +677,7 @@ export function createToolSurfaceManager(options = {}) {
             if ((toolGen.hyperframes ?? 0) !== probeGen) {
                 const newer = (snapshots.get(wsKey) ?? []).find((entry) => entry.id === "hyperframes");
                 if (newer)
-                    return cloneSurface(newer);
+                    return refreshIdle(cloneSurface(newer));
             }
             const chosen = resultOk(run) ? pickHyperframesSession(parsePreviewItems(run.stdout ?? ""), targetDir) : undefined;
             if (chosen?.url) {
@@ -669,11 +688,11 @@ export function createToolSurfaceManager(options = {}) {
             if (existing?.status === "running") {
                 if (!resultOk(run))
                     return existing;
-                const available = hyperframesSurface("available", project);
-                mergeSnapshot(workspace, available);
-                return available;
+                const idle = idleHyperframesSurface(targetDir);
+                mergeSnapshot(workspace, idle);
+                return idle;
             }
-            const surface = existing && existing.status === "stopped" ? existing : hyperframesSurface("available", project);
+            const surface = idleHyperframesSurface(targetDir);
             if ((toolGen.hyperframes ?? 0) === probeGen)
                 mergeSnapshot(workspace, surface);
             return surface;

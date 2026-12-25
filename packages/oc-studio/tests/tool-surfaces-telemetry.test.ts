@@ -62,16 +62,18 @@ function okResult(stdout: string): ToolSurfaceExecResult {
   return { ok: true, status: 0, stdout, stderr: "" };
 }
 
-function hyperframesManager(
-  workspaceDir: string,
-  exec: ToolSurfaceExec,
-  extras: { path?: string; project?: string } = {},
-) {
+function writeComposition(...segments: string[]): string {
+  const dir = join(...segments);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "hyperframes.json"), "{}");
+  return dir;
+}
+
+function hyperframesManager(workspaceDir: string, exec: ToolSurfaceExec) {
   return createToolSurfaceManager({
     workspaceDir,
     exec,
     findOnPath: async (command) => (command === "hyperframes" ? "/usr/bin/hyperframes" : undefined),
-    existsSync: () => false,
     env: { PATH: "/usr/bin" },
   });
 }
@@ -148,7 +150,7 @@ describe("HyperFrames scoping and probe safety", () => {
   });
 
   it("caches idle available/unavailable snapshots across consecutive getCachedSurfaces calls", async () => {
-    const workspace = makeTempDir();
+    const workspace = writeComposition(makeTempDir());
     let hyperframesProbes = 0;
     let clipProbes = 0;
     const manager = createToolSurfaceManager({
@@ -170,7 +172,6 @@ describe("HyperFrames scoping and probe safety", () => {
         if (command === "clip.cmd") return "C:\\tools\\clip.cmd";
         return undefined;
       },
-      existsSync: () => false,
       env: { PATH: "C:\\tools" },
     });
     const first = await manager.getCachedSurfaces({ sessionID: "s1", workspaceDir: workspace });
@@ -190,6 +191,7 @@ describe("HyperFrames scoping and probe safety", () => {
       return okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }));
     });
     const call = { sessionID: "s1", toolId: "hyperframes", workspaceDir: workspace } as const;
+    writeComposition(workspace, "projects", "a");
     await manager.launch({ ...call, project: "a" });
     await manager.stop({ ...call, project: "b" });
     expect(stopped).toEqual([join(workspace, "projects", "b")]);
@@ -231,6 +233,7 @@ describe("HyperFrames tool surface", () => {
       calls.push({ file, args, env: options?.env });
       return okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }));
     });
+    writeComposition(workspace, "projects", "2026-12-25-alpha");
     const result = await manager.launch({
       sessionID: "s1",
       toolId: "hyperframes",
@@ -260,7 +263,7 @@ describe("HyperFrames tool surface", () => {
   });
 
   it("rejects non-loopback launch URLs and path traversal without calling the CLI", async () => {
-    const workspace = makeTempDir();
+    const workspace = writeComposition(makeTempDir());
     let calls = 0;
     const exec: ToolSurfaceExec = async () => {
       calls += 1;
@@ -321,7 +324,7 @@ describe("HyperFrames tool surface", () => {
   });
 
   it("lists previews with a short timeout and never throws on malformed output", async () => {
-    const workspace = makeTempDir();
+    const workspace = writeComposition(makeTempDir());
     const manager = hyperframesManager(workspace, async (_file, args) => {
       if (args.includes("--list")) return { ok: true, status: 0, stdout: "not json", stderr: "" };
       return { ok: false, status: 1, error: "stop failed" };
@@ -345,6 +348,7 @@ describe("HyperFrames tool surface", () => {
       calls.push([...args]);
       return await new Promise<ToolSurfaceExecResult>((resolve) => { release = resolve; });
     });
+    writeComposition(workspace, "projects", "p1");
     const first = manager.launch({ sessionID: "s1", toolId: "hyperframes", workspaceDir: workspace, project: "p1" });
     const second = manager.launch({ sessionID: "s2", toolId: "hyperframes", workspaceDir: workspace, project: "p1" });
     await flushAsync();
@@ -387,6 +391,7 @@ describe("HyperFrames tool surface", () => {
       }
       return okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }));
     });
+    writeComposition(workspace, "projects", "p1");
     const listing = manager.list({ sessionID: "s1", workspaceDir: workspace });
     await flushAsync();
     expect(releaseList).toBeTypeOf("function");
@@ -402,6 +407,65 @@ describe("HyperFrames tool surface", () => {
     expect(stale.find((surface) => surface.id === "hyperframes")?.status).toBe("available");
     const cached = await manager.getCachedSurfaces({ sessionID: "s1", workspaceDir: workspace });
     expect(cached.find((surface) => surface.id === "hyperframes")?.status).toBe("running");
+  });
+});
+
+describe("HyperFrames composition readiness", () => {
+  function idleManager(runningUrl?: string) {
+    const workspace = makeTempDir();
+    const calls: string[][] = [];
+    const manager = hyperframesManager(workspace, async (_file, args) => {
+      calls.push([...args]);
+      return okResult(JSON.stringify(runningUrl ? [{ url: runningUrl }] : []));
+    });
+    const call = { sessionID: "s1", workspaceDir: workspace };
+    const read = async (method: "list" | "getCachedSurfaces") =>
+      (await manager[method](call)).find((surface) => surface.id === "hyperframes");
+    return { workspace, calls, manager, call, read };
+  }
+  const notReady = {
+    status: "stopped",
+    launchable: false,
+    detail: expect.stringContaining("No HyperFrames composition"),
+  };
+
+  it("does not advertise an empty workspace as available", async () => {
+    const { workspace, read } = idleManager();
+    for (const method of ["list", "getCachedSurfaces"] as const) {
+      expect(await read(method)).toMatchObject({ ...notReady, projectDir: workspace });
+    }
+  });
+
+  it.each([
+    ["hyperframes.json", "{}"],
+    ["index.html", '<div data-composition-id="main"></div>'],
+  ])("follows %s being added and removed without re-probing the CLI", async (name, content) => {
+    const { workspace, calls, read } = idleManager();
+    expect(await read("getCachedSurfaces")).toMatchObject(notReady);
+    const file = join(workspace, name);
+    writeFileSync(file, content);
+    const ready = await read("getCachedSurfaces");
+    expect(ready).toMatchObject({ status: "available", launchable: true, projectDir: workspace });
+    expect(ready?.detail).toBeUndefined();
+    rmSync(file);
+    expect(await read("getCachedSurfaces")).toMatchObject(notReady);
+    expect(calls).toHaveLength(1);
+    writeFileSync(file, content);
+    expect(await read("list")).toMatchObject({ status: "available", launchable: true });
+  });
+
+  it("refuses to start a preview when there is no composition", async () => {
+    const { calls, manager, call } = idleManager();
+    const result = await manager.launch({ ...call, toolId: "hyperframes" });
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("No HyperFrames composition") });
+    expect(calls).toEqual([["preview", "--list", "--json"]]);
+  });
+
+  it("adopts a running preview even without a composition", async () => {
+    const { calls, manager, call } = idleManager("http://127.0.0.1:4173/");
+    const result = await manager.launch({ ...call, toolId: "hyperframes" });
+    expect(result.surface).toMatchObject({ status: "running", url: "http://127.0.0.1:4173/" });
+    expect(calls).toEqual([["preview", "--list", "--json"]]);
   });
 });
 
@@ -608,7 +672,6 @@ describe("MakeMyClip managed surface", () => {
         if (command === "clip" || command === "clip.cmd") return "/usr/bin/clip";
         return undefined;
       },
-      existsSync: () => false,
       onSurfaceChange: (event) => { changes.push(event); },
       spawn: () => {
         const child = new FakeChild();
@@ -617,6 +680,7 @@ describe("MakeMyClip managed surface", () => {
         return child as unknown as ToolSurfaceChildLike;
       },
     });
+    writeComposition(workspace, "projects", "p1");
     const hyperframes = await manager.launch({
       sessionID: "s1",
       toolId: "hyperframes",
@@ -649,7 +713,7 @@ describe("MakeMyClip managed surface", () => {
 
 describe("stop and dispose of in-flight or nested surfaces", () => {
   function gatedPreview() {
-    const workspace = makeTempDir();
+    const workspace = writeComposition(makeTempDir());
     const calls: string[] = [];
     const changes: ToolSurfaceUpdatedEvent[] = [];
     let release!: () => void;
@@ -666,7 +730,6 @@ describe("stop and dispose of in-flight or nested surfaces", () => {
         return okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }));
       },
       findOnPath: async (command) => (command === "hyperframes" ? "/usr/bin/hyperframes" : undefined),
-      existsSync: () => false,
       env: { PATH: "/usr/bin" },
       onSurfaceChange: (event) => { changes.push(event); },
     });

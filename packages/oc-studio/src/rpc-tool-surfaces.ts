@@ -117,6 +117,8 @@ export interface ToolSurfaceInfo {
   projectDir?: string;
   capabilities?: string[];
   detail?: string;
+  /** False when launching is known to fail, e.g. no HyperFrames composition yet. */
+  launchable?: boolean;
 }
 
 /** Input for `listToolSurfaces`. */
@@ -214,6 +216,7 @@ const toolSurfaceInfoSchema = {
     projectDir: stringSchema,
     capabilities: { type: "array", items: stringSchema },
     detail: stringSchema,
+    launchable: { type: "boolean" },
   },
   required: ["id", "title", "status"],
   additionalProperties: false,

@@ -41,6 +41,25 @@ function shortTitle(surface) {
   return String(surface && (surface.title || surface.id) || "").replace(/\s+(Studio|Timeline)$/i, "");
 }
 
+/** @param {any} state @param {any} surface @returns {boolean} */
+function isNotLaunchable(state, surface) {
+  if (surface.launchable === false) return true;
+  // collectToolSurfaces returns normalized copies, so also check the source row.
+  var rows = Array.isArray(state.toolSurfaces) ? state.toolSurfaces : [];
+  return rows.some(function (/** @type {any} */ row) {
+    return Boolean(row && row.id === surface.id && row.launchable === false);
+  });
+}
+
+/** @param {any} host @param {any} surface @param {boolean} notLaunchable @returns {string} */
+function detailNote(host, surface, notLaunchable) {
+  var detail = String(surface.detail || "");
+  if ((!detail && notLaunchable) || detail.indexOf("No HyperFrames composition") === 0) {
+    return safeT(host, "tools.noCompositionDetail", "No HyperFrames composition in this workspace yet. Create a video project or ask Creative Director to build one.");
+  }
+  return detail;
+}
+
 /** @param {any} host @param {any} state @param {boolean} expanded @returns {any} */
 function toggleButton(host, state, expanded) {
   var text = expanded ? safeT(host, "tools.collapse", "Collapse") : safeT(host, "tools.expand", "Expand");
@@ -60,8 +79,11 @@ function collapsedPill(host, state, surface) {
   var status = String(surface.status || "available");
   var running = status === "running";
   var dim = status === "unavailable" || status === "stopped";
+  var notLaunchable = isNotLaunchable(state, surface);
   var title = shortTitle(surface);
-  var label = title + " · " + safeT(host, "tools.status." + status, statusFallback(status));
+  var label = title + " · " + (notLaunchable && status === "stopped"
+    ? safeT(host, "tools.status.noComposition", "No composition")
+    : safeT(host, "tools.status." + status, statusFallback(status)));
   return ui.box({
     key: "studio-tools-pill-" + id, gap: 4, align: "center", radius: 8, px: 6, py: 2,
     shrink: true, minW: 0, fill: running ? "status-success-bg" : "surface-2",
@@ -70,8 +92,8 @@ function collapsedPill(host, state, surface) {
     onPress: async function () {
       state.toolsBarOpen = true;
       if (typeof host.fire === "function") host.fire();
-      // A dim or busy tool only expands the bar; launching it would just fail or double up.
-      if (dim || (state.toolSurfaceBusy && state.toolSurfaceBusy[id])) return;
+      // A dim, non-launchable or busy tool only expands the bar; launching it would just fail or double up.
+      if (dim || notLaunchable || (state.toolSurfaceBusy && state.toolSurfaceBusy[id])) return;
       try {
         var result = await openEmbedded(host, surface);
         if (result && result.ok === false && !result.fallback) {
@@ -141,6 +163,7 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
   var status = String(surface.status || "available");
   var busy = Boolean(state.toolSurfaceBusy && state.toolSurfaceBusy[id]);
   var dim = status === "unavailable";
+  var notLaunchable = isNotLaunchable(state, surface);
   var title = String(surface.title || id);
   var url = String(surface.url || "");
   var urlAllowed = embedSurface.isAllowedToolUrl(url);
@@ -155,7 +178,9 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
     }),
     ui.badge({
       key: "tool-status-" + id,
-      text: safeT(host, "tools.status." + status, statusFallback(status)),
+      text: notLaunchable && status === "stopped"
+        ? safeT(host, "tools.status.noComposition", "No composition")
+        : safeT(host, "tools.status." + status, statusFallback(status)),
       variant: badgeVariant(status)
     })
   ]);
@@ -170,7 +195,7 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
       text: safeT(host, "tools.openEmbedded", "Open Embedded"),
       icon: "monitor", size: "small",
       variant: activeId === id ? "primary" : "ghost",
-      disabled: busy || dim, loading: busy,
+      disabled: busy || dim || notLaunchable, loading: busy,
       onPress: async function () {
         var result = await openEmbedded(host, surface);
         if (result && result.ok === false && !result.fallback) {
@@ -182,7 +207,7 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
       key: "tool-browser-" + id,
       text: safeT(host, "tools.browserTab", "Browser Tab"),
       icon: "globe", size: "small", variant: "ghost",
-      disabled: busy || dim,
+      disabled: busy || dim || notLaunchable,
       onPress: async function () {
         var ok = await openBrowser(host, surface);
         if (!ok) {
@@ -197,7 +222,7 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
       key: "tool-selection-" + id,
       text: safeT(host, "tools.sendSelection", "Send Selection"),
       icon: "select-element", size: "small", variant: "ghost",
-      disabled: busy || dim,
+      disabled: busy || dim || notLaunchable,
       onPress: async function () { await sendSelection(host, surface); }
     }));
   }
@@ -215,15 +240,18 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
       }
     }));
   }
+  var body = /** @type {any[]} */ ([
+    ui.row({ key: "tool-row-head-" + id, gap: 6, align: "center", minW: 0 }, children)
+  ]);
+  var note = status !== "running" ? detailNote(host, surface, notLaunchable) : "";
+  if (note) body.push(ui.text(note, { key: "tool-detail-" + id, size: 11, color: "text-weak" }));
+  body.push(ui.row({ key: "tool-row-actions-" + id, gap: 6, align: "center", wrap: true, minW: 0 }, actions));
   return ui.col({
     key: "tool-row-" + id,
     opacity: rowOpacity(status),
     fill: activeId === id ? "surface-selected" : "surface-2",
     border: "border-weak", radius: 8, pad: 8, gap: 6
-  }, [
-    ui.row({ key: "tool-row-head-" + id, gap: 6, align: "center", minW: 0 }, children),
-    ui.row({ key: "tool-row-actions-" + id, gap: 6, align: "center", wrap: true, minW: 0 }, actions)
-  ]);
+  }, body);
 }
 
 /**

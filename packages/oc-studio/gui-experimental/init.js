@@ -420,6 +420,14 @@ module.exports = plugin.defineWindow(function (ctx) {
     host.fire();
     var sid = state.sessionId;
     if (!sid) return;
+    // A new file may be what a waiting tool surface needs, so re-read server state too.
+    var awaitingLaunchable = (state.toolSurfaces || []).some(function (/** @type {any} */ surface) {
+      return Boolean(surface && surface.launchable === false && surface.status !== "running");
+    });
+    if (awaitingLaunchable && routedSessionId()) {
+      refreshRouted({ silent: true, includeAssets: true });
+      return;
+    }
     tasks.spawn(function () { return host.refreshAssets(sid, { silent: true }); });
   });
   try {

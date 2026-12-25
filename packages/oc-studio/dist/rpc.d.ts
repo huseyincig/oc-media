@@ -173,6 +173,9 @@ export declare const OcStudioRpc: {
                                 readonly detail: {
                                     readonly type: "string";
                                 };
+                                readonly launchable: {
+                                    readonly type: "boolean";
+                                };
                             };
                             readonly required: readonly ["id", "title", "status"];
                             readonly additionalProperties: false;
@@ -238,6 +241,9 @@ export declare const OcStudioRpc: {
                             };
                             readonly detail: {
                                 readonly type: "string";
+                            };
+                            readonly launchable: {
+                                readonly type: "boolean";
                             };
                         };
                         readonly required: readonly ["id", "title", "status"];
@@ -723,6 +729,9 @@ export declare const OcStudioRpc: {
                                 };
                                 readonly detail: {
                                     readonly type: "string";
+                                };
+                                readonly launchable: {
+                                    readonly type: "boolean";
                                 };
                             };
                             readonly required: readonly ["id", "title", "status"];

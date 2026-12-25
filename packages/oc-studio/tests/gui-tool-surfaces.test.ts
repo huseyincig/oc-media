@@ -663,6 +663,40 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(calls.embedsCreate).toEqual([]);
   });
 
+  it("explains a non-launchable stopped surface and never launches it", async () => {
+    const env = makeToolHost(), { host, load, calls } = env;
+    host.state.toolSurfaces = [{ ...HF_SURFACE, status: "stopped", url: "", launchable: false }];
+    host.state.toolsBarOpen = false;
+    const barMod = load("modules/tools-bar.js");
+    const pill = byKey(barMod.renderToolsBar({}, host, "s1", {}), "studio-tools-pill-hyperframes");
+    expect(pill.props.label).toBe("HyperFrames · No composition");
+    await pill.props.onPress();
+    expect(host.state.toolsBarOpen).toBe(true);
+    expect(calls.rpc).toEqual([]);
+    expect(calls.embedsCreate).toEqual([]);
+    expect(calls.browserOpen).toEqual([]);
+
+    const expanded = barMod.renderToolsBar({}, host, "s1", {});
+    for (const key of ["tool-open-hyperframes", "tool-browser-hyperframes", "tool-selection-hyperframes"]) {
+      expect(byKey(expanded, key).props.disabled).toBe(true);
+    }
+    expect(byKey(expanded, "tool-status-hyperframes").props).toMatchObject({ text: "No composition", variant: "subtle" });
+    expect(byKey(expanded, "tool-detail-hyperframes").props).toMatchObject({
+      text: "No HyperFrames composition in this workspace yet. Create a video project or ask Creative Director to build one.",
+      size: 11, color: "text-weak"
+    });
+  });
+
+  it("renders the server detail for an unavailable surface", () => {
+    const env = makeToolHost(), { host, load } = env;
+    host.state.toolSurfaces = [{ ...CLIP_SURFACE, status: "unavailable", detail: "MakeMyClip Editor CLI is not installed." }];
+    host.state.toolsBarOpen = true;
+    const tree = load("modules/tools-bar.js").renderToolsBar({}, host, "s1", {});
+    expect(byKey(tree, "tool-detail-makemyclip").props.text).toBe("MakeMyClip Editor CLI is not installed.");
+    expect(byKey(tree, "tool-status-makemyclip").props.text).toBe("Unavailable");
+    expect(byKey(tree, "tool-open-makemyclip").props.disabled).toBe(true);
+  });
+
   it("respects explicit collapse while running and expands/opens from a collapsed pill click", async () => {
     const env = makeToolHost(), { host, load } = env;
     host.state.toolSurfaces = [{ ...HF_SURFACE, status: "running" }, { ...CLIP_SURFACE }];
@@ -973,7 +1007,8 @@ describe("EN/TR locale parity for tool surfaces", () => {
       "tools.invalidUrl", "tools.selectionTitle", "tools.noSelection", "tools.contextFailed",
       "tools.launchFailed", "tools.stopFailed", "tools.browserFailed", "tools.unknown", "tools.staleBadge",
       "tools.surface.hyperframes", "tools.surface.makemyclip", "tools.status.running",
-      "tools.status.available", "tools.status.stopped", "tools.status.unavailable"
+      "tools.status.available", "tools.status.stopped", "tools.status.unavailable",
+      "tools.status.noComposition", "tools.noCompositionDetail"
     ];
     for (const key of required) {
       expect(en[key], `en.${key}`).toBeTypeOf("string");
@@ -981,5 +1016,26 @@ describe("EN/TR locale parity for tool surfaces", () => {
       expect(en[key]).not.toBe("");
       expect(tr[key]).not.toBe("");
     }
+  });
+
+  it("preserves launchable: false through normalizeToolSurface/applyServerState into Live Editors UI", () => {
+    const env = makeToolHost(), { host, load } = env;
+    const stateMod = load("shell/studio-state.js");
+    const barMod = load("modules/tools-bar.js");
+    const normalized = stateMod.normalizeToolSurface({
+      id: "hyperframes",
+      title: "HyperFrames Studio",
+      status: "stopped",
+      launchable: false,
+      detail: "No HyperFrames composition in this workspace yet (needs hyperframes.json or index.html with data-composition-id).",
+    });
+    expect(normalized.launchable).toBe(false);
+    host.state.toolSurfaces = [normalized];
+    host.state.toolsBarOpen = true;
+    const tree = barMod.renderToolsBar({}, host, "s1", { width: 520 });
+    expect(byKey(tree, "tool-open-hyperframes").props.disabled).toBe(true);
+    expect(byKey(tree, "tool-browser-hyperframes").props.disabled).toBe(true);
+    expect(byKey(tree, "tool-status-hyperframes").props.text).toBe("No composition");
+    expect(byKey(tree, "tool-detail-hyperframes").props.text).toContain("No HyperFrames composition");
   });
 });

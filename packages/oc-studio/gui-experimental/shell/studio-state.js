@@ -390,6 +390,7 @@ function normalizeToolSurface(row) {
   }
   var detail = String(r.detail || r.message || r.error || "").trim();
   if (detail) surface.detail = detail;
+  if (typeof r.launchable === "boolean") surface.launchable = r.launchable;
   return surface;
 }
 

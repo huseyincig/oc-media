@@ -29,6 +29,7 @@ const toolSurfaceInfoSchema = {
         projectDir: stringSchema,
         capabilities: { type: "array", items: stringSchema },
         detail: stringSchema,
+        launchable: { type: "boolean" },
     },
     required: ["id", "title", "status"],
     additionalProperties: false,
