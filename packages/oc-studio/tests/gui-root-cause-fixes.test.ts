@@ -257,3 +257,43 @@ describe("taskgraph zoom reachability", () => {
     expect(graph.props.origin).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe("child session oc_studio_preview routing", () => {
+  it("treats a child subagent preview call for the active campaign root as foreground", async () => {
+    const env = makeEnv();
+    const calls: any[] = [];
+    let toolDef: any = null;
+    const origSvc = env.host.svc;
+    env.host.t = (k: string) => k;
+    env.host.svc = (name: string) =>
+      name === "Sessions"
+        ? {
+            Get: (id: string) =>
+              id === "child-1"
+                ? { id: "child-1", parentId: "root-1", directory: "/ws" }
+                : id === "root-1"
+                  ? { id: "root-1", directory: "/ws" }
+                  : null,
+          }
+        : origSvc(name);
+    env.host.requestOpen = async (opts: any) => {
+      calls.push(opts);
+      return { ok: true, normalizedPath: opts.path };
+    };
+    const ctx = {
+      AddComposerPill: () => ({ Refresh: () => {}, Dispose: () => {} }),
+      AddCommand: () => ({ Dispose: () => {} }),
+      AddTitlebarItem: () => ({ Refresh: () => {}, Dispose: () => {} }),
+      AddSettingsPage: () => ({ Dispose: () => {} }),
+      AddMcpTool: (def: any) => { toolDef = def; return { Dispose: () => {} }; },
+    };
+    const chrome = env.load("shell/init-chrome.js").registerChrome(ctx, env.host, {
+      routedSessionId: () => "root-1",
+    });
+    const res = await toolDef.call({ path: "exports/card.png", mode: "studio" }, { sessionId: "child-1", directory: "/ws" });
+    expect(res.ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ sessionId: "root-1", background: false, path: "exports/card.png" });
+    chrome.dispose();
+  });
+});

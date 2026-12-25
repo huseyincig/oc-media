@@ -8,6 +8,7 @@ var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var tasks = require("./studio-task.js");
 var chromeHelpers = require("./studio-chrome-helpers.js");
+var sessionResolve = require("./session-resolve.js");
 var tr = chromeHelpers.safeT;
 
 /**
@@ -311,9 +312,11 @@ function registerChrome(ctx, host, callbacks) {
         context && (context.targetSessionId || context.sessionId)
           ? String(context.targetSessionId || context.sessionId)
           : "";
+      var resolvedTarget = targetSession ? sessionResolve.resolveAgencySession(host.svc, targetSession) : null;
+      var effectiveTarget = (resolvedTarget && resolvedTarget.id) || targetSession;
       var routed = routedSessionId();
-      var sessionId = targetSession || routed;
-      var background = Boolean(targetSession && routed && targetSession !== routed);
+      var sessionId = effectiveTarget || routed;
+      var background = Boolean(effectiveTarget && routed && effectiveTarget !== routed);
       var directory = context && context.directory ? String(context.directory) : undefined;
       var result = await host.requestOpen({
         sessionId: sessionId,
