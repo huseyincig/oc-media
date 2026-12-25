@@ -80,14 +80,21 @@ function companionPathOf(asset) {
   if (typeof value === "string") return value.trim();
   return value && typeof value === "object" && typeof value.path === "string" ? value.path.trim() : "";
 }
+/** @param {any} asset @param {string} name @returns {boolean} */
+function inDir(asset, name) { return ("/" + relativeDir(asset) + "/").indexOf("/" + name + "/") >= 0; }
+/** Reusable icon files under any `icons/` folder. @param {any} asset @returns {boolean} */
+function isIcon(asset) { return inDir(asset, "icons") && Boolean(IMAGE_EXTS[extensionOf(assetPath(asset))]); }
 /** @param {any} asset @returns {string} */
 function roleOf(asset) {
   var role = String((asset && asset.assetRole) || "").toLowerCase();
+  // Library icons and captured SVGs are references, not project masters.
+  if (role === "master" && extensionOf(assetPath(asset)) === "svg" && (isIcon(asset) || inDir(asset, "capture"))) return "";
   if (role === "master" || role === "export" || role === "brand") return role;
   var folder = relativeDir(asset);
   if (folder === "exports" || folder.indexOf("exports/") === 0 || folder === "deliverables" || folder.indexOf("deliverables/") === 0 ||
       folder === "outputs" || folder.indexOf("outputs/") === 0) return "";
   var ext = extensionOf(assetPath(asset));
+  if (ext === "svg" && (isIcon(asset) || inDir(asset, "capture"))) return "";
   if (ext === "xcf" || ext === "kra" || ext === "svg") return "master";
   return assetPath(asset).replace(/\\/g, "/").toLowerCase().indexOf("brand/") === 0 ? "brand" : "";
 }
@@ -142,8 +149,8 @@ function matchesFolder(asset, folder) {
   if (id === "exports") return role === "export" || dir === "exports" || dir.indexOf("exports/") === 0;
   if (id === "deliverables") return dir === "deliverables" || dir.indexOf("deliverables/") === 0 || dir === "outputs" || dir.indexOf("outputs/") === 0;
   if (id === "sources") return dir === "sources" || dir.indexOf("sources/") === 0;
-  if (id === "research") return dir === "research" || dir.indexOf("research/") === 0;
-  return id === "assets" ? dir === "assets" || dir.indexOf("assets/") === 0 : true;
+  if (id === "research") return dir === "research" || dir.indexOf("research/") === 0 || inDir(asset, "capture");
+  return id === "assets" ? dir === "assets" || dir.indexOf("assets/") === 0 || inDir(asset, "icons") : true;
 }
 /** @param {any[]} assets @param {any} state @param {string} query @returns {any[]} */
 function filterAssets(assets, state, query) {
@@ -384,6 +391,7 @@ function renderAssets(view, host, sessionId, layout) {
     assetPath: assetPath,
     companionPathOf: companionPathOf,
     roleOf: roleOf,
+    isIcon: isIcon,
     extensionOf: extensionOf,
     thumbHandle: thumbHandle,
     thumbnailNode: thumbnailNode,

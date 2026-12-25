@@ -5,6 +5,7 @@ var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../media-cache.js");
 var projectScope = require("../shell/project-scope.js");
 var compareCurtain = require("./compare-curtain.js");
+var comparePairs = require("./compare-pairs.js");
 var MIN_PANE_SIZE = 140, MIN_RATIO = 0.15, MAX_RATIO = 0.85;
 
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -180,9 +181,10 @@ function findQuickPairs(state) {
   /** @type {Record<string, number>} */
   var seen = {};
   var activeProject = projectScope.normalizeScope(state && state.activeProject);
+  var limit = 3;
   /** @param {string} first @param {string} second */
   function addPair(first, second) {
-    if (pairs.length >= 3) return;
+    if (pairs.length >= limit) return;
     var a = String(first || ""), b = String(second || "");
     if (!a || !b || a === b) return;
     if (activeProject !== "all") {
@@ -230,10 +232,15 @@ function findQuickPairs(state) {
     if (group.raw && group.clean) addPair(group.raw, group.clean);
     if (group.versions.length >= 2) {
       group.versions.sort(function (/** @type {any} */ left, /** @type {any} */ right) { return left.version - right.version; });
-      for (var i = 1; i < group.versions.length; i += 1) { addPair(group.versions[i - 1].path, group.versions[i].path); if (pairs.length >= 3) break; }
+      for (var i = 1; i < group.versions.length; i += 1) { addPair(group.versions[i - 1].path, group.versions[i].path); if (pairs.length >= limit) break; }
     }
   });
-  return pairs.slice(0, 3);
+  // Up to two extra slots so master/export and version pairs never hide creative comparisons.
+  limit = pairs.length + 2;
+  comparePairs.addCreativePairs(scopedAssets.map(function (/** @type {any} */ entry) {
+    return projectScope.relativizePath(state, helpers.assetPathOf(entry));
+  }).filter(Boolean).sort(), addPair);
+  return pairs;
 }
 /** Middle-truncate long filenames, keeping the version suffix and extension visible. @param {string} name @returns {string} */
 function shortName(name) {

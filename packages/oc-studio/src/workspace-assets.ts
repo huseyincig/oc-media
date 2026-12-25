@@ -411,7 +411,9 @@ export function listWorkspaceAssetsListing(
     }
   };
 
-  for (const dir of assetDirs ?? []) {
+  // Site captures sit beside the standard layout; `projects/<id>/capture` is covered by `projects`.
+  const scanDirs = assetDirs?.includes("projects") ? [...assetDirs, "capture", "research/capture"] : assetDirs ?? [];
+  for (const dir of scanDirs) {
     if (typeof dir !== "string" || dir.trim().length === 0) continue;
     const resolved = resolveWorkspacePath(workspaceDir, dir);
     if (resolved === undefined) continue;

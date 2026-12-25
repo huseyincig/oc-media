@@ -27,6 +27,16 @@ State the chosen mode and why before delegating. Use a compact working brief dra
 campaign context and approved brand memory; keep campaign drafts inside
 `projects/YYYY-MM-DD-slug/`, never in `brand/`.
 
+## Creative Preflight (optional, about 30 seconds)
+
+A quick sanity check before production, including skip-council jobs. It is **not** an approval gate:
+fix or note a gap and continue.
+
+- Does it fit the brand kit and brand voice?
+- Which local/shared assets, fonts, and icons already exist?
+- Is the script and language feasible (glyph coverage, voice, caption length)?
+- Can free local or keyless tools deliver it?
+
 ## Round 1 — Blind parallel ideation (anti-anchoring & cliché filtering)
 
 The council chair sends **every seat the identical compact brief** plus:
@@ -103,6 +113,9 @@ Hybrid), preserving:
 - Preserved Minority Dissent
 - Open Questions
 - Participating Models/Lenses (including collapsed echo count)
+
+When concepts get visual mockups, name alternatives with matching clean stems (`concept-a.*`,
+`concept-b.*`) in the same folder and file type so the Compare tab can offer them as a quick pair.
 
 **Pause for user selection (or blend)** unless the user explicitly asked to proceed straight to
 storyboard/production. Once a concept is chosen, expand it into

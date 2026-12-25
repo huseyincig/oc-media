@@ -58,6 +58,10 @@ directly when no coordinator delegates the work.
      `oc_fonts { action: "list" | "search", checkText: "<real copy>" }` and install only needed
      families/weights via `oc_fonts { action: "install", family, weights, checkText }` instead of
      guessing system fonts.
+   - **Icons and logos:** `oc_icons` for Lucide SVGs; `media-use resolve --type logo` for official
+     brand marks.
+   - **Web sources:** browse and screenshot with `tools.browser.*`; pull production assets with
+     `hyperframes capture <url> --skip-vision` (not a desktop recorder).
    - Use image generation tools when appropriate for original supporting visuals.
    If a needed local application or MCP is missing, suggest `oc_doctor` for a read-only check
    before proceeding.

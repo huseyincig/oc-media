@@ -27,12 +27,13 @@ install multiple TTS stacks for one job.
 | Offline Turkish (expressive, local CPU ONNX) | `seslen-tts` (optional: `uv tool install "seslen-tts[hepsi]"`) | ~330 MB pure ONNX Runtime, no PyTorch, 0 VRAM; 16 voices, 9 emotions, auto emotion, Turkish stress and question intonation | Code MIT; voice weights CC BY-SA 4.0 (attribution / share-alike) |
 | Offline Turkish voice cloning / CLI | `pocket-tts-turkish` (optional: `uv tool install pocket-tts-turkish`) | ~440 MB; `pocket-tts-turkish generate`; 1.5-2 s voice cloning, 5 emotions | CC-BY-4.0; attribution and voice consent required |
 | Turkish commercial local 48 kHz option | `FreyaTTS-small` (`freyavoice/freya-tts-small`, optional) | ~1.8 GB VRAM; 48 kHz output | Apache-2.0 |
+| Optional offline Turkish, single voice | EMA Lightning (`ema-lightning`) | Optional `oc_doctor_apply` target `"ema-lightning"`; isolated CPU-only venv; 8.6M params, 48 kHz | Apache-2.0; **one voice, Turkish only** |
 | **Strictly opt-in commercial upgrade** | Microsoft Azure AI Speech / ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service; paid plan and explicit client approval | **Never required**; use only when the client explicitly requests an SLA-backed vendor or commercial voice cloning |
 | Local word-level subtitles (any Whisper language) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; see central Whisper path callout below | Works on client footage and TTS tracks; never download a second Whisper model |
 
 **Routing rule:** use `edge-tts` by default. When synthesis must be offline or the script must not
-leave the machine, use `hyperframes tts` for its Kokoro locales, or `seslen-tts` /
-`pocket-tts-turkish` for Turkish (also for emotion or voice cloning). Paid cloud TTS APIs are
+leave the machine, use `hyperframes tts` for its Kokoro locales, or EMA Lightning / `seslen-tts` /
+`pocket-tts-turkish` for Turkish (the latter two for emotion or voice cloning). Paid cloud TTS APIs are
 strictly opt-in, never a prerequisite for delivery.
 
 ```bash
@@ -152,6 +153,14 @@ ffmpeg -i vo_track.mp4 -vn -ac 1 -ar 16000 -c:a pcm_s16le vo_track_16k.wav
 whisper-cli -m "<whisper-model-path>" -f vo_track_16k.wav -l de -ojf -osrt -sow
 ```
 
+**`small.en` guard:** `hyperframes transcribe` defaults to the English-only `--model small.en`. For
+Turkish, German, or any non-English audio, always use local `whisper-cli` with the multilingual
+`ggml-small.bin`, or pass `--model small --language <code>` explicitly.
+
+**Voice Activity Detection:** `whisper-cli --vad` (Whisper.cpp 1.9.6) skips silence and reduces
+hallucinated text. It needs a separate Silero VAD model passed with `--vad-model <path>`; check
+`whisper-cli --help`, and leave VAD off when that model is not available.
+
 Replace `<whisper-model-path>` with the exact path from the central Whisper path callout above and
 never re-transcribe the same source when handing footage to MakeMyClip: pass the cached 16 kHz WAV,
 `.srt`, and JSON word timestamps instead. Read the JSON timestamp sidecars for word boundaries and
@@ -243,7 +252,8 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 ## 6. Local-first delivery and opt-in commercial upgrades
 
 - **Default path (no API keys):** local `edge-tts` CLI backed by Microsoft's online voices.
-  **Offline alternatives:** `hyperframes tts` (Kokoro-82M) and `seslen-tts` / `pocket-tts-turkish`.
+  **Offline alternatives:** `hyperframes tts` (Kokoro-82M), EMA Lightning (Turkish), and
+  `seslen-tts` / `pocket-tts-turkish`.
 - **Strictly opt-in commercial upgrades:** Microsoft Azure AI Speech (paid S0+ tier for a formal
   commercial SLA with `WordBoundary` timestamps; free F0 tier for internal testing only) or an
   ElevenLabs commercial plan. Use only when the client explicitly requests a paid SLA-backed vendor

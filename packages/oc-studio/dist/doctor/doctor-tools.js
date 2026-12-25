@@ -71,7 +71,7 @@ export const OC_DOCTOR_APPLY_INPUT_SCHEMA = {
             type: "array",
             minItems: 1,
             items: { type: "string", enum: ["all", ...DOCTOR_TARGET_IDS] },
-            description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update and oc-studio-models.",
+            description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update, oc-studio-models, tesseract, and ema-lightning.",
         },
         scope: {
             type: "string",
@@ -227,7 +227,7 @@ export function registerDoctorTools(editor, options) {
     const registered = [];
     registerOne(editor, {
         name: OC_DOCTOR_TOOL_NAME,
-        description: "Read-only environment doctor for oc-studio. Checks Inkscape, GIMP 3, Krita 5+, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), Edge TTS (multilingual voiceover & captions), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
+        description: "Read-only environment doctor for oc-studio. Checks Inkscape, GIMP 3, Krita 5+, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), Edge TTS (multilingual voiceover & captions), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, optional Tesseract OCR and EMA Lightning Turkish TTS, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
         input: OC_DOCTOR_INPUT_SCHEMA,
         output: OC_DOCTOR_OUTPUT_SCHEMA,
         options: { codemode: { idempotent: true } },
@@ -239,7 +239,7 @@ export function registerDoctorTools(editor, options) {
     }, registered);
     registerOne(editor, {
         name: OC_DOCTOR_APPLY_TOOL_NAME,
-        description: "Install or fix selected oc-studio environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes explicit-only repo-update and oc-studio-models). Runs targets sequentially, then re-probes and returns before/after diff.",
+        description: "Install or fix selected oc-studio environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes explicit-only repo-update, oc-studio-models, tesseract, and ema-lightning). Runs targets sequentially, then re-probes and returns before/after diff.",
         input: OC_DOCTOR_APPLY_INPUT_SCHEMA,
         output: OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
         options: { codemode: false },

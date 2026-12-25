@@ -23,7 +23,8 @@ const HYPERFRAMES_REQUIRED_CORE_SKILLS = [
     "hyperframes-registry",
     "media-use",
 ];
-export const HYPERFRAMES_ALLOWED_SKILLS = HYPERFRAMES_CORE_SKILLS;
+/** Core skills plus optional upstream skills that are expected, never required. */
+export const HYPERFRAMES_ALLOWED_SKILLS = [...HYPERFRAMES_CORE_SKILLS, "remotion-to-hyperframes"];
 const HYPERFRAMES_CORE_SET = new Set(HYPERFRAMES_CORE_SKILLS.map((name) => name.toLowerCase()));
 /** Probes Inkscape (requires 1.4+). */
 export async function probeInkscape(deps) {

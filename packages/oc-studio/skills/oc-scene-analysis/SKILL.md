@@ -1,6 +1,6 @@
 ---
 name: oc-scene-analysis
-description: Detect shot and scene boundaries, split videos into scenes, extract representative reference keyframes for visual inspection, and analyze pre-edit video structure of client footage or competitor videos with CPU-only PySceneDetect (scenedetect-headless).
+description: Detect shot and scene boundaries, split videos into scenes, extract representative reference keyframes, and analyze pre-edit structure, pacing, color look, and audio hits of client or reference videos locally with CPU-only PySceneDetect and HyperFrames measure/audio.
 ---
 
 # Scene Analysis Method
@@ -117,6 +117,23 @@ graphics (where `hyperframes beats` / `audio --quality=local --json` take over b
 authored audio, and `hyperframes keyframes` applies only to the resulting composition), or
 `oc-ffmpeg-production` for standalone muxing, sidechain ducking, ASS burn-in, and delivery QC.
 
+### Local reference video intelligence
+
+For a deeper read of a reference video (no HyperFrames Pro, no upload):
+
+1. **Boundaries and keyframes:** PySceneDetect, as in §3.
+2. **Picture:** `hyperframes measure` with `probe` (format), `cuts` (cut rhythm), `events --map`,
+   `frames`, `curve` and `energy` (pacing curve), `look` (color), and `sync` (picture/audio timing).
+3. **Sound:** `hyperframes audio <file> --quality=local --json` for the audio-hit map, saved as
+   `research/audio-analysis.json`.
+4. **Summarize** into `projects/YYYY-MM-DD-slug/research/scenes.json` (`scenes` and `cuts` arrays,
+   `fps`, `duration` in seconds, plus pacing, look, and audio hits) and keep raw measurements in
+   `research/measure.json`. Both are readable in OC-Studio Preview.
+
+Confirm subcommand arguments with `hyperframes measure --help`. Label which tool produced each
+value, and omit anything a command did not report. Borrow rhythm and technique, not the source's
+branding or footage.
+
 ## 5. Fallback when `scenedetect` is missing
 
 If `scenedetect` is unavailable, report it and recommend installing `scenedetect-headless` through
@@ -143,5 +160,5 @@ fallback was used, keep the output in the same `research/scenes/<video-slug>/` o
   for hook, pacing, transitions, and shot rhythm before editing handoff.
 - `scenedetect-headless` is installed only in an isolated Python environment via `/oc-doctor`;
   FFmpeg `select='gt(scene,0.3)'` fallback is labeled as a fallback.
-- Raw/competitor footage uses PySceneDetect only; `hyperframes keyframes` is reserved for authored
-  HyperFrames compositions.
+- PySceneDetect owns scene boundaries for raw/competitor footage; `hyperframes measure` adds pacing,
+  look, and sync data; `hyperframes keyframes` is reserved for authored HyperFrames compositions.

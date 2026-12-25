@@ -7,10 +7,13 @@ import type { DoctorInstallPlan, DoctorInstallStep } from "./doctor-install-cata
 import { applyRealesrganInstall, installEdgeTts, planUvPipxToolInstall } from "./doctor-local-tools.js";
 import { pathApiFor } from "./doctor-path.js";
 import { applyOcStudioModels } from "./doctor-models.js";
+import { completeWindowsTesseract, inspectTesseract } from "./doctor-optional-tools.js";
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
 import { applyWhisperCppInstall, applyWhisperModelInstall, linkManagedMakeMyClip } from "./doctor-video-install.js";
-import { DOCTOR_ALL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle } from "./doctor-types.js";
+import {
+  DOCTOR_ALL_TARGETS, DOCTOR_OPTIONAL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle,
+} from "./doctor-types.js";
 import type {
   DoctorApplyAction, DoctorApplyResult, DoctorDeps, DoctorErrorCode, DoctorExecResult,
   DoctorItem, DoctorReport, DoctorScope, DoctorTargetId,
@@ -316,6 +319,24 @@ async function applyModelsWithReload(deps: DoctorDeps, scope: DoctorScope): Prom
   }
 }
 
+async function applyWindowsTesseract(
+  deps: DoctorDeps,
+  signal: AbortSignal | undefined,
+  executedOnce: Set<string>,
+): Promise<DoctorApplyAction> {
+  const target = "tesseract" as const;
+  // winget fails on an already installed package, so only run it when the binary is absent.
+  if (!(await inspectTesseract(deps)).path) {
+    const plan = await planInstallTarget(target, deps);
+    const outcome = await runInstallPlan(deps, target, plan, signal, executedOnce);
+    if (outcome.status === "failed") return planFailureAction(target, outcome, plan.manualCommand);
+    if (outcome.status === "aborted") {
+      return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
+    }
+  }
+  return completeWindowsTesseract(deps, signal);
+}
+
 async function applyInstallTarget(
   deps: DoctorDeps,
   target: DoctorTargetId,
@@ -330,6 +351,7 @@ async function applyInstallTarget(
   if (target === "krita-bridge") return applyKritaBridge(deps, before);
   if (target === "realesrgan") return applyRealesrganInstall(deps, signal);
   if (target === "edge-tts") return installEdgeTts(deps, signal);
+  if (target === "tesseract" && deps.platform === "win32") return applyWindowsTesseract(deps, signal, executedOnce);
   if (target === "whisper-cpp") return applyWhisperCppInstall(deps, signal);
   if (target === "whisper-model") return applyWhisperModelInstall(deps, signal);
   if (target === "makemyclip") {
@@ -471,7 +493,8 @@ export async function applyDoctor(
     const current = before.items.find((item) => item.target === target);
     const selfChecksOk = target === "repo-update" || target === "oc-studio-models";
     const forceOpencodeAfterMakeMyClip = makeMyClipInBatch && target === "opencode-config";
-    if (!selfChecksOk && !forceOpencodeAfterMakeMyClip && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
+    const optionalPending = DOCTOR_OPTIONAL_TARGETS.includes(target) && current?.fixable === true;
+    if (!selfChecksOk && !optionalPending && !forceOpencodeAfterMakeMyClip && (current?.status === "ok" || (current?.status === "warning" && !current.fixable))) {
       actions.push({ target, status: "already_ok", message: current?.status === "ok" ? `${doctorTargetTitle(target)} is already up to date.` : `${doctorTargetTitle(target)} needs no automatic change: ${current?.summary}` });
       continue;
     }
@@ -487,9 +510,13 @@ export async function applyDoctor(
   const actionable = new Set<DoctorItem["status"]>(["missing", "outdated", "unsupported", "error"]);
   const isActionable = (item: DoctorItem | undefined): boolean =>
     item !== undefined && (actionable.has(item.status) || (item.status === "warning" && item.fixable));
+  const pendingOptional = (item: DoctorItem | undefined): boolean =>
+    item?.target !== undefined && DOCTOR_OPTIONAL_TARGETS.includes(item.target) && item.fixable;
   const fixed = requested.filter((target) => {
-    const prior = itemFor(before, target)?.status;
-    return prior !== undefined && prior !== "ok" && itemFor(after, target)?.status === "ok";
+    const prior = itemFor(before, target);
+    const now = itemFor(after, target);
+    if (prior === undefined || now?.status !== "ok" || pendingOptional(now)) return false;
+    return prior.status !== "ok" || pendingOptional(prior);
   });
   const restartPending = new Set(actions
     .filter((action) => action.restartRequired === true && action.status !== "failed")
@@ -498,7 +525,7 @@ export async function applyDoctor(
     if (skippedUnsupported.has(target)) return false;
     const now = itemFor(after, target);
     if (!now) return false;
-    if (isActionable(now)) return true;
+    if (isActionable(now) || pendingOptional(now)) return true;
     return now.status === "warning" && restartPending.has(target);
   });
   const regressed = DOCTOR_TARGET_IDS.filter((target) => {

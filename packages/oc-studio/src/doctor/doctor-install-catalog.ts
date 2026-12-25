@@ -8,6 +8,7 @@ import {
   planRembgInstall,
   planUvPipxToolInstall,
 } from "./doctor-local-tools.js";
+import { planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
 import {
   planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall,
 } from "./doctor-video-install.js";
@@ -56,6 +57,11 @@ const LINUX_PACKAGE_NAMES: Partial<Record<DoctorTargetId, string>> = {
   "yt-dlp": "yt-dlp",
 };
 type LinuxPackageManager = "apt-get" | "dnf" | "pacman";
+const TESSERACT_PACKAGES: Record<LinuxPackageManager, string[]> = {
+  "apt-get": ["tesseract-ocr", ...TESSERACT_LANGS.map((lang) => `tesseract-ocr-${lang}`)],
+  dnf: ["tesseract", ...TESSERACT_LANGS.map((lang) => `tesseract-langpack-${lang}`)],
+  pacman: ["tesseract", ...TESSERACT_LANGS.map((lang) => `tesseract-data-${lang}`)],
+};
 const STEP_TIMEOUT_MS = 600_000;
 export const FLATHUB_REPO_URL = "https://flathub.org/repo/flathub.flatpakrepo";
 const WINDOWS_RESOLVED_INSTALLERS = new Set(["npm", "npx", "winget", "git", "brew", "flatpak"]);
@@ -152,13 +158,15 @@ async function resolveSudo(deps: DoctorDeps): Promise<string> {
 async function nativeInstallPlan(
   deps: DoctorDeps,
   resolved: ResolvedLinuxPackageManager,
-  pkg: string,
+  packages: string | string[],
 ): Promise<{
   steps: DoctorInstallStep[];
   manualCommand: string;
 }> {
   const { manager, path: managerPath } = resolved;
   const sudo = await resolveSudo(deps);
+  const pkgs = [packages].flat();
+  const pkg = pkgs.join(" ");
   if (manager === "apt-get") {
     const aptEnv = { DEBIAN_FRONTEND: "noninteractive" };
     return {
@@ -167,7 +175,7 @@ async function nativeInstallPlan(
           env: aptEnv,
           onceKey: "apt-get-update",
         }),
-        commandStep(sudo, ["-n", managerPath, "install", "-y", pkg], STEP_TIMEOUT_MS, undefined, {
+        commandStep(sudo, ["-n", managerPath, "install", "-y", ...pkgs], STEP_TIMEOUT_MS, undefined, {
           env: aptEnv,
         }),
       ],
@@ -176,12 +184,12 @@ async function nativeInstallPlan(
   }
   if (manager === "dnf") {
     return {
-      steps: [commandStep(sudo, ["-n", managerPath, "install", "-y", pkg])],
+      steps: [commandStep(sudo, ["-n", managerPath, "install", "-y", ...pkgs])],
       manualCommand: `${sudo} ${managerPath} install -y ${pkg}`,
     };
   }
   return {
-    steps: [commandStep(sudo, ["-n", managerPath, "-S", "--noconfirm", pkg])],
+    steps: [commandStep(sudo, ["-n", managerPath, "-S", "--noconfirm", ...pkgs])],
     manualCommand: `${sudo} ${managerPath} -S --noconfirm ${pkg}`,
   };
 }
@@ -279,6 +287,34 @@ export async function planInstallTarget(
       steps: await resolveWindowsExecutables(deps, plan.steps),
       manualCommand: plan.manualCommand,
     };
+  }
+  if (target === "ema-lightning") {
+    const plan = await planEmaLightningInstall(deps);
+    return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+  }
+  if (target === "tesseract") {
+    if (deps.platform === "win32") {
+      const steps = [
+        commandStep("winget", [
+          "install", "-e", "--id", "tesseract-ocr.tesseract", "--silent",
+          "--accept-package-agreements", "--accept-source-agreements",
+        ]),
+      ];
+      return { target, kind: "command", steps: await resolveWindowsExecutables(deps, steps), manualCommand: manual(steps) };
+    }
+    if (deps.platform === "darwin") {
+      const brew = await resolveBrew(deps);
+      const command = "brew install tesseract tesseract-lang";
+      return brew
+        ? { target, kind: "command", steps: [commandStep(brew, ["install", "tesseract", "tesseract-lang"])], manualCommand: command }
+        : { target, kind: "command", steps: [], manualCommand: `Homebrew is not installed. Install Homebrew from https://brew.sh and run: ${command}` };
+    }
+    const resolved = await detectLinuxPackageManager(deps, ["apt-get", "dnf", "pacman"]);
+    if (!resolved) {
+      return { target, kind: "command", steps: [], manualCommand: `Install these packages: ${TESSERACT_PACKAGES["apt-get"].join(" ")}` };
+    }
+    const native = await nativeInstallPlan(deps, resolved, TESSERACT_PACKAGES[resolved.manager]);
+    return { target, kind: "command", steps: native.steps, manualCommand: native.manualCommand };
   }
   if (target === "scenedetect") {
     const plan = await planScenedetectInstall(deps);

@@ -1,7 +1,9 @@
 /** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
-export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
+export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "tesseract", "ema-lightning", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
-/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update` and `oc-studio-models`. */
+/** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
+export declare const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[];
+/** Targets expanded from `"all"`: every actionable target except the explicit-only ones. */
 export declare const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[];
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
 export declare const DOCTOR_SCOPES: readonly ["all", "project", "global"];

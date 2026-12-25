@@ -3,7 +3,8 @@ export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHype
 export { probeEdgeTts, probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 /** Upstream HyperFrames core skill set (matches HyperFrames `FALLBACK_CORE_SKILLS`). */
 export declare const HYPERFRAMES_CORE_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling"];
-export declare const HYPERFRAMES_ALLOWED_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling"];
+/** Core skills plus optional upstream skills that are expected, never required. */
+export declare const HYPERFRAMES_ALLOWED_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling", "remotion-to-hyperframes"];
 /** Probes Inkscape (requires 1.4+). */
 export declare function probeInkscape(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */

@@ -75,12 +75,44 @@ renderer framework required):
   across establish -> kinetic callout -> product zoom/detail -> CTA; give every cut a story reason.
 - **Readability:** animate type in, settle, and hold long enough to be absorbed; use transitions
   sparingly and consistently; design the final frame deliberately, especially when the clip loops.
+- **Camera-move recipes:** check `hyperframes catalog` first; for gaps, load
+  `references/shotcraft-motion-recipes.md` on demand.
+
+### Sound design craft
+
+1. Lay the voiceover first; it sets timing and stays on top.
+2. Add the music bed, ducked under speech.
+3. Snap a few purposeful SFX to beats and visual hits (transition, reveal, CTA); leave silence too.
+4. Run an audio-only QA pass with `hyperframes audio --export-mix review.m4a` before the full video
+   render: check intelligibility, ducking, SFX level, and the tail.
+5. Finish with one two-pass `loudnorm` on the final mix (single owner, §6).
 
 ## 4. HyperFrames v0.10.68 built-in local commands (no cloud upload)
 
 HyperFrames is used directly upstream, never forked. Its v0.10.68 CLI already ships the local
 analysis, audio, registry, and verification commands below — use them instead of hand-rolling
-equivalents or uploading media to a paid cloud service:
+equivalents or uploading media to a paid cloud service.
+
+### Three operational tiers
+
+`--local-only` means offline; it is **not** a synonym for "free online". Confirm flags with `--help`.
+
+1. **100% offline (`--local-only` / local CLI):** `beats`, `audio --quality=local --json`,
+   `audio --export-mix`, `measure` (`probe`, `cuts`, `events --map`, `frames`, `extract`, `curve`,
+   `energy`, `look`, `face`, `hands`, `sync`), `diff`, `check`, `media-treatment`,
+   `normalize-audio --target --write`, the 19 bundled SFX, local grades/LUTs, and local `catalog`
+   search.
+2. **Free online (no sign-in, no credits):**
+   - `media-use resolve --type sfx`: Openverse CC0/CC-BY. Record the creator attribution for CC-BY;
+     save reusable effects into `shared-assets/sfx/`.
+   - `media-use resolve --type logo`: `theSVG`, then GitHub org avatar, then favicon.
+   - `hyperframes capture <url> --skip-vision` (`--local-file` for local HTML; URL mode rejects
+     `localhost` and private IPs). **Always pass `--skip-vision` in free flows**, otherwise Gemini
+     or OpenRouter keys found in `.env` can be billed.
+   - `oc_icons` (Lucide SVGs), `oc_fonts`, and `oc-pixabay` (needs its Pixabay API key).
+3. **Paid / sign-in (explicit user opt-in only):** HeyGen catalog (`bgm`/`image`/`icon`),
+   `media-use generate`, `reverse-any-video` and `style-sampling` (HyperFrames Pro), and `capture`
+   AI vision captioning.
 
 | Command | Purpose |
 | --- | --- |
@@ -91,6 +123,10 @@ equivalents or uploading media to a paid cloud service:
 | `hyperframes normalize-audio --target <audio-element-id> --write` | Adjust one audio clip's volume inside a composition (dry run without `--write`); not final-mix loudness |
 | `hyperframes catalog` / `hyperframes add` | Browse and add from ~450 editable registry blocks before hand-building a scene from scratch |
 | `hyperframes check` | Structural/technical verification of a HyperFrames composition |
+| `hyperframes audio --export-mix review.m4a` | Export the composition mix for audio-only review |
+| `hyperframes measure <probe\|cuts\|events\|...>` | Local reference/render measurement (see `oc-scene-analysis`) |
+| `hyperframes diff` | Frame comparison for revision and reference QA (see `oc-brand-guardian-qa`) |
+| `hyperframes capture <url> --skip-vision` | Pull production assets, sections, fonts, tokens, and Lottie from a site |
 | `hyperframes compare` | Compare two or more composition variants |
 | `hyperframes grade-compare --for <target>` with `--grades` or `--luts` | Compare color grades or LUTs |
 | `hyperframes keyframes` | Inspect animation keyframes of authored compositions (`--selector`, `--runtime gsap\|css\|anime`); does not extract video frames |
@@ -100,7 +136,13 @@ equivalents or uploading media to a paid cloud service:
 `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`) so
 `hyperframes skills` never reports a missing core skill. Use local HyperFrames features (including
 `media-use` local mixing, built-in SFX, and LUTs), and skip paid cloud generation calls unless the
-user explicitly supplies API keys or credits.
+user explicitly supplies API keys or credits. `remotion-to-hyperframes` is an optional on-demand
+upstream skill, loaded **only** to port existing Remotion, Lottie, Three.js, or Motion Canvas code,
+never for new compositions.
+
+**Browsing vs capture:** the Desktop Browser (`tools.browser.*`) is for interactive research,
+navigation, and live UI screenshots; `hyperframes capture` pulls production assets. Neither is a
+system-wide desktop screen recorder.
 
 ## 5. Spoken-video execution (mandatory unless silent is explicitly requested)
 
@@ -112,7 +154,8 @@ the full chain instead of treating audio as optional:
    (Turkish). Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. See `oc-voiceover-captions`
    for routing, script normalization, and licensing.
 2. **Caption alignment:** `edge-tts --write-subtitles` or a single central `whisper-cli`
-   (`ggml-small.bin`) pass; deliver UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
+   (`ggml-small.bin`) pass (not the English-only `hyperframes transcribe` default for other
+   languages); deliver UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
 3. **Beat sync:** `hyperframes beats <audio> --json` or
    `hyperframes audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`;
    snap visual cuts, kinetic type, and SFX to `beats`/`downbeats`/`onsets`.

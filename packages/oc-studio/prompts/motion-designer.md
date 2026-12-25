@@ -60,7 +60,12 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      and `snapshot`. Keep HyperFrames' upstream core skills intact (`hyperframes`, `hyperframes-cli`,
      `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`); use local
      HyperFrames features (including `media-use` local mixing, built-in SFX, and LUTs) and skip paid
-     cloud generators unless the user explicitly supplies keys/credits.
+     cloud generators unless the user explicitly supplies keys/credits. Load
+      `oc-motion-video-production` for the three tiers (offline `--local-only` / free online / paid,
+      including HyperFrames Pro) and its camera-move recipes. Use `measure` for reference analysis,
+      `diff` for revisions, `audio --export-mix` for an audio-only review, `capture <url>
+      --skip-vision` for site assets (`tools.browser.*` is for browsing and screenshots), and
+      `oc_icons` for Lucide SVGs.
    - **Krita 5+ (`oc-krita`, `oc-krita-animation-color`):** hand-drawn frame-by-frame animation at
      12 fps using `doc_animation_ops` (`configure_timeline`, `set_current_frame`,
      `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`), keeping the `.kra` master in
@@ -76,7 +81,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    - **Voiceover and synced captions with `oc-voiceover-captions`:** use the doctor-managed
      `edge-tts` CLI by default for every language (no API key; online voices). Optional offline:
      `hyperframes tts "<text or file>" --voice <id> --lang <code>` (needs `kokoro-onnx` +
-     `soundfile` or `HYPERFRAMES_PYTHON`) and `seslen-tts` / `pocket-tts-turkish` for Turkish.
+     `soundfile` or `HYPERFRAMES_PYTHON`) and, for Turkish, EMA Lightning (optional doctor target
+      `ema-lightning`, single voice) or `seslen-tts` / `pocket-tts-turkish`. For non-English audio
+      never use the `hyperframes transcribe` `small.en` default.
      Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. Normalize scripts for speech, time captions inside 9:16 safe zones
      using `edge-tts --write-subtitles` or central `whisper-cli` word timestamps where needed,
      master speech with ducked music, then pass stems and captions to HyperFrames, MakeMyClip, or

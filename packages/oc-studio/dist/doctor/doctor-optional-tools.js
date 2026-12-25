@@ -1,0 +1,283 @@
+/** Opt-in doctor targets: Tesseract OCR (+ tessdata_fast) and EMA Lightning offline Turkish TTS. */
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { posix, win32 } from "node:path";
+import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
+import { extraPathDirs, parseVersionParts, probeBinary, windowsLocations } from "./doctor-probe-helper.js";
+import { findOnPath, getEnvValue } from "./doctor-proc.js";
+import { doctorTargetTitle } from "./doctor-types.js";
+import { downloadBufferWithPolicy } from "./doctor-video-download.js";
+export const TESSERACT_LANGS = ["tur", "deu", "eng"];
+export const TESSDATA_FAST_BASE_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
+export const TESSDATA_SHA256 = {
+    tur: "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7",
+    deu: "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
+    eng: "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+};
+export const TESSDATA_HOST = "raw.githubusercontent.com";
+export const MAX_TESSDATA_BYTES = 32 * 1024 * 1024;
+export const EMA_TORCH_SPEC = "torch>=2.10";
+export const PYTORCH_CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu";
+const EMA_PACKAGE = "ema-lightning==1.3.0";
+const EMA_PROBE_SCRIPT = 'import torch, ema_lightning; print(getattr(ema_lightning, "__version__", "unknown")); print(torch.__version__)';
+const PIP_TIMEOUT_MS = 1_800_000;
+function basePathApi(platform, base) {
+    if (platform === "win32")
+        return isWindowsRootedPath(base) ? win32 : posix;
+    return pathApiFor(platform, base);
+}
+/** Managed per-user oc-studio data directory. */
+export function ocStudioUserDataDir(deps) {
+    if (deps.platform === "win32") {
+        const home = getEnvValue(deps.env, "USERPROFILE")?.trim() || deps.homeDir;
+        const base = windowsLocations(deps).localAppData || basePathApi("win32", home).join(home, "AppData", "Local");
+        return basePathApi("win32", base).join(base, "oc-studio");
+    }
+    return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-studio");
+}
+function inDataDir(deps, ...parts) {
+    const base = ocStudioUserDataDir(deps);
+    return basePathApi(deps.platform, base).join(base, ...parts);
+}
+export const tessdataUserDir = (deps) => inDataDir(deps, "tessdata");
+export const emaLightningVenvDir = (deps) => inDataDir(deps, "venvs", "ema-lightning");
+function emaVenvPython(deps) {
+    const dir = emaLightningVenvDir(deps);
+    const api = basePathApi(deps.platform, dir);
+    return deps.platform === "win32" ? api.join(dir, "Scripts", "python.exe") : api.join(dir, "bin", "python");
+}
+async function run(deps, file, args, timeoutMs, cwd) {
+    try {
+        return await deps.exec(file, args, {
+            timeoutMs,
+            ...(cwd ? { cwd } : {}),
+            env: { ...deps.env, LANG: "C", LC_ALL: "C", LANGUAGE: "en" },
+            ...(deps.signal ? { signal: deps.signal } : {}),
+        });
+    }
+    catch {
+        return undefined;
+    }
+}
+export async function inspectTesseract(deps) {
+    const known = [];
+    if (deps.platform === "win32") {
+        known.push(win32.join(windowsLocations(deps).programFiles, "Tesseract-OCR", "tesseract.exe"));
+    }
+    else {
+        known.push("/usr/bin/tesseract", "/usr/local/bin/tesseract", "/opt/homebrew/bin/tesseract");
+    }
+    const found = await probeBinary(deps, ["tesseract"], known, parseVersionParts);
+    let userEntries = [];
+    try {
+        userEntries = deps.readDir(tessdataUserDir(deps));
+    }
+    catch {
+        userEntries = [];
+    }
+    const userLangs = userEntries.filter((entry) => entry.endsWith(".traineddata")).map((entry) => entry.slice(0, -12)).sort();
+    let systemLangs = [];
+    if (found) {
+        const listed = await run(deps, found.path, ["--list-langs"], 15_000);
+        if (listed?.ok) {
+            systemLangs = `${listed.stdout}\n${listed.stderr}`
+                .split(/\r?\n/)
+                .map((line) => line.trim())
+                .filter((line) => /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z0-9_]+)?$/.test(line));
+        }
+    }
+    const missingFrom = (langs) => TESSERACT_LANGS.filter((lang) => !langs.includes(lang));
+    const useUserDir = missingFrom(systemLangs).length > 0 && missingFrom(userLangs).length === 0;
+    return {
+        ...(found ? { path: found.path } : {}),
+        ...(found?.version ? { version: found.version.version } : {}),
+        systemLangs,
+        userLangs,
+        missingLangs: useUserDir ? [] : missingFrom(systemLangs),
+        useUserDir,
+    };
+}
+/** Optional items stay `ok` so they never fail the report; `fixable` marks them installable. */
+function optionalItem(target, fields) {
+    return { id: target, target, title: doctorTargetTitle(target), status: "ok", ...fields };
+}
+export async function probeTesseract(deps) {
+    const state = await inspectTesseract(deps);
+    if (!state.path) {
+        return optionalItem("tesseract", {
+            fixable: true,
+            summary: 'Optional Tesseract OCR is not installed; install on demand with oc_doctor_apply targets: ["tesseract"] for deterministic text/glyph QA.',
+        });
+    }
+    const found = { path: state.path, ...(state.version ? { version: state.version } : {}) };
+    const label = `Tesseract ${state.version ?? "OCR"}`;
+    if (state.missingLangs.length > 0) {
+        return optionalItem("tesseract", {
+            ...found,
+            fixable: true,
+            summary: `${label} is installed but lacks OCR languages: ${state.missingLangs.join(", ")}. Add them with oc_doctor_apply targets: ["tesseract"].`,
+        });
+    }
+    return optionalItem("tesseract", {
+        ...found,
+        fixable: false,
+        summary: `${label} is installed with ${TESSERACT_LANGS.join(", ")}.`,
+        ...(state.useUserDir ? { detail: `Pass --tessdata-dir ${tessdataUserDir(deps)}` } : {}),
+    });
+}
+/**
+ * Downloads tur/deu/eng tessdata_fast models into the managed directory (atomic, size capped,
+ * SHA-256 verified). `expected` is overridable for tests only.
+ */
+export async function downloadTessdata(deps, signal, expected = TESSDATA_SHA256) {
+    const dir = tessdataUserDir(deps);
+    const api = basePathApi(deps.platform, dir);
+    mkdirSync(dir, { recursive: true });
+    const present = new Set(deps.readDir(dir));
+    const written = [];
+    for (const lang of TESSERACT_LANGS) {
+        const fileName = `${lang}.traineddata`;
+        if (present.has(fileName))
+            continue;
+        const data = await downloadBufferWithPolicy(deps.fetchImpl, `${TESSDATA_FAST_BASE_URL}${fileName}`, {
+            allowedHost: (host) => host === TESSDATA_HOST,
+            maxBytes: MAX_TESSDATA_BYTES,
+            maxRedirects: 3,
+            timeoutMs: 120_000,
+            ...(signal ? { signal } : {}),
+        });
+        const digest = createHash("sha256").update(data).digest("hex");
+        if (digest !== expected[lang]) {
+            throw new Error(`Downloaded ${fileName} SHA-256 mismatch (expected ${expected[lang]}, got ${digest}).`);
+        }
+        const tmpPath = api.join(dir, `.${fileName}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+        try {
+            writeFileSync(tmpPath, data, { flag: "wx" });
+            renameSync(tmpPath, api.join(dir, fileName));
+        }
+        catch (error) {
+            try {
+                unlinkSync(tmpPath);
+            }
+            catch { /* ignore */ }
+            throw error;
+        }
+        written.push(lang);
+    }
+    return written;
+}
+/** Adds Windows language models when the system tessdata cannot serve tur/deu. */
+export async function completeWindowsTesseract(deps, signal) {
+    const target = "tesseract";
+    const state = await inspectTesseract(deps);
+    if (!state.path) {
+        return { target, status: "failed", message: "Tesseract was not found after installation; restart OpenCode and retry.", errorCode: "not-found" };
+    }
+    try {
+        const written = state.missingLangs.length > 0 ? await downloadTessdata(deps, signal) : [];
+        return {
+            target,
+            status: "installed",
+            message: written.length > 0 || state.useUserDir
+                ? `Tesseract is ready; pass --tessdata-dir ${tessdataUserDir(deps)} (downloaded: ${written.join(", ") || "none"}).`
+                : "Tesseract is ready with the system language data.",
+        };
+    }
+    catch (error) {
+        if (signal?.aborted)
+            return { target, status: "skipped", message: "tessdata download aborted.", errorCode: "aborted" };
+        const detail = error instanceof Error ? error.message : String(error);
+        return {
+            target,
+            status: "failed",
+            message: `tessdata_fast download failed: ${detail}. Download tur, deu and eng from ${TESSDATA_FAST_BASE_URL} into ${tessdataUserDir(deps)}.`,
+            errorCode: "command-failed",
+        };
+    }
+}
+export async function probeEmaLightning(deps) {
+    const python = emaVenvPython(deps);
+    const missing = (summary) => optionalItem("ema-lightning", { fixable: true, summary });
+    const installHint = 'install on demand with oc_doctor_apply targets: ["ema-lightning"].';
+    const notInstalled = `Optional offline Turkish TTS (EMA Lightning, Apache-2.0) is not installed; ${installHint}`;
+    let present = false;
+    try {
+        present = deps.existsSync(python);
+    }
+    catch {
+        present = false;
+    }
+    if (!present)
+        return missing(notInstalled);
+    const result = await run(deps, python, ["-I", "-c", EMA_PROBE_SCRIPT], 60_000, tmpdir());
+    if (!result?.ok)
+        return missing(`Optional EMA Lightning environment is incomplete (import failed); ${installHint}`);
+    const [version = "unknown", torchVersion = ""] = result.stdout.trim().split(/\r?\n/).map((line) => line.trim());
+    const torch = parseVersionParts(torchVersion);
+    if (torch && (torch.major < 2 || (torch.major === 2 && torch.minor < 10))) {
+        return missing(`Optional EMA Lightning uses torch ${torchVersion}, older than the required ${EMA_TORCH_SPEC}; ${installHint}`);
+    }
+    return optionalItem("ema-lightning", {
+        fixable: false,
+        summary: `EMA Lightning ${version} (offline Turkish TTS) is installed.`,
+        path: python,
+        version,
+    });
+}
+/** Finds a Python 3.11 to 3.14 interpreter (the `py` launcher is included on Windows). */
+async function findEmaPython(deps) {
+    const names = ["python3.13", "python3.12", "python3.11", "python3.14", "python3", "python"];
+    const candidates = [
+        ...(deps.platform === "win32" ? ["-3.13", "-3.12", "-3.11", "-3.14"].map((flag) => ({ name: "py", prefix: [flag] })) : []),
+        ...names.map((name) => ({ name, prefix: [] })),
+    ];
+    for (const { name, prefix } of candidates) {
+        let file;
+        try {
+            file = await findOnPath(name, {
+                platform: deps.platform, env: deps.env, existsSync: deps.existsSync, exec: deps.exec,
+                extraDirs: extraPathDirs(deps), includeWindowsRegistryRefresh: false,
+                ...(deps.signal ? { signal: deps.signal } : {}),
+            });
+        }
+        catch {
+            continue;
+        }
+        if (!file || /[\\/]WindowsApps[\\/]/i.test(file))
+            continue;
+        const result = await run(deps, file, [...prefix, "-I", "--version"], 8_000, tmpdir());
+        const version = result?.ok ? parseVersionParts(`${result.stdout}\n${result.stderr}`) : undefined;
+        if (version && version.major === 3 && version.minor >= 11 && version.minor <= 14)
+            return { file, prefix };
+    }
+    return undefined;
+}
+/** Plans the isolated CPU-only venv; torch is installed first so no CUDA wheel is pulled. */
+export async function planEmaLightningInstall(deps) {
+    const venvDir = emaLightningVenvDir(deps);
+    const venvPython = emaVenvPython(deps);
+    const index = deps.platform === "darwin" ? [] : ["--index-url", PYTORCH_CPU_INDEX_URL];
+    const torchArgs = ["-I", "-m", "pip", "install", EMA_TORCH_SPEC, ...index];
+    // The torch floor is repeated so the resolver cannot downgrade it; no --upgrade keeps the CPU wheel.
+    const packageArgs = ["-I", "-m", "pip", "install", EMA_PACKAGE, EMA_TORCH_SPEC];
+    const manualCommand = [
+        `python3.12 -I -m venv "${venvDir}"`,
+        `"${venvPython}" -I -m pip install "${EMA_TORCH_SPEC}"${index.length > 0 ? ` ${index.join(" ")}` : ""}`,
+        `"${venvPython}" -I -m pip install ${EMA_PACKAGE} "${EMA_TORCH_SPEC}"`,
+    ].join(" && ");
+    const python = await findEmaPython(deps);
+    if (!python) {
+        return { steps: [], manualCommand: `Install Python 3.11-3.14, then run: ${manualCommand}` };
+    }
+    const cwd = tmpdir();
+    return {
+        steps: [
+            { file: python.file, args: [...python.prefix, "-I", "-m", "venv", "--clear", venvDir], timeoutMs: 120_000, cwd },
+            { file: venvPython, args: torchArgs, timeoutMs: PIP_TIMEOUT_MS, cwd },
+            { file: venvPython, args: packageArgs, timeoutMs: PIP_TIMEOUT_MS, cwd },
+        ],
+        manualCommand,
+    };
+}
+//# sourceMappingURL=doctor-optional-tools.js.map

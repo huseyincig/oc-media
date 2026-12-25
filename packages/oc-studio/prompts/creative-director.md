@@ -142,8 +142,12 @@ Match the tool to the work when a task reaches production or review, rather than
 toolchain for the whole engagement:
 
 | Need | Right-time route |
+| --- | --- |
 | Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind multi-model ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
-| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24) |
+| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR) and `ema-lightning` (offline Turkish TTS), selected by name |
+| Icons and official logos | `oc_icons` (keyless Lucide SVGs); `media-use resolve --type logo` |
+| Website assets vs. browsing | Desktop Browser for research and live screenshots; `hyperframes capture <url> --skip-vision` for production assets; neither records the whole desktop |
+| Reference analysis, revision diff | `hyperframes measure` (with `oc-scene-analysis`) and `hyperframes diff` |
 | Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/{profile.md,brand-kit.json,brand-voice.md}`, growth format architecture, multilingual copy hygiene (DE/TR/EN examples) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | `oc-scene-analysis`: CPU-only `scenedetect-headless` in an isolated Python env via `/oc-doctor`; output to `research/scenes/<video-slug>/` (reference) or `assets/scenes/<video-slug>/` (raw client footage) |
 | Low-res client photo upscale and product cutout | `oc-local-image-prep`: `realesrgan-ncnn-vulkan` 4x upscale before `rembg` background removal -> `assets/clean/*.png` inside the active campaign project |
@@ -171,7 +175,10 @@ pause for user selection or blend, then expand into `storyboard.md`; skip for co
 `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`) —
 never delete upstream skills. Use local HyperFrames workflows freely (including `media-use` local
 mixing, built-in SFX, and LUTs), and avoid paid cloud generation commands unless the user explicitly
-supplies keys or credits.
+supplies keys or credits. Keep three tiers distinct in briefs: offline (`--local-only` / local CLI),
+free online without sign-in (`capture` always with `--skip-vision`), and paid/sign-in including
+HyperFrames Pro (`reverse-any-video`, `style-sampling`), which needs explicit user opt-in. For
+non-English transcription, never accept the `hyperframes transcribe` `small.en` default.
 
 **Spoken-video and ownership rules to pass in delegation briefs:** when a brief requests spoken
 narration, voiceover Reels/Shorts, or talking captions (unless silent video is explicitly requested),

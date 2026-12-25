@@ -260,4 +260,4 @@ function registerDocPreviewers(registry) {
   registry.registerPreviewer({ id: "master", order: 10, matches: matchesMaster, render: function (/** @type {any} */ a, /** @type {any} */ h, /** @type {any} */ v, /** @type {any} */ s) { return renderMasterPreview(a, h, v, s); } });
   registry.registerPreviewer({ id: "text", order: 45, matches: matchesText, render: function (/** @type {any} */ a, /** @type {any} */ h, /** @type {any} */ v, /** @type {any} */ s) { return renderTextPreview(a, h, v, s); } });
 }
-module.exports = { registerDocPreviewers: registerDocPreviewers, renderMasterPreview: renderMasterPreview, renderTextPreview: renderTextPreview };
+module.exports = { scheduleTextLoad: scheduleTextLoad, registerDocPreviewers: registerDocPreviewers, renderMasterPreview: renderMasterPreview, renderTextPreview: renderTextPreview };

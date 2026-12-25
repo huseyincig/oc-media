@@ -13,6 +13,7 @@ import type {
 } from "./delegation-workers.js";
 import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
+import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import {
   effectiveTierForDelegate,
   loadCatalogSafe,
@@ -244,10 +245,14 @@ export function registerDelegationTool(
   return true;
 }
 
+/** Roles besides the director that may see `oc_icons`. */
+const ICON_ROLE_IDS = new Set(["art-director", "motion-designer"]);
+
 /**
  * Creates a session `context` hook that hides director-only tools
  * (`oc_delegate`, `oc_doctor_apply`) from every agent except the configured
- * director. The installed host types expose a mutable `tools` record on the
+ * director, and `oc_icons` from agents outside the director and visual roles.
+ * The installed host types expose a mutable `tools` record on the
  * context event, so hiding is a plain delete; when the record is absent the
  * hook is a clean no-op.
  */
@@ -262,6 +267,7 @@ export function createContextHook(config?: ConfigLike): ContextHook {
         const record = tools as Record<string, unknown>;
         delete record[DELEGATE_TOOL_NAME];
         delete record[OC_DOCTOR_APPLY_TOOL_NAME];
+        if (!ICON_ROLE_IDS.has(String(event.agent ?? ""))) delete record[OC_ICONS_TOOL_NAME];
       }
     } catch {
       // Hiding is best-effort visibility shaping only.

@@ -31,7 +31,11 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    needed); do not guess system fonts by language.
 3. Start with the built-in side Browser (`tools.browser.*`) for public client and competitor
    websites and live pages, and use installed web or social MCPs for platform research where they
-   are available. Follow `oc-social-growth-research` for the hybrid Desktop Browser + `yt-dlp`
+   are available. To pull a site's assets, fonts, or tokens use
+   `hyperframes capture <url> --skip-vision`; use `media-use resolve --type logo` for official marks
+   (icon sourcing belongs to visual and motion design). Reference pacing and look come from `hyperframes measure`; for
+   non-English audio never use the `hyperframes transcribe` `small.en` default.
+   Follow `oc-social-growth-research` for the hybrid Desktop Browser + `yt-dlp`
    discovery matrix (public channel metadata, outlier multiples, no-download auto-captions; write
    `yt-dlp` `channel_meta.json` strictly into `projects/YYYY-MM-DD-slug/research/channel_meta.json`)
    and

@@ -38,6 +38,11 @@ Before making individual assets, define a small visual system:
   Install only the 1–2 needed families and required weights (default `[400, 700]`, never bulk-download)
   via `oc_fonts { action: "install", family, weights, checkText }` so Inkscape, GIMP, Krita, FFmpeg,
   and HyperFrames share the verified local TTF/OTF files across every language and script.
+- **Icons and brand marks:** use `oc_icons` for keyless, on-demand Lucide SVGs
+  (`{ action: "search", query }`, then `{ action: "install", names }`; cached in
+  `assets/icons/lucide/` and `shared-assets/icons/lucide/`, `stroke="currentColor"`). For official third-party logos use
+  `media-use resolve --type logo` (`theSVG` first, with avatar/favicon fallbacks); check that the
+  result is the official mark and follow the owner's trademark rules.
 - **Color roles:** dominant, supporting, accent, and text colors with sufficient contrast.
 - **Imagery treatment:** cropping style, lighting, texture, and color grading rules.
 
@@ -45,7 +50,12 @@ Write these down as brief rules so every asset in the set can be checked against
 
 ## 2. Adapt references originally
 
-Study supplied references and brand assets for principles, not pixels:
+Study supplied references and brand assets for principles, not pixels.
+
+Pick the right web tool: the Desktop Browser (`tools.browser.*`) for interactive research,
+navigation, and live UI screenshots; `hyperframes capture <url> --skip-vision` (or `--local-file`
+for local HTML) to pull production assets, sections, fonts, tokens, and Lottie (URL mode rejects
+`localhost` and private IPs). Neither records the whole desktop.
 
 - Identify what makes a reference work (rhythm, contrast, framing, hierarchy, restraint).
 - Recombine those principles with the client's own identity, product, and message.

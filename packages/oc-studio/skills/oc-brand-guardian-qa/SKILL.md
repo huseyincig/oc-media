@@ -112,6 +112,30 @@ For rendered video, verify the technical container before visual sign-off (see
 
 Treat a broken codec, `pix_fmt`, aspect ratio, audio track, or clipped caption as a blocker.
 
+### Revision diff and OCR assist
+
+- **`hyperframes diff`:** frame-by-frame comparison against a previous cut or reference; use `--at`
+  (chosen moments), `--sbs` (side by side), `--json`, and `--hide`. Confirm syntax with `--help`.
+- **Tesseract OCR (optional, doctor target `"tesseract"`):** an **advisory** deterministic check on
+  extracted frames or stills for prices, phone numbers, URLs, and `İ/ı/ğ/ş/ß` glyphs:
+  `tesseract <image> stdout -l tur+deu+eng --oem 1 --psm 3` (needs those language packs).
+  Check the `oc_doctor` report first (or request it) and call the reported `tesseract` executable
+  path; on Windows it may be `%ProgramFiles%\Tesseract-OCR\tesseract.exe`, outside `PATH`. When the
+  report names a managed tessdata directory, add `--tessdata-dir <dir>`.
+  It complements visual inspection and never replaces it. Confirm any mismatch by eye; an OCR miss
+  alone, especially on stylized display art, is not a blocker.
+
+### JSON report convention
+
+Save machine-readable results under `projects/YYYY-MM-DD-slug/qa/` so OC-Studio Preview can
+summarize them beside the project's work (keep each under 64 KB), recording only checks actually
+run:
+
+- `qa-report.json`: `pass` (boolean), `status`, `checked` (files), `findings` (`message`,
+  `severity`, `asset`, `location`, `fix`).
+- `ocr-report.json`: `text` (detected), `expected`, and `verified` (visual confirmation).
+- `diff-report.json`: `pass` only when judged, compared files, timestamps, and `warnings`.
+
 ## 3. Classify findings by severity
 
 - **Blocker:** incorrect claim, clipped or unreadable essential text, wrong aspect ratio, broken

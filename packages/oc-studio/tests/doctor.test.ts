@@ -256,7 +256,10 @@ describe("application probes", () => {
       "reverse-any-video",
       "style-sampling",
     ]);
-    expect(HYPERFRAMES_ALLOWED_SKILLS).toEqual(HYPERFRAMES_CORE_SKILLS);
+    expect(HYPERFRAMES_ALLOWED_SKILLS).toEqual([
+      ...HYPERFRAMES_CORE_SKILLS,
+      "remotion-to-hyperframes",
+    ]);
 
     const textOnly = makeRepoFixture();
     mkdirSync(join(textOnly.homeDir, ".agents", "skills", "random-skill"), { recursive: true });

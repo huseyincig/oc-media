@@ -150,7 +150,8 @@ export declare function registerDelegationTool(editor: ToolEditorLike, config?: 
 /**
  * Creates a session `context` hook that hides director-only tools
  * (`oc_delegate`, `oc_doctor_apply`) from every agent except the configured
- * director. The installed host types expose a mutable `tools` record on the
+ * director, and `oc_icons` from agents outside the director and visual roles.
+ * The installed host types expose a mutable `tools` record on the
  * context event, so hiding is a plain delete; when the record is absent the
  * hook is a clean no-op.
  */

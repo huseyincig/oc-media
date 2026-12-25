@@ -18,6 +18,7 @@ import { loadModelCatalog } from "./variants.js";
 import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
 import { registerFontsTool } from "./fonts/fonts-tool.js";
+import { registerIconsTool } from "./icons/icons-tool.js";
 export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, DEFAULT_WATCHDOG_CONFIG, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, resolveWatchdogConfig, } from "./config.js";
 export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
@@ -33,10 +34,14 @@ export { ASSET_EXTENSIONS, MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, e
 export { DELEGATE_TOOL_NAME, OC_DELEGATE_INPUT_SCHEMA, SUBAGENT_TOOL_NAME, createAfterExecuteHook, createBeforeExecuteHook, createContextHook, findModelInfo, registerDelegationTool, resolveModelRefParts, } from "./delegation.js";
 export { clearDelegationWorkerTracking, createWorkerKey, releaseDelegatedWorker, trackDelegatedWorker, } from "./delegation-workers.js";
 export { OC_EFFORT_COMMANDS, applyEffortMode, registerCommands } from "./commands.js";
-export { DOCTOR_ALL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, createDoctorDeps, doctorTargetTitle, } from "./doctor/doctor-types.js";
+export { DOCTOR_ALL_TARGETS, DOCTOR_OPTIONAL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, createDoctorDeps, doctorTargetTitle, } from "./doctor/doctor-types.js";
 export { buildWindowsShimInvocation, findOnPath, getEnvValue, refreshWindowsPathDirs, resolveCommandOnPathSync, runCapture, runStream, scrubSecretEnv, } from "./doctor/doctor-proc.js";
 export { OPENCODE_MCP_SERVERS, applyOpenCodeConfigPatch, defaultMcpCommand, existingMcpSkillDirs, isOcStudioPluginReference, isUsableMcpEntry, parseJsonc, patchOpenCodeConfigText, repoRootOf, stripJsonc, writeFileAtomicSync, } from "./doctor/doctor-config-patch.js";
 export { OC_FONTS_INPUT_SCHEMA, OC_FONTS_TOOL_NAME, registerFontsTool, } from "./fonts/fonts-tool.js";
+export { OC_ICONS_INPUT_SCHEMA, OC_ICONS_OUTPUT_SCHEMA, OC_ICONS_TOOL_NAME, registerIconsTool, } from "./icons/icons-tool.js";
+export { ICON_CDN_HOST, LUCIDE_STATIC_VERSION, MAX_ICON_CATALOG_BYTES, MAX_ICON_SVG_BYTES, assertAllowedIconUrl, clearIconCatalogCache, lucideIconUrl, sanitizeLucideSvg, searchIconCatalog, } from "./icons/icons-catalog.js";
+export { MAX_ICONS_PER_INSTALL, installIcons, listLocalIcons } from "./icons/icons-install.js";
+export { EMA_TORCH_SPEC, emaLightningVenvDir, planEmaLightningInstall, probeEmaLightning, probeTesseract, tessdataUserDir, } from "./doctor/doctor-optional-tools.js";
 export { checkTextGlyphs, detectRequiredSubsets, inspectFontBuffer, } from "./fonts/fonts-cmap.js";
 export { ALLOWED_FONT_HOSTS, DEFAULT_INSTALL_WEIGHTS, MAX_CATALOG_BYTES, MAX_CSS_BYTES, MAX_WEIGHTS_PER_INSTALL, assertAllowedFontUrl, clearFontCatalogCache, normalizeInstallWeights, resolveGoogleFontTtfUrls, searchFontCatalog, } from "./fonts/fonts-catalog.js";
 export { installGoogleFont, listLocalFonts, resolveUserFontsDir, } from "./fonts/fonts-install.js";
@@ -174,6 +179,11 @@ export default Plugin.define({
                     deps: { listModels: listDoctorModels },
                 });
                 registerFontsTool(editor, {
+                    workspaceDir,
+                    config,
+                    ctx: ctx,
+                });
+                registerIconsTool(editor, {
                     workspaceDir,
                     config,
                     ctx: ctx,

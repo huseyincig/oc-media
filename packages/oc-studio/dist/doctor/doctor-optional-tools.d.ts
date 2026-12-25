@@ -1,0 +1,39 @@
+import type { DoctorInstallStep } from "./doctor-install-catalog.js";
+import type { DoctorApplyAction, DoctorDeps, DoctorItem } from "./doctor-types.js";
+export declare const TESSERACT_LANGS: readonly ["tur", "deu", "eng"];
+export declare const TESSDATA_FAST_BASE_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
+export declare const TESSDATA_SHA256: Readonly<Record<(typeof TESSERACT_LANGS)[number], string>>;
+export declare const TESSDATA_HOST = "raw.githubusercontent.com";
+export declare const MAX_TESSDATA_BYTES: number;
+export declare const EMA_TORCH_SPEC = "torch>=2.10";
+export declare const PYTORCH_CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu";
+/** Managed per-user oc-studio data directory. */
+export declare function ocStudioUserDataDir(deps: DoctorDeps): string;
+export declare const tessdataUserDir: (deps: DoctorDeps) => string;
+export declare const emaLightningVenvDir: (deps: DoctorDeps) => string;
+export interface TesseractState {
+    path?: string;
+    version?: string;
+    systemLangs: string[];
+    userLangs: string[];
+    /** Required languages that no single tessdata directory can currently serve. */
+    missingLangs: string[];
+    /** True when the managed user tessdata directory must be passed with `--tessdata-dir`. */
+    useUserDir: boolean;
+}
+export declare function inspectTesseract(deps: DoctorDeps): Promise<TesseractState>;
+export declare function probeTesseract(deps: DoctorDeps): Promise<DoctorItem>;
+/**
+ * Downloads tur/deu/eng tessdata_fast models into the managed directory (atomic, size capped,
+ * SHA-256 verified). `expected` is overridable for tests only.
+ */
+export declare function downloadTessdata(deps: DoctorDeps, signal?: AbortSignal, expected?: typeof TESSDATA_SHA256): Promise<string[]>;
+/** Adds Windows language models when the system tessdata cannot serve tur/deu. */
+export declare function completeWindowsTesseract(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction>;
+export declare function probeEmaLightning(deps: DoctorDeps): Promise<DoctorItem>;
+/** Plans the isolated CPU-only venv; torch is installed first so no CUDA wheel is pulled. */
+export declare function planEmaLightningInstall(deps: DoctorDeps): Promise<{
+    steps: DoctorInstallStep[];
+    manualCommand: string;
+}>;
+//# sourceMappingURL=doctor-optional-tools.d.ts.map

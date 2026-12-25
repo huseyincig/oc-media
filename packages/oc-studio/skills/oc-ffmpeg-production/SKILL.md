@@ -126,6 +126,25 @@ ffmpeg -i voiceover.wav -i music.wav -filter_complex \
   with `-c:v copy` when the video stream is already final.
 - Verify the result with `ffmpeg -i delivery.mp4 -af "loudnorm=I=-14:TP=-1:LRA=11:print_format=json" -f null -`.
 
+### Voice cleanup and silence gaps
+
+For raw voice recordings, apply light FFT denoise before compression and mixing:
+
+```bash
+ffmpeg -i raw_voice.wav -af "highpass=f=80,afftdn=nr=12:nf=-30" -c:a pcm_s16le voice_clean.wav
+```
+
+Tune `nf` (noise floor, dB) by ear; too much reduction sounds watery. Keep the original file.
+
+List silent gaps to plan tight cuts:
+
+```bash
+ffmpeg -i voice_clean.wav -af "silencedetect=noise=-35dB:d=0.4" -f null -
+```
+
+Use the reported `silence_start`/`silence_end` times, adjust threshold and duration to the
+recording, and leave small handles so words and breaths are not clipped.
+
 ## 5. UTF-8 subtitle burn-in (any language/script)
 
 Save captions as UTF-8 (`SRT` for plain timed lines, `ASS` for styled typography). Verify glyph

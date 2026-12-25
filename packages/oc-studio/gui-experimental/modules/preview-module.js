@@ -9,6 +9,7 @@ var projectScope = require("../shell/project-scope.js");
 var mediaPreviewers = require("./previewers-media.js");
 var docPreviewers = require("./previewers-docs.js");
 var quickPicksModule = require("./preview-quick-picks.js");
+var analysisModule = require("./preview-analysis.js");
 /** @type {any} */
 var builtinRegistry = null;
 /** @param {any} host @param {string} key @param {string} fallback @param {any} [args] @returns {string} */
@@ -23,6 +24,10 @@ function btn(key, text, extra, onPress) {
 }
 /** @param {any} host @param {string} label @param {any} err @returns {void} */
 function logError(host, label, err) { try { if (host && typeof host.logError === "function") host.logError("OC-Studio preview: " + label, err); } catch (ignored) { /* best-effort */ } }
+/** A malformed report must never break Preview. @param {any} host @param {string} sessionId @param {string} path @returns {any} */
+function safeAnalysis(host, sessionId, path) {
+  try { return analysisModule.renderAnalysis(host, sessionId, path); } catch (err) { logError(host, "analysis", err); return null; }
+}
 /** @returns {any} */
 function builtin() {
   if (!builtinRegistry) {
@@ -283,10 +288,14 @@ function renderPreview(view, host, sessionId, layout) {
     var asset = buildAsset(h, path);
     body.push(previewBody(view, h, sid, asset, registry));
     body.push(ui.text(path, { key: "preview-path", size: 12, mono: true, selectable: true, truncate: true }));
+    var analysis = safeAnalysis(h, sid, path);
+    if (analysis) body.push(analysis);
     var target = { kind: "asset", asset: asset, path: path };
     inspectorNodes(view, h, sid, registry, target).forEach(function (/** @type {any} */ node) { body.push(node); });
   } else {
     body.push(ui.text(tr(h, "preview.empty", "Pick an asset from Assets, paste a path below, or drop a file here."), { key: "preview-empty", size: 13, color: "text-weak" }));
+    var projectAnalysis = safeAnalysis(h, sid, "");
+    if (projectAnalysis) body.push(projectAnalysis);
   }
   if (!path && state.embedId && typeof ui.embed === "function") {
     body.push(ui.text(tr(h, "preview.embedTitle", "Embedded browser preview"), { key: "embed-title", size: 12, weight: "semibold" }));

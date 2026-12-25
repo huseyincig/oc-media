@@ -35,6 +35,8 @@ import { registerDoctorCommand } from "./doctor/doctor-command.js";
 import type { DoctorCommandContextLike } from "./doctor/doctor-command.js";
 import { registerFontsTool } from "./fonts/fonts-tool.js";
 import type { FontsToolEditorLike } from "./fonts/fonts-tool.js";
+import { registerIconsTool } from "./icons/icons-tool.js";
+import type { IconsToolEditorLike } from "./icons/icons-tool.js";
 import type { SessionWorkspaceContextLike } from "./session-workspace.js";
 
 export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
@@ -123,6 +125,7 @@ export type {
 } from "./commands.js";
 export {
   DOCTOR_ALL_TARGETS,
+  DOCTOR_OPTIONAL_TARGETS,
   DOCTOR_SCOPES,
   DOCTOR_TARGET_IDS,
   createDoctorDeps,
@@ -180,6 +183,35 @@ export {
   registerFontsTool,
 } from "./fonts/fonts-tool.js";
 export type { FontsToolEditorLike, RegisterFontsToolOptions } from "./fonts/fonts-tool.js";
+export {
+  OC_ICONS_INPUT_SCHEMA,
+  OC_ICONS_OUTPUT_SCHEMA,
+  OC_ICONS_TOOL_NAME,
+  registerIconsTool,
+} from "./icons/icons-tool.js";
+export type { IconsToolEditorLike, RegisterIconsToolOptions } from "./icons/icons-tool.js";
+export {
+  ICON_CDN_HOST,
+  LUCIDE_STATIC_VERSION,
+  MAX_ICON_CATALOG_BYTES,
+  MAX_ICON_SVG_BYTES,
+  assertAllowedIconUrl,
+  clearIconCatalogCache,
+  lucideIconUrl,
+  sanitizeLucideSvg,
+  searchIconCatalog,
+} from "./icons/icons-catalog.js";
+export type { IconCatalogEntry, IconFetchOptions } from "./icons/icons-catalog.js";
+export { MAX_ICONS_PER_INSTALL, installIcons, listLocalIcons } from "./icons/icons-install.js";
+export type { IconLibraryOptions, InstallIconsResult, InstalledIcon, LocalIconRecord } from "./icons/icons-install.js";
+export {
+  EMA_TORCH_SPEC,
+  emaLightningVenvDir,
+  planEmaLightningInstall,
+  probeEmaLightning,
+  probeTesseract,
+  tessdataUserDir,
+} from "./doctor/doctor-optional-tools.js";
 export {
   checkTextGlyphs,
   detectRequiredSubsets,
@@ -482,6 +514,11 @@ export default Plugin.define({
             deps: { listModels: listDoctorModels },
           });
           registerFontsTool(editor as unknown as FontsToolEditorLike, {
+            workspaceDir,
+            config,
+            ctx: ctx as unknown as SessionWorkspaceContextLike,
+          });
+          registerIconsTool(editor as unknown as IconsToolEditorLike, {
             workspaceDir,
             config,
             ctx: ctx as unknown as SessionWorkspaceContextLike,

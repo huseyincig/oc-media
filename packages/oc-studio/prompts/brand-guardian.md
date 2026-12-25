@@ -38,7 +38,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    back to `open_file`, the side Browser (`tools.browser.*`), or `Session media` and state that
    Split Compare was not available.
 3. Check copy against the visual or motion frame: headline accuracy, offer details, CTA wording,
-   spelling, and claims that need verification.
+   spelling, and claims that need verification. Where useful, add `hyperframes diff` for revisions
+   and optional Tesseract OCR (doctor target `tesseract`; use the executable path and any
+   `--tessdata-dir` that `oc_doctor` reports) as an advisory check that never replaces
+   visual inspection; follow `oc-brand-guardian-qa` for its use and the `qa/*.json` reports.
 4. Check safe zones and cropping: key text, faces, logos, and CTAs must stay clear of platform UI
    overlays and vertical crop boundaries.
 5. For video deliverables, run the `oc-ffmpeg-production` checks: verify codec, `yuv420p`, aspect

@@ -170,20 +170,26 @@ function cardBadges(host, state, asset, ops) {
     var variant = /** @type {"accent" | "success" | "subtle"} */ (role === "master" ? "accent" : role === "export" ? "success" : "subtle");
     badges.push(ui.badge({ key: "asset-role-badge", text: label(host, entry[0], entry[1]), variant: variant }));
   }
-  if (String((state && state.activeProject) || "all") === "all") {
-    var projectId = projectScope.assetProjectId(asset, state || {});
-    if (projectId) {
-      badges.push(ui.badge({
-        key: "asset-project-badge",
-        text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
-        variant: "subtle",
-        icon: projectId === "__brand__" ? "brain" : "workspace"
-      }));
-    }
+  return badges.concat(markerBadges(host, state || {}, asset, ops));
+}
+
+/** Icon, project and compare-slot badges shared by rows and cards. @param {any} host @param {any} state @param {any} asset @param {any} ops @returns {any[]} */
+function markerBadges(host, state, asset, ops) {
+  /** @type {any[]} */
+  var badges = [];
+  if (ops.isIcon && ops.isIcon(asset)) badges.push(ui.badge({ key: "asset-icon-badge", text: label(host, "assets.badge.icon", "Icon"), variant: "subtle" }));
+  var projectId = String(state.activeProject || "all") === "all" ? projectScope.assetProjectId(asset, state) : "";
+  if (projectId) {
+    badges.push(ui.badge({
+      key: "asset-project-badge",
+      text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
+      variant: "subtle",
+      icon: projectId === "__brand__" ? "brain" : "workspace"
+    }));
   }
   var path = String((asset && asset.path) || "");
-  if (state && state.compareA === path) badges.push(ui.badge({ key: "asset-a-badge", text: "A", variant: "accent" }));
-  if (state && state.compareB === path) badges.push(ui.badge({ key: "asset-b-badge", text: "B", variant: "accent" }));
+  if (state.compareA === path) badges.push(ui.badge({ key: "asset-a-badge", text: "A", variant: "accent" }));
+  if (state.compareB === path) badges.push(ui.badge({ key: "asset-b-badge", text: "B", variant: "accent" }));
   return badges;
 }
 
@@ -276,19 +282,7 @@ function renderAssetRow(host, sessionId, asset, ops) {
     var entry = ROLE_FALLBACK[role];
     badges.push(ui.badge({ key: "asset-role-badge", text: label(host, entry[0], entry[1]), variant: "subtle" }));
   }
-  if (String(state.activeProject || "all") === "all") {
-    var projectId = projectScope.assetProjectId(asset, state);
-    if (projectId) {
-      badges.push(ui.badge({
-        key: "asset-project-badge",
-        text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
-        variant: "subtle",
-        icon: projectId === "__brand__" ? "brain" : "workspace"
-      }));
-    }
-  }
-  if (state.compareA === path) badges.push(ui.badge({ key: "asset-a-badge", text: "A", variant: "accent" }));
-  if (state.compareB === path) badges.push(ui.badge({ key: "asset-b-badge", text: "B", variant: "accent" }));
+  badges = badges.concat(markerBadges(host, state, asset, ops));
   /** @type {any[]} */
   var rowChildren = [
     ops.thumbnailNode(host, asset),

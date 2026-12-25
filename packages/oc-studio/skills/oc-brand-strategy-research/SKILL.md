@@ -34,6 +34,18 @@ product descriptions, identity elements, and existing communications:
 
 Record direct observations separately from inferences about intent.
 
+**Web tool boundary:**
+
+- Desktop Browser (`tools.browser.*`): interactive website research, navigation, and live UI
+  screenshots.
+- `hyperframes capture <url> --skip-vision` (or `--local-file` for local HTML): pull production
+  assets, sections, fonts, tokens, and Lottie from a site. URL mode rejects `localhost` and private
+  IPs; without `--skip-vision`, API keys in `.env` can be billed.
+- Neither is a system-wide desktop screen recorder.
+
+For official brand marks use `media-use resolve --type logo` (`theSVG` first, with avatar/favicon
+fallbacks). Generic interface icon sourcing is handled during visual and motion design.
+
 ## 3. Map the competitive landscape
 
 Study a small, relevant set of competitors rather than the entire category. For each, note:

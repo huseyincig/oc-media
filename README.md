@@ -105,7 +105,7 @@ The role prompts and bundled skills organize multi-client work in three layers (
 
 | Layer | Path | Role |
 | --- | --- | --- |
-| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-studio.json` key, e.g. `~/OC-Studio-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client asset pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. `oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the directory exists. Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
+| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-studio.json` key, e.g. `~/OC-Studio-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client asset pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. `oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the directory exists; `oc_icons` likewise mirrors freshly downloaded pinned Lucide SVGs into `<sharedLibraryDir>/icons/lucide/` (never promoting custom client workspace SVGs). Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
 | 2. Client / Personal Channel | Active session workspace root (one OpenCode workspace per client/channel, e.g. a `clients/<client>/` or `personal/<channel>/` directory opened as the session root) | Permanent approved brand memory directly at workspace root in `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, plus reusable client assets in top-level `assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`); strict memory boundary keeps campaign briefs, competitor research, drafts, and one-off decisions out of `brand/` |
 | 3. Per-Campaign Project | `projects/YYYY-MM-DD-slug/` | Date-prefixed ASCII-safe slug (chronological, collision-free, OS-safe; UTF-8 DE/TR/EN content); subfolders created incrementally: `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, `deliverables/` |
 
@@ -167,10 +167,14 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` (`hyperframes keyframes` is only for authored HyperFrames compositions) |
 | Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
 | Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; never forked) |
-| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Local-first TTS: `hyperframes tts` (Kokoro-82M, zero extra install) for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh`; `edge-tts` for TR/DE/others and fast synced subtitles; optional offline `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` |
+| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | `edge-tts` by default (online voices); optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`), EMA Lightning (Turkish, single voice), `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` (`hyperframes transcribe` defaults to English-only `small.en`) |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
 | Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
+| Lucide SVG icons (keyless, on demand) | `oc_icons`; cached in `assets/icons/lucide/` and `shared-assets/icons/lucide/` |
+| Official brand logos | `media-use resolve --type logo` (`theSVG`, then GitHub org avatar, then favicon) |
+| Website assets, fonts, tokens, Lottie | `hyperframes capture <url> --skip-vision` (`--local-file` for local HTML) |
+| Reference analysis and revision diff | `hyperframes measure` with PySceneDetect; `hyperframes diff` |
 | Fonts for any language/script (keyless search, bounded install, real `checkText` glyph checks) | `oc_fonts` (`list` / `search` / `install`; 1 family, max 4 weights per call; optional `<sharedLibraryDir>/fonts` mirroring) |
 | Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
 | Deliverable review, Split Compare | `oc_studio_preview` |
@@ -214,12 +218,18 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
   `oc-scene-analysis`, `oc-voiceover-captions`, `media-use` local mixing/SFX/LUTs) and skip paid
   cloud generation calls unless explicitly approved. Rendered scenes pass through FFmpeg for standalone muxing,
   subtitles, platform re-encoding, and `ffprobe` QA when needed.
+  **Three tiers:** offline (`--local-only` / local CLI: `beats`, `audio`, `measure`, `diff`,
+  `check`, local SFX/LUTs); free online with no sign-in (`media-use resolve --type sfx|logo`,
+  `capture --skip-vision`); and paid/sign-in by explicit opt-in only (HeyGen catalog,
+  `media-use generate`, HyperFrames Pro `reverse-any-video` / `style-sampling`, AI vision
+  captioning). `capture` URL mode rejects `localhost`/private IPs, and neither it nor the Desktop
+  Browser records the whole desktop.
 - **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
   `packages/oc-studio/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, standalone
   sidechain ducking, ASS/SRT burn-in, `blackdetect`/`freezedetect`, and `ffprobe` verification).
-  No FFmpeg MCP fork is required. **Single loudness owner:** `hyperframes normalize-audio` inside
-  HyperFrames compositions, MakeMyClip for its timelines, or two-pass `ffmpeg loudnorm` only for
-  standalone/MakeMyClip/final muxing — never double-normalize. Auto-Editor is intentionally
+  No FFmpeg MCP fork is required. **Single loudness owner:** MakeMyClip for its timelines,
+  otherwise two-pass `ffmpeg loudnorm` (`hyperframes normalize-audio` only adjusts one clip's
+  volume) — never double-normalize. Auto-Editor is intentionally
   excluded due to licensing limits and because FFmpeg native filters plus MakeMyClip
   silence/retake removal cover the same workflow.
 
@@ -256,6 +266,9 @@ synced subtitles), central `whisper.cpp` (`whisper-cli` + single `ggml-small.bin
 `uv tool` / `pipx` / a managed venv, never into system or app-embedded Python. When a local image CLI is unavailable, fall back cleanly to GIMP 3
 masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
+
+Two optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA) and
+`ema-lightning` (offline Turkish TTS in an isolated CPU-only venv).
 
 The optional `oc-studio-models` target is explicit-only and is never included in `targets: ["all"]`.
 When the live model catalog supports the recommended models, `/oc-doctor` can suggest the
@@ -339,7 +352,9 @@ ID rather than an array. `assetDirs` defaults to
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `global.sharedLibraryDir`
 is optional (`~` expansion is resolved in `getState`); it is read-only Studio metadata and is never
 added to `assetDirs` or MCP write boundaries, while `oc_fonts` reads `<sharedLibraryDir>/fonts` and
-optionally mirrors installed fonts there when the directory exists. Each role entry accepts
+optionally mirrors installed fonts there when the directory exists. `oc_icons` also mirrors freshly
+downloaded pinned Lucide SVGs into `<sharedLibraryDir>/icons/lucide/`, never promoting custom client
+workspace SVGs. Each role entry accepts
 `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`, `disabled`, and
 `permissions` (plus optional `name`, `description`, and `instructions`). Optional MCP modules are
 registered in `opencode.json` under `mcp`, not in `oc-studio.json`.
@@ -422,6 +437,10 @@ precedence over a per-delegation `effort` (and switches the session model varian
 - **`open_file`**: open produced files directly in the Desktop session.
 - **`Session media`**: attach and review visual or video material within the session.
 - **`oc_studio_preview`**: show deliverables in Studio Preview, Split Compare, or Browser mode.
+  Preview summarizes recognized analysis and QA JSON (beats, scenes, QA, OCR, diff) next to the
+  related work; Compare offers quick pairs for same-folder, same-type siblings such as
+  `concept-a.*` / `concept-b.*`; Assets lists captures under Research and badges icons.
+- **`oc_icons`**: fetch and cache Lucide SVG icons without an API key.
 - **`oc_delegate`**: assign work to roles sequentially or in parallel with an explicit effort level.
 - **`oc_fonts`**: `list` / `search` / `install` keyless open-source fonts with real `checkText` glyph
   checks for any language/script (1 family, max 4 weights per install).

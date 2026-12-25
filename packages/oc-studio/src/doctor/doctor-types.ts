@@ -17,6 +17,8 @@ export const DOCTOR_TARGET_IDS = [
   "realesrgan",
   "rembg",
   "edge-tts",
+  "tesseract",
+  "ema-lightning",
   "scenedetect",
   "makemyclip",
   "makemyclip-skills",
@@ -29,9 +31,12 @@ export const DOCTOR_TARGET_IDS = [
 
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
 
-/** Targets expanded from `"all"`: every actionable target except explicit-only `repo-update` and `oc-studio-models`. */
+/** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
+export const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[] = ["tesseract", "ema-lightning"];
+
+/** Targets expanded from `"all"`: every actionable target except the explicit-only ones. */
 export const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[] = DOCTOR_TARGET_IDS.filter(
-  (id) => id !== "repo-update" && id !== "oc-studio-models",
+  (id) => id !== "repo-update" && id !== "oc-studio-models" && !DOCTOR_OPTIONAL_TARGETS.includes(id),
 );
 
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
@@ -254,6 +259,8 @@ export function doctorTargetTitle(target: DoctorTargetId): string {
     realesrgan: "Real-ESRGAN NCNN Vulkan",
     rembg: "rembg (Background Removal)",
     "edge-tts": "Edge TTS (multilingual voiceover & captions)",
+    tesseract: "Tesseract OCR + tessdata (optional)",
+    "ema-lightning": "EMA Lightning offline Turkish TTS (optional)",
     scenedetect: "PySceneDetect (scenedetect-headless)",
     makemyclip: "MakeMyClip Editor CLI & MCP",
     "makemyclip-skills": "MakeMyClip upstream skill",
