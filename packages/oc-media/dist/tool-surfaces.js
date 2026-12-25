@@ -2,7 +2,7 @@ import { readdirSync as fsReaddirSync, readFileSync as fsReadFileSync, statSync 
 import { dirname, join, relative, resolve as resolveNativePath } from "node:path";
 import { scrubSecretEnv } from "./doctor/doctor-proc.js";
 import { resolveWorkspacePath } from "./path-containment.js";
-import { binaryExtraDirs, clipChildAlive as isAlive, defaultExec, defaultFind, defaultSpawn, terminateChild, waitForClipUrl, } from "./tool-surfaces-clip.js";
+import { binaryExtraDirs, clipChildAlive as isAlive, defaultExec, defaultFind, defaultSpawn, terminateChild, waitForClipUrl, withClipNoOpenEnv, } from "./tool-surfaces-clip.js";
 import { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, TOOL_SURFACE_LIST_TIMEOUT_MS, isLoopbackUrl, isRecord, nonEmpty, normalizeLoopbackUrl, parseJsonOutput, parsePreviewItems, selectedUrlFromOutput, withToolTimeout, } from "./rpc-tool-surfaces.js";
 export { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, TOOL_SURFACE_LIST_TIMEOUT_MS, isLoopbackUrl, normalizeLoopbackUrl, } from "./rpc-tool-surfaces.js";
 const HYPERFRAMES_SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".oc-gimp", ".oc-inkscape", ".oc-krita", ".oc-pixabay"]);
@@ -289,7 +289,7 @@ export function createToolSurfaceManager(options = {}) {
             let child;
             try {
                 child = spawn(clip.file, [...clip.prefix, "ui"], {
-                    env: { ...scrubSecretEnv(env), MAKEMYCLIP_WORKSPACE: targetDir },
+                    env: withClipNoOpenEnv({ ...scrubSecretEnv(env), MAKEMYCLIP_WORKSPACE: targetDir }),
                     cwd: targetDir,
                     stdio: ["ignore", "pipe", "ignore"],
                     shell: false,

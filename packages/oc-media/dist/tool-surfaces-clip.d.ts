@@ -1,6 +1,10 @@
 import type { ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceFindOnPath, ToolSurfaceSpawn } from "./rpc-tool-surfaces.js";
 /** Upper bound for buffered MakeMyClip stdout while waiting for its URL. */
 export declare const MAX_CLIP_STDOUT_BUFFER: number;
+/** Resolves the ESM preload module that suppresses `clip ui`'s automatic browser launch. */
+export declare function resolveClipNoOpenPreloadPath(existsSync?: (path: string) => boolean): string | undefined;
+/** Injects `--import <clip-no-open.js>` into `NODE_OPTIONS` so MakeMyClip stays headless for Studio. */
+export declare function withClipNoOpenEnv(baseEnv: NodeJS.ProcessEnv, existsSync?: (path: string) => boolean): NodeJS.ProcessEnv;
 export interface ClipUrlResult {
     url?: string;
     error?: string;

@@ -1,6 +1,8 @@
 import { spawn as nodeSpawn } from "node:child_process";
+import { existsSync as fsExistsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   buildWindowsShimInvocation,
   findOnPath as doctorFindOnPath,
@@ -15,6 +17,37 @@ import type {
 
 /** Upper bound for buffered MakeMyClip stdout while waiting for its URL. */
 export const MAX_CLIP_STDOUT_BUFFER = 64 * 1024;
+
+/** Resolves the ESM preload module that suppresses `clip ui`'s automatic browser launch. */
+export function resolveClipNoOpenPreloadPath(
+  existsSync: (path: string) => boolean = fsExistsSync,
+): string | undefined {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    join(here, "clip-no-open.js"),
+    join(here, "..", "dist", "clip-no-open.js"),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+/** Injects `--import <clip-no-open.js>` into `NODE_OPTIONS` so MakeMyClip stays headless for Studio. */
+export function withClipNoOpenEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  existsSync: (path: string) => boolean = fsExistsSync,
+): NodeJS.ProcessEnv {
+  const preload = resolveClipNoOpenPreloadPath(existsSync);
+  if (!preload) return baseEnv;
+  const flag = `--import ${pathToFileURL(preload).href}`;
+  const existing = typeof baseEnv.NODE_OPTIONS === "string" ? baseEnv.NODE_OPTIONS.trim() : "";
+  if (existing.includes(flag)) return baseEnv;
+  return {
+    ...baseEnv,
+    NODE_OPTIONS: existing ? `${existing} ${flag}` : flag,
+  };
+}
 
 export interface ClipUrlResult {
   url?: string;

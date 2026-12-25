@@ -4,7 +4,7 @@ import { scrubSecretEnv } from "./doctor/doctor-proc.js";
 import { resolveWorkspacePath } from "./path-containment.js";
 import {
   binaryExtraDirs, clipChildAlive as isAlive, defaultExec, defaultFind, defaultSpawn,
-  terminateChild, waitForClipUrl,
+  terminateChild, waitForClipUrl, withClipNoOpenEnv,
 } from "./tool-surfaces-clip.js";
 import {
   HYPERFRAMES_CAPABILITIES,
@@ -302,7 +302,7 @@ export function createToolSurfaceManager(options: ToolSurfaceManagerOptions = {}
       let child: ToolSurfaceChildLike;
       try {
         child = spawn(clip.file, [...clip.prefix, "ui"], {
-          env: { ...scrubSecretEnv(env), MAKEMYCLIP_WORKSPACE: targetDir },
+          env: withClipNoOpenEnv({ ...scrubSecretEnv(env), MAKEMYCLIP_WORKSPACE: targetDir }),
           cwd: targetDir,
           stdio: ["ignore", "pipe", "ignore"] as unknown as ["ignore", "pipe", "pipe"],
           shell: false,

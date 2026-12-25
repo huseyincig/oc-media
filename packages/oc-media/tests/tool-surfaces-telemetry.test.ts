@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -12,7 +13,7 @@ import { OcMediaRpc } from "../src/rpc.js";
 import type { ToolSurfaceInfo, ToolSurfaceUpdatedEvent, WorkerUpdatedEvent } from "../src/rpc.js";
 import { createServerHandlers } from "../src/server-handlers.js";
 import { createToolSurfaceManager, isLoopbackUrl } from "../src/tool-surfaces.js";
-import { binaryExtraDirs } from "../src/tool-surfaces-clip.js";
+import { binaryExtraDirs, withClipNoOpenEnv } from "../src/tool-surfaces-clip.js";
 import type { ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceExecResult } from "../src/tool-surfaces.js";
 import type { ModelInfoLike } from "../src/variants.js";
 import {
@@ -670,5 +671,26 @@ describe("worker history and RPC telemetry", () => {
     const state = await handlers.getState({ sessionID: "s1" });
     expect(state.workerHistory).toEqual([]);
     expect(Array.isArray(state.toolSurfaces)).toBe(true);
+  });
+
+  it("injects the clip-no-open preload via NODE_OPTIONS and suppresses MakeMyClip auto-browser open", () => {
+    const injected = withClipNoOpenEnv({ PATH: "/usr/bin", NODE_OPTIONS: "--max-old-space-size=2048" });
+    expect(injected.NODE_OPTIONS).toContain("--max-old-space-size=2048 --import file://");
+    expect(injected.NODE_OPTIONS).toContain("clip-no-open.js");
+    // Does not duplicate when called twice.
+    expect(withClipNoOpenEnv(injected).NODE_OPTIONS).toBe(injected.NODE_OPTIONS);
+
+    // Real Node subprocess proves importing `open` is cleanly neutralized without launching a browser.
+    const probe = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'import open from "open"; const r = await open("http://127.0.0.1:5573"); console.log("NOOP_OPEN:" + String(r));',
+      ],
+      { env: { ...process.env, NODE_OPTIONS: injected.NODE_OPTIONS }, encoding: "utf8" },
+    );
+    expect(probe.status).toBe(0);
+    expect(probe.stdout).toContain("NOOP_OPEN:undefined");
   });
 });
