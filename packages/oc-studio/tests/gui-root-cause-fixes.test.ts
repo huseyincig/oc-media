@@ -46,6 +46,188 @@ function makeEnv(services: Record<string, any> = {}) {
 }
 const flush = () => new Promise((done) => setTimeout(done, 0));
 
+const liveSignal = (): any => {
+  const listeners: Array<(...args: any[]) => void> = [];
+  return { Version: () => 0, Connect: (fn: any) => { listeners.push(fn); return { Disconnect: () => undefined }; }, Fire: (...args: any[]) => listeners.forEach((fn) => fn(...args)) };
+};
+
+function makeWindow(options: { stored?: string[]; preference?: boolean; routed?: any; narrow?: boolean; store?: Map<string, unknown> } = {}) {
+  const calls = { opened: [] as any[], panels: [] as any[], refreshed: [] as string[], settings: null as any, hot: null as any };
+  const stored = options.store || new Map<string, unknown>(options.preference === undefined ? [] : [["autoOpenStudio", options.preference]]);
+  const layout = { panelState: "closed", stored: options.stored || ([] as string[]), narrow: options.narrow === true };
+  const route = { session: options.routed || null };
+  const routedChanged = liveSignal(), connected = liveSignal(), disposing = liveSignal();
+  const services: Record<string, any> = {
+    Sessions: { Routed: () => route.session, RoutedChanged: routedChanged, Get: () => null },
+    Server: { Connected: connected, OnEvent: () => liveSignal(), IsLive: () => false, RpcAsync: async () => ({ ok: false, json: { error: "offline" } }) },
+    Layout: {
+      PanelState: () => layout.panelState,
+      Narrow: () => layout.narrow,
+      StoredPanels: () => layout.stored,
+      OpenPanel: (...args: any[]) => { calls.opened.push(args); layout.panelState = "visible"; },
+    },
+    Store: { Value: (name: string, fallback: unknown) => ({ Get: () => (stored.has(name) ? stored.get(name) : fallback), Set: (value: unknown) => { stored.set(name, value); }, Version: () => 0 }) },
+    I18n: { T: (key: string) => key, Changed: liveSignal() },
+    System: { Now: () => 1000 }, Audio: { Stop: () => undefined }, Embeds: { Close: () => undefined }, Images: { Release: () => undefined },
+  };
+  const cache = new Map<string, any>();
+  loadGui("init.js", { "@opencode/ui": { ...makeUi(), switch: (props: any) => ({ kind: "switch", props, children: [] }) }, "@opencode/plugin": { defineWindow: (factory: any) => factory } }, cache)({
+    CreateSignal: liveSignal, CreateEditor: fakeEditor, GetService: (name: string) => services[name] || {},
+    BindHotState: (get: any, restore: any) => { calls.hot = { get, restore }; },
+    AddPanel: (spec: any) => { calls.panels.push(spec); return { Refresh: () => calls.refreshed.push(spec.id) }; },
+    AddComposerPill: () => ({ Refresh: () => calls.refreshed.push("pill") }),
+    AddTitlebarItem: () => ({ Refresh: () => calls.refreshed.push("titlebar") }),
+    AddCommand: () => undefined, AddMcpTool: () => undefined, AddSettingsPage: (page: any) => { calls.settings = page; },
+    Disposing: disposing,
+  });
+  const show = (session: any) => { route.session = session; routedChanged.Fire(session); };
+  return { calls, layout, route, stored, show, connected, studio: calls.panels[0], dispose: () => disposing.Fire() };
+}
+
+describe("Studio auto-open", () => {
+  const session = { id: "s1", directory: "/ws" };
+
+  it("opens Studio on the first routed session with no other panel", () => {
+    const env = makeWindow();
+    env.show(session);
+    expect(env.calls.opened).toEqual([["studio", { sessionId: "s1" }]]);
+    env.show(session);
+    expect(env.calls.opened).toHaveLength(1);
+    env.dispose();
+  });
+
+  it("opens Studio on deferred startup even before the server is live", async () => {
+    const env = makeWindow({ routed: session });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(env.calls.opened).toEqual([["studio", { sessionId: "s1" }]]);
+    env.dispose();
+  });
+
+  it("never takes over from another stored or present panel", () => {
+    const env = makeWindow({ stored: ["file:main"] });
+    env.show(session);
+    env.layout.stored = [];
+    env.layout.panelState = "listed";
+    env.show(session);
+    expect(env.calls.opened).toEqual([]);
+    env.dispose();
+  });
+
+  it("stays closed in a session where the user closed it, also across hot reload", () => {
+    const env = makeWindow();
+    env.show(session);
+    env.layout.panelState = "closed";
+    env.studio.onClose({ sessionId: "s1" });
+    env.show(session);
+    env.connected.Fire(true);
+    env.show({ id: "child", parentId: "s1" });
+    expect(env.calls.opened).toHaveLength(1);
+    env.show({ id: "s2" });
+    expect(env.calls.opened[1]).toEqual(["studio", { sessionId: "s2" }]);
+
+    const reloaded = makeWindow();
+    reloaded.calls.hot.restore(env.calls.hot.get());
+    reloaded.show(session);
+    expect(reloaded.calls.opened).toEqual([]);
+    env.dispose();
+    reloaded.dispose();
+  });
+
+  it("remembers closed sessions across an app restart with empty hot state", () => {
+    const store = new Map<string, unknown>();
+    const before = makeWindow({ store });
+    before.show(session);
+    before.studio.onClose({ sessionId: "s1" });
+    before.dispose();
+
+    const after = makeWindow({ store });
+    after.show(session);
+    expect(after.calls.opened).toEqual([]);
+    after.show({ id: "s2" });
+    expect(after.calls.opened).toEqual([["studio", { sessionId: "s2" }]]);
+    after.dispose();
+  });
+
+  it("keeps only the 100 most recently closed unique sessions", () => {
+    const env = makeWindow();
+    for (let i = 0; i <= 100; i += 1) env.studio.onClose({ sessionId: `s${i}` });
+    env.studio.onClose({ sessionId: "s1" });
+    env.studio.onClose({ sessionId: "s101" });
+    const saved = env.stored.get("autoOpenDismissed") as string[];
+    expect(saved).toHaveLength(100);
+    expect(new Set(saved).size).toBe(100);
+    expect(saved.slice(-2)).toEqual(["s1", "s101"]);
+    expect(saved).not.toContain("s0");
+    expect(saved).not.toContain("s2");
+    env.dispose();
+  });
+
+  it("skips narrow windows and opens once the window is desktop width", () => {
+    const env = makeWindow({ narrow: true });
+    env.show(session);
+    env.connected.Fire(true);
+    expect(env.calls.opened).toEqual([]);
+    env.layout.narrow = false;
+    env.show(session);
+    expect(env.calls.opened).toEqual([["studio", { sessionId: "s1" }]]);
+    env.dispose();
+  });
+
+  it("respects the saved setting and exposes it as a settings switch", () => {
+    const env = makeWindow({ preference: false });
+    env.show(session);
+    expect(env.calls.opened).toEqual([]);
+    const toggle = () => findKey(env.calls.settings.render({}, {}), "studio-auto-open-row").children;
+    expect(toggle().props.checked).toBe(false);
+    toggle().props.onChange({ checked: true });
+    expect(env.stored.get("autoOpenStudio")).toBe(true);
+    expect(toggle().props.checked).toBe(true);
+    env.show(session);
+    expect(env.calls.opened).toHaveLength(1);
+    env.dispose();
+  });
+
+  it("refreshes chrome and panels and opens Studio when the server connects late", () => {
+    const env = makeWindow();
+    env.route.session = session;
+    env.calls.refreshed.length = 0;
+    env.connected.Fire(true);
+    expect(env.calls.refreshed).toEqual(expect.arrayContaining(["pill", "titlebar", "studio", "inspect"]));
+    expect(env.calls.opened).toEqual([["studio", { sessionId: "s1" }]]);
+    env.dispose();
+  });
+});
+
+describe("vertical production timeline", () => {
+  it("renders rail and cards, filters, uses local time and never invents bars", () => {
+    const env = makeEnv();
+    Object.assign(env.host.state, {
+      sessionId: "s1",
+      workerDetails: [
+        { id: "timed", label: "Timed", roleId: "copywriter", status: "running", phase: "thinking", startedAt: "2026-12-25T09:00:00Z" },
+        { id: "untimed", label: "Untimed", roleId: "art-director", status: "failed", durationMs: 4200 },
+      ],
+      activity: [{ id: "a1", kind: "export", label: "Exported", path: "assets/a.png", timestamp: "2026-12-25T09:02:34Z" }],
+    });
+    const trajectory = env.load("modules/team-trajectory.js");
+    const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 8);
+    const rows = () => findKey(trajectory.renderTrajectory(env.host, "s1"), "team-trajectory-timeline").children.map((row: any) => row.props.key);
+    const tree = trajectory.renderTrajectory(env.host, "s1");
+    expect(findKey(tree, "team-trajectory-window").props.text).toBe(`${clock("2026-12-25T09:00:00Z")} → ${clock("2026-12-25T09:02:34Z")} · 2m 34s`);
+    expect(findKey(tree, "team-trajectory-rail-worker-timed")).toBeTruthy();
+    expect(findKey(tree, "team-trajectory-event-worker-timed")).toBeTruthy();
+    expect(findKey(tree, "team-trajectory-bar-worker-timed").props.w).toBe("full");
+    expect(findKey(tree, "team-trajectory-bar-worker-untimed")).toBeUndefined();
+    expect(findKey(tree, "team-trajectory-duration-worker-untimed").props.text).toBe("4.2s");
+    expect(rows()).toEqual(["team-trajectory-row-worker-timed", "team-trajectory-row-activity-a1", "team-trajectory-row-worker-untimed"]);
+    env.host.state.teamTrajectoryFilter = "workers";
+    expect(rows()).toEqual(["team-trajectory-row-worker-timed", "team-trajectory-row-worker-untimed"]);
+    env.host.state.teamTrajectoryFilter = "milestones";
+    expect(rows()).toEqual(["team-trajectory-row-activity-a1"]);
+    for (const locale of ["en", "tr"]) expect(readFileSync(join(guiDir, "locales", `${locale}.json`), "utf8").toLocaleLowerCase("tr")).not.toContain("yarat");
+  });
+});
+
 describe("registry tool embeds across server refresh", () => {
   const external = { id: "figma", title: "Figma", status: "running", url: "https://figma.example/editor" };
   const apply = (surfaces: any[], definitions: any[]) => {

@@ -1,13 +1,13 @@
 "use strict";
 
-// Production trajectory data + Gantt timeline renderer for the Team tab.
+// Production trajectory data + vertical timeline renderer for the Team tab.
 // Real spans come from workerDetails/workerHistory; activity rows become
 // discrete milestones. Pure CommonJS, Rune contract 1.23.
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
 var projectScope = require("../shell/project-scope.js");
-var gantt = require("./team-trajectory-gantt.js");
+var timeline = require("./team-trajectory-gantt.js");
 
 /** @param {any} value @returns {string} */
 function normRole(value) { return String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, ""); }
@@ -64,7 +64,10 @@ function collectSpans(state, host, sessionId) {
     var durationMs = worker.durationMs > 0
       ? Math.round(worker.durationMs)
       : (timed && Number.isFinite(endedTs) && endedTs > startedTs ? Math.round(endedTs - startedTs) : 0);
-    var running = worker.phase === "running";
+    // Live telemetry phases (thinking, tool, …) are not lifecycle states.
+    var phase = String(worker.phase || "");
+    if (!/^(running|completed|failed|idle)$/.test(phase)) phase = teamCards.workerPhase(worker.status, worker);
+    var running = phase === "running";
     var endTs = NaN;
     if (timed) {
       if (Number.isFinite(endedTs) && endedTs >= startedTs) endTs = endedTs;
@@ -75,7 +78,7 @@ function collectSpans(state, host, sessionId) {
       id: id, workerId: String(worker.id || ""),
       label: String(worker.label || worker.roleId || worker.id || "Worker"),
       roleId: String(worker.roleId || ""), status: String(worker.status || "active"),
-      phase: String(worker.phase || teamCards.workerPhase(worker.status, worker)),
+      phase: phase,
       task: String(worker.task || ""), model: String(worker.model || ""),
       variant: String(worker.variant || ""), childSessionId: String(worker.childSessionId || ""),
       effort: String(worker.effort || ""), startedAt: String(worker.startedAt || ""),
@@ -193,91 +196,102 @@ function timeWindow(events) {
   return Number.isFinite(min) && Number.isFinite(max) ? { minTs: min, maxTs: max } : { minTs: 0, maxTs: 0 };
 }
 
-/** @param {any} state @returns {number} */
-function zoomOf(state) {
-  var n = Number(state && state.teamTrajectoryZoom);
-  return n === 2 || n === 4 ? n : 1;
+/** @param {any} state @returns {"all" | "workers" | "milestones"} */
+function filterOf(state) {
+  var value = state && state.teamTrajectoryFilter;
+  return value === "workers" || value === "milestones" ? value : "all";
 }
 
 /**
- * Render the horizontal Production Trajectory Gantt timeline.
+ * One top-to-bottom stream: timed workers and milestones by timestamp, then
+ * workers without a start time.
+ * @param {any[]} spans
+ * @param {any[]} milestones
+ * @returns {any[]}
+ */
+function chronology(spans, milestones) {
+  var workers = spans.map(spanEvent);
+  return workers.filter(function (/** @type {any} */ event) { return event.timed; })
+    .concat(milestones)
+    .sort(function (/** @type {any} */ a, /** @type {any} */ b) { return a.ts - b.ts; })
+    .concat(workers.filter(function (/** @type {any} */ event) { return !event.timed; }));
+}
+
+/** @param {any} host @param {any} state @param {number} workers @param {number} milestones @returns {any} */
+function filterPills(host, state, workers, milestones) {
+  return ui.tabs({
+    key: "team-trajectory-filter", variant: "pill", size: "small", value: filterOf(state),
+    items: [
+      { id: "all", label: teamCards.tr(host, "team.trajectory.filterAll", "All"), badge: String(workers + milestones) },
+      { id: "workers", label: teamCards.tr(host, "team.trajectory.filterWorkers", "Workers"), badge: String(workers) },
+      { id: "milestones", label: teamCards.tr(host, "team.trajectory.milestones", "Milestones"), badge: String(milestones) }
+    ],
+    onChange: function (/** @type {any} */ event) {
+      if (!event || !event.value) return;
+      state.teamTrajectoryFilter = String(event.value);
+      teamCards.safeFire(host);
+    }
+  });
+}
+
+/** @param {any[]} events @returns {any} local time window badge, or null without timestamps */
+function windowBadge(events) {
+  var timed = events.filter(function (/** @type {any} */ event) { return Number.isFinite(event.ts); });
+  if (!timed.length) return null;
+  var range = timeWindow(timed);
+  var text = timeline.formatClock(range.minTs);
+  if (range.maxTs > range.minTs) text += " → " + timeline.formatClock(range.maxTs) + " · " + teamCards.formatDuration(range.maxTs - range.minTs);
+  return ui.badge({ key: "team-trajectory-window", text: text, variant: "subtle", icon: "clock", mono: true });
+}
+
+/**
+ * Render the vertical Production Trajectory timeline.
  * @param {any} host studio host from studio-host.createHost
  * @param {string} sessionId routed session id
- * @param {any} [layout] responsive layout ({ width, isCompact })
+ * @param {any} [layout] unused: the timeline reflows at every panel width
  * @returns {any}
  */
 function renderTrajectory(host, sessionId, layout) {
   var state = host && host.state ? host.state : {};
-  var compact = Boolean(layout && (layout.isCompact || (typeof layout.width === "number" && layout.width < 380)));
   var spans = collectSpans(state, host, sessionId);
   var milestones = collectMilestones(state, spans);
-  var rowEvents = spans.map(spanEvent);
-  var allEvents = rowEvents.concat(milestones);
-  var zoom = zoomOf(state);
-  var selectedId = String(state.teamTrajectorySelected || "");
-  var head = [
+  var events = chronology(spans, milestones);
+  var children = [
     ui.row({ key: "team-trajectory-head", gap: 6, align: "center", wrap: true }, [
       ui.icon("clock", { key: "team-trajectory-icon", size: 14 }),
       ui.text(teamCards.tr(host, "team.trajectory.title", "Production trajectory"), { key: "team-trajectory-title", size: 13, weight: "semibold", color: "text-strong", truncate: true }),
-      ui.badge({ key: "team-trajectory-count", text: teamCards.tr(host, "team.trajectory.events", allEvents.length + " events", { count: allEvents.length }), variant: "subtle" })
+      ui.badge({ key: "team-trajectory-count", text: teamCards.tr(host, "team.trajectory.events", events.length + " events", { count: events.length }), variant: "subtle" }),
+      windowBadge(events)
     ]),
-    ui.text(teamCards.tr(host, "team.trajectory.subtitle", "Director → Specialists → Tools → Exports → Brand QA"), { key: "team-trajectory-subtitle", size: 11, color: "text-weak", truncate: true }),
-    ui.row({ key: "team-trajectory-toolbar", gap: 6, align: "center", wrap: true }, [
-      ui.segmented({
-        key: "team-trajectory-zoom", value: zoom + "x", showLabels: true,
-        label: teamCards.tr(host, "team.trajectory.zoomLabel", "Timeline zoom"),
-        items: [{ id: "1x", label: "1x" }, { id: "2x", label: "2x" }, { id: "4x", label: "4x" }],
-        onChange: function (/** @type {any} */ event) {
-          var next = event && event.value ? Number(String(event.value).replace(/x$/i, "")) : 1;
-          state.teamTrajectoryZoom = next === 2 || next === 4 ? next : 1;
-          teamCards.safeFire(host);
-        }
-      })
-    ])
+    ui.text(teamCards.tr(host, "team.trajectory.subtitle", "Director → Specialists → Tools → Exports → Brand QA"), { key: "team-trajectory-subtitle", size: 11, color: "text-weak", truncate: true })
   ];
-  if (!allEvents.length) {
-    return teamCards.card("team-trajectory-col", head.concat([
-      ui.col({ key: "team-trajectory-empty", fill: "surface-2", border: "border-weak", radius: 8, pad: 8, gap: 4 }, [
-        ui.icon("clock", { key: "team-trajectory-empty-icon", size: 16 }),
-        ui.text(teamCards.tr(host, "team.trajectory.empty", "No timestamped production events yet."), { key: "team-trajectory-empty-text", size: 12, weight: "medium", color: "text-strong" }),
-        ui.text(teamCards.tr(host, "team.trajectory.emptyHint", "Events appear here once workers or activity report real timestamps."), { key: "team-trajectory-empty-hint", size: 11, color: "text-weak" })
-      ])
+  if (!events.length) {
+    children.push(ui.col({ key: "team-trajectory-empty", fill: "surface-2", border: "border-weak", radius: 8, pad: 8, gap: 4 }, [
+      ui.icon("clock", { key: "team-trajectory-empty-icon", size: 16 }),
+      ui.text(teamCards.tr(host, "team.trajectory.empty", "No timestamped production events yet."), { key: "team-trajectory-empty-text", size: 12, weight: "medium", color: "text-strong" }),
+      ui.text(teamCards.tr(host, "team.trajectory.emptyHint", "Events appear here once workers or activity report real timestamps."), { key: "team-trajectory-empty-hint", size: 11, color: "text-weak" })
     ]));
+    return teamCards.card("team-trajectory-col", children);
   }
-  var timedEvents = allEvents.filter(function (/** @type {any} */ event) { return Number.isFinite(event.ts) || Number.isFinite(event.endTs); });
-  var window = timeWindow(timedEvents);
-  var hasTimeline = timedEvents.length > 0;
-  var span = Math.max(0, window.maxTs - window.minTs);
-  var spanText = span > 0 ? teamCards.formatDuration(span) : "0ms";
-  var spanLabel = teamCards.tr(host, "team.trajectory.span", "Span: ", { duration: spanText }).replace(/\{\{duration\}\}/g, spanText).trim();
-  if (spanLabel.indexOf(spanText) < 0) spanLabel = spanLabel ? spanLabel + " " + spanText : spanText;
-  /** @type {any[]} */
-  var children = head;
-  if (hasTimeline) {
-    children.push(ui.row({ key: "team-trajectory-window", gap: 4, align: "center", wrap: true }, [
-      ui.badge({ key: "team-trajectory-window-start", text: gantt.formatClock(window.minTs), variant: "subtle", icon: "clock", mono: true }),
-      ui.icon("arrow-right", { key: "team-trajectory-window-arrow", size: 12 }),
-      ui.badge({ key: "team-trajectory-window-end", text: gantt.formatClock(window.maxTs), variant: "subtle", icon: "clock", mono: true }),
-      ui.badge({ key: "team-trajectory-window-span", text: spanLabel, variant: "subtle" })
-    ]));
-  }
-  var labelW = compact ? 92 : 116;
-  var gridW = Math.round((compact ? 260 : 340) * zoom);
-  /** @type {any[]} */
-  var timelineChildren = [];
-  if (hasTimeline) timelineChildren.push(gantt.timeRuler(host, window, gridW, labelW));
-  spans.forEach(function (/** @type {any} */ spanRow, /** @type {number} */ index) {
-    timelineChildren.push(gantt.ganttRow(host, state, spanRow, rowEvents[index], window, gridW, labelW, selectedId));
+  children.push(filterPills(host, state, spans.length, milestones.length));
+  var filter = filterOf(state);
+  var visible = events.filter(function (/** @type {any} */ event) {
+    return filter === "all" || (filter === "workers") === (event.source === "worker");
   });
-  var milestoneStrip = gantt.milestonesStrip(host, state, milestones, selectedId);
-  if (milestoneStrip) timelineChildren.push(milestoneStrip);
-  children.push(ui.col({ key: "team-trajectory-timeline", gap: 6, scrollX: true, minW: 0 }, timelineChildren));
-  var selectedEvent = null;
-  for (var index = 0; index < allEvents.length; index += 1) {
-    if (allEvents[index].id === selectedId) { selectedEvent = allEvents[index]; break; }
+  if (!visible.length) {
+    children.push(ui.text(teamCards.tr(host, "team.trajectory.filterEmpty", "No events in this filter yet."), { key: "team-trajectory-filter-empty", size: 11, color: "text-weak", wrap: true }));
+    return teamCards.card("team-trajectory-col", children);
   }
-  if (selectedEvent) children.push(gantt.detailCard(host, state, sessionId, selectedEvent));
-  else children.push(ui.text(teamCards.tr(host, "team.trajectory.hint", "Select an event to inspect details or open deliverables."), { key: "team-trajectory-hint", size: 11, color: "text-weak" }));
+  var longestMs = spans.reduce(function (/** @type {number} */ max, /** @type {any} */ span) { return span.timed ? Math.max(max, span.durationMs) : max; }, 0);
+  var selectedId = String(state.teamTrajectorySelected || "");
+  var selectedEvent = visible.filter(function (/** @type {any} */ event) { return event.id === selectedId; })[0];
+  children.push(ui.col({ key: "team-trajectory-timeline", gap: 0, w: "full", minW: 0 }, visible.map(function (/** @type {any} */ event, /** @type {number} */ index) {
+    return timeline.timelineItem(host, state, sessionId, event, {
+      first: index === 0, last: index === visible.length - 1, selected: event === selectedEvent, longestMs: longestMs
+    });
+  })));
+  if (selectedEvent) children.push(timeline.detailCard(host, state, sessionId, selectedEvent));
+  else children.push(ui.text(teamCards.tr(host, "team.trajectory.hint", "Select an event to inspect details or open deliverables."), { key: "team-trajectory-hint", size: 11, color: "text-weak", wrap: true }));
   return teamCards.card("team-trajectory-col", children);
 }
 

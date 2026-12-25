@@ -9,6 +9,7 @@ var studioHost = require("./studio-host.js");
 var studioPanel = require("./studio-panel.js");
 var initChrome = require("./shell/init-chrome.js");
 var chromeHelpers = require("./shell/studio-chrome-helpers.js");
+var studioAutoOpen = require("./shell/studio-auto-open.js");
 var previewModule = require("./modules/preview-module.js");
 var compareModule = require("./modules/compare-module.js");
 var assetsModule = require("./modules/assets-module.js");
@@ -31,10 +32,14 @@ module.exports = plugin.defineWindow(function (ctx) {
     }));
   }
 
+  /** @returns {any} the session this window shows, unresolved: panel tabs belong to it */
+  function shownSession() {
+    try { return host.svc("Sessions").Routed() || null; } catch (ignored) { return null; }
+  }
   /** @returns {any} routed session summary (resolved to root campaign session for subagents), or null on a draft/home route */
   function routedSession() {
     try {
-      var raw = host.svc("Sessions").Routed() || null;
+      var raw = shownSession();
       if (!raw) return null;
       return chromeHelpers.resolveAgencySession(host.svc, raw) || raw;
     } catch (ignored) { return null; }
@@ -47,6 +52,12 @@ module.exports = plugin.defineWindow(function (ctx) {
   /** @param {any} sessionOrId @returns {any} */
   function resolveSession(sessionOrId) {
     return chromeHelpers.resolveAgencySession(host.svc, sessionOrId);
+  }
+  var autoOpen = studioAutoOpen.createAutoOpen({ svc: host.svc, resolveSession: resolveSession });
+  /** A closed Studio tab stays closed in that session. @param {any} [props] */
+  function dismissStudio(props) {
+    var shown = shownSession();
+    autoOpen.dismiss((props && props.sessionId) || (shown && shown.id));
   }
   /** @param {any} payload @returns {{ id: string, parentId: string, raw: any } | null} */
   function sessionChangeRef(payload) {
@@ -197,11 +208,13 @@ module.exports = plugin.defineWindow(function (ctx) {
         compareSplit: state.compareSplit, compareRatio: state.compareRatio,
         compareMode: state.compareMode, compareCurtainRatio: state.compareCurtainRatio,
         compareZoom: state.compareZoom, compareSafeZone: state.compareSafeZone,
-        assetFolder: state.assetFolder, assetKind: state.assetKind
+        assetFolder: state.assetFolder, assetKind: state.assetKind,
+        dismissedSessions: autoOpen.dismissed()
       };
     },
     function (saved) {
       if (!saved || typeof saved !== "object") return;
+      if (Array.isArray(saved.dismissedSessions)) saved.dismissedSessions.forEach(autoOpen.dismiss);
       if (saved.tab) state.tab = String(saved.tab);
       if (saved.previewPath) {
         var restoredPreview = String(saved.previewPath);
@@ -249,7 +262,7 @@ module.exports = plugin.defineWindow(function (ctx) {
   var studioSpec = typeof studioPanel.buildStudioPanelSpec === "function"
     ? studioPanel.buildStudioPanelSpec(host, host.registry, {
         routedSession: routedSession, routedSessionId: routedSessionId,
-        onFocusRefresh: onFocusRefresh, onFocus: onFocusRefresh
+        onFocusRefresh: onFocusRefresh, onFocus: onFocusRefresh, onClose: dismissStudio
       })
     : {
         id: "studio", title: host.t("studio.title"), description: host.t("studio.subtitle"),
@@ -259,7 +272,8 @@ module.exports = plugin.defineWindow(function (ctx) {
           return studioPanel.renderStudioPanel(view, host, props, host.registry);
         },
         onFocus: onFocusRefresh,
-        onClose: function () {
+        onClose: function (/** @type {any} */ props) {
+          dismissStudio(props);
           try { if (typeof host.closeInspect === "function") host.closeInspect(); } catch (ignored) { /* closed */ }
           try { if (typeof host.cleanupMedia === "function") host.cleanupMedia(); } catch (ignored) { /* cleaned */ }
         }
@@ -282,7 +296,8 @@ module.exports = plugin.defineWindow(function (ctx) {
     routedSession: routedSession,
     routedSessionId: routedSessionId,
     openStudio: openStudio,
-    toggleStudio: toggleStudio
+    toggleStudio: toggleStudio,
+    autoOpen: autoOpen
   });
 
   // Session switch: preserve parent campaign state when inspecting a subagent session;
@@ -295,6 +310,7 @@ module.exports = plugin.defineWindow(function (ctx) {
     if (sessionId) {
       host.ensureSession(sessionId, directory, serverId);
       if (chrome && typeof chrome.refresh === "function") chrome.refresh();
+      autoOpen.maybeAutoOpen(session);
       tasks.spawn(function () {
         return host.refresh(sessionId, directory, serverId);
       });
@@ -314,6 +330,9 @@ module.exports = plugin.defineWindow(function (ctx) {
   // surfaces the offline hint in the panel instead of a stale spinner.
   listen(host.svc("Server").Connected, function (/** @type {boolean} */ connected) {
     if (connected) {
+      if (chrome && typeof chrome.refresh === "function") chrome.refresh();
+      refreshPanels();
+      autoOpen.maybeAutoOpen(shownSession());
       refreshRouted();
     } else {
       state.error = host.t("status.offline");
@@ -447,6 +466,7 @@ module.exports = plugin.defineWindow(function (ctx) {
   initialRefreshHandle = tasks.defer(function () {
     initialRefreshHandle = null;
     if (disposed) return;
+    autoOpen.maybeAutoOpen(shownSession());
     var server = null;
     try { server = host.svc("Server"); } catch (ignored) { server = null; }
     if (server && typeof server.IsLive === "function" && !server.IsLive()) return;

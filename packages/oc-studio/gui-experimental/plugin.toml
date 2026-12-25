@@ -8,6 +8,21 @@ entry = "init.js"
 os = ["windows", "macos", "linux"]
 capabilities = ["server-rpc", "embeds", "clipboard-read"]
 
+[[stores]]
+name = "autoOpenStudio"
+scope = "global"
+
+[[stores]]
+name = "autoOpenDismissed"
+scope = "global"
+
+[[settings_search]]
+id = "studio-auto-open"
+page = "studio"
+title = "Open Studio automatically"
+description = "Show the Studio panel in sessions with no other panel open."
+keywords = "oc-studio studio panel sidebar open automatically"
+
 [[settings_search]]
 id = "studio-effort"
 page = "studio"

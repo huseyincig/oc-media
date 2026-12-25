@@ -14,7 +14,7 @@ var tr = chromeHelpers.safeT;
 /**
  * @param {any} ctx WindowContext
  * @param {any} host studio host from studio-host.createHost
- * @param {{ routedSession?: () => any, routedSessionId?: () => string, openStudio?: (sessionId?: string, directory?: string) => void, toggleStudio?: (sessionId?: string, directory?: string) => void }} callbacks
+ * @param {{ routedSession?: () => any, routedSessionId?: () => string, openStudio?: (sessionId?: string, directory?: string) => void, toggleStudio?: (sessionId?: string, directory?: string) => void, autoOpen?: { enabled: () => boolean, setEnabled: (value: boolean) => void } }} callbacks
  * @returns {{ pillContribution: any, titlebarContribution: any, refresh: () => void, dispose: () => void }}
  */
 function registerChrome(ctx, host, callbacks) {
@@ -224,6 +224,23 @@ function registerChrome(ctx, host, callbacks) {
     }
   });
 
+  /** @param {{ enabled: () => boolean, setEnabled: (value: boolean) => void }} preference @returns {any} */
+  function autoOpenRow(preference) {
+    var title = host.t("settings.row.autoOpen");
+    return ui.settingsRow(
+      { key: "studio-auto-open-row", id: "studio-auto-open", title: title, description: host.t("settings.row.autoOpen.description") },
+      ui.switch({
+        key: "studio-auto-open",
+        label: title,
+        checked: preference.enabled(),
+        onChange: function (/** @type {any} */ event) {
+          preference.setEnabled(Boolean(event && event.checked));
+          host.fire();
+        }
+      })
+    );
+  }
+
   ctx.AddSettingsPage({
     id: "studio",
     title: host.t("settings.title"),
@@ -235,6 +252,12 @@ function registerChrome(ctx, host, callbacks) {
         title: host.t("settings.row.effort"),
         description: host.t("settings.description"),
         keywords: "oc-studio studio effort auto low balanced deep"
+      },
+      {
+        id: "studio-auto-open",
+        title: host.t("settings.row.autoOpen"),
+        description: host.t("settings.row.autoOpen.description"),
+        keywords: "oc-studio studio panel sidebar open automatically"
       }
     ],
     render: function (/** @type {any} */ view, /** @type {any} */ props) {
@@ -242,6 +265,7 @@ function registerChrome(ctx, host, callbacks) {
       var sessionId = routedMatchId(props);
       var matched = Boolean(sessionId);
       return ui.col({ key: "studio-settings", gap: 10 }, [
+        cb.autoOpen ? autoOpenRow(cb.autoOpen) : null,
         ui.settingsRow(
           {
             key: "studio-settings-row",
