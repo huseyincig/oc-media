@@ -28,6 +28,14 @@ export type { DoctorApplyAction, DoctorApplyActionStatus, DoctorApplyDiff, Docto
 export { buildWindowsShimInvocation, findOnPath, getEnvValue, refreshWindowsPathDirs, resolveCommandOnPathSync, runCapture, runStream, scrubSecretEnv, } from "./doctor/doctor-proc.js";
 export { OPENCODE_MCP_SERVERS, applyOpenCodeConfigPatch, defaultMcpCommand, existingMcpSkillDirs, isOcMediaPluginReference, isUsableMcpEntry, parseJsonc, patchOpenCodeConfigText, repoRootOf, stripJsonc, writeFileAtomicSync, } from "./doctor/doctor-config-patch.js";
 export type { ApplyOpenCodePatchOptions, MakeMyClipPatchOptions, OpenCodeMcpServerName, PatchOpenCodeOptions, PatchOpenCodeResult, } from "./doctor/doctor-config-patch.js";
+export { OC_FONTS_INPUT_SCHEMA, OC_FONTS_TOOL_NAME, registerFontsTool, } from "./fonts/fonts-tool.js";
+export type { FontsToolEditorLike, RegisterFontsToolOptions } from "./fonts/fonts-tool.js";
+export { checkTextGlyphs, detectRequiredSubsets, inspectFontBuffer, } from "./fonts/fonts-cmap.js";
+export type { ParsedFontInfo, TextGlyphCoverage } from "./fonts/fonts-cmap.js";
+export { ALLOWED_FONT_HOSTS, DEFAULT_INSTALL_WEIGHTS, MAX_WEIGHTS_PER_INSTALL, assertAllowedFontUrl, clearFontCatalogCache, normalizeInstallWeights, resolveGoogleFontTtfUrls, searchFontCatalog, } from "./fonts/fonts-catalog.js";
+export type { FontCatalogEntry, FontSearchOptions, ResolvedFontDownload } from "./fonts/fonts-catalog.js";
+export { installGoogleFont, listLocalFonts, resolveUserFontsDir, } from "./fonts/fonts-install.js";
+export type { FontEnvOptions, InstallFontResult, InstalledFontFile, LocalFontRecord } from "./fonts/fonts-install.js";
 export { OC_DOCTOR_APPLY_INPUT_SCHEMA, OC_DOCTOR_APPLY_OUTPUT_SCHEMA, OC_DOCTOR_APPLY_TOOL_NAME, OC_DOCTOR_INPUT_SCHEMA, OC_DOCTOR_OUTPUT_SCHEMA, OC_DOCTOR_TOOL_NAME, formatDoctorApplyResult, formatDoctorReport, registerDoctorTools, } from "./doctor/doctor-tools.js";
 export type { DoctorToolContextLike, DoctorToolDefinitionLike, DoctorToolEditorLike, DoctorToolHostContextLike, DoctorToolResultLike, RegisterDoctorToolsOptions, } from "./doctor/doctor-tools.js";
 export { OC_DOCTOR_COMMAND_DESCRIPTION, OC_DOCTOR_COMMAND_NAME, buildDoctorCommandText, registerDoctorCommand, } from "./doctor/doctor-command.js";

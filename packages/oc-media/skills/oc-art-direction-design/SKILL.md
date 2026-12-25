@@ -33,6 +33,11 @@ Before making individual assets, define a small visual system:
 - **Mood and character:** the feeling the work should carry, expressed in concrete visual qualities.
 - **Composition:** grid, focal point, negative space, and how the eye moves through the frame.
 - **Type system:** one or two complementary families, size hierarchy, and consistent alignment.
+  Before introducing new fonts, check local/shared fonts with `oc_fonts { action: "list" }` or
+  search the free keyless catalog with `oc_fonts { action: "search", checkText: "<real copy>" }`.
+  Install only the 1–2 needed families and required weights (default `[400, 700]`, never bulk-download)
+  via `oc_fonts { action: "install", family, weights, checkText }` so Inkscape, GIMP, Krita, FFmpeg,
+  and HyperFrames share the verified local TTF/OTF files across every language and script.
 - **Color roles:** dominant, supporting, accent, and text colors with sufficient contrast.
 - **Imagery treatment:** cropping style, lighting, texture, and color grading rules.
 

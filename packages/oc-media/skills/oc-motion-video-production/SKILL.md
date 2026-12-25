@@ -60,6 +60,10 @@ Most short-form video is watched on a phone, often without sound:
 
 - Work from the approved script, supplied assets, and established visual system.
 - Maintain consistent color treatment, type style, and logo handling with the rest of the campaign.
+  When a brand or motion project needs an open-source font that is not installed locally, use
+  `oc_fonts` (`list` / `search` / `install` with `checkText` for the real copy in any script) to
+  install only the needed family and weights locally so HyperFrames (`@font-face`) and FFmpeg
+  (`fontsdir=`) render reliably offline without font substitution.
 - If on-screen wording needs tightening for clarity or timing, keep the meaning and flag the change
   against the approved copy record.
 - Use only authorized media and clearly original generated elements.

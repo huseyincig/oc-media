@@ -31,6 +31,9 @@ import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import type { DoctorToolEditorLike, DoctorToolHostContextLike } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
 import type { DoctorCommandContextLike } from "./doctor/doctor-command.js";
+import { registerFontsTool } from "./fonts/fonts-tool.js";
+import type { FontsToolEditorLike } from "./fonts/fonts-tool.js";
+import type { SessionWorkspaceContextLike } from "./session-workspace.js";
 
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export {
@@ -149,6 +152,35 @@ export type {
   PatchOpenCodeOptions,
   PatchOpenCodeResult,
 } from "./doctor/doctor-config-patch.js";
+export {
+  OC_FONTS_INPUT_SCHEMA,
+  OC_FONTS_TOOL_NAME,
+  registerFontsTool,
+} from "./fonts/fonts-tool.js";
+export type { FontsToolEditorLike, RegisterFontsToolOptions } from "./fonts/fonts-tool.js";
+export {
+  checkTextGlyphs,
+  detectRequiredSubsets,
+  inspectFontBuffer,
+} from "./fonts/fonts-cmap.js";
+export type { ParsedFontInfo, TextGlyphCoverage } from "./fonts/fonts-cmap.js";
+export {
+  ALLOWED_FONT_HOSTS,
+  DEFAULT_INSTALL_WEIGHTS,
+  MAX_WEIGHTS_PER_INSTALL,
+  assertAllowedFontUrl,
+  clearFontCatalogCache,
+  normalizeInstallWeights,
+  resolveGoogleFontTtfUrls,
+  searchFontCatalog,
+} from "./fonts/fonts-catalog.js";
+export type { FontCatalogEntry, FontSearchOptions, ResolvedFontDownload } from "./fonts/fonts-catalog.js";
+export {
+  installGoogleFont,
+  listLocalFonts,
+  resolveUserFontsDir,
+} from "./fonts/fonts-install.js";
+export type { FontEnvOptions, InstallFontResult, InstalledFontFile, LocalFontRecord } from "./fonts/fonts-install.js";
 export {
   OC_DOCTOR_APPLY_INPUT_SCHEMA,
   OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
@@ -402,6 +434,11 @@ export default Plugin.define({
             packageRoot,
             ctx: ctx as unknown as DoctorToolHostContextLike,
             deps: { listModels: listDoctorModels },
+          });
+          registerFontsTool(editor as unknown as FontsToolEditorLike, {
+            workspaceDir,
+            config,
+            ctx: ctx as unknown as SessionWorkspaceContextLike,
           });
         }),
       );
