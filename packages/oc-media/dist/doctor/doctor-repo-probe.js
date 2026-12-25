@@ -75,6 +75,8 @@ export function staleWorkspacePackages(deps, packageRoot = deps.packageRoot) {
     const entries = safeReadDir(deps, mcpsRoot).slice().sort();
     if (safeExists(deps, mcpsRoot) || entries.length > 0) {
         for (const entry of entries) {
+            if (entry.startsWith("_") || entry.startsWith("."))
+                continue;
             const packageDir = repoApi.join(mcpsRoot, entry);
             const hasSrc = safeExists(deps, repoApi.join(packageDir, "src")) ||
                 safeReadDir(deps, repoApi.join(packageDir, "src")).length > 0;
