@@ -10,44 +10,19 @@ var tasks = require("./studio-task.js");
 var chromeHelpers = require("./studio-chrome-helpers.js");
 /** @type {Record<string, string>} */
 var EFFORT_FALLBACK = { auto: "Auto", low: "Low", balanced: "Balanced", deep: "Deep" };
-
-/**
- * Translate with fallback and {{name}} interpolation when the host returns the
- * raw key. Kept as `tr(host, key, fallback, args)` for locale coverage scans.
- * @param {any} host
- * @param {string} key
- * @param {string} [fallback]
- * @param {any} [args]
- * @returns {string}
- */
-function tr(host, key, fallback, args) {
-  var value = "";
-  try {
-    if (host && typeof host.t === "function") {
-      value = String(args === undefined ? host.t(key) : host.t(key, args));
-    }
-  } catch (ignored) { value = ""; }
-  if (!value || value === key) {
-    value = String(fallback !== undefined ? fallback : key);
-    if (args && typeof args === "object") {
-      value = value.replace(/\{\{(\w+)\}\}/g, function (match, name) {
-        return Object.prototype.hasOwnProperty.call(args, name) ? String(args[name]) : match;
-      });
-    }
-  }
-  return value;
-}
+var tr = chromeHelpers.safeT;
 
 /**
  * @param {any} ctx WindowContext
  * @param {any} host studio host from studio-host.createHost
- * @param {{ routedSession?: () => any, routedSessionId?: () => string, openStudio?: (sessionId?: string, directory?: string) => void }} callbacks
- * @returns {{ pillContribution: any, slotContribution: any, sidebarContribution: any, refresh: () => void }}
+ * @param {{ routedSession?: () => any, routedSessionId?: () => string, openStudio?: (sessionId?: string, directory?: string) => void, toggleStudio?: (sessionId?: string, directory?: string) => void }} callbacks
+ * @returns {{ pillContribution: any, slotContribution: any, sidebarContribution: any, titlebarContribution: any, refresh: () => void }}
  */
 function registerChrome(ctx, host, callbacks) {
   var cb = callbacks && typeof callbacks === "object" ? callbacks : {};
   var state = host.state;
   var openStudio = typeof cb.openStudio === "function" ? cb.openStudio : function () {};
+  var toggleStudio = typeof cb.toggleStudio === "function" ? cb.toggleStudio : openStudio;
   var routedSessionId = typeof cb.routedSessionId === "function"
     ? cb.routedSessionId
     : function () {
@@ -69,16 +44,7 @@ function registerChrome(ctx, host, callbacks) {
   }
   /** @param {any} routed @param {any} props @returns {boolean} */
   function matchesRoute(routed, props) {
-    if (!routed || !props || typeof props !== "object") return Boolean(routed);
-    var propSession = props.sessionId !== undefined && props.sessionId !== null ? String(props.sessionId) : "";
-    if (propSession && routed.id && propSession !== String(routed.id)) return false;
-    var server = props.server !== undefined && props.server !== null ? String(props.server) : "";
-    var routedServer = routed.serverId || routed.server ? String(routed.serverId || routed.server) : "";
-    if (server && routedServer && server !== routedServer) return false;
-    var directory = props.directory !== undefined && props.directory !== null ? String(props.directory) : "";
-    var routedDirectory = routed.directory ? String(routed.directory) : "";
-    if (directory && routedDirectory && directory !== routedDirectory) return false;
-    return true;
+    return chromeHelpers.routesMatch(routed, props);
   }
   /** @param {any} props @returns {string} routed session id only when it matches route + state */
   function routedMatchId(props) {
@@ -89,6 +55,16 @@ function registerChrome(ctx, host, callbacks) {
     var stateSession = String(state.sessionId || "");
     if (stateSession && stateSession !== routedId) return "";
     return routedId;
+  }
+  /** @returns {boolean} true when the Studio panel is currently visible */
+  function isStudioVisible() {
+    try {
+      var layout = typeof host.svc === "function" ? host.svc("Layout") : null;
+      if (layout && typeof layout.PanelState === "function") {
+        return layout.PanelState("studio") === "visible";
+      }
+    } catch (ignored) { /* layout unavailable */ }
+    return false;
   }
 
   var pillContribution = ctx.AddComposerPill({
@@ -178,36 +154,46 @@ function registerChrome(ctx, host, callbacks) {
     order: 20,
     render: function (/** @type {any} */ view, /** @type {any} */ props) {
       host.changed.Version();
-      var sessionId = routedMatchId(props);
-      if (!sessionId) return null;
-      var workers = state.activeWorkers ? state.activeWorkers.length : 0;
-      var summary = state.brandSummary && typeof state.brandSummary === "object" ? state.brandSummary : null;
+      var routed = routedSession();
+      var routedId = routed && routed.id && matchesRoute(routed, props) ? String(routed.id) : "";
+      var stateMatches = Boolean(routedId && (!state.sessionId || String(state.sessionId) === routedId));
+      var workers = stateMatches && state.activeWorkers ? state.activeWorkers.length : 0;
+      var summary = stateMatches && state.brandSummary && typeof state.brandSummary === "object" ? state.brandSummary : null;
       var brandName = summary && summary.brandName ? String(summary.brandName) : "";
-      var assetCount = chromeHelpers.assetTotal(state);
-      var scope = String(state.activeProject || "all");
+      var assetCount = stateMatches ? chromeHelpers.assetTotal(state) : 0;
+      var scope = stateMatches ? String(state.activeProject || "all") : "all";
       var parts = [];
-      if (brandName) parts.push(brandName);
-      if (scope && scope !== "all") {
-        parts.push(scope === "__brand__" ? tr(host, "projects.brandShared", "Brand & Shared") : scope);
-      } else if (assetCount > 0) {
-        parts.push(tr(host, "sidebar.assetsCount", "{{count}} assets", { count: assetCount }));
+      if (!routedId) {
+        parts.push(tr(host, "sidebar.selectSession", "Select or start a session to open Studio"));
+      } else {
+        if (brandName) parts.push(brandName);
+        if (scope && scope !== "all") {
+          parts.push(scope === "__brand__" ? tr(host, "projects.brandShared", "Brand & Shared") : scope);
+        } else if (assetCount > 0) {
+          parts.push(tr(host, "sidebar.assetsCount", "{{count}} assets", { count: assetCount }));
+        }
+        if (!parts.length) parts.push(tr(host, "sidebar.ready", "Studio ready"));
+        else if (parts.length === 1 && brandName) parts.push(tr(host, "sidebar.ready", "Studio ready"));
       }
-      if (!parts.length) parts.push(tr(host, "sidebar.ready", "Studio ready"));
-      else if (parts.length === 1 && brandName) parts.push(tr(host, "sidebar.ready", "Studio ready"));
-      var effortMode = String(state.effortMode || "auto");
-      var badge = workers > 0
-        ? ui.badge({
-            key: "studio-nav-workers",
-            text: tr(host, "pill.workers", "{{count}} workers", { count: workers }),
-            variant: "success"
-          })
-        : ui.badge({
-            key: "studio-nav-effort",
-            text: tr(host, "effort." + effortMode, EFFORT_FALLBACK[effortMode] || effortMode),
-            variant: "accent"
-          });
+      var effortMode = stateMatches ? String(state.effortMode || "auto") : "auto";
+      var badge = !routedId
+        ? null
+        : workers > 0
+          ? ui.badge({
+              key: "studio-nav-workers",
+              text: tr(host, "pill.workers", "{{count}} workers", { count: workers }),
+              variant: "success"
+            })
+          : ui.badge({
+              key: "studio-nav-effort",
+              text: tr(host, "effort." + effortMode, EFFORT_FALLBACK[effortMode] || effortMode),
+              variant: "accent"
+            });
       /** @param {string} tab @returns {void} */
       function jump(tab) {
+        var active = routedSession();
+        var activeId = active && active.id ? String(active.id) : routedId;
+        if (!activeId) return;
         var nextTab = tab || (state.tab ? String(state.tab) : "preview");
         if (String(state.tab || "preview") !== nextTab && nextTab !== "preview" && typeof host.pauseAudio === "function") {
           try { host.pauseAudio(); } catch (ignored) { /* paused */ }
@@ -215,7 +201,7 @@ function registerChrome(ctx, host, callbacks) {
         if (tab) state.tab = tab;
         else if (!state.tab) state.tab = "preview";
         try { if (typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ }
-        openStudio(sessionId);
+        openStudio(activeId);
       }
       return ui.col({
         key: "studio-nav-card",
@@ -242,6 +228,7 @@ function registerChrome(ctx, host, callbacks) {
             icon: "photo",
             size: "small",
             variant: "primary",
+            disabled: !routedId,
             onPress: function () { jump(""); }
           }),
           ui.button({
@@ -250,6 +237,7 @@ function registerChrome(ctx, host, callbacks) {
             icon: "folder",
             size: "small",
             variant: "ghost",
+            disabled: !routedId,
             onPress: function () { jump("assets"); }
           }),
           ui.button({
@@ -258,6 +246,7 @@ function registerChrome(ctx, host, callbacks) {
             icon: "brain",
             size: "small",
             variant: "ghost",
+            disabled: !routedId,
             onPress: function () { jump("team"); }
           })
         ])
@@ -265,11 +254,43 @@ function registerChrome(ctx, host, callbacks) {
     }
   });
 
-  /** Redraw pill, toolbar and sidebar nav whenever shared state or locale changes. */
+  var titlebarContribution = typeof ctx.AddTitlebarItem === "function"
+    ? ctx.AddTitlebarItem({
+        id: "studio-toggle",
+        alwaysInTitlebar: true,
+        show: function () {
+          host.changed.Version();
+          var routed = routedSession();
+          var routedId = routed && routed.id ? String(routed.id) : "";
+          var stateMatches = Boolean(routedId && (!state.sessionId || String(state.sessionId) === routedId));
+          var workers = stateMatches && state.activeWorkers ? state.activeWorkers.length : 0;
+          return {
+            label: workers > 0
+              ? tr(host, "titlebar.studioWorkers", "Studio · {{count}}", { count: workers })
+              : tr(host, "titlebar.studio", "Studio"),
+            title: tr(host, "studio.title", "OC-Media Studio"),
+            icon: "photo",
+            pressed: Boolean(routedId && isStudioVisible())
+          };
+        },
+        run: function () {
+          var routed = routedSession();
+          if (!routed || !routed.id) {
+            if (typeof host.toastInfo === "function") {
+              host.toastInfo(tr(host, "sidebar.selectSession", "Select or start a session to open Studio"));
+            }
+            return;
+          }
+          toggleStudio(String(routed.id), routed.directory ? String(routed.directory) : undefined);
+        }
+      })
+    : null;
+
+  /** Redraw pill, toolbar, sidebar nav and titlebar item whenever shared state or locale changes. */
   function refresh() {
-    [pillContribution, slotContribution, sidebarContribution].forEach(function (contribution) {
+    [pillContribution, slotContribution, sidebarContribution, titlebarContribution].forEach(function (contribution) {
       try {
-        if (contribution) contribution.Refresh();
+        if (contribution && typeof contribution.Refresh === "function") contribution.Refresh();
       } catch (ignored) { /* contribution withdrawn on dispose */ }
     });
   }
@@ -449,6 +470,7 @@ function registerChrome(ctx, host, callbacks) {
     pillContribution: pillContribution,
     slotContribution: slotContribution,
     sidebarContribution: sidebarContribution,
+    titlebarContribution: titlebarContribution,
     refresh: refresh
   };
 }

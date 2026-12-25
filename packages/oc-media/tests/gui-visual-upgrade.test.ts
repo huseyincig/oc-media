@@ -96,13 +96,18 @@ function makeHost(serviceOverrides: Record<string, any> = {}) {
 function makeChromeEnv(stateOverrides: Record<string, any> = {}) {
   const ui = makeUi(), cache = new Map<string, unknown>(), load = (entry: string) => loadGui(entry, envOverrides(ui), cache);
   const slots: any[] = [];
+  const titlebarItems: any[] = [];
   const routed: { value: any } = { value: null };
   const openStudioCalls: any[] = [];
+  const toggleStudioCalls: any[] = [];
+  const toastInfos: string[] = [];
+  let panelState = "closed";
   let fires = 0;
   const state: any = { activeWorkers: [], assets: [], brandSummary: null, activeProject: "all", effortMode: "auto", tab: "preview", ...stateOverrides };
   const ctx: any = {
     AddComposerPill: () => ({ Refresh: () => undefined }),
     AddSlot: (spec: any) => { slots.push(spec); return { Refresh: () => undefined }; },
+    AddTitlebarItem: (spec: any) => { titlebarItems.push(spec); return { Refresh: () => undefined }; },
     AddCommand: () => undefined,
     AddSettingsPage: () => undefined,
     AddMcpTool: () => undefined,
@@ -113,8 +118,13 @@ function makeChromeEnv(stateOverrides: Record<string, any> = {}) {
   const host: any = {
     state, changed: makeSignal(),
     t: (key: string) => key,
-    svc: (name: string) => name === "I18n" ? { Changed: makeSignal(), T: (key: string) => key } : {},
+    svc: (name: string) => name === "I18n"
+      ? { Changed: makeSignal(), T: (key: string) => key }
+      : name === "Layout"
+        ? { PanelState: () => panelState }
+        : {},
     fire: () => { fires += 1; },
+    toastInfo: (msg: string) => { toastInfos.push(msg); },
     setEffortMode: async () => undefined,
     pasteClipboardImage: async () => undefined,
     requestOpen: async () => ({ ok: true })
@@ -122,27 +132,66 @@ function makeChromeEnv(stateOverrides: Record<string, any> = {}) {
   const result = load("shell/init-chrome.js").registerChrome(ctx, host, {
     routedSession: () => routed.value,
     routedSessionId: () => routed.value && routed.value.id ? String(routed.value.id) : "",
-    openStudio: (sessionId?: string) => openStudioCalls.push([sessionId])
+    openStudio: (sessionId?: string) => openStudioCalls.push([sessionId]),
+    toggleStudio: (sessionId?: string, directory?: string) => toggleStudioCalls.push([sessionId, directory])
   });
-  return { ui, load, host, state, slots, routed, openStudioCalls, result, get fires() { return fires; } };
+  return {
+    ui, load, host, state, slots, titlebarItems, routed, openStudioCalls, toggleStudioCalls, toastInfos, result,
+    setPanelState: (next: string) => { panelState = next; },
+    get fires() { return fires; }
+  };
 }
 
 describe("OC-Media Studio visual upgrade", () => {
-  it("registers the sidebar.section studio-nav launcher with route scoping and quick jumps", () => {
+  it("keeps sidebar.section studio-nav always visible across Side-Tabs/draft/sidecar aliases and registers alwaysInTitlebar toggle", () => {
     const env = makeChromeEnv({
       activeWorkers: ["w1", "w2"], brandSummary: { brandName: "Acme" },
       assets: [{ path: "assets/a.png" }, { path: "assets/b.png" }], effortMode: "balanced"
     });
     expect(env.result.sidebarContribution).toBeTruthy();
+    expect(env.result.titlebarContribution).toBeTruthy();
     expect(typeof env.result.refresh).toBe("function");
     const spec = env.slots.find((slot) => slot.id === "studio-nav");
     expect(spec).toMatchObject({ id: "studio-nav", at: "sidebar.section", order: 20 });
-    expect(spec.render({}, {})).toBeNull();
+
+    // On Home/Draft (no routed session), the sidebar card stays visible with disabled buttons and no leaked data.
+    const idleDraft = spec.render({}, {});
+    expect(idleDraft.props).toMatchObject({ key: "studio-nav-card" });
+    expect(findNode(idleDraft, (n) => n.props.key === "studio-nav-subtitle").props.text).toBe("Select or start a session to open Studio");
+    expect(findNode(idleDraft, (n) => n.props.key === "studio-nav-workers")).toBeUndefined();
+    expect(findNode(idleDraft, (n) => n.props.key === "studio-nav-open").props.disabled).toBe(true);
+
+    // Mismatched server or directory stays visible in idle state without leaking active session details.
     env.routed.value = { id: "s1", directory: "/ws", serverId: "srv" };
-    expect(spec.render({}, { server: "other", directory: "/ws" })).toBeNull();
-    expect(spec.render({}, { server: "srv", directory: "/other" })).toBeNull();
+    const wrongServer = spec.render({}, { server: "other", directory: "/ws" });
+    expect(findNode(wrongServer, (n) => n.props.key === "studio-nav-open").props.disabled).toBe(true);
+    expect(findNode(wrongServer, (n) => n.props.key === "studio-nav-workers")).toBeUndefined();
+    const wrongDir = spec.render({}, { server: "srv", directory: "/other" });
+    expect(findNode(wrongDir, (n) => n.props.key === "studio-nav-open").props.disabled).toBe(true);
+
+    // Local/sidecar server aliases and Windows/POSIX path separators match cleanly.
+    env.routed.value = { id: "s1", directory: "C:\\Users\\hhc\\proj", serverId: "local" };
+    const sidecarTree = spec.render({}, { server: "sidecar", directory: "c:/users/hhc/proj/" });
+    expect(findNode(sidecarTree, (n) => n.props.key === "studio-nav-open").props.disabled).toBe(false);
+    expect(findNode(sidecarTree, (n) => n.props.key === "studio-nav-workers").props.variant).toBe("success");
+
+    // Standard matched route assertions + quick jumps.
+    env.routed.value = { id: "s1", directory: "/ws", serverId: "srv" };
     const tree = spec.render({}, { server: "srv", directory: "/ws" });
     expect(tree.props).toMatchObject({ key: "studio-nav-card", fill: "surface-1", border: "border-weak", radius: 8, pad: 8, gap: 6 });
+
+    // Titlebar toggle stays pinned in titlebar even in Side-Tabs layout.
+    const titlebar = env.titlebarItems.find((item) => item.id === "studio-toggle");
+    expect(titlebar).toMatchObject({ id: "studio-toggle", alwaysInTitlebar: true });
+    expect(titlebar.show()).toMatchObject({ label: "Studio · 2", icon: "photo", pressed: false });
+    env.setPanelState("visible");
+    expect(titlebar.show()).toMatchObject({ label: "Studio · 2", pressed: true });
+    titlebar.run();
+    expect(env.toggleStudioCalls).toEqual([["s1", "/ws"]]);
+    env.routed.value = null;
+    titlebar.run();
+    expect(env.toastInfos).toEqual(["Select or start a session to open Studio"]);
+    env.routed.value = { id: "s1", directory: "/ws", serverId: "srv" };
     expect(findNode(tree, (n) => n.props.key === "studio-nav-icon").props.name).toBe("photo");
     expect(findNode(tree, (n) => n.props.key === "studio-nav-title").props).toMatchObject({
       text: "OC-Media Studio", size: 12, weight: "semibold", color: "text-strong"

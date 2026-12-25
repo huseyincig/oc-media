@@ -228,12 +228,64 @@ function buildStudioKpis(host, state, layout) {
   ]);
 }
 
+/**
+ * Normalize local server identifiers so host slot props (`"sidecar"` / `"sidecar:local"`)
+ * match `Sessions.Routed().serverId` (`"local"`).
+ * @param {any} value
+ * @returns {string}
+ */
+function normalizeServerKey(value) {
+  var raw = String(value !== undefined && value !== null ? value : "").trim().toLowerCase();
+  if (!raw) return "";
+  if (raw === "local" || raw === "sidecar" || raw === "sidecar:local") return "local";
+  return raw;
+}
+
+/**
+ * Normalize workspace directories across Windows/POSIX separators and trailing slashes.
+ * @param {any} value
+ * @returns {string}
+ */
+function normalizeDirectory(value) {
+  var raw = String(value !== undefined && value !== null ? value : "").trim();
+  if (!raw) return "";
+  var normalized = raw.replace(/\\/g, "/");
+  while (normalized.length > 1 && normalized.endsWith("/") && !/^[a-zA-Z]:\/$/.test(normalized)) {
+    normalized = normalized.slice(0, -1);
+  }
+  if (/^[a-zA-Z]:\//.test(normalized)) normalized = normalized.toLowerCase();
+  return normalized;
+}
+
+/**
+ * Check whether slot/pill props match the routed session (tolerant of local/sidecar aliases
+ * and path separator differences).
+ * @param {any} routed
+ * @param {any} props
+ * @returns {boolean}
+ */
+function routesMatch(routed, props) {
+  if (!routed || !props || typeof props !== "object") return Boolean(routed);
+  var propSession = props.sessionId !== undefined && props.sessionId !== null ? String(props.sessionId) : "";
+  if (propSession && routed.id && propSession !== String(routed.id)) return false;
+  var server = normalizeServerKey(props.server);
+  var routedServer = normalizeServerKey(routed.serverId || routed.server);
+  if (server && routedServer && server !== routedServer) return false;
+  var directory = normalizeDirectory(props.directory);
+  var routedDirectory = normalizeDirectory(routed.directory);
+  if (directory && routedDirectory && directory !== routedDirectory) return false;
+  return true;
+}
+
 module.exports = {
   safeT: safeT,
   effortLabel: effortLabel,
   assetTotal: assetTotal,
   scopedAssetCount: scopedAssetCount,
   specialistCount: specialistCount,
+  normalizeServerKey: normalizeServerKey,
+  normalizeDirectory: normalizeDirectory,
+  routesMatch: routesMatch,
   buildStudioHeader: buildStudioHeader,
   buildStudioKpis: buildStudioKpis
 };

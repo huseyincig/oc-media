@@ -59,6 +59,23 @@ module.exports = plugin.defineWindow(function (ctx) {
       host.svc("Layout").OpenPanel("studio");
     } catch (ignored) { /* no session route yet */ }
   }
+  /**
+   * Toggle the Studio panel in the routed session (used by the persistent titlebar button).
+   * @param {string} [sessionId]
+   * @param {string} [directory]
+   */
+  function toggleStudio(sessionId, directory) {
+    try {
+      var layout = host.svc("Layout");
+      if (layout && typeof layout.PanelState === "function" && layout.PanelState("studio") === "visible") {
+        if (typeof layout.HidePanel === "function") layout.HidePanel("studio");
+        else if (typeof layout.TogglePanel === "function") layout.TogglePanel("studio");
+        host.fire();
+        return;
+      }
+    } catch (ignored) { /* fallback to openStudio */ }
+    openStudio(sessionId, directory);
+  }
 
   // Register the four built-in modular tabs, previewers and asset actions.
   previewModule.registerPreviewModule(host.registry, host);
@@ -166,7 +183,12 @@ module.exports = plugin.defineWindow(function (ctx) {
     });
   }
   if (host.changed && typeof host.changed.Connect === "function") host.changed.Connect(refreshPanels);
-  initChrome.registerChrome(ctx, host, { routedSession: routedSession, routedSessionId: routedSessionId, openStudio: openStudio });
+  var chrome = initChrome.registerChrome(ctx, host, {
+    routedSession: routedSession,
+    routedSessionId: routedSessionId,
+    openStudio: openStudio,
+    toggleStudio: toggleStudio
+  });
 
   // Session switch: drop per-session media handles, then reload state.
   host.svc("Sessions").RoutedChanged.Connect(function (/** @type {any} */ session) {
@@ -175,6 +197,7 @@ module.exports = plugin.defineWindow(function (ctx) {
     var serverId = session && session.serverId ? String(session.serverId) : "";
     if (sessionId) {
       host.ensureSession(sessionId, directory, serverId);
+      if (chrome && typeof chrome.refresh === "function") chrome.refresh();
       tasks.spawn(function () {
         return host.refresh(sessionId, directory, serverId);
       });
@@ -186,6 +209,7 @@ module.exports = plugin.defineWindow(function (ctx) {
         if (typeof host.cleanupMedia === "function") host.cleanupMedia();
       }
       host.fire();
+      if (chrome && typeof chrome.refresh === "function") chrome.refresh();
     }
   });
 
