@@ -9,11 +9,15 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectKrita, type KritaResourcePaths } from "./krita-discovery.js";
-import { exportWithKritaCli, launchKritaGui, type KritaCliExportOptions, type KritaCommandExecutor } from "./krita-runner.js";
+import { createBackgroundBridgeController, type BackgroundBridgeController } from "./krita-background.js";
+import {
+  exportWithKritaCli, launchKritaBackground, launchKritaGui, stopBackgroundKrita,
+  type KritaCliExportOptions, type KritaCommandExecutor, type LaunchKritaBackgroundResult,
+} from "./krita-runner.js";
 import { McpServer } from "./mcp-stdio.js";
 import { SessionStore } from "./session-store.js";
 import { createAnimExportTools } from "./tools-anim-export.js";
-import { createDocTools, type LaunchGuiOutcome, type OcKritaBridgeClient, type OcKritaRuntime } from "./tools-doc.js";
+import { bridgeStatus, createDocTools, type LaunchGuiOutcome, type OcKritaBridgeClient, type OcKritaRuntime } from "./tools-doc.js";
 import { createEditTools } from "./tools-edit.js";
 import type { KritaBinary, ToolDefinition } from "./types.js";
 
@@ -35,6 +39,12 @@ export interface OcKritaServerOptions {
   binary?: KritaBinary | null;
   detect?: (refresh?: boolean) => KritaBinary | null | Promise<KritaBinary | null>;
   bridgeClient?: OcKritaBridgeClient;
+  autoLaunchBridge?: boolean;
+  launchBackground?: (binary: KritaBinary) => Promise<LaunchKritaBackgroundResult>;
+  stopBackground?: (pids: { launcherPid?: number; bridgePid?: number }) => void;
+  backgroundStartupTimeoutMs?: number;
+  backgroundPollIntervalMs?: number;
+  backgroundIdleMs?: number;
   executor?: KritaCommandExecutor | { executor: KritaCommandExecutor };
   launchGui?: (binary: KritaBinary, filePath: string) => LaunchGuiOutcome | Promise<LaunchGuiOutcome>;
   resourcePaths?: Partial<KritaResourcePaths>;
@@ -51,6 +61,7 @@ export interface OcKritaServer {
   runtime: OcKritaRuntime;
   tools: ToolDefinition[];
   start: () => void;
+  dispose: () => void;
 }
 
 /** Create the in-memory MCP server and runtime without touching stdio. */
@@ -98,10 +109,14 @@ export function createOcKritaServer(options: OcKritaServerOptions = {}): OcKrita
   }) as typeof spawn;
   const exportCli = (binary: KritaBinary, inputPath: string, outputPath: string, cliOptions: KritaCliExportOptions = {}) =>
     exportWithKritaCli(binary, inputPath, outputPath, { ...(executor ? { executor } : {}), ...cliOptions });
+  const envAutoLaunch = process.env.OC_KRITA_AUTO_LAUNCH?.trim().toLowerCase();
+  const autoLaunchEnabled = options.autoLaunchBridge ?? (options.bridgeClient === undefined && envAutoLaunch !== "0" && envAutoLaunch !== "false");
+  let backgroundBridge: BackgroundBridgeController | undefined;
   const runtime: OcKritaRuntime = {
     workspaceRoot,
     store,
     get binary() { return cached; },
+    get backgroundBridge() { return backgroundBridge; },
     ...(options.resourcePaths ? { resourcePaths: options.resourcePaths } : {}),
     ...(options.bridgeClient ? { bridge: options.bridgeClient } : {}),
     ...(options.fontDirs ? { fontDirs: options.fontDirs } : {}),
@@ -110,6 +125,17 @@ export function createOcKritaServer(options: OcKritaServerOptions = {}): OcKrita
     exportCli,
     launchGui: options.launchGui ?? ((binary, filePath) => launchKritaGui(binary, filePath, { spawnImpl: safeSpawn })),
   };
+  backgroundBridge = createBackgroundBridgeController({
+    enabled: autoLaunchEnabled,
+    resolveBinary: () => resolveBinary(false),
+    probeStatus: (signal) => bridgeStatus(runtime, signal),
+    launchBackground: options.launchBackground ?? ((binary) => launchKritaBackground(binary, { spawnImpl: safeSpawn })),
+    stopProcess: options.stopBackground ?? ((pids) => stopBackgroundKrita(pids, { spawnImpl: safeSpawn })),
+    ...(options.backgroundStartupTimeoutMs !== undefined ? { startupTimeoutMs: options.backgroundStartupTimeoutMs } : {}),
+    ...(options.backgroundPollIntervalMs !== undefined ? { pollIntervalMs: options.backgroundPollIntervalMs } : {}),
+    ...(options.backgroundIdleMs !== undefined ? { idleTimeoutMs: options.backgroundIdleMs } : {}),
+    ...(options.logger ? { logger: options.logger } : {}),
+  });
   const tools: ToolDefinition[] = [...createDocTools(runtime), ...createEditTools(runtime), ...createAnimExportTools(runtime)];
   const server = new McpServer({
     name: options.name ?? SERVER_NAME,
@@ -118,8 +144,21 @@ export function createOcKritaServer(options: OcKritaServerOptions = {}): OcKrita
     tools,
     ...(options.logger ? { logger: options.logger } : {}),
   });
-  const start = (): void => { server.start(); };
-  return { server, runtime, tools, start };
+  const dispose = (): void => { backgroundBridge?.dispose(); };
+  let lifecycleBound = false;
+  const start = (): void => {
+    if (!lifecycleBound) {
+      lifecycleBound = true;
+      const onExit = (): void => { dispose(); };
+      process.once("SIGTERM", onExit);
+      process.once("SIGINT", onExit);
+      process.once("beforeExit", onExit);
+      process.stdin.once("end", onExit);
+      process.stdin.once("close", onExit);
+    }
+    server.start();
+  };
+  return { server, runtime, tools, start, dispose };
 }
 
 /** Return true only when the module URL is the process entry script (symlink and Windows safe). */
@@ -153,6 +192,7 @@ export * from "./types.js";
 export * from "./mcp-stdio.js";
 export * from "./krita-discovery.js";
 export * from "./krita-bridge.js";
+export * from "./krita-background.js";
 export * from "./krita-runner.js";
 export * from "./fonts-cmap.js";
 export * from "./png-inspect.js";

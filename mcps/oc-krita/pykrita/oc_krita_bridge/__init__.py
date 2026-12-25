@@ -1,4 +1,5 @@
 """PyKrita plugin entry point registering the authenticated oc_krita_bridge server."""
+import os
 import sys
 
 try:
@@ -8,11 +9,55 @@ except Exception:  # Allow import in non-Krita test environments.
     Krita = None
 
 try:
+    from PyQt5.QtCore import QTimer
+    from PyQt5.QtWidgets import QApplication
+except ImportError:
+    try:
+        from PyQt6.QtCore import QTimer
+        from PyQt6.QtWidgets import QApplication
+    except ImportError:
+        QTimer = None
+        QApplication = None
+
+try:
     from . import bridge_server
 except Exception:
     import bridge_server
 
 _EXTENSION = None
+
+
+def _is_background_mode():
+    return os.environ.get("OC_KRITA_BACKGROUND", "").strip().lower() in ("1", "true", "yes")
+
+
+def _hide_qwindow(window):
+    if window is None:
+        return
+    try:
+        qwin = window.qwindow() if hasattr(window, "qwindow") else window
+        if qwin is not None and hasattr(qwin, "hide"):
+            qwin.hide()
+    except Exception:
+        pass
+
+
+def _hide_all_krita_windows():
+    if Krita is None:
+        return
+    try:
+        inst = Krita.instance()
+        for win in (inst.windows() or []):
+            _hide_qwindow(win)
+    except Exception:
+        pass
+    try:
+        if QApplication is not None:
+            for widget in (QApplication.topLevelWidgets() or []):
+                if hasattr(widget, "hide"):
+                    widget.hide()
+    except Exception:
+        pass
 
 
 class OcKritaBridgeExtension(Extension):
@@ -25,8 +70,40 @@ class OcKritaBridgeExtension(Extension):
             pass
         self._server = None
         self.last_error = None
+        self._background = _is_background_mode()
+
+    def _configure_background_hiding(self):
+        if not self._background:
+            return
+        try:
+            if QApplication is not None:
+                QApplication.setQuitOnLastWindowClosed(False)
+        except Exception:
+            pass
+        try:
+            if Krita is not None:
+                notifier = Krita.instance().notifier()
+                if notifier is not None:
+                    notifier.setActive(True)
+                    if hasattr(notifier, "windowCreated"):
+                        notifier.windowCreated.connect(self._schedule_hide)
+        except Exception:
+            pass
+        self._schedule_hide()
+
+    def _schedule_hide(self):
+        if not self._background:
+            return
+        _hide_all_krita_windows()
+        if QTimer is not None:
+            for delay_ms in (0, 50, 250):
+                try:
+                    QTimer.singleShot(delay_ms, _hide_all_krita_windows)
+                except Exception:
+                    pass
 
     def setup(self):
+        self._configure_background_hiding()
         if self._server is not None:
             return
         try:
@@ -49,6 +126,9 @@ class OcKritaBridgeExtension(Extension):
                 pass
 
     def createActions(self, window):
+        if self._background:
+            _hide_qwindow(window)
+            self._schedule_hide()
         return None
 
     def stop(self):

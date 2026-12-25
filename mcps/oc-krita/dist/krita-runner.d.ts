@@ -1,5 +1,6 @@
 /** Headless Krita CLI export fallback and detached GUI launcher for oc-krita. */
 import { spawn } from "node:child_process";
+import process from "node:process";
 import type { KritaBinary } from "./types.js";
 export declare const DEFAULT_KRITA_EXPORT_TIMEOUT_MS = 120000;
 export declare const MAX_KRITA_OUTPUT_BYTES: number;
@@ -66,6 +67,14 @@ export interface LaunchKritaGuiResult {
     args?: string[];
     error?: string;
 }
+export type BackgroundLaunchMode = "xvfb" | "macos-hidden" | "background";
+export interface LaunchKritaBackgroundOptions extends LaunchKritaGuiOptions {
+    existsSyncImpl?: (candidatePath: string) => boolean;
+    useXvfb?: boolean;
+}
+export interface LaunchKritaBackgroundResult extends LaunchKritaGuiResult {
+    mode?: BackgroundLaunchMode;
+}
 export declare class KritaRunnerError extends Error {
     readonly details: {
         exitCode?: number | null;
@@ -89,4 +98,20 @@ export declare function applyHeadlessLinuxQtEnv(platform: NodeJS.Platform, env: 
 export declare function exportWithKritaCli(binary: KritaBinary | string, inputPath: string, outputPath: string, options?: KritaCliExportOptions): Promise<KritaCliExportResult>;
 /** Launch the detached Krita GUI for a file and resolve once the spawn event fires. */
 export declare function launchKritaGui(binary: KritaBinary | string, filePath?: string, options?: LaunchKritaGuiOptions): Promise<LaunchKritaGuiResult>;
+/** Locate xvfb-run on Linux so Krita can run completely headlessly without touching the desktop display. */
+export declare function findXvfbRun(env?: NodeJS.ProcessEnv, existsSyncImpl?: (candidatePath: string) => boolean): string | null;
+/** Extract the enclosing `.app` bundle path from a macOS Krita executable path. */
+export declare function resolveMacAppBundle(executablePath: string): string | null;
+/** Launch Krita silently in the background without stealing user focus across Linux, macOS, and Windows. */
+export declare function launchKritaBackground(binary: KritaBinary | string, options?: LaunchKritaBackgroundOptions): Promise<LaunchKritaBackgroundResult>;
+/** Safely terminate only the background Krita PID(s) managed by oc-krita. */
+export declare function stopBackgroundKrita(pids: {
+    launcherPid?: number;
+    bridgePid?: number;
+}, options?: {
+    platform?: NodeJS.Platform;
+    env?: NodeJS.ProcessEnv;
+    spawnImpl?: typeof spawn;
+    killImpl?: typeof process.kill;
+}): void;
 //# sourceMappingURL=krita-runner.d.ts.map

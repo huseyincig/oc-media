@@ -40,7 +40,12 @@ export function createDocTools(runtime) {
             throwIfAborted(context?.signal);
             const platform = info?.platform ?? process.platform, glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
             const query = (argString(args, "fontQuery") ?? "").trim().toLowerCase(), wantFonts = argBool(args, "includeFonts") === true || query.length > 0 || glyphSet !== undefined || checkText !== undefined;
-            const payload = { installed: info !== null, available: info !== null && info.supported === true, supported: info?.supported === true, binary: info, platform, bridge };
+            const payload = {
+                installed: info !== null, available: info !== null && info.supported === true, supported: info?.supported === true,
+                binary: info, platform, bridge,
+                autoLaunchBridge: Boolean(runtime.backgroundBridge?.enabled && info?.supported && bridge?.installed && bridge?.enabledInKritaRc),
+                backgroundBridgeActive: Boolean(runtime.backgroundBridge?.isManagedRunning()),
+            };
             if (info)
                 Object.assign(payload, { cliPath: info.executablePath, executablePath: info.executablePath, version: info.version, versionParts: info.versionParts, source: info.source, rawVersion: info.rawVersion });
             if (!info || !info.supported)
@@ -346,6 +351,10 @@ export function createDocTools(runtime) {
                 filePath = resolveWorkspacePath(runtime.workspaceRoot, explicitPath).absolutePath;
             if (!existsSync(filePath))
                 throw new Error(`KRA file not found: ${filePath}`);
+            if (runtime.backgroundBridge?.isManagedRunning()) {
+                runtime.backgroundBridge.stopManaged();
+                await new Promise((resolve) => setTimeout(resolve, 350));
+            }
             const binary = await requireKritaBinary(runtime);
             let launched;
             try {

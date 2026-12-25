@@ -353,4 +353,147 @@ export async function launchKritaGui(binary, filePath, options = {}) {
             clearTimeout(timer);
     });
 }
+/** Locate xvfb-run on Linux so Krita can run completely headlessly without touching the desktop display. */
+export function findXvfbRun(env = process.env, existsSyncImpl = existsSync) {
+    const pathEntries = (env.PATH ?? "").split(":").map((entry) => entry.trim()).filter(Boolean);
+    const candidates = [
+        ...pathEntries.map((dir) => path.posix.join(dir, "xvfb-run")),
+        "/usr/bin/xvfb-run",
+        "/usr/local/bin/xvfb-run",
+    ];
+    const seen = new Set();
+    for (const candidate of candidates) {
+        if (seen.has(candidate))
+            continue;
+        seen.add(candidate);
+        try {
+            if (existsSyncImpl(candidate))
+                return candidate;
+        }
+        catch { /* ignore */ }
+    }
+    return null;
+}
+/** Extract the enclosing `.app` bundle path from a macOS Krita executable path. */
+export function resolveMacAppBundle(executablePath) {
+    const match = executablePath.trim().match(/^(.*\.app)\/Contents\/MacOS\/[^/]+$/i);
+    return match?.[1] ?? null;
+}
+/** Launch Krita silently in the background without stealing user focus across Linux, macOS, and Windows. */
+export async function launchKritaBackground(binary, options = {}) {
+    const { command: baseCommand, platform, flatpak } = executableOf(binary);
+    const effectivePlatform = options.platform ?? platform;
+    const existsImpl = options.existsSyncImpl ?? existsSync;
+    const mergedInputEnv = { ...process.env, ...(options.env ?? {}), OC_KRITA_BACKGROUND: "1" };
+    let env = buildKritaEnv(effectivePlatform, mergedInputEnv);
+    let command = baseCommand;
+    let args = [...(flatpak ? ["run", "org.kde.krita"] : []), "--nosplash"];
+    let mode = "background";
+    if (effectivePlatform === "linux" && options.useXvfb !== false) {
+        const xvfb = findXvfbRun(mergedInputEnv, existsImpl);
+        if (xvfb) {
+            command = xvfb;
+            args = ["-a", "-s", "-screen 0 1280x800x24", baseCommand, ...(flatpak ? ["run", "org.kde.krita"] : []), "--nosplash"];
+            env = { ...env, QT_QPA_PLATFORM: "xcb" };
+            mode = "xvfb";
+        }
+    }
+    else if (effectivePlatform === "darwin") {
+        const appBundle = resolveMacAppBundle(baseCommand);
+        if (appBundle && existsImpl("/usr/bin/open")) {
+            command = "/usr/bin/open";
+            args = ["-g", "-j", "-a", appBundle, "--env", "OC_KRITA_BACKGROUND=1", "--args", "--nosplash"];
+            mode = "macos-hidden";
+        }
+    }
+    const spawnImpl = options.spawnImpl ?? spawn;
+    return await new Promise((resolve) => {
+        let child;
+        try {
+            child = spawnImpl(command, args, {
+                ...(options.cwd ? { cwd: options.cwd } : {}), env,
+                shell: false, windowsHide: true, detached: true, stdio: "ignore",
+            });
+        }
+        catch (error) {
+            resolve({ ok: false, error: error instanceof Error ? error.message : String(error), command, args, mode });
+            return;
+        }
+        if (!child) {
+            resolve({ ok: false, error: "Background Krita spawn returned no child process.", command, args, mode });
+            return;
+        }
+        const emitter = child;
+        const pid = typeof child.pid === "number" ? child.pid : undefined;
+        if (typeof emitter.once !== "function") {
+            emitter.unref?.();
+            resolve(pid !== undefined
+                ? { ok: true, pid, command, args, mode }
+                : { ok: false, error: "Background Krita spawn did not report a pid.", command, args, mode });
+            return;
+        }
+        let settled = false, timer;
+        const finish = (result) => {
+            if (settled)
+                return;
+            settled = true;
+            if (timer)
+                clearTimeout(timer);
+            emitter.removeListener?.("spawn", onSpawn);
+            emitter.removeListener?.("error", onError);
+            emitter.unref?.();
+            resolve(result);
+        };
+        function onSpawn() {
+            const spawnedPid = typeof child.pid === "number" ? child.pid : pid;
+            finish({ ok: true, ...(spawnedPid !== undefined ? { pid: spawnedPid } : {}), command, args, mode });
+        }
+        function onError(error) {
+            finish({ ok: false, error: error instanceof Error ? error.message : String(error), command, args, mode });
+        }
+        emitter.once?.("spawn", onSpawn);
+        emitter.once?.("error", onError);
+        timer = setTimeout(() => {
+            emitter.kill?.();
+            finish({ ok: false, error: "Timed out waiting for background Krita to spawn.", command, args, mode });
+        }, 3000);
+        if (settled)
+            clearTimeout(timer);
+    });
+}
+/** Safely terminate only the background Krita PID(s) managed by oc-krita. */
+export function stopBackgroundKrita(pids, options = {}) {
+    const effectivePlatform = options.platform ?? process.platform;
+    const targets = [pids.bridgePid, pids.launcherPid]
+        .filter((value) => typeof value === "number" && Number.isInteger(value) && value > 1 && value !== process.pid);
+    const unique = [...new Set(targets)];
+    if (!unique.length)
+        return;
+    if (effectivePlatform === "win32") {
+        const exe = resolveTaskkillPath(options.env ?? process.env);
+        const spawnImpl = options.spawnImpl ?? spawn;
+        for (const pid of unique) {
+            try {
+                const killer = spawnImpl(exe, ["/T", "/F", "/PID", String(pid)], { shell: false, windowsHide: true, stdio: "ignore", detached: true });
+                killer.on?.("error", () => { });
+                killer.unref?.();
+            }
+            catch { /* ignore */ }
+        }
+        return;
+    }
+    const killImpl = options.killImpl ?? process.kill.bind(process);
+    if (typeof pids.launcherPid === "number" && Number.isInteger(pids.launcherPid) && pids.launcherPid > 1 && pids.launcherPid !== process.pid) {
+        try {
+            killImpl(-pids.launcherPid, "SIGTERM");
+        }
+        catch { /* group may already be gone */ }
+    }
+    for (const pid of unique) {
+        try {
+            killImpl(pid, "SIGTERM");
+        }
+        catch { /* already exited */ }
+    }
+}
 //# sourceMappingURL=krita-runner.js.map

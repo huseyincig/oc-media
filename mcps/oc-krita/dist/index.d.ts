@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { type KritaResourcePaths } from "./krita-discovery.js";
-import { type KritaCommandExecutor } from "./krita-runner.js";
+import { type KritaCommandExecutor, type LaunchKritaBackgroundResult } from "./krita-runner.js";
 import { McpServer } from "./mcp-stdio.js";
 import { type LaunchGuiOutcome, type OcKritaBridgeClient, type OcKritaRuntime } from "./tools-doc.js";
 import type { KritaBinary, ToolDefinition } from "./types.js";
@@ -12,6 +12,15 @@ export interface OcKritaServerOptions {
     binary?: KritaBinary | null;
     detect?: (refresh?: boolean) => KritaBinary | null | Promise<KritaBinary | null>;
     bridgeClient?: OcKritaBridgeClient;
+    autoLaunchBridge?: boolean;
+    launchBackground?: (binary: KritaBinary) => Promise<LaunchKritaBackgroundResult>;
+    stopBackground?: (pids: {
+        launcherPid?: number;
+        bridgePid?: number;
+    }) => void;
+    backgroundStartupTimeoutMs?: number;
+    backgroundPollIntervalMs?: number;
+    backgroundIdleMs?: number;
     executor?: KritaCommandExecutor | {
         executor: KritaCommandExecutor;
     };
@@ -29,6 +38,7 @@ export interface OcKritaServer {
     runtime: OcKritaRuntime;
     tools: ToolDefinition[];
     start: () => void;
+    dispose: () => void;
 }
 /** Create the in-memory MCP server and runtime without touching stdio. */
 export declare function createOcKritaServer(options?: OcKritaServerOptions): OcKritaServer;
@@ -40,6 +50,7 @@ export * from "./types.js";
 export * from "./mcp-stdio.js";
 export * from "./krita-discovery.js";
 export * from "./krita-bridge.js";
+export * from "./krita-background.js";
 export * from "./krita-runner.js";
 export * from "./fonts-cmap.js";
 export * from "./png-inspect.js";

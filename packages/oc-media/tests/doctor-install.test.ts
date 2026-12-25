@@ -351,13 +351,13 @@ describe("oc_doctor_apply orchestration", () => {
     expect(warning.detail).toContain("invalid mode");
   });
 
-  it("reports restart-required Krita bridge warning in diff.remaining and summary", async () => {
+  it("installs Krita bridge as ready on demand when Krita is closed, and flags outdated plugin files", async () => {
     const fx = makeRepoFixture();
     const source = join(fx.root, "mcps", "oc-krita", "pykrita");
     mkdirSync(join(source, "oc_krita_bridge"), { recursive: true });
     writeFileSync(join(source, "oc_krita_bridge.desktop"), "[Desktop Entry]\n");
-    writeFileSync(join(source, "oc_krita_bridge", "__init__.py"), "# init\n");
-    writeFileSync(join(source, "oc_krita_bridge", "bridge_server.py"), "# server\n");
+    writeFileSync(join(source, "oc_krita_bridge", "__init__.py"), "# init v1\n");
+    writeFileSync(join(source, "oc_krita_bridge", "bridge_server.py"), "# server v1\n");
     const deps = createDoctorDeps({
       platform: "linux",
       env: { HOME: fx.homeDir, PATH: fx.binDir },
@@ -371,11 +371,19 @@ describe("oc_doctor_apply orchestration", () => {
     expect(result.actions[0]).toMatchObject({
       target: "krita-bridge",
       status: "fixed",
-      restartRequired: true,
+      restartRequired: false,
     });
-    expect(result.diff.fixed).toEqual([]);
-    expect(result.diff.remaining).toContain("krita-bridge");
-    expect(result.ok).toBe(false);
-    expect(formatDoctorApplyResult(result)).toContain("restart required: krita-bridge");
+    expect(result.diff.fixed).toContain("krita-bridge");
+    expect(result.diff.remaining).not.toContain("krita-bridge");
+    expect(result.ok).toBe(true);
+
+    // Updating the bundled plugin makes probeKritaBridge report "outdated" until re-applied.
+    writeFileSync(join(source, "oc_krita_bridge", "ops_errors.py"), "# new helper\n");
+    const updated = await applyDoctor(deps, { confirm: true, targets: ["krita-bridge"] });
+    expect(updated.before.outdated).toContain("krita-bridge");
+    expect(updated.after.outdated).not.toContain("krita-bridge");
+    expect(updated.ok).toBe(true);
+    const paths = resolveKritaBridgePaths("linux", { HOME: fx.homeDir }, fx.homeDir);
+    expect(fsExistsSync(join(paths.pluginDir, "ops_errors.py"))).toBe(true);
   });
 });

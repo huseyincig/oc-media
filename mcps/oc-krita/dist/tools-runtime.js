@@ -153,10 +153,17 @@ export async function bridgeStatus(runtime, signal) {
 export async function requireRunningBridge(runtime, signal) {
     throwIfAborted(signal);
     const client = getRuntimeBridge(runtime);
-    const status = await bridgeStatus(runtime, signal);
+    let status = await bridgeStatus(runtime, signal);
     throwIfAborted(signal);
+    if (!status?.running && runtime.backgroundBridge?.enabled) {
+        const started = await runtime.backgroundBridge.ensureRunning(status, signal);
+        throwIfAborted(signal);
+        if (started?.running)
+            status = started;
+    }
     if (!status?.running)
         throw new Error(bridgeNotRunningMessage(status));
+    runtime.backgroundBridge?.touch();
     return { client, status };
 }
 const MAX_BRIDGE_BUSY_ATTEMPTS = 6;

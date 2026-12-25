@@ -49,7 +49,12 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
       throwIfAborted(context?.signal);
       const platform = info?.platform ?? process.platform, glyphSet = parseGlyphSet(argString(args, "glyphSet")), checkText = argString(args, "checkText");
       const query = (argString(args, "fontQuery") ?? "").trim().toLowerCase(), wantFonts = argBool(args, "includeFonts") === true || query.length > 0 || glyphSet !== undefined || checkText !== undefined;
-      const payload: Record<string, unknown> = { installed: info !== null, available: info !== null && info.supported === true, supported: info?.supported === true, binary: info, platform, bridge };
+      const payload: Record<string, unknown> = {
+        installed: info !== null, available: info !== null && info.supported === true, supported: info?.supported === true,
+        binary: info, platform, bridge,
+        autoLaunchBridge: Boolean(runtime.backgroundBridge?.enabled && info?.supported && bridge?.installed && bridge?.enabledInKritaRc),
+        backgroundBridgeActive: Boolean(runtime.backgroundBridge?.isManagedRunning()),
+      };
       if (info) Object.assign(payload, { cliPath: info.executablePath, executablePath: info.executablePath, version: info.version, versionParts: info.versionParts, source: info.source, rawVersion: info.rawVersion });
       if (!info || !info.supported) payload.installGuidance = buildKritaInstallGuidance(platform, info?.version);
       else if (bridge && !bridge.installed) payload.bridgeSetupHint = BRIDGE_SETUP_HINT;
@@ -208,6 +213,10 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
       if (argBool(args, "useSaved") === true || argBool(args, "saved") === true) { if (!session.savedPath) throw new Error("Session has no saved file yet. Call doc_save first."); filePath = resolveWorkspacePath(runtime.workspaceRoot, session.savedPath).absolutePath; }
       else if (explicitPath) filePath = resolveWorkspacePath(runtime.workspaceRoot, explicitPath).absolutePath;
       if (!existsSync(filePath)) throw new Error(`KRA file not found: ${filePath}`);
+      if (runtime.backgroundBridge?.isManagedRunning()) {
+        runtime.backgroundBridge.stopManaged();
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
       const binary = await requireKritaBinary(runtime); let launched: LaunchGuiOutcome;
       try { launched = await runtime.launchGui(binary, filePath); } catch (error) { throw new Error(`Failed to launch Krita GUI: ${errorMessage(error)}`); }
       if (launched.ok === false) throw new Error(`Failed to launch Krita GUI: ${launched.error ?? "unknown spawn error"}`);

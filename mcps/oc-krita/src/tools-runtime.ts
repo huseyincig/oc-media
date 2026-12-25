@@ -16,6 +16,8 @@ import { checkGlyphCoverage, discoverSystemFonts, findFontFamily, NAMED_GLYPH_SE
 import { errorMessage, textResult } from "./mcp-stdio.js";
 import type { SessionStore } from "./session-store.js";
 
+import type { BackgroundBridgeController } from "./krita-background.js";
+
 export type OcKritaBridgeCallOptions = { allowedRoot?: string; timeoutMs?: number; signal?: AbortSignal };
 export type OcKritaBridgeStatusOptions = { signal?: AbortSignal; checkRunning?: boolean };
 export interface OcKritaBridgeClient {
@@ -33,6 +35,7 @@ export interface OcKritaRuntime {
   readonly binary: KritaBinary | null;
   readonly resourcePaths?: Partial<KritaResourcePaths>;
   readonly bridge?: OcKritaBridgeClient;
+  readonly backgroundBridge?: BackgroundBridgeController;
   readonly fontDirs?: string[];
   readonly logger?: (message: string) => void;
   resolveBinary(refresh?: boolean): Promise<KritaBinary | null>;
@@ -175,9 +178,15 @@ export interface RunningBridge { client: OcKritaBridgeClient; status: KritaBridg
 export async function requireRunningBridge(runtime: OcKritaRuntime, signal?: AbortSignal): Promise<RunningBridge> {
   throwIfAborted(signal);
   const client = getRuntimeBridge(runtime);
-  const status = await bridgeStatus(runtime, signal);
+  let status = await bridgeStatus(runtime, signal);
   throwIfAborted(signal);
+  if (!status?.running && runtime.backgroundBridge?.enabled) {
+    const started = await runtime.backgroundBridge.ensureRunning(status, signal);
+    throwIfAborted(signal);
+    if (started?.running) status = started;
+  }
   if (!status?.running) throw new Error(bridgeNotRunningMessage(status));
+  runtime.backgroundBridge?.touch();
   return { client, status };
 }
 

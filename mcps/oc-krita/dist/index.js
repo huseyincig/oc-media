@@ -9,11 +9,12 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { detectKrita } from "./krita-discovery.js";
-import { exportWithKritaCli, launchKritaGui } from "./krita-runner.js";
+import { createBackgroundBridgeController } from "./krita-background.js";
+import { exportWithKritaCli, launchKritaBackground, launchKritaGui, stopBackgroundKrita, } from "./krita-runner.js";
 import { McpServer } from "./mcp-stdio.js";
 import { SessionStore } from "./session-store.js";
 import { createAnimExportTools } from "./tools-anim-export.js";
-import { createDocTools } from "./tools-doc.js";
+import { bridgeStatus, createDocTools } from "./tools-doc.js";
 import { createEditTools } from "./tools-edit.js";
 export const SERVER_NAME = "oc-krita";
 export const SERVER_VERSION = "0.1.0";
@@ -79,10 +80,14 @@ export function createOcKritaServer(options = {}) {
         return child;
     });
     const exportCli = (binary, inputPath, outputPath, cliOptions = {}) => exportWithKritaCli(binary, inputPath, outputPath, { ...(executor ? { executor } : {}), ...cliOptions });
+    const envAutoLaunch = process.env.OC_KRITA_AUTO_LAUNCH?.trim().toLowerCase();
+    const autoLaunchEnabled = options.autoLaunchBridge ?? (options.bridgeClient === undefined && envAutoLaunch !== "0" && envAutoLaunch !== "false");
+    let backgroundBridge;
     const runtime = {
         workspaceRoot,
         store,
         get binary() { return cached; },
+        get backgroundBridge() { return backgroundBridge; },
         ...(options.resourcePaths ? { resourcePaths: options.resourcePaths } : {}),
         ...(options.bridgeClient ? { bridge: options.bridgeClient } : {}),
         ...(options.fontDirs ? { fontDirs: options.fontDirs } : {}),
@@ -91,6 +96,17 @@ export function createOcKritaServer(options = {}) {
         exportCli,
         launchGui: options.launchGui ?? ((binary, filePath) => launchKritaGui(binary, filePath, { spawnImpl: safeSpawn })),
     };
+    backgroundBridge = createBackgroundBridgeController({
+        enabled: autoLaunchEnabled,
+        resolveBinary: () => resolveBinary(false),
+        probeStatus: (signal) => bridgeStatus(runtime, signal),
+        launchBackground: options.launchBackground ?? ((binary) => launchKritaBackground(binary, { spawnImpl: safeSpawn })),
+        stopProcess: options.stopBackground ?? ((pids) => stopBackgroundKrita(pids, { spawnImpl: safeSpawn })),
+        ...(options.backgroundStartupTimeoutMs !== undefined ? { startupTimeoutMs: options.backgroundStartupTimeoutMs } : {}),
+        ...(options.backgroundPollIntervalMs !== undefined ? { pollIntervalMs: options.backgroundPollIntervalMs } : {}),
+        ...(options.backgroundIdleMs !== undefined ? { idleTimeoutMs: options.backgroundIdleMs } : {}),
+        ...(options.logger ? { logger: options.logger } : {}),
+    });
     const tools = [...createDocTools(runtime), ...createEditTools(runtime), ...createAnimExportTools(runtime)];
     const server = new McpServer({
         name: options.name ?? SERVER_NAME,
@@ -99,8 +115,21 @@ export function createOcKritaServer(options = {}) {
         tools,
         ...(options.logger ? { logger: options.logger } : {}),
     });
-    const start = () => { server.start(); };
-    return { server, runtime, tools, start };
+    const dispose = () => { backgroundBridge?.dispose(); };
+    let lifecycleBound = false;
+    const start = () => {
+        if (!lifecycleBound) {
+            lifecycleBound = true;
+            const onExit = () => { dispose(); };
+            process.once("SIGTERM", onExit);
+            process.once("SIGINT", onExit);
+            process.once("beforeExit", onExit);
+            process.stdin.once("end", onExit);
+            process.stdin.once("close", onExit);
+        }
+        server.start();
+    };
+    return { server, runtime, tools, start, dispose };
 }
 /** Return true only when the module URL is the process entry script (symlink and Windows safe). */
 export function isDirectExecution(argv = process.argv, moduleUrl = import.meta.url) {
@@ -134,6 +163,7 @@ export * from "./types.js";
 export * from "./mcp-stdio.js";
 export * from "./krita-discovery.js";
 export * from "./krita-bridge.js";
+export * from "./krita-background.js";
 export * from "./krita-runner.js";
 export * from "./fonts-cmap.js";
 export * from "./png-inspect.js";

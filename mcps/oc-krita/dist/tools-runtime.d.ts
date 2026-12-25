@@ -3,6 +3,7 @@ import { type InstallBridgeResult, type UninstallBridgeResult } from "./krita-br
 import { type KritaResourcePaths } from "./krita-discovery.js";
 import type { KritaCliExportOptions, KritaCliExportResult, LaunchKritaGuiResult } from "./krita-runner.js";
 import type { SessionStore } from "./session-store.js";
+import type { BackgroundBridgeController } from "./krita-background.js";
 export type OcKritaBridgeCallOptions = {
     allowedRoot?: string;
     timeoutMs?: number;
@@ -36,6 +37,7 @@ export interface OcKritaRuntime {
     readonly binary: KritaBinary | null;
     readonly resourcePaths?: Partial<KritaResourcePaths>;
     readonly bridge?: OcKritaBridgeClient;
+    readonly backgroundBridge?: BackgroundBridgeController;
     readonly fontDirs?: string[];
     readonly logger?: (message: string) => void;
     resolveBinary(refresh?: boolean): Promise<KritaBinary | null>;

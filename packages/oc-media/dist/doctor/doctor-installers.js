@@ -124,15 +124,18 @@ async function applyOpencodeConfig(deps, scope) {
         return failedAction(target, `Unable to update OpenCode configuration: ${message}`, code);
     }
 }
-async function applyKritaBridge(deps) {
+async function applyKritaBridge(deps, before) {
     const target = "krita-bridge";
     try {
+        const wasRunning = before?.items.some((item) => item.id === "krita-bridge" && item.summary.includes("responding on loopback")) ?? false;
         const result = installKritaBridge(deps);
         return {
             target,
             status: "fixed",
-            restartRequired: true,
-            message: `Installed Krita bridge files (${result.files.length}) and enabled them in ${result.kritaRcPath}. Restart Krita to load the plugin.`,
+            restartRequired: wasRunning,
+            message: wasRunning
+                ? `Updated Krita bridge files (${result.files.length}) and enabled them in ${result.kritaRcPath}. Restart running Krita to reload the plugin.`
+                : `Installed Krita bridge files (${result.files.length}) and enabled them in ${result.kritaRcPath}. Ready on demand when Krita tools run.`,
         };
     }
     catch (error) {
@@ -260,7 +263,7 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
     if (target === "oc-media-models")
         return applyOcMediaModels(deps, scope);
     if (target === "krita-bridge")
-        return applyKritaBridge(deps);
+        return applyKritaBridge(deps, before);
     if (target === "realesrgan")
         return applyRealesrganInstall(deps, signal);
     if (target === "whisper-cpp")

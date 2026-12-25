@@ -139,15 +139,18 @@ async function applyOpencodeConfig(deps: DoctorDeps, scope: DoctorScope): Promis
   }
 }
 
-async function applyKritaBridge(deps: DoctorDeps): Promise<DoctorApplyAction> {
+async function applyKritaBridge(deps: DoctorDeps, before?: DoctorReport): Promise<DoctorApplyAction> {
   const target: DoctorTargetId = "krita-bridge";
   try {
+    const wasRunning = before?.items.some((item) => item.id === "krita-bridge" && item.summary.includes("responding on loopback")) ?? false;
     const result = installKritaBridge(deps);
     return {
       target,
       status: "fixed",
-      restartRequired: true,
-      message: `Installed Krita bridge files (${result.files.length}) and enabled them in ${result.kritaRcPath}. Restart Krita to load the plugin.`,
+      restartRequired: wasRunning,
+      message: wasRunning
+        ? `Updated Krita bridge files (${result.files.length}) and enabled them in ${result.kritaRcPath}. Restart running Krita to reload the plugin.`
+        : `Installed Krita bridge files (${result.files.length}) and enabled them in ${result.kritaRcPath}. Ready on demand when Krita tools run.`,
     };
   } catch (error) {
     return failedAction(
@@ -315,7 +318,7 @@ async function applyInstallTarget(
   if (target === "repo-update") return applyRepoUpdate(deps, signal);
   if (target === "opencode-config") return applyOpencodeConfig(deps, scope);
   if (target === "oc-media-models") return applyOcMediaModels(deps, scope);
-  if (target === "krita-bridge") return applyKritaBridge(deps);
+  if (target === "krita-bridge") return applyKritaBridge(deps, before);
   if (target === "realesrgan") return applyRealesrganInstall(deps, signal);
   if (target === "whisper-cpp") return applyWhisperCppInstall(deps, signal);
   if (target === "whisper-model") return applyWhisperModelInstall(deps, signal);

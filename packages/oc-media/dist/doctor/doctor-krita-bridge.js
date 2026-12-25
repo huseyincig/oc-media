@@ -243,6 +243,30 @@ async function pingBridge(deps, discovery) {
         return false;
     }
 }
+function findOutdatedBridgeFiles(deps, paths) {
+    const sourceDir = resolveBundledPykritaDir(deps.packageRoot, deps.workspaceDir, deps.platform, deps.existsSync);
+    if (!sourceDir)
+        return [];
+    const api = pathApiFor(deps.platform, paths.pykritaDir, sourceDir);
+    const drifted = [];
+    const sourceDesktop = deps.readText(api.join(sourceDir, KRITA_BRIDGE_DESKTOP_FILE));
+    if (sourceDesktop !== undefined) {
+        const installedDesktop = deps.readText(paths.desktopFilePath);
+        if (installedDesktop !== sourceDesktop)
+            drifted.push(KRITA_BRIDGE_DESKTOP_FILE);
+    }
+    const sourcePluginDir = api.join(sourceDir, KRITA_BRIDGE_PLUGIN_NAME);
+    const sourcePyFiles = deps.readDir(sourcePluginDir).filter((name) => name.endsWith(".py")).sort();
+    for (const name of sourcePyFiles) {
+        const expected = deps.readText(api.join(sourcePluginDir, name));
+        if (expected === undefined)
+            continue;
+        const actual = deps.readText(api.join(paths.pluginDir, name));
+        if (actual !== expected)
+            drifted.push(name);
+    }
+    return drifted;
+}
 /** Probes bridge files, OS kritarc enablement, discovery file, and live loopback ping. */
 export async function probeKritaBridge(deps) {
     const paths = resolveKritaBridgePaths(deps.platform, deps.env, deps.homeDir);
@@ -291,7 +315,19 @@ export async function probeKritaBridge(deps) {
             ...base,
             summary: `Krita bridge is not fully installed: missing ${missing.join(" and ")}.`,
             detail: `pluginDir=${paths.pluginDir}; kritarc=${paths.kritaRcPath}; discovery=${paths.discoveryPath}`,
-            hint: "After applying, restart Krita so the PyKrita plugin loads.",
+            hint: "Install or update the bundled PyKrita bridge with oc_doctor_apply.",
+            installCommand: "oc_doctor_apply targets=[\"krita-bridge\"] confirm=true",
+        };
+    }
+    const drifted = findOutdatedBridgeFiles(deps, paths);
+    if (drifted.length > 0) {
+        return {
+            ...base,
+            status: "outdated",
+            fixable: true,
+            summary: `Krita bridge plugin files are outdated or incomplete (${drifted.join(", ")}).`,
+            detail: `pluginDir=${paths.pluginDir}; kritarc=${rcPath}; discovery=${paths.discoveryPath}`,
+            hint: "Update the bundled PyKrita bridge files with oc_doctor_apply.",
             installCommand: "oc_doctor_apply targets=[\"krita-bridge\"] confirm=true",
         };
     }
@@ -304,13 +340,22 @@ export async function probeKritaBridge(deps) {
             detail: `kritarc=${rcPath}; discovery=${paths.discoveryPath}`,
         };
     }
+    if (discovery.error) {
+        return {
+            ...base,
+            status: "warning",
+            fixable: false,
+            summary: discovery.error,
+            detail: `kritarc=${rcPath}; discovery=${paths.discoveryPath}`,
+            hint: "Remove the invalid discovery file or launch Krita so the bridge rewrites it cleanly.",
+        };
+    }
     return {
         ...base,
-        status: "warning",
+        status: "ok",
         fixable: false,
-        summary: discovery.error ?? "Krita bridge is installed and enabled, but not responding yet.",
+        summary: "Krita bridge is installed and enabled (starts silently on demand when Krita tools run).",
         detail: `kritarc=${rcPath}; discovery=${paths.discoveryPath}`,
-        hint: "Start or restart Krita so the bridge plugin loads and writes its discovery file.",
     };
 }
 function assertSafePluginDir(pluginDir, platform) {
