@@ -1,6 +1,6 @@
 /** Cross-OS user-level font installation (zero admin/sudo) and local font discovery. */
 import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync,
   unlinkSync, writeFileSync,
@@ -563,9 +563,29 @@ export async function installGoogleFont(
       const copies = new Map<string, string>();
       for (const { match } of chosen.values()) {
         if (!isLibraryOnly(match) || copies.has(match.path)) continue;
+        const sourceBytes = readFileSync(match.path);
         const fileName = basename(match.path);
-        const userPath = platform === "win32" ? win32.join(installDir, fileName) : join(installDir, fileName);
-        atomicWriteBuffer(userPath, readFileSync(match.path));
+        let userPath = platform === "win32" ? win32.join(installDir, fileName) : join(installDir, fileName);
+        if (existsSync(userPath)) {
+          try {
+            const existingBytes = readFileSync(userPath);
+            if (Buffer.compare(existingBytes, sourceBytes) !== 0) {
+              const ext = extname(fileName);
+              const stem = ext ? fileName.slice(0, -ext.length) : fileName;
+              const hash = createHash("sha256").update(sourceBytes).digest("hex").slice(0, 8);
+              const uniqueName = `${stem}-${hash}${ext}`;
+              userPath = platform === "win32" ? win32.join(installDir, uniqueName) : join(installDir, uniqueName);
+            }
+          } catch {
+            // If existing target cannot be read, fall through to hashed name below.
+            const ext = extname(fileName);
+            const stem = ext ? fileName.slice(0, -ext.length) : fileName;
+            const hash = createHash("sha256").update(sourceBytes).digest("hex").slice(0, 8);
+            const uniqueName = `${stem}-${hash}${ext}`;
+            userPath = platform === "win32" ? win32.join(installDir, uniqueName) : join(installDir, uniqueName);
+          }
+        }
+        atomicWriteBuffer(userPath, sourceBytes);
         copies.set(match.path, userPath);
       }
       const files: InstalledFontFile[] = [...chosen.values()].map((selection) => {

@@ -54,4 +54,8 @@ describe("svg sanitizer bypass regressions", () => {
     expect(() => parseSvg(`<svg><rect fill="u\\72l(/home/u/p.png)"/></svg>`)).toThrow(/escape/);
     expect(() => setStyleProp(createElement("rect"), "fill", "u\\72l(x)")).toThrow(/escape/);
   });
+  it("rejects sodipodi:absref local file paths on images", () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"><image sodipodi:absref="/home/u/private.png" width="9" height="9"/></svg>`;
+    expect(() => parseSvg(svg)).toThrow(/absref|URL/);
+  });
 });

@@ -13,7 +13,7 @@ export const FORBIDDEN_ELEMENTS = new Set([
   "link",
   "base",
 ]);
-const URL_ATTRS = new Set(["href", "src", "data", "action"]);
+const URL_ATTRS = new Set(["href", "src", "data", "action", "absref"]);
 const CSS_PRESENTATION_ATTRS = new Set(["fill", "stroke", "filter", "clip-path", "mask", "marker", "marker-start", "marker-mid", "marker-end", "cursor"]);
 const XMLNS_PREFIXES = [
   "http://www.w3.org/",

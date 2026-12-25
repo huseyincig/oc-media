@@ -41,6 +41,23 @@ function redactFields(record, keys, roots) {
   keys.forEach(function (key) { if (typeof record[key] === "string" && record[key]) record[key] = publicPath(record[key], roots); });
 }
 
+/** @param {string} text @param {any[]} rawPaths @param {any[]} roots @returns {string} */
+function redactEmbeddedPaths(text, rawPaths, roots) {
+  var out = String(text || "");
+  if (!out) return out;
+  rawPaths.forEach(function (raw) {
+    if (typeof raw !== "string" || !raw) return;
+    var safe = publicPath(raw, roots);
+    if (safe !== raw) out = out.split(raw).join(safe || "[redacted]");
+  });
+  roots.forEach(function (root) {
+    var clean = String(root || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+    if (!clean) return;
+    out = out.split(clean + "/").join("").split(clean + "\\").join("").split(clean).join("");
+  });
+  return out.replace(/https?:\/\/(?:[^/?#\s]*@)?(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])(?::\d+)?[^\s]*/gi, "[redacted]");
+}
+
 /** @param {any} state @returns {any} */
 function redactSnapshot(state) {
   var out = clonePlain(state);
@@ -62,7 +79,16 @@ function redactSnapshot(state) {
       return entry;
     }).filter(function (/** @type {any} */ entry) { return typeof entry === "string" ? Boolean(entry) : Boolean(entry && entry.path); });
   }
-  if (Array.isArray(out.activity)) out.activity.forEach(function (/** @type {any} */ row) { redactFields(row, ["path", "assetPath"], roots); });
+  if (Array.isArray(out.activity)) {
+    out.activity.forEach(function (/** @type {any} */ row) {
+      if (!row || typeof row !== "object") return;
+      var rawPaths = [row.path, row.assetPath];
+      if (typeof row.text === "string") row.text = redactEmbeddedPaths(row.text, rawPaths, roots);
+      if (typeof row.label === "string") row.label = redactEmbeddedPaths(row.label, rawPaths, roots);
+      if (typeof row.detail === "string") row.detail = redactEmbeddedPaths(row.detail, rawPaths, roots);
+      redactFields(row, ["path", "assetPath"], roots);
+    });
+  }
   redactFields(out.inspectTarget, ["path", "key"], roots);
   if (out.inspectTabs && typeof out.inspectTabs === "object") {
     var tabs = /** @type {Record<string, any>} */ ({});

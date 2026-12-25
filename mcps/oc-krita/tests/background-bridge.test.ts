@@ -532,8 +532,17 @@ describe("single-flight on-demand background bridge controller", () => {
       uninstall: async () => ({ ok: true, ...baseStatus(false), installed: false, removed: [] }),
       call: async (op) => ({ ok: true, data: { op, source: "bridge", width: 512, height: 512, layerCount: 1, layers: [] } }),
     };
+    const tempDir = makeTempDir();
     const instance = createOcKritaServer({
-      workspaceRoot: makeTempDir(),
+      workspaceRoot: tempDir,
+      resourcePaths: {
+        dataDir: tempDir,
+        pykritaDir: path.join(tempDir, "pykrita"),
+        pluginDir: path.join(tempDir, "pykrita", "oc_krita_bridge"),
+        desktopFilePath: path.join(tempDir, "pykrita", "oc_krita_bridge.desktop"),
+        kritaRcPath: path.join(tempDir, "kritarc"),
+        discoveryPath: path.join(tempDir, "oc_krita_bridge.json"),
+      },
       binary,
       bridgeClient,
       autoLaunchBridge: true,

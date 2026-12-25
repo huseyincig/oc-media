@@ -76,11 +76,17 @@ describe("Studio visual integrity and media lifecycle", () => {
         { path: "https://example.com/d.png" },
       ],
       inspectTabs: { "asset:/ws/out/e.png": "details", "asset:/home/u/f.png": "details" },
+      activity: [
+        { path: "/ws/out/hero.png", text: "Preview requested: /ws/out/hero.png", detail: "http://127.0.0.1:4173/live" },
+        { path: "/home/u/secret.png", text: "Preview requested: /home/u/secret.png" },
+      ],
     });
     expect(snap.previewPath).toBe("out/hero.png");
     expect(snap.compareA).toBe("");
     expect(snap.recentPreviews).toEqual([{ path: "out/a.png", compareWith: "" }, { path: "https://example.com/d.png" }]);
     expect(Object.keys(snap.inspectTabs)).toEqual(["asset:out/e.png"]);
+    expect(snap.activity[0].text).toBe("Preview requested: out/hero.png");
+    expect(snap.activity[1].text).toBe("Preview requested: [redacted]");
     expect(snap.toolEmbedMeta).toBeUndefined();
     expect(snap.embedUrl).toBeUndefined();
     expect(JSON.stringify(snap)).not.toMatch(/\/ws|\/home|localhost|127\.0\.0\.1|Users/);
