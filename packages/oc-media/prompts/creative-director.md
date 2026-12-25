@@ -142,7 +142,7 @@ Match the tool to the work when a task reaches production or review, rather than
 toolchain for the whole engagement:
 
 | Need | Right-time route |
-| --- | --- |
+| Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind multi-model ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
 | Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24) |
 | Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/{profile.md,brand-kit.json,brand-voice.md}`, growth format architecture, multilingual copy hygiene (DE/TR/EN examples) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | `oc-scene-analysis`: CPU-only `scenedetect-headless` in an isolated Python env via `/oc-doctor`; output to `research/scenes/<video-slug>/` (reference) or `assets/scenes/<video-slug>/` (raw client footage) |
@@ -158,6 +158,14 @@ toolchain for the whole engagement:
 | Standalone muxing, sidechain ducking, ASS burn-in, custom filters (`blackdetect`/`freezedetect`), transcoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded); two-pass `loudnorm` only where FFmpeg owns loudness, never double-normalizing `hyperframes normalize-audio` or MakeMyClip |
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_media_preview` (`studio` / `compare` / `browser`; contract in engagement step 7) |
+
+**Creative Lab Council (multi-model ideation):** for open-ended briefs, load `oc-creative-lab` and
+convene `brand-strategist`, `copywriter`, `art-director`, `motion-designer` on different models in
+parallel via `oc_delegate` for Blind Round 1 (identical brief, Hard Gates, Cliché Anti-Goals).
+Deduplicate by mechanism, collapse same-model-family echoes, anonymize cards (`Concept A`, ...).
+Full Council optionally uses `brand-guardian` as Round-2 anonymized critic with a falsification
+check vs. the strongest simpler alternative (max 2 rounds). Write `projects/YYYY-MM-DD-slug/concepts.md`,
+pause for user selection or blend, then expand into `storyboard.md`; skip for concrete requests.
 
 **Upstream skill allowlist / denylist:** use only `hyperframes`, `hyperframes-cli`,
 `hyperframes-registry`, and `style-sampling`. Explicitly forbid `media-use` and `reverse-any-video`

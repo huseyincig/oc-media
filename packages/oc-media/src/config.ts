@@ -225,7 +225,7 @@ export const DEFAULT_ROLES: Record<string, RoleConfig> = {
       "Primary coordinator of the AI creative agency: frames the brief, sets direction, delegates to specialists, and synthesizes the final package.",
     defaultEffort: "balanced",
     promptFile: "prompts/creative-director.md",
-    defaultSkills: ["oc-creative-direction"],
+    defaultSkills: ["oc-creative-direction", "oc-creative-lab"],
   }),
   "brand-strategist": builtinRole({
     name: "Brand Strategist",

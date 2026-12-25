@@ -22,7 +22,7 @@ oc-media/
 |-- packages/
 |   `-- oc-media/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
-|       |-- skills/               # eleven bundled, role-agnostic methodology skills
+|       |-- skills/               # twelve bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
 |       |-- src/                  # plugin source, RPC, and configuration
 |       `-- tests/                # vitest suite
@@ -99,10 +99,15 @@ campaign subfolder hides `brand/` and removes Studio's project selector, which a
 
 ### Bundled methodology skills
 
-Eleven role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: creative
-direction, brand strategy research, social growth research, advertising copywriting, art direction
-and design, local image preparation, scene analysis, motion and video production, FFmpeg production
-and delivery, voiceover and synced captions, and pre-delivery quality review. Together they chain
+Twelve role-agnostic skills under `packages/oc-media/skills/` teach reusable craft: **Creative Lab
+Council** (`oc-creative-lab`), creative direction, brand strategy research, social growth research,
+advertising copywriting, art direction and design, local image preparation, scene analysis, motion
+and video production, FFmpeg production and delivery, voiceover and synced captions, and
+pre-delivery quality review. `oc-creative-lab` (**Creative Lab Council**) handles open-ended briefs
+with blind multi-model ideation, named cliché anti-goals, mechanism deduplication, anonymized
+critique, and a Pareto concept frontier written to `projects/YYYY-MM-DD-slug/concepts.md`, followed
+by an approval gate and `storyboard.md` handoff; already-concrete production requests skip it.
+Together they chain
 OpenCode Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100% local raster
 upscaling (`realesrgan-ncnn-vulkan`) and background removal (`rembg`), CPU-only PySceneDetect
 (`scenedetect-headless`), MakeMyClip Editor (`@makemyclip/editor`), central `whisper.cpp`

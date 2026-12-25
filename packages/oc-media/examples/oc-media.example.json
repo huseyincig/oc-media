@@ -15,7 +15,7 @@
         "deep": "high"
       },
       "promptFile": "prompts/creative-director.md",
-      "defaultSkills": ["oc-creative-direction"],
+      "defaultSkills": ["oc-creative-direction", "oc-creative-lab"],
       "disabled": false,
       "permissions": {}
     },

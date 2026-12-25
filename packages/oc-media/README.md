@@ -107,6 +107,11 @@ installers:
 
 - `skills/oc-creative-direction/SKILL.md` - brief framing, message hierarchy, effort calibration,
   dependency sequencing, synthesis.
+- `skills/oc-creative-lab/SKILL.md` - on-demand multi-model creative council (Skip / Fast / Full
+  modes, blind parallel ideation, cliché anti-goals, mechanism deduplication, same-model-family
+  echo collapse, anonymized soft-band critique + falsification, Pareto `concepts.md` approval gate,
+  and beat-by-beat `storyboard.md` handoff; copy-pasteable templates in
+  `references/council-templates.md`).
 - `skills/oc-brand-strategy-research/SKILL.md` - brand audit, competitive landscape, audience
   insight, evidence hygiene, creative brief.
 - `skills/oc-social-growth-research/SKILL.md` - hybrid Desktop Browser + `yt-dlp` discovery,

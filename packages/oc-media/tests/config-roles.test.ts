@@ -72,7 +72,11 @@ class MockSkillEditor implements SkillEditorLike {
 }
 
 const EXPECTED_ROLES = {
-  "creative-director": { mode: "primary", effort: "balanced", skills: ["oc-creative-direction"] },
+  "creative-director": {
+    mode: "primary",
+    effort: "balanced",
+    skills: ["oc-creative-direction", "oc-creative-lab"],
+  },
   "brand-strategist": {
     mode: "subagent",
     effort: "balanced",
@@ -425,7 +429,7 @@ describe("registerRoles", () => {
 });
 
 describe("bundled skills", () => {
-  it("loads all eleven bundled skills with frontmatter name and description", () => {
+  it("loads all twelve bundled skills with frontmatter name and description", () => {
     const skills = loadBundledSkills(packageRoot);
     expect(skills.map((skill) => skill.name).sort()).toEqual(
       [...new Set(Object.values(EXPECTED_ROLES).flatMap((role) => [...role.skills]))].sort(),
@@ -439,7 +443,7 @@ describe("bundled skills", () => {
 
   it("registers bundled skills but lets user skills shadow them", () => {
     const skills = loadBundledSkills(packageRoot);
-    expect(skills).toHaveLength(11);
+    expect(skills).toHaveLength(12);
     const editor = new MockSkillEditor();
     editor.skills.set("oc-creative-direction", {
       id: "oc-creative-direction",
@@ -449,10 +453,41 @@ describe("bundled skills", () => {
       content: "user",
     });
     const added = registerBundledSkills(editor, skills);
-    expect(added).toHaveLength(10);
+    expect(added).toHaveLength(11);
     expect(added).not.toContain("oc-creative-direction");
     expect(editor.skills.get("oc-creative-direction")?.description).toBe("user version");
     expect(registerBundledSkills(editor, skills)).toEqual([]);
+  });
+
+  it("ships the role-agnostic oc-creative-lab council skill and templates within budget", () => {
+    const skills = loadBundledSkills(packageRoot);
+    const skill = skills.find((entry) => entry.id === "oc-creative-lab");
+    expect(skill).toBeDefined();
+    expect(skill?.description?.length ?? 0).toBeGreaterThan(20);
+    expect(skill?.content).toContain("\n# ");
+    expect(skill?.content.split(/\r?\n/).length ?? 0).toBeLessThanOrEqual(200);
+    const templatesPath = join(packageRoot, "skills", "oc-creative-lab", "references", "council-templates.md");
+    const templatesContent = readFileSync(templatesPath, "utf8");
+    expect(templatesContent.split(/\r?\n/).length).toBeLessThanOrEqual(160);
+    const roleNames = [
+      "creative-director",
+      "motion-designer",
+      "brand-guardian",
+      "copywriter",
+      "art-director",
+      "brand-strategist",
+      "creative director",
+      "motion designer",
+      "brand guardian",
+      "art director",
+      "brand strategist",
+    ];
+    for (const body of [skill?.content ?? "", templatesContent]) {
+      const lower = body.toLowerCase();
+      for (const roleName of roleNames) {
+        expect(lower).not.toContain(roleName);
+      }
+    }
   });
 
   it("ships the role-agnostic oc-voiceover-captions skill within the line budget", () => {

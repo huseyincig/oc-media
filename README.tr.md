@@ -22,7 +22,7 @@ oc-media/
 |-- packages/
 |   `-- oc-media/                 # çekirdek OpenCode V2 eklentisi ve Desktop Studio
 |       |-- prompts/              # altı ajans rol istemi
-|       |-- skills/               # on bir paketlenmiş, rolden bağımsız yöntem becerisi
+|       |-- skills/               # on iki paketlenmiş, rolden bağımsız yöntem becerisi
 |       |-- gui-experimental/     # Rune Desktop Studio manifesti ve arayüzü
 |       |-- src/                  # eklenti kaynağı, RPC ve yapılandırma
 |       `-- tests/                # vitest test paketi
@@ -86,10 +86,15 @@ için [eklenti paket kılavuzu](packages/oc-media/README.md) ve
 
 ### Paketlenmiş yöntem becerileri
 
-`packages/oc-media/skills/` altındaki on bir rolden bağımsız beceri; kreatif yön, marka stratejisi
-araştırması, sosyal büyüme araştırması, reklam metin yazımı, görsel yön ve tasarım, yerel görsel
-hazırlığı, sahne analizi, hareketli video üretimi, FFmpeg üretimi ve teslimat, seslendirme ve
-senkron altyazı, teslimat öncesi kalite incelemesini kapsar. Yerel araç zinciri: OpenCode Desktop
+`packages/oc-media/skills/` altındaki on iki rolden bağımsız beceri; **Kreatif Lab Konseyi**
+(`oc-creative-lab`), kreatif yön, marka stratejisi araştırması, sosyal büyüme araştırması, reklam
+metin yazımı, görsel yön ve tasarım, yerel görsel hazırlığı, sahne analizi, hareketli video
+üretimi, FFmpeg üretimi ve teslimat, seslendirme ve senkron altyazı, teslimat öncesi kalite
+incelemesini kapsar. `oc-creative-lab` (**Kreatif Lab Konseyi**) açık uçlu brief'lerde farklı
+modellerle kör paralel fikir üretimi, klişe yasak listesi, mekanizma bazlı tekilleştirme, anonim
+eleştirme ve Pareto kısa listesini `projects/YYYY-MM-DD-slug/concepts.md` dosyasına yazar; onay
+adımının ardından `storyboard.md` devriyle tamamlanır. Kesinleşmiş üretim taleplerinde konsey
+atlanır. Yerel araç zinciri: OpenCode Desktop
 Browser + `yt-dlp`, `%100` yerel görsel büyütme (`realesrgan-ncnn-vulkan`) ve arka plan kaldırma
 (`rembg`), CPU tabanlı PySceneDetect (`scenedetect-headless`), MakeMyClip Editor
 (`@makemyclip/editor`), merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), MCP'ler,
