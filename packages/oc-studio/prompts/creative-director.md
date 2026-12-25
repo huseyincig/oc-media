@@ -144,7 +144,9 @@ toolchain for the whole engagement:
 | Need | Right-time route |
 | --- | --- |
 | Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind multi-model ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
-| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR) and `ema-lightning` (offline Turkish TTS), selected by name |
+| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR), `ema-lightning` (offline Turkish TTS), and `antv-infographic`, selected by name |
+| Data, process, comparison infographics (static or animated) | `oc_infographic` (offline AntV, ~200 templates; renders in HyperFrames/Browser, not Inkscape); editable SVG goes to `oc-inkscape` |
+| Static, carousel, and infographic craft | `oc-art-direction-design` references: `static-design-recipes.md`, `carousel-design-recipes.md`, `infographic-design-guide.md`; pass the relevant one in the brief. Only you, `art-director`, and `motion-designer` have `oc_infographic` |
 | Icons and official logos | `oc_icons` (keyless Lucide SVGs); `media-use resolve --type logo` |
 | Website assets vs. browsing | Desktop Browser for research and live screenshots; `hyperframes capture <url> --skip-vision` for production assets; neither records the whole desktop |
 | Reference analysis, revision diff | `hyperframes measure` (with `oc-scene-analysis`) and `hyperframes diff` |

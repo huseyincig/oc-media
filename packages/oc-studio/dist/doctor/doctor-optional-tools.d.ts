@@ -7,6 +7,7 @@ export declare const TESSDATA_HOST = "raw.githubusercontent.com";
 export declare const MAX_TESSDATA_BYTES: number;
 export declare const EMA_TORCH_SPEC = "torch>=2.10";
 export declare const PYTORCH_CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu";
+export declare const ANTV_INFOGRAPHIC_VERSION = "0.2.20";
 /** Managed per-user oc-studio data directory. */
 export declare function ocStudioUserDataDir(deps: DoctorDeps): string;
 export declare const tessdataUserDir: (deps: DoctorDeps) => string;
@@ -23,6 +24,19 @@ export interface TesseractState {
 }
 export declare function inspectTesseract(deps: DoctorDeps): Promise<TesseractState>;
 export declare function probeTesseract(deps: DoctorDeps): Promise<DoctorItem>;
+export interface AntvInfographicInstall {
+    dir: string;
+    version: string;
+}
+export declare function findAntvInfographic(deps: DoctorDeps): AntvInfographicInstall | undefined;
+/** The detected module directory, or the managed install location when absent. */
+export declare function antvInfographicModulePath(deps: DoctorDeps): string;
+export declare function probeAntvInfographic(deps: DoctorDeps): Promise<DoctorItem>;
+/** Plans the pinned, script-free install into the managed npm prefix. */
+export declare function planAntvInfographicInstall(deps: DoctorDeps): {
+    steps: DoctorInstallStep[];
+    manualCommand: string;
+};
 /**
  * Downloads tur/deu/eng tessdata_fast models into the managed directory (atomic, size capped,
  * SHA-256 verified). `expected` is overridable for tests only.

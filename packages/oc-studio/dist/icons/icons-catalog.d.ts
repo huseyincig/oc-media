@@ -1,9 +1,7 @@
-export declare const LUCIDE_STATIC_VERSION = "1.96.0";
+export { LUCIDE_LICENSE_COMMENT, LUCIDE_STATIC_VERSION, MAX_ICON_SVG_BYTES, sanitizeLucideSvg } from "./svg-sanitizer.js";
 export declare const ICON_CDN_HOST = "cdn.jsdelivr.net";
 export declare const LUCIDE_TAGS_URL = "https://cdn.jsdelivr.net/npm/lucide-static@1.96.0/tags.json";
-export declare const LUCIDE_LICENSE_COMMENT = "<!-- @license lucide-static v1.96.0 - ISC -->";
 export declare const MAX_ICON_CATALOG_BYTES: number;
-export declare const MAX_ICON_SVG_BYTES: number;
 export declare const ICON_CATALOG_CACHE_TTL_MS: number;
 export declare const MAX_ICON_REDIRECTS = 5;
 export declare const ICON_DOWNLOAD_TIMEOUT_MS = 20000;
@@ -33,11 +31,6 @@ export declare function searchIconCatalog(options: IconFetchOptions & {
     icons: IconCatalogEntry[];
     totalMatches: number;
 }>;
-/**
- * Validates one Lucide SVG against an element/attribute allowlist and returns it
- * with the pinned license comment. Anything outside the allowlist is rejected.
- */
-export declare function sanitizeLucideSvg(input: string | Buffer): string;
 /** Downloads one pinned icon and returns its sanitized SVG text. */
 export declare function downloadLucideSvg(name: string, options?: IconFetchOptions): Promise<string>;
 //# sourceMappingURL=icons-catalog.d.ts.map

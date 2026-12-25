@@ -80,6 +80,13 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    Use the Desktop Browser (`tools.browser.*`) for live viewport previews at `1080x1920`,
    `1080x1350`, or `1280x720` (including the `clip ui` browser timeline) alongside `ffprobe`
    checks and `oc_studio_preview` compare mode.
+   For static, carousel, and infographic work, follow `oc-brand-guardian-qa`: trace every claim to
+   its source, check batches at 240 px and YouTube thumbnails at `168×94`, and use the anti-slop
+   lens as advisory craft feedback, never a score or blocker on its own. The
+   `oc-art-direction-design` references (`static-design-recipes.md`, `carousel-design-recipes.md`,
+   `infographic-design-guide.md`) give the craft standards. AntV infographics (optional doctor target
+   `antv-infographic`) are HyperFrames HTML: review the rendered result, not an Inkscape import, and
+   send re-rendering back to production.
 6. Classify each finding by severity:
    - Blocker: wrong claim, clipped essential text, broken codec, `pix_fmt`, aspect ratio, audio
      track, or clipped captions, missing disclosure, or clear brand violation.

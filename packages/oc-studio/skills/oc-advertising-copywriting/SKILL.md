@@ -33,6 +33,12 @@ Generate two or three distinct angles before committing to lines:
 Choose the angle that best fits the audience's decision stage and the brand's voice. Keep other
 angles as labeled alternates rather than mixing them in one piece.
 
+### Carousel angle briefing
+
+A carousel carries a single argument. When the angle is open, brief 2-3 options drawn from:
+counterintuitive stat, customer proof, practical checklist, or deadline/compliance. For each, give
+the literal slide-1 hook, why it earns attention, and its explicit weakness, then recommend one.
+
 ## 3. Build the message structure
 
 Most short-form copy works as a four-part arc:
@@ -54,6 +60,25 @@ of offers.
 - **Short video script:** timestamped beats with spoken lines, on-screen text, and brief visual cues
   for the production team; design the first seconds to work without sound.
 - **Tagline:** compact, repeatable, and free of category filler; test it without the logo.
+
+### Carousel slide copy structures
+
+Pick only what the argument needs; judge length on the laid-out slide.
+
+| Slide | Copy shape |
+| --- | --- |
+| `cover/hook` | Hook + reason to swipe |
+| `statement/body` | One claim + short support |
+| `points` | ✓ / ✗ pairs |
+| `stat/number` | One hero number + meaning + source |
+| `ranked` | Up to 8 rows + one callout |
+| `comparison` | A vs. B on the same criteria |
+| `process` | Ordered steps, one verb each |
+| `list` | 3-5 action items |
+| `checklist` | Checks worth saving |
+| `case/quote` | Real quote + attribution |
+| `image` | Caption saying what to notice in the screenshot or photo |
+| `cta` | One next step; name the brand in the body so the slide makes sense on its own |
 
 ## 5. Craft and edit
 

@@ -34,6 +34,12 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    <= 6 word on-screen cover/overlay, never duplicated verbatim), 6-10 slide Carousel structure,
    YouTube title + thumbnail pairing, and DE/TR/EN AI-slop cleanup with UTF-8 diacritics and
    `Sie`/`du` or `siz`/`sen` register intact.
+   For carousels and infographics, apply `oc-advertising-copywriting` (single-argument angle
+   briefing, 12 slide copy structures) and, when useful, the `oc-art-direction-design` references
+   `static-design-recipes.md`, `carousel-design-recipes.md`, and `infographic-design-guide.md`.
+   Supply sourced copy; rendering belongs to production. Note whether the user needs an editable
+   Inkscape file, since AntV infographics (optional doctor target `antv-infographic`) are
+   HyperFrames HTML and cannot be edited there.
 5. Make every line testable: prefer concrete outcomes and specific details over vague claims.
 6. Deliver clean, copy-ready text with clear labels for each format and variant, plus a short note
    on the strategic intent behind the chosen angle. Save drafts under

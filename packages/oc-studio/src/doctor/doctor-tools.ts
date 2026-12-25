@@ -84,7 +84,7 @@ export const OC_DOCTOR_APPLY_INPUT_SCHEMA = {
       type: "array",
       minItems: 1,
       items: { type: "string", enum: ["all", ...DOCTOR_TARGET_IDS] },
-      description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update, oc-studio-models, tesseract, and ema-lightning.",
+      description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update, oc-studio-models, tesseract, ema-lightning, and antv-infographic.",
     },
     scope: {
       type: "string",
@@ -316,7 +316,7 @@ export function registerDoctorTools(
     {
       name: OC_DOCTOR_APPLY_TOOL_NAME,
       description:
-        "Install or fix selected oc-studio environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes explicit-only repo-update, oc-studio-models, tesseract, and ema-lightning). Runs targets sequentially, then re-probes and returns before/after diff.",
+        "Install or fix selected oc-studio environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes explicit-only repo-update, oc-studio-models, tesseract, ema-lightning, and antv-infographic). Runs targets sequentially, then re-probes and returns before/after diff.",
       input: OC_DOCTOR_APPLY_INPUT_SCHEMA,
       output: OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
       options: { codemode: false },

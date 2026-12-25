@@ -18,6 +18,7 @@ export const DOCTOR_TARGET_IDS = [
     "edge-tts",
     "tesseract",
     "ema-lightning",
+    "antv-infographic",
     "scenedetect",
     "makemyclip",
     "makemyclip-skills",
@@ -28,7 +29,7 @@ export const DOCTOR_TARGET_IDS = [
     "repo-update",
 ];
 /** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
-export const DOCTOR_OPTIONAL_TARGETS = ["tesseract", "ema-lightning"];
+export const DOCTOR_OPTIONAL_TARGETS = ["tesseract", "ema-lightning", "antv-infographic"];
 /** Targets expanded from `"all"`: every actionable target except the explicit-only ones. */
 export const DOCTOR_ALL_TARGETS = DOCTOR_TARGET_IDS.filter((id) => id !== "repo-update" && id !== "oc-studio-models" && !DOCTOR_OPTIONAL_TARGETS.includes(id));
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
@@ -113,6 +114,7 @@ export function doctorTargetTitle(target) {
         "edge-tts": "Edge TTS (multilingual voiceover & captions)",
         tesseract: "Tesseract OCR + tessdata (optional)",
         "ema-lightning": "EMA Lightning offline Turkish TTS (optional)",
+        "antv-infographic": "AntV Infographic (@antv/infographic)",
         scenedetect: "PySceneDetect (scenedetect-headless)",
         makemyclip: "MakeMyClip Editor CLI & MCP",
         "makemyclip-skills": "MakeMyClip upstream skill",

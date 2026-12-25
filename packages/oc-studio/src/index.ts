@@ -37,6 +37,8 @@ import { registerFontsTool } from "./fonts/fonts-tool.js";
 import type { FontsToolEditorLike } from "./fonts/fonts-tool.js";
 import { registerIconsTool } from "./icons/icons-tool.js";
 import type { IconsToolEditorLike } from "./icons/icons-tool.js";
+import { registerInfographicTool } from "./infographic/infographic-tool.js";
+import type { InfographicToolEditorLike } from "./infographic/infographic-tool.js";
 import type { SessionWorkspaceContextLike } from "./session-workspace.js";
 
 export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
@@ -205,8 +207,19 @@ export type { IconCatalogEntry, IconFetchOptions } from "./icons/icons-catalog.j
 export { MAX_ICONS_PER_INSTALL, installIcons, listLocalIcons } from "./icons/icons-install.js";
 export type { IconLibraryOptions, InstallIconsResult, InstalledIcon, LocalIconRecord } from "./icons/icons-install.js";
 export {
+  OC_INFOGRAPHIC_INPUT_SCHEMA,
+  OC_INFOGRAPHIC_OUTPUT_SCHEMA,
+  OC_INFOGRAPHIC_TOOL_NAME,
+  registerInfographicTool,
+} from "./infographic/infographic-tool.js";
+export type { InfographicToolEditorLike, RegisterInfographicToolOptions } from "./infographic/infographic-tool.js";
+export {
+  ANTV_INFOGRAPHIC_VERSION,
   EMA_TORCH_SPEC,
+  antvInfographicModulePath,
   emaLightningVenvDir,
+  planAntvInfographicInstall,
+  probeAntvInfographic,
   planEmaLightningInstall,
   probeEmaLightning,
   probeTesseract,
@@ -519,6 +532,11 @@ export default Plugin.define({
             ctx: ctx as unknown as SessionWorkspaceContextLike,
           });
           registerIconsTool(editor as unknown as IconsToolEditorLike, {
+            workspaceDir,
+            config,
+            ctx: ctx as unknown as SessionWorkspaceContextLike,
+          });
+          registerInfographicTool(editor as unknown as InfographicToolEditorLike, {
             workspaceDir,
             config,
             ctx: ctx as unknown as SessionWorkspaceContextLike,

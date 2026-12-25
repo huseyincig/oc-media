@@ -6,7 +6,7 @@ import { probeApps, probeFfmpeg } from "./doctor-probes-apps.js";
 import { probeKritaBridge } from "./doctor-krita-bridge.js";
 import { probeEdgeTts } from "./doctor-local-tools.js";
 import { probeOcStudioModels } from "./doctor-models.js";
-import { probeEmaLightning, probeTesseract } from "./doctor-optional-tools.js";
+import { probeAntvInfographic, probeEmaLightning, probeTesseract } from "./doctor-optional-tools.js";
 import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import type { MakeMyClipPatchOptions } from "./doctor-config-patch.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
@@ -327,6 +327,7 @@ export async function runDoctor(
     await probeEdgeTts(deps),
     await probeTesseract(deps),
     await probeEmaLightning(deps),
+    await probeAntvInfographic(deps),
     ...(await probeEnvironment(deps, scope)),
     await probeWhisperCpp(deps),
     await probeWhisperModel(deps),

@@ -70,6 +70,27 @@ GUI preview is unavailable, fall back to `open_file`, the side Browser (`tools.b
     live HTML/SVG or motion previews at the real viewport (`1080x1920`, `1080x1350`, `1280x720`)
     alongside `ffprobe` and frame checks for rendered files.
 
+### Static, carousel, and infographic checks
+
+- **Evidence pack:** every number, quote, and claim traces to a real source and is marked `verified`,
+  `inference`, or `unknown`. An untraceable claim shown as fact falls under message accuracy.
+- **Thumbnail legibility:** view a batch together at 240 px wide; view every YouTube thumbnail
+  downscaled to `168×94`.
+- **Infographic output:** AntV (`oc_infographic`) results are HyperFrames HTML; review them rendered
+  in HyperFrames or a browser, not in Inkscape.
+
+**Anti-slop craft lens (advisory).** Editorial guidance to raise visual quality, not a score or an
+approval gate. Report what it surfaces as Improvement or Note; it never blocks delivery by itself.
+Look at the five-second takeaway, visual job, evidence integrity, topology fit, editorial hierarchy,
+human specificity, mobile legibility, and batch originality, then ask:
+
+1. With a competitor's logo swapped in, would anything stop making sense?
+2. Can a first-time viewer state the point after five seconds?
+3. Which element could be removed with no loss?
+4. Can every number and quote be traced to a source?
+5. Was the layout chosen for the content's relationship, or for decoration?
+6. Next to the rest of the batch, is this the same template with the words swapped?
+
 ### Video and motion delivery checks
 
 For rendered video, verify the technical container before visual sign-off (see

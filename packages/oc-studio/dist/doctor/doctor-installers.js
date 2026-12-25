@@ -351,7 +351,9 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
     return {
         target,
         status: "installed",
-        message: `Installed ${doctorTargetTitle(target)}. Open a new session or restart OpenCode if the CLI is not yet on PATH.`,
+        message: target === "antv-infographic"
+            ? `Installed ${doctorTargetTitle(target)}; oc_infographic can render now.`
+            : `Installed ${doctorTargetTitle(target)}. Open a new session or restart OpenCode if the CLI is not yet on PATH.`,
     };
 }
 function validateScope(scope) {

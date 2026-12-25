@@ -1,11 +1,13 @@
-/** Opt-in doctor targets: Tesseract OCR (+ tessdata_fast) and EMA Lightning offline Turkish TTS. */
+/** Opt-in doctor targets: Tesseract OCR, EMA Lightning offline Turkish TTS, and AntV Infographic. */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { posix, win32 } from "node:path";
 import type { DoctorInstallStep } from "./doctor-install-catalog.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
-import { extraPathDirs, parseVersionParts, probeBinary, windowsLocations } from "./doctor-probe-helper.js";
+import {
+  extraPathDirs, managedNpmPrefixDir, parseVersionParts, probeBinary, windowsLocations,
+} from "./doctor-probe-helper.js";
 import { findOnPath, getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type { DoctorApplyAction, DoctorDeps, DoctorExecResult, DoctorItem } from "./doctor-types.js";
@@ -22,6 +24,8 @@ export const TESSDATA_HOST = "raw.githubusercontent.com";
 export const MAX_TESSDATA_BYTES = 32 * 1024 * 1024;
 export const EMA_TORCH_SPEC = "torch>=2.10";
 export const PYTORCH_CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu";
+export const ANTV_INFOGRAPHIC_VERSION = "0.2.20";
+const ANTV_PACKAGE = `@antv/infographic@${ANTV_INFOGRAPHIC_VERSION}`;
 const EMA_PACKAGE = "ema-lightning==1.3.0";
 const EMA_PROBE_SCRIPT =
   'import torch, ema_lightning; print(getattr(ema_lightning, "__version__", "unknown")); print(torch.__version__)';
@@ -117,7 +121,7 @@ export async function inspectTesseract(deps: DoctorDeps): Promise<TesseractState
 
 /** Optional items stay `ok` so they never fail the report; `fixable` marks them installable. */
 function optionalItem(
-  target: "tesseract" | "ema-lightning",
+  target: "tesseract" | "ema-lightning" | "antv-infographic",
   fields: Pick<DoctorItem, "summary" | "fixable"> & Partial<DoctorItem>,
 ): DoctorItem {
   return { id: target, target, title: doctorTargetTitle(target), status: "ok", ...fields };
@@ -146,6 +150,75 @@ export async function probeTesseract(deps: DoctorDeps): Promise<DoctorItem> {
     summary: `${label} is installed with ${TESSERACT_LANGS.join(", ")}.`,
     ...(state.useUserDir ? { detail: `Pass --tessdata-dir ${tessdataUserDir(deps)}` } : {}),
   });
+}
+
+export interface AntvInfographicInstall {
+  dir: string;
+  version: string;
+}
+
+/** Only the managed prefix is trusted: a client workspace's node_modules must never be executed. */
+function antvInfographicDirs(deps: DoctorDeps): string[] {
+  const join = (base: string, ...parts: string[]): string => basePathApi(deps.platform, base).join(base, ...parts);
+  const prefix = managedNpmPrefixDir(deps);
+  const parts = ["node_modules", "@antv", "infographic"];
+  return [
+    join(prefix, ...parts),
+    ...(deps.platform === "win32" ? [] : [join(prefix, "lib", ...parts)]),
+  ];
+}
+
+export function findAntvInfographic(deps: DoctorDeps): AntvInfographicInstall | undefined {
+  for (const dir of antvInfographicDirs(deps)) {
+    const manifest = basePathApi(deps.platform, dir).join(dir, "package.json");
+    try {
+      if (!deps.existsSync(manifest)) continue;
+      const parsed = JSON.parse(deps.readText(manifest) ?? "") as { version?: unknown };
+      if (typeof parsed.version === "string") return { dir, version: parsed.version };
+    } catch {
+      // An unreadable or corrupt manifest counts as not installed.
+    }
+  }
+  return undefined;
+}
+
+/** The detected module directory, or the managed install location when absent. */
+export function antvInfographicModulePath(deps: DoctorDeps): string {
+  return findAntvInfographic(deps)?.dir ?? antvInfographicDirs(deps)[0]!;
+}
+
+export async function probeAntvInfographic(deps: DoctorDeps): Promise<DoctorItem> {
+  const found = findAntvInfographic(deps);
+  const hint = 'with oc_doctor_apply targets: ["antv-infographic"]';
+  if (!found) {
+    return optionalItem("antv-infographic", {
+      fixable: true,
+      summary: `Optional AntV Infographic (@antv/infographic) is not installed; install on demand ${hint} for ~200 offline HyperFrames/browser infographic templates.`,
+    });
+  }
+  const pinned = found.version === ANTV_INFOGRAPHIC_VERSION;
+  return optionalItem("antv-infographic", {
+    fixable: !pinned,
+    version: found.version,
+    path: found.dir,
+    summary: pinned
+      ? `AntV Infographic ${found.version} is installed.`
+      : `AntV Infographic ${found.version} is installed; install the tested ${ANTV_INFOGRAPHIC_VERSION} ${hint}.`,
+  });
+}
+
+/** Plans the pinned, script-free install into the managed npm prefix. */
+export function planAntvInfographicInstall(deps: DoctorDeps): { steps: DoctorInstallStep[]; manualCommand: string } {
+  const prefix = managedNpmPrefixDir(deps);
+  // Windows global installs share <prefix>/node_modules; a local install there would prune them.
+  const args = [
+    "install", ...(deps.platform === "win32" ? ["-g"] : []), "--prefix", prefix,
+    "--no-audit", "--no-fund", "--ignore-scripts", ANTV_PACKAGE,
+  ];
+  return {
+    steps: [{ file: "npm", args, timeoutMs: 600_000, cwd: tmpdir() }],
+    manualCommand: `npm ${args.map((arg) => (arg === prefix ? `"${arg}"` : arg)).join(" ")}`,
+  };
 }
 
 /**

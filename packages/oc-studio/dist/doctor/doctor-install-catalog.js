@@ -3,7 +3,7 @@ import { pathApiFor } from "./doctor-path.js";
 import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
 import { REALESRGAN_RELEASE_PAGE_URL, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
-import { planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
+import { planAntvInfographicInstall, planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
 import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
 import { WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
 const WINGET_IDS = {
@@ -235,6 +235,10 @@ export async function planInstallTarget(target, deps) {
     if (target === "ema-lightning") {
         const plan = await planEmaLightningInstall(deps);
         return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+    }
+    if (target === "antv-infographic") {
+        const plan = planAntvInfographicInstall(deps);
+        return { target, kind: "command", steps: await resolveWindowsExecutables(deps, plan.steps), manualCommand: plan.manualCommand };
     }
     if (target === "tesseract") {
         if (deps.platform === "win32") {

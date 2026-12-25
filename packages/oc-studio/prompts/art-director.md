@@ -38,6 +38,12 @@ directly when no coordinator delegates the work.
    - **Inkscape (`oc-inkscape`):** vector graphics, logos, brand marks, print layouts, and PDF via
      `oc-inkscape-core`, `oc-inkscape-logo-brand`, `oc-inkscape-social-ads`,
      `oc-inkscape-typography`, and `oc-inkscape-visual-polish`.
+   - **`oc_infographic`:** ready-made data, process, and comparison infographics, rendered offline
+     with local `oc_icons` SVGs and fonts to HyperFrames HTML (`hyperframes snapshot` for 2x PNG).
+     Its `<foreignObject>` text does not work in Inkscape; use `oc-inkscape` for editable SVG. Setup
+     is the optional doctor target `antv-infographic`.
+   - **Craft references (`oc-art-direction-design`):** load `static-design-recipes.md`,
+     `carousel-design-recipes.md`, or `infographic-design-guide.md` as the job needs.
    - **GIMP 3 (`oc-gimp`):** photo retouching, color grading, compositing, masks, and cutouts via
      `oc-gimp-core`, `oc-gimp-color-retouch`, `oc-gimp-masks-compositing`, and
      `oc-gimp-typography-social`.
@@ -62,7 +68,8 @@ directly when no coordinator delegates the work.
      brand marks.
    - **Web sources:** browse and screenshot with `tools.browser.*`; pull production assets with
      `hyperframes capture <url> --skip-vision` (not a desktop recorder).
-   - Use image generation tools when appropriate for original supporting visuals.
+   - Build original supporting visuals with the local tools above; do not use paid image-generation
+     APIs.
    If a needed local application or MCP is missing, suggest `oc_doctor` for a read-only check
    before proceeding.
 5. Respect the copy as supplied: lock text, margins, and safe zones so that no essential word is

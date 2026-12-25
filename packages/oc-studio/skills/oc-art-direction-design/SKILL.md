@@ -48,6 +48,24 @@ Before making individual assets, define a small visual system:
 
 Write these down as brief rules so every asset in the set can be checked against them.
 
+**Numeric starting points:** 60-30-10 color roles with at most three colors plus neutrals; headline
+at least 3× body size; 1.618 as a useful split or scale ratio; WCAG contrast `>= 4.5:1` for body text
+and `>= 3:1` for large text and UI elements.
+
+**Craft references (load on demand):**
+
+- [`references/static-design-recipes.md`](references/static-design-recipes.md): ad and social sizes,
+  poster and banner archetypes, device mockups, YouTube thumbnails.
+- [`references/carousel-design-recipes.md`](references/carousel-design-recipes.md): angle briefing,
+  slide archetypes, swipe rhythm, format presets.
+- [`references/infographic-design-guide.md`](references/infographic-design-guide.md): topology-based
+  layouts, evidence pack, anti-slop craft, AntV DSL.
+
+**Infographics:** where available, `oc_infographic` covers ready-made data, process, and comparison
+graphics offline (`templates` -> install icons with `oc_icons` -> `render` -> `hyperframes snapshot`
+or a HyperFrames video). Its `<foreignObject>` text renders in HyperFrames or a browser, not
+Inkscape; use `oc-inkscape` for custom or editable SVG and print work.
+
 ## 2. Adapt references originally
 
 Study supplied references and brand assets for principles, not pixels.

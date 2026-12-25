@@ -19,6 +19,7 @@ import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
 import { registerFontsTool } from "./fonts/fonts-tool.js";
 import { registerIconsTool } from "./icons/icons-tool.js";
+import { registerInfographicTool } from "./infographic/infographic-tool.js";
 export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, DEFAULT_WATCHDOG_CONFIG, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, resolveWatchdogConfig, } from "./config.js";
 export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
@@ -41,7 +42,8 @@ export { OC_FONTS_INPUT_SCHEMA, OC_FONTS_TOOL_NAME, registerFontsTool, } from ".
 export { OC_ICONS_INPUT_SCHEMA, OC_ICONS_OUTPUT_SCHEMA, OC_ICONS_TOOL_NAME, registerIconsTool, } from "./icons/icons-tool.js";
 export { ICON_CDN_HOST, LUCIDE_STATIC_VERSION, MAX_ICON_CATALOG_BYTES, MAX_ICON_SVG_BYTES, assertAllowedIconUrl, clearIconCatalogCache, lucideIconUrl, sanitizeLucideSvg, searchIconCatalog, } from "./icons/icons-catalog.js";
 export { MAX_ICONS_PER_INSTALL, installIcons, listLocalIcons } from "./icons/icons-install.js";
-export { EMA_TORCH_SPEC, emaLightningVenvDir, planEmaLightningInstall, probeEmaLightning, probeTesseract, tessdataUserDir, } from "./doctor/doctor-optional-tools.js";
+export { OC_INFOGRAPHIC_INPUT_SCHEMA, OC_INFOGRAPHIC_OUTPUT_SCHEMA, OC_INFOGRAPHIC_TOOL_NAME, registerInfographicTool, } from "./infographic/infographic-tool.js";
+export { ANTV_INFOGRAPHIC_VERSION, EMA_TORCH_SPEC, antvInfographicModulePath, emaLightningVenvDir, planAntvInfographicInstall, probeAntvInfographic, planEmaLightningInstall, probeEmaLightning, probeTesseract, tessdataUserDir, } from "./doctor/doctor-optional-tools.js";
 export { checkTextGlyphs, detectRequiredSubsets, inspectFontBuffer, } from "./fonts/fonts-cmap.js";
 export { ALLOWED_FONT_HOSTS, DEFAULT_INSTALL_WEIGHTS, MAX_CATALOG_BYTES, MAX_CSS_BYTES, MAX_WEIGHTS_PER_INSTALL, assertAllowedFontUrl, clearFontCatalogCache, normalizeInstallWeights, resolveGoogleFontTtfUrls, searchFontCatalog, } from "./fonts/fonts-catalog.js";
 export { installGoogleFont, listLocalFonts, resolveUserFontsDir, } from "./fonts/fonts-install.js";
@@ -184,6 +186,11 @@ export default Plugin.define({
                     ctx: ctx,
                 });
                 registerIconsTool(editor, {
+                    workspaceDir,
+                    config,
+                    ctx: ctx,
+                });
+                registerInfographicTool(editor, {
                     workspaceDir,
                     config,
                     ctx: ctx,

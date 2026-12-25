@@ -1,15 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { planInstallTarget } from "../src/doctor/doctor-install-catalog.js";
 import { applyDoctor } from "../src/doctor/doctor-installers.js";
+import { managedNpmPrefixDir } from "../src/doctor/doctor-probe-helper.js";
 import {
   MAX_TESSDATA_BYTES,
   TESSDATA_SHA256,
+  antvInfographicModulePath,
   completeWindowsTesseract,
+  probeAntvInfographic,
   downloadTessdata,
   emaLightningVenvDir,
   probeEmaLightning,
@@ -18,7 +21,7 @@ import {
 } from "../src/doctor/doctor-optional-tools.js";
 import { probeHyperframesSkills, HYPERFRAMES_ALLOWED_SKILLS } from "../src/doctor/doctor-probes-apps.js";
 import { runDoctor } from "../src/doctor/doctor-probes-env.js";
-import { DOCTOR_ALL_TARGETS, DOCTOR_TARGET_IDS } from "../src/doctor/doctor-types.js";
+import { DOCTOR_ALL_TARGETS, DOCTOR_TARGET_IDS, doctorTargetTitle } from "../src/doctor/doctor-types.js";
 import type { DoctorDeps, DoctorExec } from "../src/doctor/doctor-types.js";
 import { cleanupTempDirs, execFail, execResult, makeRepoFixture } from "./doctor-fixtures.js";
 
@@ -277,6 +280,79 @@ describe("optional doctor targets", () => {
     expect(result.ok).toBe(true);
     const again = await applyDoctor(deps, { confirm: true, targets: ["tesseract"] });
     expect(again.actions[0]?.status).toBe("already_ok");
+  });
+
+  it("keeps antv-infographic explicit-only and non-blocking when missing", async () => {
+    expect(DOCTOR_TARGET_IDS).toContain("antv-infographic");
+    expect(DOCTOR_ALL_TARGETS).not.toContain("antv-infographic");
+    expect(doctorTargetTitle("antv-infographic")).toBe("AntV Infographic (@antv/infographic)");
+    const item = await probeAntvInfographic(fakeDeps("linux"));
+    expect(item).toMatchObject({ target: "antv-infographic", status: "ok", fixable: true });
+    expect(item.summary).toContain('targets: ["antv-infographic"]');
+    const report = await runDoctor(makeRepoFixture().deps, { scope: "project" });
+    expect(report.items.find((entry) => entry.target === "antv-infographic")?.status).toBe("ok");
+    expect(report.missing).not.toContain("antv-infographic");
+    expect(report.outdated).not.toContain("antv-infographic");
+  });
+
+  it.each([
+    ["linux", "/home/u/.local/share/oc-studio/npm/node_modules/@antv/infographic"],
+    ["linux", "/home/u/.local/share/oc-studio/npm/lib/node_modules/@antv/infographic"],
+    ["darwin", "/home/u/.local/share/oc-studio/npm/node_modules/@antv/infographic"],
+    ["win32", "C:\\Users\\Alice\\AppData\\Local\\oc-studio\\npm\\node_modules\\@antv\\infographic"],
+  ] as const)("detects antv-infographic on %s at %s", async (platform, dir) => {
+    const manifest = `${dir}${platform === "win32" ? "\\" : "/"}package.json`;
+    const deps: DoctorDeps = {
+      ...fakeDeps(platform, [manifest]),
+      readText: (candidate) => (candidate === manifest ? '{"version":"0.2.20"}' : undefined),
+    };
+    expect(await probeAntvInfographic(deps)).toMatchObject({ status: "ok", fixable: false, version: "0.2.20", path: dir });
+    expect(antvInfographicModulePath(deps)).toBe(dir);
+  });
+
+  it("ignores an antv module planted in the client workspace", async () => {
+    const manifest = "/home/u/node_modules/@antv/infographic/package.json";
+    const deps: DoctorDeps = { ...fakeDeps("linux", [manifest]), readText: () => '{"version":"0.2.20"}' };
+    expect(deps.workspaceDir).toBe("/home/u");
+    expect(await probeAntvInfographic(deps)).toMatchObject({ fixable: true });
+    expect(antvInfographicModulePath(deps)).toBe("/home/u/.local/share/oc-studio/npm/node_modules/@antv/infographic");
+  });
+
+  it.each(["linux", "darwin", "win32"] as const)("plans a pinned, script-free antv install on %s", async (platform) => {
+    const deps = fakeDeps(platform);
+    const plan = await planInstallTarget("antv-infographic", deps);
+    // Windows global installs share <prefix>/node_modules, which a local install would prune.
+    expect(plan.steps).toHaveLength(1);
+    expect(plan.steps[0]?.args).toEqual([
+      "install", ...(platform === "win32" ? ["-g"] : []), "--prefix", managedNpmPrefixDir(deps),
+      "--no-audit", "--no-fund", "--ignore-scripts", "@antv/infographic@0.2.20",
+    ]);
+    expect(plan.steps[0]?.cwd).toBe(tmpdir());
+    expect(plan.manualCommand).toContain("@antv/infographic@0.2.20");
+  });
+
+  it("installs antv-infographic only when named", async () => {
+    const fx = makeRepoFixture();
+    const manifest = join(managedNpmPrefixDir(fx.deps), "node_modules", "@antv", "infographic", "package.json");
+    let installs = 0;
+    const deps: DoctorDeps = {
+      ...fx.deps,
+      exec: async (file, args) => {
+        if (!args.includes("@antv/infographic@0.2.20")) return execFail(file, args);
+        installs += 1;
+        mkdirSync(dirname(manifest), { recursive: true });
+        writeFileSync(manifest, '{"version":"0.2.20"}');
+        return execResult(file, args);
+      },
+    };
+    const all = await applyDoctor(deps, { confirm: true, targets: ["all"] });
+    expect(all.requested).not.toContain("antv-infographic");
+    expect(installs).toBe(0);
+    const result = await applyDoctor(deps, { confirm: true, targets: ["antv-infographic"] });
+    expect(result.actions).toMatchObject([{ target: "antv-infographic", status: "installed" }]);
+    expect(result.diff.fixed).toEqual(["antv-infographic"]);
+    expect(result.ok).toBe(true);
+    expect(installs).toBe(1);
   });
 
   it("treats remotion-to-hyperframes as allowed but never required", async () => {

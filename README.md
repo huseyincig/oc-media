@@ -145,6 +145,13 @@ of their skill bodies name a concrete agency role or embed external application 
 (the folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
 use them alongside their own tools.
 
+`oc-art-direction-design` includes on-demand craft references for
+[static design](packages/oc-studio/skills/oc-art-direction-design/references/static-design-recipes.md),
+[carousels](packages/oc-studio/skills/oc-art-direction-design/references/carousel-design-recipes.md),
+and
+[infographics](packages/oc-studio/skills/oc-art-direction-design/references/infographic-design-guide.md).
+Their anti-slop notes are advisory craft guidance, not a delivery score or gate.
+
 ### Bundled local MCP modules (`mcps/*`)
 
 `mcps/oc-inkscape`, `mcps/oc-gimp`, `mcps/oc-krita`, and `mcps/oc-pixabay` are four
@@ -161,6 +168,7 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
 | Need | Tool / integration |
 | --- | --- |
 | Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via bundled `oc-inkscape` MCP |
+| Data, process, comparison infographics (static or animated) | `oc_infographic` (AntV Infographic, offline) rendered via HyperFrames or the Desktop Browser, not Inkscape |
 | Photo retouching, compositing, masks | GIMP 3.x via bundled `oc-gimp` MCP |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via bundled `oc-krita` MCP + PyKrita bridge |
 | Stock photos, illustrations, vectors, B-roll video | Pixabay via bundled `oc-pixabay` MCP (24h cache, workspace download, attribution) |
@@ -267,8 +275,11 @@ synced subtitles), central `whisper.cpp` (`whisper-cli` + single `ggml-small.bin
 masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
-Two optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA) and
-`ema-lightning` (offline Turkish TTS in an isolated CPU-only venv).
+Three optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA),
+`ema-lightning` (offline Turkish TTS in an isolated CPU-only venv), and `antv-infographic` (for
+`oc_infographic`). AntV output carries HTML text in SVG `<foreignObject>`, so it is rendered by
+HyperFrames or a browser, offline with local Lucide SVGs and fonts; use `oc-inkscape` for editable
+SVG.
 
 The optional `oc-studio-models` target is explicit-only and is never included in `targets: ["all"]`.
 When the live model catalog supports the recommended models, `/oc-doctor` can suggest the
@@ -441,6 +452,8 @@ precedence over a per-delegation `effort` (and switches the session model varian
   related work; Compare offers quick pairs for same-folder, same-type siblings such as
   `concept-a.*` / `concept-b.*`; Assets lists captures under Research and badges icons.
 - **`oc_icons`**: fetch and cache Lucide SVG icons without an API key.
+- **`oc_infographic`**: list AntV templates and render offline HyperFrames-ready infographics
+  (available to `creative-director`, `art-director`, and `motion-designer`).
 - **`oc_delegate`**: assign work to roles sequentially or in parallel with an explicit effort level.
 - **`oc_fonts`**: `list` / `search` / `install` keyless open-source fonts with real `checkText` glyph
   checks for any language/script (1 family, max 4 weights per install).
