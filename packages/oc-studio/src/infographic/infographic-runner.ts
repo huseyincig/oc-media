@@ -264,7 +264,7 @@ export function buildInfographicHtml(options: InfographicHtmlOptions): { html: s
   if (!BUILT_IN_FAMILIES.test(fontFamily) && !fonts.families.has(fontFamily.toLowerCase())) {
     warnings.push(`No workspace font matches "${fontFamily}", so system font lookup will be used; copy its font files into assets/fonts/ for reproducible renders.`);
   }
-  const timing = animated ? ` data-start="0" data-duration="${duration}"` : "";
+  const timing = ` data-start="0" data-duration="${animated ? duration : 1}"`;
   const reveal = gsap
     ? `<script src="${relativeUrl(htmlDir, gsap)}"></script>
 <script>

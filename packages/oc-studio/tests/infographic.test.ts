@@ -220,6 +220,7 @@ describe("oc_infographic", () => {
     expect(result.content).toContain("Inkscape");
     const html = read(workspaceDir, "out/info.html");
     expect(html).toContain('data-composition-id="main"');
+    expect(html).toContain('data-start="0" data-duration="1"');
     expect(html).toContain("data-no-timeline");
     expect(html).toContain('data-width="1920"');
     expect(html).toContain('<path d="M1 1"/>');
