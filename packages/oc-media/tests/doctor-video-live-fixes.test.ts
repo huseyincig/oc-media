@@ -264,7 +264,9 @@ describe("doctor live regression fixes", () => {
       exec: (async (file, args) => {
         if (file === sc && args[0] === "version") return execResult(file, args, { stdout: "[PySceneDetect] PySceneDetect 0.7.4" });
         if (file === node && args[0] === "--version") return execResult(file, args, { stdout: "v26.13.1" });
-        if (file === clip && args[0] === "--help") return execResult(file, args, { stdout: "clip — MakeMyClip Editor\n" });
+        if (file === clip && args[0] === "--help") {
+          return execResult(file, args, { stdout: "clip — MakeMyClip Editor\n  clip ui  Start on http://127.0.0.1:5573.\n" });
+        }
         return execFail(file, args);
       }) as DoctorExec,
     };

@@ -280,6 +280,12 @@ export function inspectOpenCodeConfig(deps, scope = "all", options = {}) {
         ok,
     };
 }
+/** Resolves the parent skills root directory for a discovered `<skill>/SKILL.md` file. */
+export function makeMyClipSkillRootDir(platform, skillPath) {
+    const api = pathApiFor(platform, skillPath);
+    const dir = api.dirname(skillPath);
+    return api.basename(skillPath).toLowerCase() === "skill.md" ? api.dirname(dir) : dir;
+}
 /** Detects installed MakeMyClip plus system FFmpeg/central Whisper paths for opencode-config patching. */
 export async function detectMakeMyClipConfig(deps, isProjectConfigOrOptions = false) {
     const isProjectConfig = typeof isProjectConfigOrOptions === "boolean"
@@ -295,7 +301,7 @@ export async function detectMakeMyClipConfig(deps, isProjectConfigOrOptions = fa
         probeMakeMyClipSkills(deps),
     ]);
     const skillDir = isProjectConfig && skills.status === "ok" && skills.path
-        ? pathApiFor(deps.platform, skills.path).dirname(skills.path)
+        ? makeMyClipSkillRootDir(deps.platform, skills.path)
         : undefined;
     return {
         command: cli.path ? [cli.path, "mcp"] : ["clip", "mcp"],

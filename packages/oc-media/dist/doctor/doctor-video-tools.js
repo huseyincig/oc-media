@@ -210,7 +210,7 @@ export async function probeMakeMyClip(deps) {
     }
     const known = [...clipKnownPaths(deps), ...(await npmGlobalPrefixClipCandidates(deps))];
     const names = deps.platform === "win32" ? ["clip.cmd"] : ["clip"];
-    const helpFound = await probeBinary(deps, names, known, parseVersionParts, { versionArgs: ["--help"] });
+    const helpFound = await probeBinary(deps, names, known, () => undefined, { versionArgs: ["--help"] });
     const found = (helpFound && /makemyclip/i.test(helpFound.raw) ? helpFound : undefined) ??
         (await probeBinary(deps, names, known, parseVersionParts));
     if (!found) {

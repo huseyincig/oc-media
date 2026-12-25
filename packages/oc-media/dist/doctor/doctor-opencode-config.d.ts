@@ -38,6 +38,8 @@ export declare function isProjectConfigPath(deps: DoctorDeps, candidatePath: str
 export declare function selectOpenCodeConfigPath(deps: DoctorDeps, scope: DoctorScope): string;
 /** Inspects OpenCode V2 config files for plugin, MCP servers, skills, and legacy V1 keys. */
 export declare function inspectOpenCodeConfig(deps: DoctorDeps, scope?: DoctorScope, options?: OpenCodeInspectionOptions): OpenCodeConfigFindings;
+/** Resolves the parent skills root directory for a discovered `<skill>/SKILL.md` file. */
+export declare function makeMyClipSkillRootDir(platform: NodeJS.Platform, skillPath: string): string;
 /** Detects installed MakeMyClip plus system FFmpeg/central Whisper paths for opencode-config patching. */
 export declare function detectMakeMyClipConfig(deps: DoctorDeps, isProjectConfigOrOptions?: boolean | {
     isProjectConfig?: boolean;

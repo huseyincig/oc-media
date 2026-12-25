@@ -448,7 +448,7 @@ describe("MakeMyClip OpenCode config wiring", () => {
     writeFileSync(skillFile, "# MakeMyClip\n");
     const projectOptions = await detectMakeMyClipConfig(deps, true);
     expect(projectOptions).toMatchObject({
-      command: [clip, "mcp"], workspaceDir: fx.workspaceDir, skillDir: dirname(skillFile),
+      command: [clip, "mcp"], workspaceDir: fx.workspaceDir, skillDir: dirname(dirname(skillFile)),
     });
     expect(projectOptions).not.toHaveProperty("whisperModelPath");
     const globalOptions = await detectMakeMyClipConfig(deps, false);

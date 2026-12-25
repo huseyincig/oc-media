@@ -5,7 +5,7 @@ import { getEnvValue } from "./doctor-proc.js";
 import { probeApps } from "./doctor-probes-apps.js";
 import { probeKritaBridge } from "./doctor-krita-bridge.js";
 import { probeOcMediaModels } from "./doctor-models.js";
-import { probeOpenCodeConfig } from "./doctor-opencode-config.js";
+import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
 import {
@@ -270,7 +270,7 @@ export async function probeEnvironment(
       ? undefined
       : context.makeMyClipSkills ?? (await probeMakeMyClipSkills(deps));
   const makeMyClipSkillDir = makeMyClipSkills?.status === "ok" && makeMyClipSkills.path
-    ? pathApiFor(deps.platform, makeMyClipSkills.path).dirname(makeMyClipSkills.path)
+    ? makeMyClipSkillRootDir(deps.platform, makeMyClipSkills.path)
     : undefined;
   return [
     makeMyClip,
