@@ -321,7 +321,11 @@ export function applyEditBatch(svgXml: string, ops: EditOp[], options: EditBatch
         return byOp !== undefined && createdOrder.filter((id) => id === byOp).length === 1 ? byOp : undefined;
       };
       const op = resolveRefsDeep(rawOp, undefined, resolveRef) as EditOp, beforeOp = serializeSvg(root), stage: StageResult = { created: [], modified: [], deleted: [] };
-      (HANDLERS[op.op] as (root: SvgNode, op: EditOp, stage: StageResult) => void)(root, op, stage);
+      const handler = Object.prototype.hasOwnProperty.call(HANDLERS, op.op)
+        ? (HANDLERS[op.op] as (root: SvgNode, op: EditOp, stage: StageResult) => void)
+        : undefined;
+      if (!handler) fail(`Unsupported edit op "${String(op.op)}". Valid ops: ${Object.keys(HANDLERS).join(", ")}`);
+      handler(root, op, stage);
       const changed = beforeOp !== serializeSvg(root);
       const result: EditOpResult = { index, op: op.op, ok: true, id: stage.created[0], changed, created: changed ? stage.created : [], modified: changed ? stage.modified : [], deleted: changed ? stage.deleted : [] };
       stage.created.forEach((id) => { pushUnique(created, id); createdOrder.includes(id) || createdOrder.push(id); });

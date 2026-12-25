@@ -396,7 +396,7 @@ describe("oc_doctor_apply orchestration", () => {
         candidate === mcpsRoot || candidate === join(mcpsRoot, "oc-gimp") || candidate === gimpSrc,
       readDir: (candidate) => {
         if (candidate === mediaSrc || candidate === gimpSrc) return ["index.ts"];
-        if (candidate === mcpsRoot) return ["oc-gimp"];
+        if (candidate === mcpsRoot) return ["_template", "oc-gimp"];
         return [];
       },
       mtimeMs: (candidate) => mtimes[candidate],
