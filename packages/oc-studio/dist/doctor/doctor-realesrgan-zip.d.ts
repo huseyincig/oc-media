@@ -1,4 +1,4 @@
-/** Verified SHA-256 digests for the official xinntao/Real-ESRGAN v0.2.5.0 archives. */
+/** Verified SHA-256 digests for the official xinntao/Real-ESRGAN release archives. */
 export declare const REALESRGAN_RELEASE_SHA256: Partial<Record<NodeJS.Platform, string>>;
 export declare const MAX_REALESRGAN_DOWNLOAD_BYTES: number;
 export declare const MAX_REALESRGAN_ENTRIES = 100;

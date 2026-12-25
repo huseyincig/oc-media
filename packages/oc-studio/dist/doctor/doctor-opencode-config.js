@@ -5,7 +5,7 @@ import { resolvedMakeMyClipEnv } from "./doctor-makemyclip-config.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { probeFfmpeg } from "./doctor-probes-apps.js";
-import { probeMakeMyClip, probeMakeMyClipSkills, probeWhisperCpp, probeWhisperModel, } from "./doctor-video-tools.js";
+import { isMakeMyClipInstalled, probeMakeMyClip, probeMakeMyClipSkills, probeWhisperCpp, probeWhisperModel, } from "./doctor-video-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -367,7 +367,7 @@ export async function detectMakeMyClipConfig(deps, isProjectConfigOrOptions = fa
         ? isProjectConfigOrOptions
         : isProjectConfigOrOptions.isProjectConfig === true;
     const cli = await probeMakeMyClip(deps);
-    if (cli.status !== "ok")
+    if (!isMakeMyClipInstalled(cli))
         return undefined;
     const [ffmpeg, whisper, model, skills] = await Promise.all([
         probeFfmpeg(deps),

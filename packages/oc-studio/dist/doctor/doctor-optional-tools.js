@@ -8,21 +8,31 @@ import { extraPathDirs, managedNpmPrefixDir, parseVersionParts, probeBinary, win
 import { findOnPath, getEnvValue } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import { downloadBufferWithPolicy } from "./doctor-video-download.js";
+import { installSpec, isOlderVersion, newerThanTestedNote, upstream } from "./upstream-manifest.js";
 export const TESSERACT_LANGS = ["tur", "deu", "eng"];
-export const TESSDATA_FAST_BASE_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
+export const TESSDATA_FAST_BASE_URL = upstream.tessdata.baseUrl;
 export const TESSDATA_SHA256 = {
-    tur: "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7",
-    deu: "19d219bbb6672c869d20a9636c6816a81eb9a71796cb93ebe0cb1530e2cdb22d",
-    eng: "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2",
+    tur: upstream.tessdata.assets.tur.sha256,
+    deu: upstream.tessdata.assets.deu.sha256,
+    eng: upstream.tessdata.assets.eng.sha256,
 };
 export const TESSDATA_HOST = "raw.githubusercontent.com";
 export const MAX_TESSDATA_BYTES = 32 * 1024 * 1024;
-export const EMA_TORCH_SPEC = "torch>=2.10";
+export const EMA_TORCH_SPEC = installSpec("torch");
 export const PYTORCH_CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu";
-export const ANTV_INFOGRAPHIC_VERSION = "0.2.20";
-const ANTV_PACKAGE = `@antv/infographic@${ANTV_INFOGRAPHIC_VERSION}`;
-const EMA_PACKAGE = "ema-lightning==1.3.0";
-const EMA_PROBE_SCRIPT = 'import torch, ema_lightning; print(getattr(ema_lightning, "__version__", "unknown")); print(torch.__version__)';
+export const ANTV_INFOGRAPHIC_VERSION = upstream["antv-infographic"].version;
+const ANTV_PACKAGE = installSpec("antv-infographic");
+const EMA_PACKAGE = installSpec("ema-lightning");
+const EMA_PROBE_SCRIPT = [
+    "import torch, ema_lightning",
+    "from importlib.metadata import version",
+    "try:",
+    '    found = version("ema-lightning")',
+    "except Exception:",
+    '    found = getattr(ema_lightning, "__version__", "unknown")',
+    "print(found)",
+    "print(torch.__version__)",
+].join("\n");
 const PIP_TIMEOUT_MS = 1_800_000;
 function basePathApi(platform, base) {
     if (platform === "win32")
@@ -279,12 +289,17 @@ export async function probeEmaLightning(deps) {
         return missing(`Optional EMA Lightning environment is incomplete (import failed); ${installHint}`);
     const [version = "unknown", torchVersion = ""] = result.stdout.trim().split(/\r?\n/).map((line) => line.trim());
     const torch = parseVersionParts(torchVersion);
-    if (torch && (torch.major < 2 || (torch.major === 2 && torch.minor < 10))) {
+    if (torch && isOlderVersion(torch.version, upstream.torch.min)) {
         return missing(`Optional EMA Lightning uses torch ${torchVersion}, older than the required ${EMA_TORCH_SPEC}; ${installHint}`);
     }
+    const tested = upstream["ema-lightning"].version;
+    const older = isOlderVersion(version, tested);
+    const note = newerThanTestedNote(version, tested);
     return optionalItem("ema-lightning", {
-        fixable: false,
-        summary: `EMA Lightning ${version} (offline Turkish TTS) is installed.`,
+        fixable: older,
+        summary: older
+            ? `EMA Lightning ${version} is older than the tested ${tested}; upgrade with oc_doctor_apply targets: ["ema-lightning"].`
+            : `EMA Lightning ${version} (offline Turkish TTS) is installed${note ? ` (${note})` : ""}.`,
         path: python,
         version,
     });

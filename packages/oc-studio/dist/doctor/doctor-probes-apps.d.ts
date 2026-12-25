@@ -6,7 +6,7 @@ export { probeEdgeTts, probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-
 export declare const HYPERFRAMES_CORE_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling"];
 /** Core skills plus optional upstream skills that are expected, never required. */
 export declare const HYPERFRAMES_ALLOWED_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling", "remotion-to-hyperframes"];
-/** Probes Inkscape (requires 1.4+). */
+/** Probes Inkscape against the manifest version floor. */
 export declare function probeInkscape(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */
 export declare function probeGimp(deps: DoctorDeps): Promise<DoctorItem>;
@@ -14,7 +14,7 @@ export declare function probeGimp(deps: DoctorDeps): Promise<DoctorItem>;
 export declare function probeKrita(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes FFmpeg and ffprobe together; both are required. */
 export declare function probeFfmpeg(deps: DoctorDeps): Promise<DoctorItem>;
-/** Probes Node.js and requires >= 22.19 for HyperFrames. */
+/** Probes Node.js against the HyperFrames version floor. */
 export declare function probeNode(deps: DoctorDeps): Promise<DoctorItem>;
 /** Locates a runnable HyperFrames CLI without inspecting its render readiness. */
 export declare function findHyperframesBinary(deps: DoctorDeps): Promise<BinaryProbe | undefined>;

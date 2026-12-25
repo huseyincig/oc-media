@@ -1,13 +1,13 @@
 import type { DoctorInstallStep } from "./doctor-install-catalog.js";
 import type { DoctorApplyAction, DoctorDeps, DoctorItem } from "./doctor-types.js";
 export declare const TESSERACT_LANGS: readonly ["tur", "deu", "eng"];
-export declare const TESSDATA_FAST_BASE_URL = "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/";
+export declare const TESSDATA_FAST_BASE_URL: string;
 export declare const TESSDATA_SHA256: Readonly<Record<(typeof TESSERACT_LANGS)[number], string>>;
 export declare const TESSDATA_HOST = "raw.githubusercontent.com";
 export declare const MAX_TESSDATA_BYTES: number;
-export declare const EMA_TORCH_SPEC = "torch>=2.10";
+export declare const EMA_TORCH_SPEC: string;
 export declare const PYTORCH_CPU_INDEX_URL = "https://download.pytorch.org/whl/cpu";
-export declare const ANTV_INFOGRAPHIC_VERSION = "0.2.20";
+export declare const ANTV_INFOGRAPHIC_VERSION: string;
 /** Managed per-user oc-studio data directory. */
 export declare function ocStudioUserDataDir(deps: DoctorDeps): string;
 export declare const tessdataUserDir: (deps: DoctorDeps) => string;

@@ -2,7 +2,7 @@ import type { VersionParts } from "./doctor-probe-helper.js";
 import type { DoctorApplyAction, DoctorDeps, DoctorItem } from "./doctor-types.js";
 import type { DoctorInstallStep } from "./doctor-install-catalog.js";
 export { REALESRGAN_RELEASE_SHA256, verifyAndExtractRealesrganZip } from "./doctor-realesrgan-zip.js";
-export declare const REALESRGAN_RELEASE_PAGE_URL = "https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0";
+export declare const REALESRGAN_RELEASE_PAGE_URL: string;
 export declare const REALESRGAN_RELEASE_URLS: Partial<Record<NodeJS.Platform, string>>;
 /** Parses yt-dlp calendar or semver output such as `2026.03.17` into normalized parts. */
 export declare const parseYtDlpVersion: (output: string) => VersionParts | undefined;

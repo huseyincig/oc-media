@@ -10,7 +10,7 @@ import { probeAntvInfographic, probeEmaLightning, probeTesseract } from "./docto
 import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
-import { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel, } from "./doctor-video-tools.js";
+import { isMakeMyClipInstalled, probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel, } from "./doctor-video-tools.js";
 export { detectMakeMyClipConfig, inspectOpenCodeConfig, isProjectConfigPath, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath, } from "./doctor-opencode-config.js";
 export { probeHyperframes } from "./doctor-probes-apps.js";
 export { probeEdgeTts } from "./doctor-local-tools.js";
@@ -270,7 +270,7 @@ export async function probeEnvironment(deps, scope = "all", context = {}) {
         ? makeMyClipSkillRootDir(deps.platform, makeMyClipSkills.path)
         : undefined;
     let makeMyClipOptions;
-    if (makeMyClip.status === "ok") {
+    if (isMakeMyClipInstalled(makeMyClip)) {
         const [ffmpeg, whisper, model] = await Promise.all([
             probeFfmpeg(deps),
             probeWhisperCpp(deps),
@@ -288,7 +288,7 @@ export async function probeEnvironment(deps, scope = "all", context = {}) {
         makeMyClip,
         ...(makeMyClipSkills ? [makeMyClipSkills] : []),
         probeOpenCodeConfig(deps, scope, {
-            makeMyClipInstalled: makeMyClip.status === "ok",
+            makeMyClipInstalled: isMakeMyClipInstalled(makeMyClip),
             ...(makeMyClipSkillDir ? { makeMyClipSkillDir } : {}),
             ...(makeMyClipOptions ? { makeMyClip: makeMyClipOptions } : {}),
         }),

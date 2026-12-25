@@ -6,7 +6,8 @@ import { findHyperframesBinary } from "./doctor-probes-apps.js";
 import { REALESRGAN_RELEASE_PAGE_URL, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
 import { planAntvInfographicInstall, planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
 import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
-import { WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
+import { WHISPER_CPP_RELEASE_PAGE_URL, WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
+import { installSpec, isOlderVersion, upstream } from "./upstream-manifest.js";
 const WINGET_IDS = {
     inkscape: "Inkscape.Inkscape",
     gimp: "GIMP.GIMP.3",
@@ -288,12 +289,11 @@ export async function planInstallTarget(target, deps) {
             return { target, kind: "internal", steps: [], manualCommand: "Homebrew is not installed. Install Homebrew from https://brew.sh and run: brew install whisper-cpp" };
         }
         const url = whisperCppReleaseUrl(deps.platform, process.arch);
-        const page = `https://github.com/ggml-org/whisper.cpp/releases/tag/${WHISPER_CPP_RELEASE_TAG}`;
         return {
             target, kind: "internal", steps: [],
             manualCommand: url
                 ? `Download ${url} and extract it into the managed Whisper.cpp directory.`
-                : `Download a Whisper.cpp ${WHISPER_CPP_RELEASE_TAG} build from ${page} and extract it into the managed Whisper.cpp directory.`,
+                : `Download a Whisper.cpp ${WHISPER_CPP_RELEASE_TAG} build from ${WHISPER_CPP_RELEASE_PAGE_URL} and extract it into the managed Whisper.cpp directory.`,
         };
     }
     if (target === "whisper-model") {
@@ -318,15 +318,16 @@ export async function planInstallTarget(target, deps) {
         if (target === "hyperframes") {
             const existing = await findHyperframesBinary(deps);
             const env = { HYPERFRAMES_NO_TELEMETRY: "1" };
-            steps = existing
+            const spec = installSpec("hyperframes");
+            steps = existing && !isOlderVersion(existing.version?.version, upstream.hyperframes.version)
                 ? [commandStep(existing.path, ["browser", "ensure"], STEP_TIMEOUT_MS, tmpdir(), { env })]
                 : [
-                    commandStep("npm", ["install", "-g", "hyperframes@latest"], STEP_TIMEOUT_MS, tmpdir()),
-                    commandStep("npx", ["--yes", "hyperframes", "browser", "ensure"], STEP_TIMEOUT_MS, tmpdir(), { env }),
+                    commandStep("npm", ["install", "-g", spec], STEP_TIMEOUT_MS, tmpdir()),
+                    commandStep("npx", ["--yes", spec, "browser", "ensure"], STEP_TIMEOUT_MS, tmpdir(), { env }),
                 ];
         }
         else {
-            steps = [commandStep("npx", ["--yes", "hyperframes", "skills", "update"], STEP_TIMEOUT_MS, tmpdir())];
+            steps = [commandStep("npx", ["--yes", installSpec("hyperframes"), "skills", "update"], STEP_TIMEOUT_MS, tmpdir())];
         }
         const resolvedSteps = await resolveWindowsExecutables(deps, steps);
         return { target, kind: "command", steps: resolvedSteps, manualCommand: manual(steps) };

@@ -2,11 +2,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync, } from "node:fs";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { inflateRawSync } from "node:zlib";
-/** Verified SHA-256 digests for the official xinntao/Real-ESRGAN v0.2.5.0 archives. */
+import { upstream } from "./upstream-manifest.js";
+/** Verified SHA-256 digests for the official xinntao/Real-ESRGAN release archives. */
 export const REALESRGAN_RELEASE_SHA256 = {
-    win32: "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d",
-    darwin: "e0ad05580abfeb25f8d8fb55aaf7bedf552c375b5b4d9bd3c8d59764d2cc333a",
-    linux: "e5aa6eb131234b87c0c51f82b89390f5e3e642b7b70f2b9bbe95b6a285a40c96",
+    win32: upstream.realesrgan.assets.win32.sha256,
+    darwin: upstream.realesrgan.assets.darwin.sha256,
+    linux: upstream.realesrgan.assets.linux.sha256,
 };
 export const MAX_REALESRGAN_DOWNLOAD_BYTES = 128 * 1024 * 1024;
 export const MAX_REALESRGAN_ENTRIES = 100;

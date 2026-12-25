@@ -8,7 +8,8 @@ import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { extractSafeZipArchive } from "./doctor-realesrgan-zip.js";
 import { extractSafeTarGz } from "./doctor-tar.js";
 import { downloadBufferWithPolicy, downloadFileWithSha256, VideoDownloadError } from "./doctor-video-download.js";
-import { MAKEMYCLIP_MIN_NODE_MAJOR, MAX_WHISPER_CPP_DOWNLOAD_BYTES, MAX_WHISPER_MODEL_DOWNLOAD_BYTES, WHISPER_CPP_RELEASE_TAG, WHISPER_MODEL_OVERRIDE_MIN_BYTES, WHISPER_SMALL_MODEL_BYTES, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, findBundledMakeMyClipSkillsDir, inspectWhisperModelFile, managedNpmPrefixDir, probeNodeVersion, scenedetectVenvDir, whisperCppReleaseSha256, whisperCppReleaseUrl, whisperInstallDir, whisperModelPath, } from "./doctor-video-tools.js";
+import { MAKEMYCLIP_MIN_NODE_MAJOR, MAX_WHISPER_CPP_DOWNLOAD_BYTES, MAX_WHISPER_MODEL_DOWNLOAD_BYTES, WHISPER_CPP_RELEASE_PAGE_URL, WHISPER_CPP_RELEASE_TAG, WHISPER_MODEL_OVERRIDE_MIN_BYTES, WHISPER_SMALL_MODEL_BYTES, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, findBundledMakeMyClipSkillsDir, inspectWhisperModelFile, managedNpmPrefixDir, probeNodeVersion, scenedetectVenvDir, whisperCppReleaseSha256, whisperCppReleaseUrl, whisperInstallDir, whisperModelPath, } from "./doctor-video-tools.js";
+import { installSpec } from "./upstream-manifest.js";
 const WHISPER_ARCHIVE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
 const WHISPER_MODEL_HOSTS = new Set([
     "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
@@ -65,7 +66,7 @@ function manualForWhisperCpp(platform, arch, destDir) {
     const url = whisperCppReleaseUrl(platform, arch);
     if (url)
         return `Download manually from ${url} and extract it into ${destDir}.`;
-    return `Download a Whisper.cpp ${WHISPER_CPP_RELEASE_TAG} build from https://github.com/ggml-org/whisper.cpp/releases/tag/${WHISPER_CPP_RELEASE_TAG} and extract it into ${destDir}.`;
+    return `Download a Whisper.cpp ${WHISPER_CPP_RELEASE_TAG} build from ${WHISPER_CPP_RELEASE_PAGE_URL} and extract it into ${destDir}.`;
 }
 /** Plans an isolated PySceneDetect install via uv, pipx, or a dedicated venv (never global pip). */
 export async function planScenedetectInstall(deps) {
@@ -87,7 +88,7 @@ export async function planScenedetectInstall(deps) {
         env: normalizedEnv,
         existsSync: (candidate) => !/gimp|krita/i.test(candidate) && deps.existsSync(candidate),
     };
-    const plan = await planIsolatedPythonToolInstall(safeDeps, "scenedetect-headless", scenedetectVenvDir(deps));
+    const plan = await planIsolatedPythonToolInstall(safeDeps, installSpec("scenedetect"), scenedetectVenvDir(deps));
     return {
         ...plan,
         steps: plan.steps.map((step) => ({ ...step, env: { ...(step.env ?? {}), PATH: filteredPath } })),
@@ -137,14 +138,14 @@ export async function planMakeMyClipInstall(deps) {
         const detected = node?.version?.version ?? "not found";
         return {
             steps: [],
-            manualCommand: `MakeMyClip Editor requires Node.js ${MAKEMYCLIP_MIN_NODE_MAJOR} or newer (detected ${detected}). Upgrade Node.js from https://nodejs.org and run: npm install -g @makemyclip/editor@latest`,
+            manualCommand: `MakeMyClip Editor requires Node.js ${MAKEMYCLIP_MIN_NODE_MAJOR} or newer (detected ${detected}). Upgrade Node.js from https://nodejs.org and run: npm install -g ${installSpec("makemyclip")}`,
         };
     }
     const managedPrefix = managedNpmPrefixDir(deps);
     const fallbackPrefix = deps.platform !== "win32" && !(await npmGlobalPrefixWritable(deps));
     const args = fallbackPrefix
-        ? ["install", "-g", "--prefix", managedPrefix, "@makemyclip/editor@latest"]
-        : ["install", "-g", "@makemyclip/editor@latest"];
+        ? ["install", "-g", "--prefix", managedPrefix, installSpec("makemyclip")]
+        : ["install", "-g", installSpec("makemyclip")];
     const steps = [{ file: "npm", args, timeoutMs: 600_000, cwd: tmpdir() }];
     return { steps, manualCommand: `npm ${args.join(" ")}` };
 }

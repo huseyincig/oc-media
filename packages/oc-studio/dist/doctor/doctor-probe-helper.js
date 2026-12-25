@@ -1,6 +1,7 @@
 import { posix, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { expandWindowsEnv, findOnPath, getEnvValue } from "./doctor-proc.js";
+import { isOlderVersion, upstream } from "./upstream-manifest.js";
 function toParts(match) {
     if (!match)
         return undefined;
@@ -46,7 +47,7 @@ export function isSupportedNodeVersion(value) {
     const parts = typeof value === "string" ? parseNodeVersion(value) : value;
     if (!parts)
         return false;
-    return parts.major > 22 || (parts.major === 22 && parts.minor >= 19);
+    return !isOlderVersion(parts.version, upstream.node.min);
 }
 export function windowsLocations(deps) {
     const env = deps.env;
