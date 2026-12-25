@@ -354,11 +354,15 @@ describe("GUI studio panel shell regressions", () => {
     expect(findNode(wide, (n: any) => n.kind === "badge" && n.props.text === "3 workers")).toBeTruthy();
     expect(findNode(wide, (n: any) => n.props.key === "studio-subtitle")).toBeUndefined();
     const wideRoot = findNode(wide, (n: any) => n.props.key === "studio-root");
-    expect(wideRoot.props).toMatchObject({ pad: 12, w: "full", h: "full", minH: 0, scrollY: true });
+    expect(wideRoot.props).toMatchObject({ w: "full", h: 400, grow: 1, minH: 0, minW: 0 });
+    expect(findNode(wide, (n: any) => n.props.key === "studio-chrome").props).toMatchObject({ shrink: false, px: 12, pt: 12 });
+    expect(findNode(wide, (n: any) => n.props.key === "studio-scroll-board").props).toMatchObject({ w: "full", grow: 1, minH: 0, scrollY: true });
+    expect(findNode(wide, (n: any) => n.props.key === "studio-body").props).toMatchObject({ w: "full", shrink: false, px: 12, py: 12 });
     searchVersion = 1; panel.renderStudioPanel(view, host, props, registry);
     expect(memoCalls[1].version).toBe("7|s1|board|600|400|en|true|split|1|0|0|0|all|0");
     const compact = panel.renderStudioPanel(view, host, { ...props, width: 320 }, registry);
-    expect(findNode(compact, (n: any) => n.props.key === "studio-root").props.pad).toBe(6);
+    expect(findNode(compact, (n: any) => n.props.key === "studio-chrome").props.px).toBe(6);
+    expect(findNode(compact, (n: any) => n.props.key === "studio-body").props.px).toBe(6);
     expect(findNode(compact, (n: any) => n.props.key === "studio-subtitle")).toBeUndefined();
     const empty = registryMod.createStudioRegistry(() => undefined);
     state.tab = "team";

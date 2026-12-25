@@ -8,15 +8,13 @@ var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var tasks = require("./studio-task.js");
 var chromeHelpers = require("./studio-chrome-helpers.js");
-/** @type {Record<string, string>} */
-var EFFORT_FALLBACK = { auto: "Auto", low: "Low", balanced: "Balanced", deep: "Deep" };
 var tr = chromeHelpers.safeT;
 
 /**
  * @param {any} ctx WindowContext
  * @param {any} host studio host from studio-host.createHost
  * @param {{ routedSession?: () => any, routedSessionId?: () => string, openStudio?: (sessionId?: string, directory?: string) => void, toggleStudio?: (sessionId?: string, directory?: string) => void }} callbacks
- * @returns {{ pillContribution: any, slotContribution: any, sidebarContribution: any, titlebarContribution: any, refresh: () => void }}
+ * @returns {{ pillContribution: any, slotContribution: any, titlebarContribution: any, refresh: () => void }}
  */
 function registerChrome(ctx, host, callbacks) {
   var cb = callbacks && typeof callbacks === "object" ? callbacks : {};
@@ -151,112 +149,6 @@ function registerChrome(ctx, host, callbacks) {
     }
   });
 
-  var sidebarContribution = ctx.AddSlot({
-    id: "studio-nav",
-    at: "sidebar.section",
-    order: 20,
-    render: function (/** @type {any} */ view, /** @type {any} */ props) {
-      host.changed.Version();
-      var routed = routedSession();
-      var routedId = routed && routed.id && matchesRoute(routed, props) ? String(routed.id) : "";
-      var stateMatches = Boolean(routedId && (!state.sessionId || String(state.sessionId) === routedId));
-      var workers = stateMatches && state.activeWorkers ? state.activeWorkers.length : 0;
-      var summary = stateMatches && state.brandSummary && typeof state.brandSummary === "object" ? state.brandSummary : null;
-      var brandName = summary && summary.brandName ? String(summary.brandName) : "";
-      var assetCount = stateMatches ? chromeHelpers.assetTotal(state) : 0;
-      var scope = stateMatches ? String(state.activeProject || "all") : "all";
-      var parts = [];
-      if (!routedId) {
-        parts.push(tr(host, "sidebar.selectSession", "Select or start a session to open Studio"));
-      } else {
-        if (brandName) parts.push(brandName);
-        if (scope && scope !== "all") {
-          parts.push(scope === "__brand__" ? tr(host, "projects.brandShared", "Brand & Shared") : scope);
-        } else if (assetCount > 0) {
-          parts.push(tr(host, "sidebar.assetsCount", "{{count}} assets", { count: assetCount }));
-        }
-        if (!parts.length) parts.push(tr(host, "sidebar.ready", "Studio ready"));
-        else if (parts.length === 1 && brandName) parts.push(tr(host, "sidebar.ready", "Studio ready"));
-      }
-      var effortMode = stateMatches ? String(state.effortMode || "auto") : "auto";
-      var badge = !routedId
-        ? null
-        : workers > 0
-          ? ui.badge({
-              key: "studio-nav-workers",
-              text: tr(host, "pill.workers", "{{count}} workers", { count: workers }),
-              variant: "success"
-            })
-          : ui.badge({
-              key: "studio-nav-effort",
-              text: tr(host, "effort." + effortMode, EFFORT_FALLBACK[effortMode] || effortMode),
-              variant: "accent"
-            });
-      /** @param {string} tab @returns {void} */
-      function jump(tab) {
-        var active = routedSession();
-        var activeId = active && active.id ? String(active.id) : routedId;
-        if (!activeId) return;
-        var nextTab = tab || (state.tab ? String(state.tab) : "preview");
-        if (String(state.tab || "preview") !== nextTab && nextTab !== "preview" && typeof host.pauseAudio === "function") {
-          try { host.pauseAudio(); } catch (ignored) { /* paused */ }
-        }
-        if (tab) state.tab = tab;
-        else if (!state.tab) state.tab = "preview";
-        try { if (typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ }
-        openStudio(activeId);
-      }
-      return ui.col({
-        key: "studio-nav-card",
-        fill: "surface-1",
-        border: "border-weak",
-        radius: 8,
-        pad: 8,
-        gap: 6
-      }, [
-        ui.row({ key: "studio-nav-head", gap: 6, align: "center", wrap: true }, [
-          ui.icon("photo", { key: "studio-nav-icon", size: 14 }),
-          ui.text(tr(host, "studio.title", "OC-Media Studio"), {
-            key: "studio-nav-title", size: 12, weight: "semibold", color: "text-strong", grow: 1, truncate: true
-          }),
-          badge
-        ]),
-        ui.text(parts.join(" · "), {
-          key: "studio-nav-subtitle", size: 11, color: "text-weak", truncate: true
-        }),
-        ui.row({ key: "studio-nav-actions", gap: 4, align: "center", wrap: true }, [
-          ui.button({
-            key: "studio-nav-open",
-            text: tr(host, "sidebar.openStudio", "Open Studio"),
-            icon: "photo",
-            size: "small",
-            variant: "primary",
-            disabled: !routedId,
-            onPress: function () { jump(""); }
-          }),
-          ui.button({
-            key: "studio-nav-assets",
-            text: tr(host, "tab.assets", "Assets"),
-            icon: "folder",
-            size: "small",
-            variant: "ghost",
-            disabled: !routedId,
-            onPress: function () { jump("assets"); }
-          }),
-          ui.button({
-            key: "studio-nav-team",
-            text: tr(host, "tab.team", "Team"),
-            icon: "brain",
-            size: "small",
-            variant: "ghost",
-            disabled: !routedId,
-            onPress: function () { jump("team"); }
-          })
-        ])
-      ]);
-    }
-  });
-
   var titlebarContribution = typeof ctx.AddTitlebarItem === "function"
     ? ctx.AddTitlebarItem({
         id: "studio-toggle",
@@ -289,9 +181,9 @@ function registerChrome(ctx, host, callbacks) {
       })
     : null;
 
-  /** Redraw pill, toolbar, sidebar nav and titlebar item whenever shared state or locale changes. */
+  /** Redraw pill, toolbar and titlebar item whenever shared state or locale changes. */
   function refresh() {
-    [pillContribution, slotContribution, sidebarContribution, titlebarContribution].forEach(function (contribution) {
+    [pillContribution, slotContribution, titlebarContribution].forEach(function (contribution) {
       try {
         if (contribution && typeof contribution.Refresh === "function") contribution.Refresh();
       } catch (ignored) { /* contribution withdrawn on dispose */ }
@@ -472,7 +364,6 @@ function registerChrome(ctx, host, callbacks) {
   return {
     pillContribution: pillContribution,
     slotContribution: slotContribution,
-    sidebarContribution: sidebarContribution,
     titlebarContribution: titlebarContribution,
     refresh: refresh
   };

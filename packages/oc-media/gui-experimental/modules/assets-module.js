@@ -441,7 +441,9 @@ function renderAssets(view, host, sessionId, layout) {
     rows.push(ui.col({ key: "assets-list", gap: 4 }, listChildren));
   }
   /** @type {any} */
-  var mainProps = { key: "assets-root-col", gap: gap, pad: pad, grow: 1, shrink: true, minW: 0 };
+  var mainProps = useSidebar
+    ? { key: "assets-root-col", gap: gap, pad: pad, grow: 1, shrink: true, minW: 0 }
+    : { key: "assets-root-col", gap: gap, pad: pad, w: "full", shrink: false, minW: 0 };
   if (useSidebar && sidebar.side === "end") mainProps.pr = 32;
   var mainCol = ui.col(mainProps, rows);
   if (!useSidebar) return mainCol;

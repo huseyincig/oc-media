@@ -234,19 +234,28 @@ function statusStripNode(registry, ctx, host) {
   if (!children.length) return null;
   return ui.row({ key: "studio-status-strip", gap: 4, align: "center", wrap: true }, children);
 }
+/** @param {string} key @param {number | "full"} viewportH @param {number} pad @param {any[]} children @returns {any} */
+function scrolledShell(key, viewportH, pad, children) {
+  return ui.col({ key: key, w: "full", h: viewportH, grow: 1, minH: 0, minW: 0, fill: "bg-base" }, [
+    ui.col({ key: key + "-scroll", w: "full", grow: 1, minH: 0, minW: 0, scrollY: true }, [
+      ui.col({ key: key + "-body", w: "full", minW: 0, shrink: false, gap: 8, pad: pad }, children)
+    ])
+  ]);
+}
 /** @param {any} view @param {any} host @param {any} props @param {any} registry @param {any} layout @param {any} state @returns {any} */
 function buildStudioPanel(view, host, props, registry, layout, state) {
   var sessionId = layout.sessionId;
   var directory = layout.directory;
   var pad = layout.isCompact ? 6 : (layout.isWide ? 12 : 8);
+  var viewportH = layout.height > 0 ? layout.height : "full";
   if (!sessionId) {
-    return ui.col({ key: "studio-no-session", w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 8, pad: layout.isCompact ? 8 : 12 }, [
+    return scrolledShell("studio-no-session", viewportH, layout.isCompact ? 8 : 12, [
       ui.text(safeT(host, "studio.title"), { key: "studio-no-session-title", size: 15, weight: "semibold" }),
       ui.text(safeT(host, "status.noSession"), { key: "studio-no-session-text", size: 13 })
     ]);
   }
   if (state.sessionId !== sessionId) {
-    return ui.col({ key: "studio-pending", w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 8, pad: layout.isCompact ? 8 : 12 }, [
+    return scrolledShell("studio-pending", viewportH, layout.isCompact ? 8 : 12, [
       ui.text(safeT(host, "studio.title"), { key: "studio-pending-title", size: 15, weight: "semibold" }),
       ui.row({ key: "studio-pending-row", gap: 8, align: "center" }, [
         ui.loader({ key: "studio-pending-spinner" }),
@@ -330,27 +339,22 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     }
   });
   if (layout.isCompact) tabsProps.w = "full";
+  var chromeGap = layout.isCompact ? 6 : 8;
   var rootProps = /** @type {any} */ ({
-    key: "studio-root",
-    w: "full",
-    h: "full",
-    minH: 0,
-    minW: 0,
-    scrollY: true,
-    gap: layout.isCompact ? 6 : 8,
-    pad: pad
+    key: "studio-root", w: "full", h: viewportH, grow: 1, minH: 0, minW: 0, fill: "bg-base", gap: 0
   });
   var projectBar = projectScope.renderProjectBar(host, state, sessionId, directory, layout);
   var liveToolsBar = toolsBar.renderToolsBar(view, host, sessionId, layout);
-  return ui.col(rootProps, [
-    header,
-    projectBar,
-    liveToolsBar,
-    kpiStrip,
-    statusNode,
-    ui.tabs(tabsProps),
-    ui.col({ key: "studio-body", w: "full", minW: 0, gap: 0 }, body)
-  ]);
+  var chromeCol = ui.col(
+    { key: "studio-chrome", w: "full", minW: 0, shrink: false, gap: chromeGap, px: pad, pt: pad, pb: chromeGap },
+    [header, ui.tabs(tabsProps)]
+  );
+  var scrollChildren = [projectBar, liveToolsBar, kpiStrip, statusNode].concat(body);
+  var scrollBody = ui.col(
+    { key: "studio-scroll-" + activeId, w: "full", grow: 1, minH: 0, minW: 0, scrollY: true },
+    [ui.col({ key: "studio-body", w: "full", minW: 0, shrink: false, gap: chromeGap, px: pad, py: pad }, scrollChildren)]
+  );
+  return ui.col(rootProps, [chromeCol, ui.divider({ key: "studio-chrome-divider" }), scrollBody]);
 }
 
 /**
