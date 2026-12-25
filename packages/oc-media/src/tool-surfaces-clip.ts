@@ -1,7 +1,13 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { findOnPath as doctorFindOnPath, runCapture } from "./doctor/doctor-proc.js";
+import { dirname, join } from "node:path";
+import {
+  buildWindowsShimInvocation,
+  findOnPath as doctorFindOnPath,
+  resolveWindowsSystemBinary,
+  runCapture,
+  scrubSecretEnv,
+} from "./doctor/doctor-proc.js";
 import { parseUrlLine } from "./rpc-tool-surfaces.js";
 import type {
   ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceFindOnPath, ToolSurfaceSpawn,
@@ -23,9 +29,11 @@ function clipError(error: unknown): string {
 
 export function binaryExtraDirs(platform: NodeJS.Platform = process.platform): string[] {
   const home = homedir();
-  return platform === "win32"
+  const nodeBin = process.execPath ? dirname(process.execPath) : "";
+  const base = platform === "win32"
     ? [join(home, "AppData", "Roaming", "npm")]
     : [join(home, ".local", "bin"), join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin"];
+  return nodeBin && !base.includes(nodeBin) ? [...base, nodeBin] : base;
 }
 export const defaultExec: ToolSurfaceExec = (file, args, options) =>
   runCapture(file, args, {
@@ -33,8 +41,18 @@ export const defaultExec: ToolSurfaceExec = (file, args, options) =>
     ...(options?.env ? { env: options.env } : {}),
     ...(options?.cwd ? { cwd: options.cwd } : {}),
   });
-export const defaultSpawn: ToolSurfaceSpawn = (file, args, options) =>
-  nodeSpawn(file, [...args], { ...options, shell: false, windowsHide: true }) as unknown as ToolSurfaceChildLike;
+export const defaultSpawn: ToolSurfaceSpawn = (file, args, options) => {
+  if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(file)) {
+    const invocation = buildWindowsShimInvocation(file, args, options.env ?? process.env);
+    return nodeSpawn(invocation.file, invocation.args, {
+      ...options,
+      shell: false,
+      windowsHide: true,
+      ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+    }) as unknown as ToolSurfaceChildLike;
+  }
+  return nodeSpawn(file, [...args], { ...options, shell: false, windowsHide: true }) as unknown as ToolSurfaceChildLike;
+};
 export const defaultFind: ToolSurfaceFindOnPath = (command, options = {}) =>
   doctorFindOnPath(command, {
     ...(options.env ? { env: options.env } : {}),
@@ -79,6 +97,19 @@ export function terminateChild(child: ToolSurfaceChildLike, graceMs: number): Pr
       } catch { /* mock */ }
     }
     if (!clipChildAlive(child)) { finish(); return; }
+    if (process.platform === "win32" && typeof child.pid === "number" && child.pid > 0) {
+      const taskkill = resolveWindowsSystemBinary(["System32", "taskkill.exe"], { env: scrubSecretEnv(process.env) });
+      if (taskkill) {
+        try {
+          nodeSpawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
+            shell: false,
+            windowsHide: true,
+            stdio: "ignore",
+            env: scrubSecretEnv(process.env),
+          });
+        } catch { /* fallback to child.kill below */ }
+      }
+    }
     try { child.kill("SIGTERM"); } catch { /* already exited */ }
     if (!clipChildAlive(child)) { finish(); return; }
     if (settled) return;

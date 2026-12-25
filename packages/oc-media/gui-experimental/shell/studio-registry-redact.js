@@ -229,11 +229,15 @@ async function openToolInBrowserTab(host, surface) {
   var url = surface && String(surface.url || surface.embedUrl || "").trim();
   if (!host || !surface || !embedSurface().isAllowedToolUrl(url || "")) return false;
   var browser = svcOf(host, "Browser");
-  if (!browser || typeof browser.OpenAsync !== "function") return false;
-  try {
-    var tab = await browser.OpenAsync({ url: url, sessionId: String(stateOf(host).sessionId || "") });
-    return tab !== null && tab !== false;
-  } catch (ignored) { return false; }
+  if (browser && typeof browser.OpenAsync === "function" && (typeof browser.Available !== "function" || browser.Available())) {
+    var sid = "";
+    try { var s = svcOf(host, "Sessions"), r = s && typeof s.Routed === "function" ? s.Routed() : null; sid = r && r.id ? String(r.id) : ""; } catch (ignored) { sid = ""; }
+    sid = sid || String(stateOf(host).sessionId || "");
+    try { var tab = await browser.OpenAsync(sid ? { url: url, sessionId: sid } : { url: url }); if (tab !== null && tab !== false) return true; } catch (ignored) { /* fallback */ }
+  }
+  var sys = svcOf(host, "System");
+  if (sys && typeof sys.OpenExternal === "function") { try { sys.OpenExternal(url); return true; } catch (ignored) { /* unavailable */ } }
+  return false;
 }
 /** @param {any} host @param {string} id @returns {boolean} */
 function serverManagedTool(host, id) {
@@ -359,6 +363,7 @@ async function sendToolSelection(host, surfaceId) {
 async function popToolSurfaceToBrowser(host, toolId) {
   var id = String(toolId || "").trim();
   if (!id) return false;
+  if (host && typeof host === "object") host.__lastToolSurfaceError = "";
   var surface = findToolSurface(host, id);
   var def = findRegistryDef(host, id);
   if (!embedSurface().isAllowedToolUrl(String((surface && surface.url) || ""))) {
@@ -378,6 +383,7 @@ async function popToolSurfaceToBrowser(host, toolId) {
     if (!embedSurface().isAllowedToolUrl(String(surface.url || "")) && host && host.rpc && typeof host.rpc.launchToolSurface === "function") {
       var launched = await launchToolSurface(host, id, {});
       if (launched && launched.ok && launched.surface) surface = launched.surface;
+      else if (launched && launched.error && host && typeof host === "object") host.__lastToolSurfaceError = String(launched.error);
     }
   }
   if (!surface || !embedSurface().isAllowedToolUrl(String(surface.url || ""))) return false;

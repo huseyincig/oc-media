@@ -133,7 +133,10 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
       disabled: busy || dim,
       onPress: async function () {
         var ok = await openBrowser(host, surface);
-        if (!ok) notifyError(host, safeT(host, "tools.browserFailed", "Could not open {{tool}} in a browser tab", { tool: title }), "");
+        if (!ok) {
+          var detail = host && host.__lastToolSurfaceError ? String(host.__lastToolSurfaceError) : "";
+          notifyError(host, safeT(host, "tools.browserFailed", "Could not open {{tool}} in a browser tab", { tool: title }), detail);
+        }
       }
     })
   ]);

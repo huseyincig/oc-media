@@ -9,8 +9,8 @@ export const HYPERFRAMES_TITLE = "HyperFrames Studio";
 export const MAKEMYCLIP_TITLE = "MakeMyClip Timeline";
 export const HYPERFRAMES_CAPABILITIES = ["embed", "browser", "selection"];
 export const MAKEMYCLIP_CAPABILITIES = ["embed", "browser"];
-export const TOOL_SURFACE_LAUNCH_TIMEOUT_MS = 5_000;
-export const TOOL_SURFACE_LIST_TIMEOUT_MS = 3_000;
+export const TOOL_SURFACE_LAUNCH_TIMEOUT_MS = 15_000;
+export const TOOL_SURFACE_LIST_TIMEOUT_MS = 6_000;
 export const MAX_MANAGED_CLIP_PROCESSES = 4;
 /** Tool identifiers accepted by the tool-surface RPC methods. */
 export const TOOL_SURFACE_ID_VALUES = ["hyperframes", "makemyclip"];
@@ -221,9 +221,9 @@ export function parseJsonOutput(text) {
     }
     return undefined;
 }
-const URL_KEYS = new Set(["url", "previewurl", "preview_url", "address", "href", "endpoint", "serverurl", "server_url"]);
+const PREFERRED_URL_KEYS = ["studiourl", "studio_url", "previewurl", "preview_url", "url", "address", "href", "endpoint", "serverurl", "server_url"];
 const DIR_KEYS = ["dir", "directory", "path", "projectDir", "project_dir", "root", "cwd"];
-/** Finds the first URL-like string in a structured JSON payload. */
+/** Finds the preferred URL-like string in a structured JSON payload (studioUrl before serverUrl). */
 export function structuredUrl(value, depth = 0) {
     if (depth > 4)
         return undefined;
@@ -239,8 +239,12 @@ export function structuredUrl(value, depth = 0) {
     }
     if (!isRecord(value))
         return undefined;
-    for (const [key, entry] of Object.entries(value)) {
-        if (URL_KEYS.has(key.toLowerCase()) && typeof entry === "string" && entry.trim())
+    const lowered = new Map();
+    for (const [key, entry] of Object.entries(value))
+        lowered.set(key.toLowerCase(), entry);
+    for (const preferred of PREFERRED_URL_KEYS) {
+        const entry = lowered.get(preferred);
+        if (typeof entry === "string" && entry.trim())
             return entry.trim();
     }
     for (const entry of Object.values(value)) {
@@ -249,6 +253,21 @@ export function structuredUrl(value, depth = 0) {
             return found;
     }
     return undefined;
+}
+/** Extracts a structured error message from a JSON tool payload when `ok === false`. */
+export function structuredError(value) {
+    if (!isRecord(value))
+        return undefined;
+    if (value.ok !== false && value.error === undefined)
+        return undefined;
+    if (typeof value.error === "string" && value.error.trim())
+        return value.error.trim();
+    if (isRecord(value.error)) {
+        const msg = nonEmpty(value.error.message) ?? nonEmpty(value.error.detail) ?? nonEmpty(value.error.code);
+        if (msg)
+            return msg;
+    }
+    return nonEmpty(value.message);
 }
 /** Rejects if a subprocess promise does not settle before the timeout. */
 export function withToolTimeout(promise, ms) {
@@ -268,11 +287,16 @@ export function parseUrlLine(line) {
 }
 /** Resolves a loopback preview URL from command stdout/stderr, rejecting external URLs. */
 export function selectedUrlFromOutput(stdout, stderr) {
-    const structured = structuredUrl(parseJsonOutput(stdout)) ?? structuredUrl(parseJsonOutput(stderr));
+    const parsedOut = parseJsonOutput(stdout);
+    const parsedErr = parseJsonOutput(stderr);
+    const structuredErr = structuredError(parsedOut) ?? structuredError(parsedErr);
+    const structured = structuredUrl(parsedOut) ?? structuredUrl(parsedErr);
     if (structured) {
         const url = normalizeLoopbackUrl(structured);
         return url ? { url } : { error: "Non-loopback preview URL rejected." };
     }
+    if (structuredErr)
+        return { error: structuredErr };
     for (const text of [stdout, stderr]) {
         for (const candidate of extractUrls(text)) {
             const url = normalizeLoopbackUrl(candidate);
@@ -286,18 +310,30 @@ export function parsePreviewItems(text) {
     const parsed = parseJsonOutput(text);
     let items = Array.isArray(parsed) ? parsed : [];
     if (isRecord(parsed) && items.length === 0) {
-        for (const key of ["previews", "servers", "items", "instances"]) {
-            if (Array.isArray(parsed[key])) {
-                items = parsed[key];
-                break;
+        const containers = [parsed];
+        if (isRecord(parsed.result))
+            containers.unshift(parsed.result);
+        for (const container of containers) {
+            for (const key of ["sessions", "previews", "servers", "items", "instances"]) {
+                if (Array.isArray(container[key])) {
+                    items = container[key];
+                    break;
+                }
             }
+            if (items.length > 0)
+                break;
         }
-        if (items.length === 0 && structuredUrl(parsed))
-            items = [parsed];
+        if (items.length === 0) {
+            const target = isRecord(parsed.result) ? parsed.result : parsed;
+            if (structuredUrl(target))
+                items = [target];
+        }
     }
     const result = [];
     for (const item of items) {
         if (!isRecord(item))
+            continue;
+        if (typeof item.state === "string" && item.state.toLowerCase() === "stopped")
             continue;
         const rawUrl = structuredUrl(item);
         const url = rawUrl ? normalizeLoopbackUrl(rawUrl) : undefined;

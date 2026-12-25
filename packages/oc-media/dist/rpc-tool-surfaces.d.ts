@@ -4,8 +4,8 @@ export declare const HYPERFRAMES_TITLE = "HyperFrames Studio";
 export declare const MAKEMYCLIP_TITLE = "MakeMyClip Timeline";
 export declare const HYPERFRAMES_CAPABILITIES: readonly ["embed", "browser", "selection"];
 export declare const MAKEMYCLIP_CAPABILITIES: readonly ["embed", "browser"];
-export declare const TOOL_SURFACE_LAUNCH_TIMEOUT_MS = 5000;
-export declare const TOOL_SURFACE_LIST_TIMEOUT_MS = 3000;
+export declare const TOOL_SURFACE_LAUNCH_TIMEOUT_MS = 15000;
+export declare const TOOL_SURFACE_LIST_TIMEOUT_MS = 6000;
 export declare const MAX_MANAGED_CLIP_PROCESSES = 4;
 /** Injectable subprocess result shape (compatible with DoctorExecResult). */
 export interface ToolSurfaceExecResult {
@@ -462,8 +462,10 @@ export declare function isLoopbackUrl(raw: string): boolean;
 export declare function extractUrls(text: string): string[];
 /** Parses JSON from raw output, tolerating log lines around the payload. */
 export declare function parseJsonOutput(text: string): unknown;
-/** Finds the first URL-like string in a structured JSON payload. */
+/** Finds the preferred URL-like string in a structured JSON payload (studioUrl before serverUrl). */
 export declare function structuredUrl(value: unknown, depth?: number): string | undefined;
+/** Extracts a structured error message from a JSON tool payload when `ok === false`. */
+export declare function structuredError(value: unknown): string | undefined;
 export type ParsedUrlLine = {
     kind: "none";
 } | {
