@@ -103,7 +103,7 @@ describe("video tool metadata and probes", () => {
   it("probes scenedetect, whisper-cli, and model exact-size/override rules", async () => {
     const fx = makeRepoFixture({ platform: "linux" });
     const pathBin = join(fx.binDir, "scenedetect");
-    const venvBin = posix.join(scenedetectVenvDir(fx.deps), "bin", "scenedetect");
+    const venvBin = join(scenedetectVenvDir(fx.deps), "bin", "scenedetect");
     const override = join(fx.root, "custom-scenedetect");
     for (const file of [pathBin, venvBin, override]) {
       mkdirSync(dirname(file), { recursive: true });
@@ -117,7 +117,7 @@ describe("video tool metadata and probes", () => {
     expect((await probeScenedetect(makeRepoFixture({ platform: "linux" }).deps)).status).toBe("missing");
 
     const wFx = makeRepoFixture({ platform: "linux" });
-    const managed = posix.join(whisperInstallDir(wFx.deps), "Release", "whisper-cli");
+    const managed = join(whisperInstallDir(wFx.deps), "Release", "whisper-cli");
     mkdirSync(dirname(managed), { recursive: true });
     writeFileSync(managed, "#!/bin/sh\n", { mode: 0o755 });
     const wExec: DoctorExec = async (file, args) => file === managed && args[0] === "-h"
@@ -195,7 +195,7 @@ describe("video tool install planning", () => {
     const venvDir = scenedetectVenvDir(pyDeps);
     expect(venvPlan.steps[0]).toMatchObject({ file: python, args: ["-m", "venv", venvDir] });
     expect(venvPlan.steps[1]).toMatchObject({
-      file: posix.join(venvDir, "bin", "python"), args: ["-m", "pip", "install", "--upgrade", "scenedetect-headless"],
+      file: join(venvDir, "bin", "python"), args: ["-m", "pip", "install", "--upgrade", "scenedetect-headless"],
     });
     expect(venvPlan.steps.every((step) => step.env?.PATH === pyFx.binDir)).toBe(true);
     expect(venvPlan.steps.some((step) => Object.keys(step.env ?? {}).filter((k) => /^path$/i.test(k)).length !== 1)).toBe(false);
@@ -290,8 +290,9 @@ describe("Whisper.cpp pinned installs and safe extraction", () => {
       { name: "models/a.bin", data: "x", mode: 0o644 },
     ]), stage);
     expect(readFileSync(join(stage, "whisper-cli"), "utf8")).toBe("#!/bin/sh\n");
-    expect(statSync(join(stage, "whisper-cli")).mode & 0o777).toBe(0o755);
-    expect(statSync(join(stage, "models", "a.bin")).mode & 0o777).toBe(0o644);
+    if (process.platform !== "win32") {
+      expect([statSync(join(stage, "whisper-cli")).mode & 0o777, statSync(join(stage, "models", "a.bin")).mode & 0o777]).toEqual([0o755, 0o644]);
+    }
     const badParent = makeTempDir("oc-tar-bad-"), badStage = join(badParent, "stage");
     mkdirSync(badStage);
     expect(() => extractSafeTarGz(buildTestTarGz([{ name: "../evil.txt", data: "evil" }]), badStage))

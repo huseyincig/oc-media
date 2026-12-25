@@ -116,7 +116,7 @@ describe("doctor live regression fixes", () => {
     const fx = makeRepoFixture({ platform: "linux" });
     const node = join(fx.binDir, "node");
     writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
-    const missingPrefix = join(fx.root, "missing-global-prefix");
+    const missingPrefix = "/nonexistent-oc-media-global-prefix";
     const baseExec: DoctorExec = async (file, args) => {
       if (basename(file) === "node" && args[0] === "--version") return execResult(file, args, { stdout: "v24.0.0" });
       if (basename(file) === "npm" && args[0] === "prefix" && args[1] === "-g") {
@@ -185,7 +185,7 @@ describe("doctor live regression fixes", () => {
     writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
     const managed = managedNpmPrefixDir(fx.deps);
     const managedClip = join(managed, "bin", "clip");
-    const missingPrefix = join(fx.root, "missing-global-prefix");
+    const missingPrefix = "/nonexistent-oc-media-global-prefix";
     const deps: DoctorDeps = {
       ...fx.deps,
       exec: (async (file, args) => {
