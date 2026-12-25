@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CACHE_TTL_SECONDS } from "./config.js";
+import { sweepStaleTempFiles } from "./workspace.js";
 export const CACHE_KEY_PATTERN = /^[a-f0-9]{16}$/;
 export const MAX_CACHE_FILE_BYTES = 10 * 1024 * 1024;
 function canonicalize(value) {
@@ -62,6 +63,7 @@ export class DiskCache {
         this.cacheDir = path.resolve(cacheDir);
         this.ttlSeconds = ttlSeconds;
         this.now = typeof nowMs === "function" ? nowMs : () => nowMs;
+        sweepStaleTempFiles(this.cacheDir);
     }
     fileFor(key) {
         if (!CACHE_KEY_PATTERN.test(key)) {
@@ -163,6 +165,7 @@ export class DiskCache {
     }
     /** Remove expired and corrupt cache files, returning the number deleted. */
     purgeExpired() {
+        sweepStaleTempFiles(this.cacheDir);
         let removed = 0;
         for (const key of this.keys()) {
             if (this.get(key) === null)

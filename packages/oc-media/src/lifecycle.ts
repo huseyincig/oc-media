@@ -1,4 +1,5 @@
 import type { Plugin } from "@opencode/plugin";
+import { clearDelegationWorkerTracking } from "./delegation-workers.js";
 import type { EffortStateManager } from "./effort-state.js";
 
 /** Session lifecycle events consumed by the plugin. */
@@ -44,6 +45,7 @@ export async function watchSessionLifecycle(
       if (!sid) continue;
       if (event.type === "session.deleted") {
         await options.effortState.clearSession(sid);
+        clearDelegationWorkerTracking(options.effortState, sid);
         continue;
       }
       if (
@@ -52,6 +54,7 @@ export async function watchSessionLifecycle(
         event.type === "session.execution.interrupted"
       ) {
         options.effortState.clearWorkers(sid);
+        clearDelegationWorkerTracking(options.effortState, sid);
         try {
           await options.emitState(sid);
         } catch {

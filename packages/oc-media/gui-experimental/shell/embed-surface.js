@@ -156,28 +156,43 @@ function invalidateSurfaceOpen(host, surfaceId) {
   delete pendingOpens(host)[surfaceId];
 }
 
-/** @param {any} host @param {string} surfaceId @returns {boolean} */
-function closeToolEmbed(host, surfaceId) {
+/** @param {any} host @param {string} surfaceId @param {string} [embedId] @returns {boolean} */
+function releaseToolEmbed(host, surfaceId, embedId) {
   var id = String(surfaceId || "").trim();
   if (!id) return false;
   invalidateSurfaceOpen(host, id);
   var state = stateOf(host);
-  var store = state.toolEmbeds && typeof state.toolEmbeds === "object" ? state.toolEmbeds : (state.toolEmbeds = {});
-  var embedId = store[id];
   var meta = metaStore(host);
   var info = meta[id];
   if (info && info.themeConn && typeof info.themeConn.Disconnect === "function") {
     try { info.themeConn.Disconnect(); } catch (ignored) { /* disconnected */ }
   }
   delete meta[id];
-  if (embedId) {
+  if (state.toolEmbedMeta && typeof state.toolEmbedMeta === "object") delete state.toolEmbedMeta[id];
+  var store = state.toolEmbeds && typeof state.toolEmbeds === "object" ? state.toolEmbeds : null;
+  var targetId = embedId !== undefined && embedId !== null && embedId !== ""
+    ? String(embedId)
+    : (store && store[id] ? String(store[id]) : "");
+  if (store && Object.prototype.hasOwnProperty.call(store, id)) delete store[id];
+  if (state.activeToolSurface === id) state.activeToolSurface = "";
+  if (targetId) {
     try {
       var embeds = svcOf(host, "Embeds");
-      if (embeds && typeof embeds.Close === "function") embeds.Close(embedId);
+      if (embeds && typeof embeds.Close === "function") embeds.Close(targetId);
     } catch (ignored) { /* already closed */ }
-    delete store[id];
+    return true;
   }
-  if (state.activeToolSurface === id) state.activeToolSurface = "";
+  return false;
+}
+
+/** @param {any} host @param {string} surfaceId @returns {boolean} */
+function closeToolEmbed(host, surfaceId) {
+  var id = String(surfaceId || "").trim();
+  if (!id) return false;
+  var state = stateOf(host);
+  var store = state.toolEmbeds && typeof state.toolEmbeds === "object" ? state.toolEmbeds : (state.toolEmbeds = {});
+  var embedId = store[id];
+  releaseToolEmbed(host, id, embedId);
   return Boolean(embedId);
 }
 
@@ -198,6 +213,7 @@ function closeAllToolEmbeds(host) {
     delete meta[id];
   });
   state.toolEmbeds = {};
+  state.toolEmbedMeta = {};
   state.activeToolSurface = "";
 }
 
@@ -253,6 +269,8 @@ function openToolEmbed(host, surface) {
     }
     var freshStore = fresh.toolEmbeds && typeof fresh.toolEmbeds === "object" ? fresh.toolEmbeds : (fresh.toolEmbeds = {});
     freshStore[surfaceId] = created;
+    var freshMeta = fresh.toolEmbedMeta && typeof fresh.toolEmbedMeta === "object" ? fresh.toolEmbedMeta : (fresh.toolEmbedMeta = {});
+    freshMeta[surfaceId] = { url: url, title: title, sessionId: sid };
     metaStore(host)[surfaceId] = { url: url, title: title, sessionId: sid, themeConn: null };
     fresh.activeToolSurface = surfaceId;
     attachThemeSync(host, surfaceId, created);
@@ -325,7 +343,9 @@ function renderActiveToolEmbed(host, surface, layout) {
   var embeds = svcOf(host, "Embeds");
   var available = Boolean(embeds && typeof embeds.Available === "function" && embeds.Available());
   var embedId = state.toolEmbeds && state.toolEmbeds[surfaceId] ? String(state.toolEmbeds[surfaceId]) : "";
-  if (!available || !embedId) {
+  var recorded = state.toolEmbedMeta && state.toolEmbedMeta[surfaceId] ? state.toolEmbedMeta[surfaceId] : null;
+  var staleUrl = Boolean(recorded && recorded.url && String(recorded.url) !== url);
+  if (!available || !embedId || staleUrl) {
     return renderFallback(host, surfaceId, safeT(host, "tools.embedsUnavailable", "Embedded preview is unavailable on this build. Open the editor in a Browser tab instead."), surface);
   }
   var status = String(surface.status || "available");
@@ -375,6 +395,36 @@ function renderActiveToolEmbed(host, surface, layout) {
   ]);
 }
 
+/**
+ * Close embeds whose tool surface vanished or whose URL changed since opening.
+ * @param {any} host @param {any} surfaces
+ * @returns {string[]} released surface ids
+ */
+function reconcileToolEmbeds(host, surfaces) {
+  var state = stateOf(host);
+  var store = state.toolEmbeds && typeof state.toolEmbeds === "object" ? state.toolEmbeds : {};
+  /** @type {Record<string, string>} */
+  var nextById = {};
+  (Array.isArray(surfaces) ? surfaces : []).forEach(function (/** @type {any} */ surface) {
+    if (!surface || typeof surface !== "object") return;
+    var id = String(surface.id || "").trim();
+    if (id) nextById[id] = String(surface.url || surface.embedUrl || "").trim();
+  });
+  var meta = metaStore(host);
+  var released = /** @type {string[]} */ ([]);
+  Object.keys(store).forEach(function (/** @type {string} */ id) {
+    var desired = Object.prototype.hasOwnProperty.call(nextById, id) ? nextById[id] : "";
+    var stateMeta = state.toolEmbedMeta && state.toolEmbedMeta[id] ? state.toolEmbedMeta[id] : null;
+    var hostMeta = meta[id] || null;
+    var recorded = stateMeta && stateMeta.url ? String(stateMeta.url) : (hostMeta && hostMeta.url ? String(hostMeta.url) : "");
+    var stale = !desired || (Boolean(recorded) && recorded !== desired);
+    if (!stale) return;
+    var embedId = store[id];
+    if (releaseToolEmbed(host, id, embedId)) released.push(id);
+  });
+  return released;
+}
+
 module.exports = {
   THEME_TOKENS: THEME_TOKENS,
   isAllowedToolUrl: isAllowedToolUrl,
@@ -384,6 +434,8 @@ module.exports = {
   syncEmbedTheme: syncEmbedTheme,
   openToolEmbed: openToolEmbed,
   closeToolEmbed: closeToolEmbed,
+  releaseToolEmbed: releaseToolEmbed,
   closeAllToolEmbeds: closeAllToolEmbeds,
+  reconcileToolEmbeds: reconcileToolEmbeds,
   renderActiveToolEmbed: renderActiveToolEmbed
 };

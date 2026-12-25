@@ -48,17 +48,22 @@ function releaseStudioMedia(host) {
     state.embedId = null;
     state.embedUrl = "";
   }
-  try {
-    var audio = serviceOf(host, "Audio");
-    if (audio && typeof audio.Stop === "function") audio.Stop();
-  } catch (ignored) { /* nothing playing */ }
-  if (state.audioTimer !== null && state.audioTimer !== undefined) {
-    if (typeof host.cancelAudioTimer === "function") { try { host.cancelAudioTimer(); } catch (ignored) { /* cancelled */ } }
-    else { tasks.cancel(state.audioTimer); }
-    state.audioTimer = null;
+  if (typeof host.stopAudio === "function") {
+    try { host.stopAudio(); } catch (ignored) { /* nothing playing */ }
+  } else {
+    try {
+      var audio = serviceOf(host, "Audio");
+      if (audio && typeof audio.Stop === "function") audio.Stop();
+    } catch (ignored) { /* nothing playing */ }
+    if (state.audioTimer !== null && state.audioTimer !== undefined) {
+      if (typeof host.cancelAudioTimer === "function") { try { host.cancelAudioTimer(); } catch (ignored) { /* cancelled */ } }
+      else { tasks.cancel(state.audioTimer); }
+      state.audioTimer = null;
+    }
+    state.audioPlaying = false;
+    state.audioPath = "";
+    state.audioPaused = false;
   }
-  state.audioPlaying = false;
-  state.audioPath = "";
   if (state.videoId && !inspectOwnsPath(state, state.videoSrc)) {
     if (typeof host.releaseVideo === "function") { try { host.releaseVideo(); } catch (ignored) { /* released */ } }
     else {
@@ -71,6 +76,29 @@ function releaseStudioMedia(host) {
     }
   }
   embedSurface.closeAllToolEmbeds(host);
+}
+/** Pause or stop Studio-owned audio when leaving the Preview tab. @param {any} host @param {any} state */
+function suspendAudioForTab(host, state) {
+  if (!state || (!state.audioPlaying && !state.audioTimer && !state.audioPaused)) return;
+  if (typeof host.pauseAudio === "function") {
+    try { host.pauseAudio(); } catch (ignored) { /* paused */ }
+    return;
+  }
+  if (typeof host.stopAudio === "function") {
+    try { host.stopAudio(); } catch (ignored) { /* stopped */ }
+    return;
+  }
+  if (state.audioTimer !== null && state.audioTimer !== undefined) {
+    try { tasks.cancel(state.audioTimer); } catch (ignored) { /* cancelled */ }
+  }
+  state.audioTimer = null;
+  try {
+    var audio = serviceOf(host, "Audio");
+    if (audio && typeof audio.Stop === "function") audio.Stop();
+  } catch (ignored) { /* nothing playing */ }
+  state.audioPlaying = false;
+  state.audioPath = "";
+  state.audioPaused = false;
 }
 /** @param {any} host @param {string} name @returns {number | string} */
 function editorVersion(host, name) {
@@ -116,7 +144,7 @@ function legacyTabItems(host, state) {
       id: "assets",
       label: safeT(host, "tab.assets"),
       icon: "folder",
-      badge: state.assets && state.assets.length ? String(state.assets.length) : undefined
+      badge: chrome.assetTotal(state) > 0 ? String(chrome.assetTotal(state)) : undefined
     },
     {
       id: "team",
@@ -150,7 +178,8 @@ function registryTabItem(host, tab, ctx, state) {
   if (badge === undefined && typeof tab.badge === "string") badge = tab.badge;
   if (badge === undefined && typeof tab.badge === "number") badge = String(tab.badge);
   if (badge === undefined && id === "assets") {
-    badge = state.assets && state.assets.length ? String(state.assets.length) : undefined;
+    var assetTotal = chrome.assetTotal(state);
+    badge = assetTotal > 0 ? String(assetTotal) : undefined;
   }
   if (badge === undefined && id === "team") badge = workersBadge(host) || undefined;
   var item = /** @type {any} */ ({ id: id, label: String(label) });
@@ -287,7 +316,9 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     items: tabItems,
     onChange: function (/** @type {any} */ event) {
       if (!event || !event.value) return;
-      state.tab = String(event.value);
+      var nextTab = String(event.value);
+      if (String(state.tab || "preview") !== nextTab && nextTab !== "preview") suspendAudioForTab(host, state);
+      state.tab = nextTab;
       if (typeof host.fire === "function") host.fire();
       var chosen = null;
       for (var i = 0; i < regTabs.length; i += 1) {

@@ -5,6 +5,7 @@
 // makes recent-preview records, asset rows and server summaries consistent.
 
 var helpers = require("./rpc-helpers.js");
+var embedReconcile = require("./studio-embed-reconcile.js");
 
 /**
  * Deep-clone plain snapshot data (objects, arrays, primitives) safely.
@@ -412,8 +413,10 @@ function normalizeToolSurfaces(value) {
  * @param {any} data
  * @param {number} now
  * @param {(key: string, args?: any) => string} translate
+ * @param {any} [options]
  */
-function applyServerState(state, data, now, translate) {
+function applyServerState(state, data, now, translate, options) {
+  var previousSurfaces = Array.isArray(state.toolSurfaces) ? state.toolSurfaces : [];
   if (data.effortMode) state.effortMode = String(data.effortMode);
   state.appliedModel = data.appliedModel ? String(data.appliedModel) : "";
   if (data.directorId) state.directorId = String(data.directorId);
@@ -439,6 +442,7 @@ function applyServerState(state, data, now, translate) {
   state.activeProject = activeProject;
   state.toolHealth = normalizeToolHealth(data.toolHealth);
   state.toolSurfaces = normalizeToolSurfaces(data.toolSurfaces);
+  embedReconcile.reconcileStaleToolEmbeds(state, previousSurfaces, state.toolSurfaces, options);
   state.recentPreviews = normalizeRecentPreviews(data.recentPreviews);
   state.stale = false;
   state.refreshedAt = now;
@@ -455,5 +459,6 @@ module.exports = {
   normalizeToolSurface: normalizeToolSurface,
   normalizeToolSurfaces: normalizeToolSurfaces,
   normalizeToolHealth: normalizeToolHealth,
+  reconcileStaleToolEmbeds: embedReconcile.reconcileStaleToolEmbeds,
   applyServerState: applyServerState
 };

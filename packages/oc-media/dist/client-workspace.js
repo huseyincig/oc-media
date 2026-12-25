@@ -198,16 +198,31 @@ function starterFiles(name, language) {
         },
     };
     const kitData = {
-        name,
+        client: name,
         language,
-        scope: `${scope} Campaign-specific work belongs under projects/YYYY-MM-DD-slug/.`,
-        colors: [],
-        typography: {},
-        logos: [],
+        sources: [],
+        palette: {
+            primary: [],
+            supporting: [],
+            accent: [],
+            text: [],
+        },
+        typography: {
+            display: "",
+            body: "",
+            caption: "",
+        },
+        logos: {
+            primary: "",
+            clearspace: "",
+            minimumSize: "",
+        },
         disclosures: [],
-        safeZones,
-        profile: "brand/profile.md",
-        voice: "brand/brand-voice.md",
+        visualConstants: {
+            imageryTreatment: "",
+            safeZones,
+            loudness: "-14 LUFS integrated, <= -1.0 dBTP final container",
+        },
     };
     const kit = `${JSON.stringify(kitData, null, 2)}\n`;
     const voice = `# ${name} - Brand Voice\n\nPermanent approved brand memory for voice shared across every campaign and project.\nCampaign-specific messaging and copy belong under \`projects/YYYY-MM-DD-slug/\`; keep this file limited to approved brand voice memory.\n\n## Voice Principles\n\nDescribe the approved tone, rhythm, and vocabulary.\n\n## Approved Terminology\n\nRecord preferred words, phrases, and claims every campaign should reuse.\n`;

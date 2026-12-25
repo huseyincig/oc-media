@@ -115,7 +115,7 @@ function assetDir(asset) {
 function thumbHandle(host, path) {
   if (!path) return null;
   if (host && typeof host.thumbFor === "function") { try { var handle = host.thumbFor(path); if (handle !== null && handle !== undefined) return handle; } catch (ignored) { /* cache */ } }
-  try { return mediaCache.thumbFor(host && host.svc, path); } catch (ignored) { return null; }
+  try { return mediaCache.thumbFor(host && host.svc, path, helpers.workspaceScopeKey(host && host.state)); } catch (ignored) { return null; }
 }
 /** @param {any} host @param {any} asset @returns {any} */
 function thumbnailNode(host, asset) {
@@ -209,7 +209,7 @@ async function runDefaultAction(host, id, asset, sessionId) {
 function brandCard(host, sessionId, state) {
   var summary = state && state.brandSummary;
   if (!summary || typeof summary !== "object") return null;
-  var hasColors = Array.isArray(summary.colors) && summary.colors.some(assetsCards.isValidHexColor);
+  var hasColors = Array.isArray(summary.colors) && summary.colors.some(assetsCards.isValidBrandColor);
   if (!summary.hasKit && !summary.hasVoice && !summary.hasProfile && !summary.brandName && !hasColors) return null;
   var head = [
     ui.icon("folder", { key: "brand-kit-icon", size: 16 }),
@@ -386,7 +386,10 @@ function renderAssets(view, host, sessionId, layout) {
   });
   if (compact) kindProps.w = "full";
   rows.push(ui.segmented(kindProps));
-  var count = visible.length; var countKey = count === 1 ? "assets.count.one" : "assets.count.other";
+  var localFilter = Boolean(String(query || "").trim()) || (String(state.assetFolder || "all") !== "all");
+  var declaredTotal = typeof state.assetsTotalCount === "number" && Number.isFinite(state.assetsTotalCount) ? Math.max(0, Math.floor(state.assetsTotalCount)) : 0;
+  var count = localFilter ? visible.length : Math.max(visible.length, declaredTotal);
+  var countKey = count === 1 ? "assets.count.one" : "assets.count.other";
   /** @type {any[]} */
   var countChildren = [ui.badge({ key: "assets-count", text: label(host, countKey, count === 1 ? "1 asset" : count + " assets", { count: count }), variant: "subtle" })];
   if (state.assetsLoading) countChildren.push(ui.loader({ key: "assets-loading" }));
@@ -407,6 +410,8 @@ function renderAssets(view, host, sessionId, layout) {
       return Boolean(asset && (asset.kind === "image" || IMAGE_EXTS[extensionOf(assetPath(asset))]));
     },
     ASSET_GROUP: ASSET_GROUP,
+    assetTotal: localFilter ? visible.length : count,
+    gridVersion: changedVersion + "|" + String(state.assetsTotalCount || 0),
     btn: btn,
     safeFire: safeFire,
     openAssetMenu: openAssetMenu,
@@ -464,7 +469,13 @@ function registerAssetsModule(registry, host) {
   var tabHandle = registry.registerTab({
     id: "assets", labelKey: "tab.assets", titleKey: "tab.assets", icon: "folder", order: 30,
     label: function (/** @type {any} */ ctx) { return label(host || ctx, "tab.assets", "Assets"); },
-    badge: function (/** @type {any} */ ctx) { var state = (ctx && ctx.state) || (host && host.state) || {}; var list = Array.isArray(state.assets) ? state.assets : []; return list.length ? String(list.length) : undefined; },
+    badge: function (/** @type {any} */ ctx) {
+      var state = (ctx && ctx.state) || (host && host.state) || {};
+      var list = Array.isArray(state.assets) ? state.assets : [];
+      var declared = typeof state.assetsTotalCount === "number" && Number.isFinite(state.assetsTotalCount) ? Math.max(0, Math.floor(state.assetsTotalCount)) : 0;
+      var total = Math.max(list.length, declared);
+      return total ? String(total) : undefined;
+    },
     render: function (/** @type {any} */ view, /** @type {any} */ ctx, /** @type {any} */ sessionId, /** @type {any} */ layout) { var h = host || ctx; var sid = sessionId ? String(sessionId) : String((h && h.state && h.state.sessionId) || ""); return renderAssets(view, h, sid, layout || (ctx && ctx.layout) || undefined); }
   });
   return tabHandle;

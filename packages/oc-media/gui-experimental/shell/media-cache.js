@@ -80,26 +80,36 @@ function evictOverflow(tier, images) {
   }
 }
 
+/** @param {any} scope @param {string} src @returns {string} */
+function cacheKey(scope, src) {
+  if (scope === null || scope === undefined) return src;
+  var prefix = String(scope).trim();
+  return prefix ? prefix + "::" + src : src;
+}
+
 /**
  * Load and memoize an image handle for a workspace path or http(s) URL.
- * Legacy `imageFor(svc, path)` maps to the full tier.
+ * Legacy `imageFor(svc, path)` maps to the full tier; optional scope
+ * namespaces entries by workspace directory.
  * @param {(name: string) => any} svc
  * @param {string} path
  * @param {"thumb" | "full"} [tier]
+ * @param {string} [scope]
  * @returns {any}
  */
-function imageFor(svc, path, tier) {
+function imageFor(svc, path, tier, scope) {
   var src = String(path || "");
   if (!src) return null;
+  var key = cacheKey(scope, src);
   var which = normalizeTier(tier);
   var map = caches[which];
-  if (map.has(src)) {
-    var cached = map.get(src);
+  if (map.has(key)) {
+    var cached = map.get(key);
     if (cached === null || cached === undefined) {
-      map.delete(src);
+      map.delete(key);
     } else {
-      map.delete(src);
-      map.set(src, cached);
+      map.delete(key);
+      map.set(key, cached);
       return cached;
     }
   }
@@ -117,7 +127,7 @@ function imageFor(svc, path, tier) {
     handle = null;
   }
   if (handle === null || handle === undefined) return null;
-  map.set(src, handle);
+  map.set(key, handle);
   evictOverflow(which, images);
   return handle;
 }
@@ -125,10 +135,11 @@ function imageFor(svc, path, tier) {
 /**
  * @param {(name: string) => any} svc
  * @param {string} path
+ * @param {string} [scope]
  * @returns {any}
  */
-function thumbFor(svc, path) {
-  return imageFor(svc, path, "thumb");
+function thumbFor(svc, path, scope) {
+  return imageFor(svc, path, "thumb", scope);
 }
 
 /**
@@ -153,14 +164,15 @@ function peekState(svc, handle) {
  * Tolerates hosts that dedupe both tiers to the same handle.
  * @param {(name: string) => any} svc
  * @param {string} path
+ * @param {string} [scope]
  * @returns {any}
  */
-function progressiveImage(svc, path) {
-  var full = imageFor(svc, path, "full");
+function progressiveImage(svc, path, scope) {
+  var full = imageFor(svc, path, "full", scope);
   if (full === null || full === undefined) return full;
   var state = peekState(svc, full);
   if (state && state.status === "loading") {
-    var thumb = imageFor(svc, path, "thumb");
+    var thumb = imageFor(svc, path, "thumb", scope);
     if (thumb !== null && thumb !== undefined) return thumb;
   }
   return full;

@@ -90,7 +90,7 @@ describe("GUI rpc routing, state normalization and studio host regressions", () 
     state.sessionDirectory = "C:\\cached"; state.sessionServer = "cached-server";
     let routed: any = { id: "other", directory: "/other", serverId: "other-server" };
     const svc = (name: string) => name === "Sessions" ? { Get: () => null, Routed: () => routed } : null;
-    expect(rpcHelpers.resolveRpcOptions(svc, state, "wanted")).toEqual({ directory: "C:\\cached", server: "cached-server" });
+    expect(rpcHelpers.resolveRpcOptions(svc, state, "wanted")).toBeUndefined();
     routed = { id: "wanted", directory: "/wanted", serverId: "wanted-server" };
     expect(rpcHelpers.resolveRpcOptions(svc, state, "wanted")).toEqual({ directory: "/wanted", server: "wanted-server" });
     expect(rpcHelpers.resolveRpcOptions(svc, { sessionDirectory: "", sessionServer: "" }, "")).toEqual({ directory: "/wanted", server: "wanted-server" });

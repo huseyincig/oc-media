@@ -1,3 +1,6 @@
+export declare const STALE_TMP_MAX_AGE_MS: number;
+/** Best-effort removal of stale `.tmp.*` files older than the safe age threshold. */
+export declare function sweepStaleTempFiles(directory: string, maxAgeMs?: number, nowMs?: number): number;
 export declare function isInsideOrEqual(root: string, candidate: string): boolean;
 /** Verify the nearest existing ancestor (or target) resolves inside the canonical root. */
 export declare function assertRealConfined(realRoot: string, candidate: string): void;

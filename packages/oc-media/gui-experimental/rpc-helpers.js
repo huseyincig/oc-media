@@ -176,6 +176,18 @@ function normalizedWorkspacePath(path) {
   while (value.indexOf("./") === 0) value = value.slice(2);
   return value.replace(/\/+$/, "");
 }
+/** @param {any} state @returns {string} */
+function workspaceScopeKey(state) {
+  if (!state || typeof state !== "object") return "";
+  var root = String(state.workspaceRoot || state.sessionDirectory || "").trim();
+  return root ? normalizedWorkspacePath(root) : "";
+}
+/** @param {any} state @param {string} path @returns {string} */
+function workspaceCacheKey(state, path) {
+  var target = String(path || "");
+  var scope = workspaceScopeKey(state);
+  return scope ? scope + "::" + target : target;
+}
 /** @param {any} roots @returns {any[]} */
 function rootListOf(roots) {
   if (Array.isArray(roots)) return roots;
@@ -280,7 +292,10 @@ function assetLabelOf(asset) {
  * @returns {{ directory?: string; server?: string } | undefined}
  */
 function resolveRpcOptions(svc, state, sessionID) {
-  var sid = String(sessionID || (state && state.sessionId) || "").trim();
+  var explicitSid = String(sessionID || "").trim();
+  var stateSid = String((state && state.sessionId) || "").trim();
+  var sid = explicitSid || stateSid;
+  var explicitOther = Boolean(explicitSid && explicitSid !== stateSid);
   var session = null;
   try {
     var sessions = svc("Sessions");
@@ -292,8 +307,9 @@ function resolveRpcOptions(svc, state, sessionID) {
       }
     }
   } catch (ignored) { /* cached session metadata */ }
-  var directory = String((session && session.directory) || (state && state.sessionDirectory) || "").trim();
-  var server = String((session && session.serverId) || (state && state.sessionServer) || "").trim();
+  if (explicitOther && !session) return undefined;
+  var directory = String((session && session.directory) || (!explicitOther && state && state.sessionDirectory) || "").trim();
+  var server = String((session && session.serverId) || (!explicitOther && state && state.sessionServer) || "").trim();
   if (!server) {
     try {
       var servers = svc("Servers");
@@ -357,12 +373,12 @@ function createInitialState() {
     directorId: "", resolvedDirectorVariant: "", configPaths: null, roles: [], customRoles: [],
     activeWorkers: [], workerDetails: [], activity: [], brandSummary: null, toolHealth: [],
     projects: [], activeProject: "all", sharedLibraryDir: "",
-    recentPreviews: [], assets: [], workspaceRoot: "", assetKind: "all", assetFolder: "all",
+    recentPreviews: [], assets: [], assetsTotalCount: 0, assetsTotalScope: { kind: "all", project: "all" }, assetsProjectTotals: {}, workspaceRoot: "", assetKind: "all", assetFolder: "all",
     tab: "preview", previewPath: "", selectedAssetPath: "", selectedWorkerId: "",
     compareA: "", compareB: "", compareSplit: 0, compareRatio: 0.5, textPreviews: {},
     inspectTabs: {}, inspectTarget: null, inspectOpen: false, videoId: null, videoSrc: "",
     videoRate: 1, videoMuted: false, audioPlaying: false, audioPath: "", audioTimer: null,
-    clipboardImage: null, embedId: null, embedUrl: "", loading: false, assetsLoading: false,
+    clipboardImage: null, embedId: null, embedUrl: "", toolEmbedMeta: {}, loading: false, assetsLoading: false,
     error: "", refreshedAt: 0
   };
 }
@@ -402,6 +418,7 @@ module.exports = {
   isPlayableVideoPath: isPlayableVideoPath, isTextPreviewPath: isTextPreviewPath,
   assetPathOf: assetPathOf, assetKindOf: assetKindOf, assetLabelOf: assetLabelOf,
   normalizedWorkspacePath: normalizedWorkspacePath, relativizeWorkspacePath: relativizeWorkspacePath,
+  workspaceScopeKey: workspaceScopeKey, workspaceCacheKey: workspaceCacheKey,
   projectOfPath: projectOfPath, assetProjectOf: assetProjectOf, pathInProjectScope: pathInProjectScope,
   mentionsRpcUnavailable: mentionsRpcUnavailable, responseIsRpcUnavailable: responseIsRpcUnavailable,
   serverError: serverError, errorText: errorText, unwrapEnvelope: unwrapEnvelope,

@@ -267,7 +267,7 @@ describe("inkscape-runner", () => {
     const executor: InkscapeCommandExecutor = (invocation) => {
       calls.push(invocation);
       if (invocation.args.some((arg) => arg.startsWith("--app-id-tag="))) return { exitCode: 1, stdout: "", stderr: "Error: unrecognized option '--app-id-tag'" };
-      writeFileSync(outPath, "png-bytes");
+      writeFileSync(outputArg(invocation.args) as string, "png-bytes");
       return { exitCode: 0, stdout: "exported", stderr: "" };
     };
     const result = await exportWithInkscape(winBinary, "C:\\designs\\card.svg", outPath, {
@@ -287,6 +287,32 @@ describe("inkscape-runner", () => {
       },
     });
     expect(cachedCalls).toHaveLength(1); expect(cachedCalls[0].args.some((arg) => arg.startsWith("--app-id-tag="))).toBe(false);
+  });
+  it("preserves an existing output atomically on mid-export failure and defaults export timeout to 90s", async () => {
+    const root = makeTempDir(), outPath = path.join(root, "atomic.png");
+    writeFileSync(outPath, "good-old-output");
+    const calls: InkscapeCommandInvocation[] = [];
+    await expect(exportWithInkscape(linuxBinary, "/in.svg", outPath, {
+      executor: (invocation) => {
+        calls.push(invocation);
+        writeFileSync(outputArg(invocation.args) as string, "partial-new");
+        return { exitCode: 1, stdout: "", stderr: "boom" };
+      },
+    })).rejects.toThrow(/exited with code 1/);
+    expect(readFileSync(outPath, "utf8")).toBe("good-old-output");
+    expect(calls[0].timeoutMs).toBe(90_000);
+    expect(readdirSync(root).filter((name) => name.includes(".tmp."))).toEqual([]);
+    const explicit: InkscapeCommandInvocation[] = [];
+    await exportWithInkscape(linuxBinary, "/in.svg", outPath, {
+      timeoutMs: 1234,
+      executor: (invocation) => {
+        explicit.push(invocation);
+        writeFileSync(outputArg(invocation.args) as string, "new-good");
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    });
+    expect(explicit[0].timeoutMs).toBe(1234);
+    expect(readFileSync(outPath, "utf8")).toBe("new-good");
   });
   it("rejects fatal stderr even on exit 0 and converts --query-all geometry", async () => {
     const root = makeTempDir(); const svgPath = path.join(root, "scene.svg");
@@ -350,8 +376,12 @@ describe("inkscape-runner", () => {
     });
     expect(result).toMatchObject({ outputPath: outPath, format: "plain-svg", stdout: "", stderr: "" });
     const args = calls[0].args;
+    const exportFilename = args.find((arg) => arg.startsWith("--export-filename="))?.slice("--export-filename=".length) ?? "";
+    expect(exportFilename).not.toBe(outPath);
+    expect(path.dirname(exportFilename)).toBe(path.dirname(outPath));
+    expect(path.basename(exportFilename)).toMatch(/^\.hero\.svg\.oc-\d+-\d+\.tmp\.svg$/);
     for (const expected of [
-      `--export-filename=${outPath}`, "--export-type=svg", "--export-dpi=192", "--export-width=1080", "--export-height=1920",
+      "--export-type=svg", "--export-dpi=192", "--export-width=1080", "--export-height=1920",
       "--export-area=1:2:31:42", "--export-id=hero-art", "--export-id-only", "--export-text-to-path", "--export-plain-svg",
       "--export-background=#ffffff", "--export-background-opacity=0.5",
     ]) expect(args).toContain(expected);
@@ -376,7 +406,8 @@ describe("inkscape-runner", () => {
     const past = new Date(Date.now() - 60_000); utimesSync(stale, past, past);
     await expect(exportWithInkscape(linuxBinary, "/in.svg", stale, {
       executor: () => ({ exitCode: 0, stdout: "", stderr: "" }),
-    })).rejects.toThrow(/mtime was not updated/);
+    })).rejects.toThrow(/was not created/);
+    expect(readFileSync(stale, "utf8")).toBe("old");
   });
   it("resolves export formats from extension and flags", async () => {
     const root = makeTempDir();

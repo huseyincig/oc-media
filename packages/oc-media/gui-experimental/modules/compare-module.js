@@ -71,7 +71,7 @@ function resolveImageHandle(host, path) {
       var image = host.imageFor(path);
       if (image !== null && image !== undefined) return image;
     }
-    if (typeof host.svc === "function") return mediaCache.progressiveImage(host.svc, path);
+    if (typeof host.svc === "function") return mediaCache.progressiveImage(host.svc, path, helpers.workspaceScopeKey(host.state));
   } catch (ignored) { /* unavailable image */ }
   return null;
 }

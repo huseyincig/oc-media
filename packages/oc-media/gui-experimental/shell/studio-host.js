@@ -10,6 +10,7 @@ var mediaCache = require("./media-cache.js");
 var refreshModule = require("./studio-refresh.js");
 var registryModule = require("./studio-registry.js");
 var embedSurfaceModule = require("./embed-surface.js");
+var sessionReset = require("./studio-session-reset.js");
 var toolSurfaces = require("./studio-registry-redact.js");
 var tasks = require("./studio-task.js");
 var EFFORT_MODES = helpers.EFFORT_MODES;
@@ -108,19 +109,22 @@ function createHost(ctx) {
     try { require("../modules/compare-curtain.js").releaseSafeZoneCache(svc); } catch (ignored) { /* headless host or already freed */ }
   }
 
+  /** @returns {string} */
+  function mediaScope() { return helpers.workspaceScopeKey(state); }
+
   /** @param {string} path @returns {any} */
   function imageFor(path) {
-    return mediaCache.imageFor(svc, path);
+    return mediaCache.imageFor(svc, path, "full", mediaScope());
   }
 
   /** @param {string} path @returns {any} */
   function thumbFor(path) {
-    return mediaCache.thumbFor(svc, path);
+    return mediaCache.thumbFor(svc, path, mediaScope());
   }
 
   /** @param {string} path @returns {any} */
   function progressiveImage(path) {
-    return mediaCache.progressiveImage(svc, path);
+    return mediaCache.progressiveImage(svc, path, mediaScope());
   }
 
   /** Release video, stop audio, close embed, free clipboard and cached images. */
@@ -150,72 +154,29 @@ function createHost(ctx) {
   /** Reset every per-session field so stale data never leaks between sessions. */
   function resetSessionState() {
     cleanupMedia();
-    state.sessionId = "";
-    state.sessionDirectory = "";
-    state.sessionServer = "";
-    state.effortMode = "auto";
-    state.appliedModel = "";
-    state.directorId = "";
-    state.resolvedDirectorVariant = "";
-    state.configPaths = null;
-    state.roles = [];
-    state.customRoles = [];
-    state.activeWorkers = [];
-    state.workerDetails = [];
-    state.workerHistory = [];
-    state.activity = [];
-    state.toolSurfaces = [];
-    state.activeToolSurface = "";
-    state.toolEmbeds = {};
-    state.toolSurfaceBusy = {};
-    state.stale = false;
-    state.brandSummary = null;
-    state.projects = [];
-    state.activeProject = "all";
-    state.sharedLibraryDir = "";
-    state.toolHealth = [];
-    state.recentPreviews = [];
-    state.assets = [];
-    state.workspaceRoot = "";
-    state.previewPath = "";
-    state.selectedAssetPath = "";
-    state.selectedWorkerId = "";
-    state.compareA = "";
-    state.compareB = "";
-    state.compareSplit = 0;
-    state.compareRatio = 0.5;
-    state.textPreviews = {};
-    state.inspectTabs = {};
-    state.inspectTarget = null;
-    state.inspectOpen = false;
-    state.assetFolder = "all";
-    state.audioPlaying = false;
-    state.audioPath = "";
-    state.audioTimer = null;
-    state.audioPaused = false;
-    state.loading = false;
-    state.assetsLoading = false;
-    state.error = "";
-    state.refreshedAt = 0;
-    editors.path.SetText("");
-    editors.compareA.SetText("");
-    editors.compareB.SetText("");
+    sessionReset.resetSessionFields(state, editors);
   }
 
   /**
+   * Key the session on sessionId + workspace directory + server so switching
+   * workspaces resets per-session media handles and cached preview data.
    * @param {string} sessionId
    * @param {string} [directory]
    * @param {string} [serverId]
    */
   function ensureSession(sessionId, directory, serverId) {
     var next = String(sessionId || "");
-    if (next && next !== state.sessionId) {
+    if (!next) return;
+    var sameSession = next === state.sessionId;
+    var nextDirectory = directory ? String(directory) : (sameSession ? state.sessionDirectory : "");
+    var nextServer = serverId ? String(serverId) : (sameSession ? state.sessionServer : "");
+    if (next !== state.sessionId || nextDirectory !== state.sessionDirectory || nextServer !== state.sessionServer) {
       if (refresher) refresher.reset();
       resetSessionState();
       state.sessionId = next;
+      state.sessionDirectory = nextDirectory;
+      state.sessionServer = nextServer;
     }
-    if (directory) state.sessionDirectory = String(directory);
-    if (serverId) state.sessionServer = String(serverId);
   }
 
   /** Clear the routed session and every per-session field (draft/home route). */
@@ -273,7 +234,12 @@ function createHost(ctx) {
     svc: svc,
     t: t,
     fire: fire,
-    ensureSession: ensureSession
+    ensureSession: ensureSession,
+    releaseToolEmbeds: function (/** @type {any[]} */ rows) {
+      (rows || []).forEach(function (/** @type {any} */ row) {
+        embedSurfaceModule.releaseToolEmbed(host, row && row.id, row && row.embedId);
+      });
+    }
   });
   var refresh = refresher.refresh;
   var refreshAssets = refresher.refreshAssets;
@@ -305,7 +271,11 @@ function createHost(ctx) {
   function setActiveProject(projectId, sessionId, directory) {
     var next = String(projectId || "all").trim() || "all";
     if (sessionId) ensureSession(sessionId, directory);
+    var projectChanged = next !== String(state.activeProject || "all");
     state.activeProject = next;
+    if (projectChanged) {
+      try { embedSurfaceModule.closeAllToolEmbeds(host); } catch (ignored) { /* no embeds */ }
+    }
     if (next !== "all") {
       ["compareA", "compareB"].forEach(function (/** @type {string} */ slot) {
         var path = state[slot] ? String(state[slot]) : "";
@@ -404,6 +374,7 @@ function createHost(ctx) {
     if (normalized.path) state.selectedAssetPath = String(normalized.path);
     if (normalized.kind === "worker" && normalized.id) state.selectedWorkerId = String(normalized.id);
     else if (normalized.workerId) state.selectedWorkerId = String(normalized.workerId);
+    if (normalized.path && helpers.isPlayableVideoPath(String(normalized.path))) ensureVideo(String(normalized.path));
     fire();
     return normalized;
   }
@@ -459,6 +430,8 @@ function createHost(ctx) {
     pasteClipboardImage: media.pasteClipboardImage,
     playAudioFile: media.playAudioFile,
     stopAudio: media.stopAudio,
+    pauseAudio: media.pauseAudio,
+    resumeAudio: media.resumeAudio,
     importReference: media.importReference,
     pickReferenceFile: media.pickReferenceFile,
     openLocalApp: media.openLocalApp,

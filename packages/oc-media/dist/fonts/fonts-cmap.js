@@ -15,6 +15,7 @@ function parseNameTable(buf, offset, length) {
     const stringOffset = offset + buf.readUInt16BE(offset + 4);
     let family;
     let subfamily;
+    let fullName;
     let preferredFamily;
     let preferredSubfamily;
     for (let i = 0; i < count; i += 1) {
@@ -25,7 +26,7 @@ function parseNameTable(buf, offset, length) {
         const nameId = buf.readUInt16BE(rec + 6);
         const strLen = buf.readUInt16BE(rec + 8);
         const strOff = stringOffset + buf.readUInt16BE(rec + 10);
-        if (nameId !== 1 && nameId !== 2 && nameId !== 16 && nameId !== 17)
+        if (nameId !== 1 && nameId !== 2 && nameId !== 4 && nameId !== 16 && nameId !== 17)
             continue;
         if (strOff < 0 || strOff + strLen > buf.length)
             continue;
@@ -37,6 +38,8 @@ function parseNameTable(buf, offset, length) {
             preferredFamily = text;
         else if (nameId === 17 && (!preferredSubfamily || platformId === 3))
             preferredSubfamily = text;
+        else if (nameId === 4 && (!fullName || platformId === 3))
+            fullName = text;
         else if (nameId === 1 && (!family || platformId === 3))
             family = text;
         else if (nameId === 2 && (!subfamily || platformId === 3))
@@ -47,7 +50,27 @@ function parseNameTable(buf, offset, length) {
     return {
         ...(finalFamily ? { family: finalFamily } : {}),
         ...(finalSubfamily ? { subfamily: finalSubfamily } : {}),
+        ...(fullName ? { fullName } : {}),
     };
+}
+function inferWeightFromStyleNames(...names) {
+    const text = names.filter(Boolean).join(" ").toLowerCase();
+    const rules = [
+        [/\b(?:thin|hairline)\b/, 100],
+        [/\b(?:extra[-\s]?light|ultra[-\s]?light)\b/, 200],
+        [/\b(?:semi[-\s]?bold|demi[-\s]?bold)\b/, 600],
+        [/\b(?:extra[-\s]?bold|ultra[-\s]?bold)\b/, 800],
+        [/\blight\b/, 300],
+        [/\b(?:regular|normal|book|roman)\b/, 400],
+        [/\bmedium\b/, 500],
+        [/\bbold\b/, 700],
+        [/\b(?:black|heavy)\b/, 900],
+    ];
+    for (const [pattern, weight] of rules) {
+        if (pattern.test(text))
+            return weight;
+    }
+    return undefined;
 }
 function parseCmapFormat4(buf, subOffset, codePoints) {
     if (subOffset + 14 > buf.length)
@@ -140,22 +163,50 @@ function parseCmapTable(buf, offset) {
         parseCmapFormat4(buf, bestFormat4, codePoints);
     return codePoints;
 }
+function parseFvarWeightRange(buf, offset, length) {
+    if (length < 16 || offset + 16 > buf.length)
+        return undefined;
+    const axesArrayOffset = buf.readUInt16BE(offset + 4);
+    const axisCount = buf.readUInt16BE(offset + 8);
+    const axisSize = buf.readUInt16BE(offset + 10);
+    if (axisCount <= 0 || axisSize < 20)
+        return undefined;
+    const axesStart = offset + axesArrayOffset;
+    for (let i = 0; i < axisCount; i += 1) {
+        const rec = axesStart + i * axisSize;
+        if (rec + 20 > offset + length || rec + 20 > buf.length)
+            break;
+        if (buf.toString("ascii", rec, rec + 4) !== "wght")
+            continue;
+        const minValue = buf.readInt32BE(rec + 4) / 65536;
+        const maxValue = buf.readInt32BE(rec + 12) / 65536;
+        if (!Number.isFinite(minValue) || !Number.isFinite(maxValue))
+            return undefined;
+        const min = Math.round(minValue);
+        const max = Math.round(maxValue);
+        return min >= 1 && max <= 1000 && max > min ? { min, max } : undefined;
+    }
+    return undefined;
+}
 /** Validates SFNT magic bytes and extracts font family metadata + Unicode cmap coverage. */
 export function inspectFontBuffer(buf) {
-    if (!Buffer.isBuffer(buf) || buf.length < 12) {
-        return { valid: false, format: "unknown", codePoints: new Set(), glyphCount: 0 };
-    }
+    const invalid = (format = "unknown") => ({
+        valid: false, format, weight: 400, italic: false, codePoints: new Set(), glyphCount: 0,
+    });
+    if (!Buffer.isBuffer(buf) || buf.length < 12)
+        return invalid();
     const tag = buf.readUInt32BE(0);
-    if (!VALID_SFNT_TAGS.has(tag)) {
-        return { valid: false, format: "unknown", codePoints: new Set(), glyphCount: 0 };
-    }
+    if (!VALID_SFNT_TAGS.has(tag))
+        return invalid();
     const format = tag === 0x4f54544f ? "otf" : "ttf";
     const numTables = buf.readUInt16BE(4);
-    if (12 + numTables * 16 > buf.length) {
-        return { valid: false, format, codePoints: new Set(), glyphCount: 0 };
-    }
+    if (12 + numTables * 16 > buf.length)
+        return invalid(format);
     let nameLoc;
     let cmapOffset;
+    let os2Loc;
+    let headLoc;
+    let fvarLoc;
     let glyphCount = 0;
     for (let i = 0; i < numTables; i += 1) {
         const rec = 12 + i * 16;
@@ -168,15 +219,45 @@ export function inspectFontBuffer(buf) {
             nameLoc = { offset, length };
         else if (tableTag === "cmap")
             cmapOffset = offset;
+        else if (tableTag === "OS/2")
+            os2Loc = { offset, length };
+        else if (tableTag === "head")
+            headLoc = { offset, length };
+        else if (tableTag === "fvar")
+            fvarLoc = { offset, length };
         else if (tableTag === "maxp" && length >= 6)
             glyphCount = buf.readUInt16BE(offset + 4);
     }
     const meta = nameLoc ? parseNameTable(buf, nameLoc.offset, nameLoc.length) : {};
+    let os2Weight;
+    let os2Italic;
+    if (os2Loc) {
+        if (os2Loc.length >= 6) {
+            const value = buf.readUInt16BE(os2Loc.offset + 4);
+            if (value >= 1 && value <= 1000)
+                os2Weight = value;
+        }
+        if (os2Loc.length >= 64) {
+            os2Italic = (buf.readUInt16BE(os2Loc.offset + 62) & 0x0001) !== 0;
+        }
+    }
+    let headItalic;
+    if (headLoc && headLoc.length >= 46) {
+        headItalic = (buf.readUInt16BE(headLoc.offset + 44) & 0x0002) !== 0;
+    }
+    const styleNames = `${meta.subfamily ?? ""} ${meta.fullName ?? ""}`;
+    const inferredWeight = inferWeightFromStyleNames(meta.subfamily, meta.fullName);
+    const weight = os2Weight ?? inferredWeight ?? 400;
+    const italic = os2Italic ?? headItalic ?? /\b(?:italic|oblique)\b/i.test(styleNames);
+    const weightRange = fvarLoc ? parseFvarWeightRange(buf, fvarLoc.offset, fvarLoc.length) : undefined;
     const codePoints = cmapOffset !== undefined ? parseCmapTable(buf, cmapOffset) : new Set();
     return {
         valid: true,
         format,
         ...meta,
+        weight,
+        ...(weightRange ? { weightRange } : {}),
+        italic,
         codePoints,
         glyphCount: glyphCount || codePoints.size,
     };

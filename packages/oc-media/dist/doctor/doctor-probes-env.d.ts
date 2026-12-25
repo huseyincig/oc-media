@@ -2,7 +2,7 @@ import type { DoctorDeps, DoctorItem, DoctorReport, DoctorScope } from "./doctor
 export { detectMakeMyClipConfig, inspectOpenCodeConfig, isProjectConfigPath, opencodeConfigCandidates, probeOpenCodeConfig, selectOpenCodeConfigPath, } from "./doctor-opencode-config.js";
 export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
 export { probeHyperframes } from "./doctor-probes-apps.js";
-export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
+export { distNeedsRebuild, probeRepoUpdate, staleWorkspacePackages } from "./doctor-repo-probe.js";
 export { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel } from "./doctor-video-tools.js";
 export interface DoctorMcpEntry {
     name: string;

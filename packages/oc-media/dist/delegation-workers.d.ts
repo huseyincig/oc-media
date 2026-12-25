@@ -31,14 +31,17 @@ export interface DelegationCallEventLike {
     sessionID: string;
     id?: string;
     callID?: string;
+    childSessionID?: string;
     status?: string;
     input?: unknown;
     onWorkerChange?: WorkerChangeHandler;
 }
 /** Builds a unique worker key so parallel same-role workers never collapse. */
-export declare function createWorkerKey(agent: string, _childSessionID?: string, callID?: string): string;
+export declare function createWorkerKey(agent: string, childSessionID?: string, callID?: string): string;
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export declare function trackDelegatedWorker(effortState: object, event: DelegationCallEventLike, agent: string, childSessionID?: string, optionsOrCallback?: WorkerTrackingOptions | WorkerChangeHandler): string | undefined;
 /** Removes the tracked worker for a completed or failed delegated call. */
 export declare function releaseDelegatedWorker(effortState: object, event: DelegationCallEventLike, optionsOrCallback?: WorkerReleaseOptions | WorkerChangeHandler): string | undefined;
+/** Drops all pending delegation tracker state for a cleared or deleted session. */
+export declare function clearDelegationWorkerTracking(effortState: object, sessionID: string): void;
 //# sourceMappingURL=delegation-workers.d.ts.map

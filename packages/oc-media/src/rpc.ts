@@ -189,6 +189,7 @@ const toolHealthSchema = {
 /** Input for the `getState` method. */
 export interface GetStateInput {
   sessionID: string;
+  refresh?: boolean;
 }
 
 /** Brand kit presence and summary extracted from the workspace. */
@@ -251,12 +252,14 @@ export interface ListAssetsInput {
   kind?: string;
   limit?: number;
   project?: string;
+  refresh?: boolean;
 }
 
 /** Output for the `listAssets` method. */
 export interface ListAssetsOutput {
   workspaceRoot: string;
   assets: Record<string, unknown>[];
+  totalCount: number;
 }
 
 /** Input for the `requestPreview` method. */
@@ -304,6 +307,7 @@ export const OcMediaRpc = Rpc.define({
         type: "object",
         properties: {
           sessionID: { type: "string", minLength: 1 },
+          refresh: { type: "boolean" },
         },
         required: ["sessionID"],
         additionalProperties: false,
@@ -377,6 +381,7 @@ export const OcMediaRpc = Rpc.define({
           kind: { type: "string", enum: [...ASSET_FILTER_VALUES] },
           limit: { type: "integer", minimum: 0, maximum: 100 },
           project: stringSchema,
+          refresh: { type: "boolean" },
         },
         additionalProperties: false,
       },
@@ -385,8 +390,9 @@ export const OcMediaRpc = Rpc.define({
         properties: {
           workspaceRoot: stringSchema,
           assets: { type: "array", items: assetSchema },
+          totalCount: { type: "number" },
         },
-        required: ["workspaceRoot", "assets"],
+        required: ["workspaceRoot", "assets", "totalCount"],
         additionalProperties: false,
       },
     },

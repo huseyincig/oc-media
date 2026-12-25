@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -472,6 +473,81 @@ describe("review hardening regressions", () => {
       );
     const capped = new PixabayClient({ apiKey: "cap-key-123456", maxRetries: 0, fetchImpl: streaming });
     await expect(capped.searchImages({ q: "x" })).rejects.toThrow(/maximum size/);
+  });
+
+  it("quarantines corrupt manifest JSON and recovers library and status operations", async () => {
+    const dataDir = tempDir("oc-pixabay-corrupt-");
+    const libraryDir = path.join(dataDir, "library");
+    const manifestPath = path.join(libraryDir, "manifest.json");
+    mkdirSync(libraryDir, { recursive: true });
+    writeFileSync(manifestPath, "{not-json");
+    const library = new Library(libraryDir, manifestPath, async () =>
+      new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { "content-type": "image/jpeg" } }));
+    expect(library.list()).toEqual([]);
+    expect(library.count()).toBe(0);
+    const backups = readdirSync(libraryDir).filter((name) => name.endsWith(".corrupt"));
+    expect(backups).toHaveLength(1);
+    expect(readFileSync(path.join(libraryDir, backups[0]!), "utf8")).toBe("{not-json");
+    const downloaded = await library.download(
+      { id: 901, user: "Recover", pageURL: "https://pixabay.com/photos/901/" },
+      "web",
+      "https://cdn.pixabay.com/901.jpg",
+      "image",
+    );
+    expect(downloaded.entry_id).toBe("image-901-web");
+    expect(JSON.parse(readFileSync(manifestPath, "utf8")).entries).toHaveLength(1);
+
+    const ctx = makeServer(async () => new Response("x"));
+    mkdirSync(path.dirname(ctx.server.runtime.config.manifestPath), { recursive: true });
+    writeFileSync(ctx.server.runtime.config.manifestPath, "{broken");
+    const status = toolJson(await ctx.call("pixabay_status"));
+    expect(status).toMatchObject({ library_entries: 0 });
+    expect(readdirSync(path.dirname(ctx.server.runtime.config.manifestPath)).filter((name) => name.endsWith(".corrupt"))).toHaveLength(1);
+  });
+
+  it("sweeps only stale .tmp.* files from library/files and cache", () => {
+    const dataDir = tempDir("oc-pixabay-tmp-sweep-");
+    const libraryDir = path.join(dataDir, "library");
+    const filesDir = path.join(libraryDir, "files");
+    const cacheDir = path.join(dataDir, "cache");
+    mkdirSync(filesDir, { recursive: true });
+    mkdirSync(cacheDir, { recursive: true });
+    const stale = [
+      path.join(filesDir, ".tmp.old"),
+      path.join(cacheDir, "abcdef.json.tmp.old"),
+    ];
+    const fresh = [
+      path.join(filesDir, ".tmp.live"),
+      path.join(cacheDir, "abcdef.json.tmp.live"),
+    ];
+    for (const file of [...stale, ...fresh]) writeFileSync(file, "partial");
+    const old = new Date(Date.now() - 10 * 60_000);
+    for (const file of stale) utimesSync(file, old, old);
+    const library = new Library(libraryDir, path.join(libraryDir, "manifest.json"), async () => new Response("x"));
+    const cache = new DiskCache(cacheDir, CACHE_TTL_SECONDS, () => 1000);
+    for (const file of stale) expect(existsSync(file)).toBe(false);
+    for (const file of fresh) expect(existsSync(file)).toBe(true);
+
+    const lateStale = path.join(filesDir, ".tmp.late");
+    writeFileSync(lateStale, "late");
+    utimesSync(lateStale, old, old);
+    expect(library.count()).toBe(0);
+    expect(existsSync(lateStale)).toBe(false);
+    const lateCacheStale = path.join(cacheDir, "123456.json.tmp.late");
+    writeFileSync(lateCacheStale, "late");
+    utimesSync(lateCacheStale, old, old);
+    cache.purgeExpired();
+    expect(existsSync(lateCacheStale)).toBe(false);
+  });
+
+  it("describes per-kind download size constraints in the tool schema", () => {
+    const ctx = makeServer(async () => new Response("x"));
+    const sizeSchema = ctx.tools.get("pixabay_download_asset")?.inputSchema as { properties?: { size?: { description?: string } } };
+    const description = sizeSchema.properties?.size?.description ?? "";
+    expect(description).toContain("Images support preview, web, large, fullhd, original, vector");
+    expect(description).toContain("videos support large, medium, small, tiny");
+    expect(description).toContain("30 MiB");
+    expect(description).toContain("150 MiB");
   });
 
   it("enforces Pixabay 100-char query limit and forwards editors_choice on video search", async () => {

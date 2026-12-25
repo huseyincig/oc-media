@@ -1,5 +1,5 @@
 /** Preview rendering and verified export MCP tools for oc-gimp with safe output confinement, overwrite guards and PNG dimension checks. */
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, statSync, unlinkSync, type Dirent } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, statSync, unlinkSync, type Dirent } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import type {
@@ -23,7 +23,7 @@ const PROFILES: Record<GimpExportProfile, ExportProfile> = {
 };
 const EXPORT_FORMATS: GimpExportFormat[] = ["png", "jpg", "jpeg", "webp", "tiff", "pdf", "xcf"];
 const MAX_PIXELS = 64_000_000, MAX_PREVIEW_FILES = 40;
-let previewSequence = 0;
+let previewSequence = 0, exportTempSequence = 0;
 
 function argString(args: JsonObject, key: string): string | undefined { return typeof args[key] === "string" ? args[key] as string : undefined; }
 function reqString(args: JsonObject, key: string): string {
@@ -157,6 +157,13 @@ function prunePreviews(dirPath: string, currentPath?: string): void {
   items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : a.name.localeCompare(b.name)));
   for (const item of items.slice(MAX_PREVIEW_FILES)) { try { unlinkSync(item.full); } catch { /* best effort retention cleanup */ } }
 }
+function stagedExportPath(targetPath: string, extension: string): string {
+  const ext = extension.startsWith(".") ? extension : `.${extension}`;
+  return path.join(path.dirname(targetPath), `.${path.basename(targetPath)}.oc-${process.pid}-${Date.now()}-${++exportTempSequence}.tmp${ext}`);
+}
+function removeIfExists(filePath: string): void {
+  try { unlinkSync(filePath); } catch { /* already removed or absent */ }
+}
 
 /** Build preview and export tools bound to one runtime. */
 export function createExportTools(runtime: OcGimpRuntime): ToolDefinition[] {
@@ -188,9 +195,17 @@ export function createExportTools(runtime: OcGimpRuntime): ToolDefinition[] {
       if (region) params.region = region;
       if (preset) params.preset = preset;
       const options = runtime.runOptions ? runtime.runOptions(context?.signal) : (context?.signal ? { signal: context.signal } : {});
-      const result = await runGimpJob(binary, { action: "render_preview", workingXcfPath: session.workingPath, outputPath: previewPath, params: params as JsonObject }, options);
-      if (!result.ok) throw new Error(result.error ?? "GIMP render_preview failed.");
-      const inspection = inspectPngFile(previewPath);
+      const stagedPath = stagedExportPath(previewPath, ".png");
+      let inspection: ReturnType<typeof inspectPngFile>;
+      try {
+        const result = await runGimpJob(binary, { action: "render_preview", workingXcfPath: session.workingPath, outputPath: stagedPath, params: params as JsonObject }, options);
+        if (!result.ok) throw new Error(result.error ?? "GIMP render_preview failed.");
+        inspection = inspectPngFile(stagedPath);
+        renameSync(stagedPath, previewPath);
+      } catch (error) {
+        removeIfExists(stagedPath);
+        throw error;
+      }
       prunePreviews(path.join(runtime.workspaceRoot, ".oc-gimp", "previews"), previewPath);
       const metadata = {
         docId, previewPath, relativePath: toPosix(path.relative(runtime.workspaceRoot, previewPath)), ...inspection,
@@ -229,26 +244,64 @@ export function createExportTools(runtime: OcGimpRuntime): ToolDefinition[] {
         ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}),
       };
       const options = runtime.runOptions ? runtime.runOptions(context?.signal) : (context?.signal ? { signal: context.signal } : {});
-      const result = await runGimpJob(binary, { action: "export", workingXcfPath: session.workingPath, outputPath: outPath, params: params as JsonObject }, options);
-      if (!result.ok) throw new Error(result.error ?? `GIMP export (${format}) failed.`);
-      const data = result.data ?? {};
       if (profileArg === "layers_png") {
-        const rawFiles = Array.isArray(data.files) ? data.files.filter((value): value is string => typeof value === "string" && value.length > 0) : [];
-        const filePaths = rawFiles.length > 0 ? rawFiles : scanLayerFiles(outPath);
-        if (filePaths.length === 0) throw new Error("layers_png export produced no output files.");
-        const outputs = filePaths.map((filePath) => {
-          const confined = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, filePath, { overwrite: true });
-          const verified = verifyOutput(confined.absolutePath, "png");
-          return { outputPath: confined.absolutePath, relativePath: toPosix(confined.relativePath), ...verified };
-        });
-        return jsonResult({
-          ...data, docId, ok: true, format: "png", profile: "layers_png", outputPath: outPath,
-          relativePath: toPosix(path.relative(runtime.workspaceRoot, outPath)), outputs,
-          files: outputs.map((entry) => entry.outputPath), relativePaths: outputs.map((entry) => entry.relativePath),
-          count: outputs.length, verified: true, ...(dpi !== undefined ? { dpi } : {}),
-        });
+        const finalBase = path.extname(outPath).toLowerCase() === ".png" ? outPath.slice(0, -4) : outPath;
+        const stagedOutPath = stagedExportPath(outPath, ".png");
+        const stagedBase = stagedOutPath.slice(0, -4);
+        const stagedPrefix = `${path.basename(stagedBase)}-`;
+        const stagedPaths = new Set<string>([stagedOutPath]);
+        try {
+          const result = await runGimpJob(binary, { action: "export", workingXcfPath: session.workingPath, outputPath: stagedOutPath, params: params as JsonObject }, options);
+          if (!result.ok) throw new Error(result.error ?? `GIMP export (${format}) failed.`);
+          const data = result.data ?? {};
+          const rawFiles = Array.isArray(data.files) ? data.files.filter((value): value is string => typeof value === "string" && value.length > 0) : [];
+          const filePaths = rawFiles.length > 0 ? rawFiles : scanLayerFiles(stagedOutPath);
+          if (filePaths.length === 0) throw new Error("layers_png export produced no output files.");
+          const planned = filePaths.map((filePath) => {
+            const confined = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, filePath, { overwrite: true });
+            const verified = verifyOutput(confined.absolutePath, "png");
+            stagedPaths.add(confined.absolutePath);
+            const stagedName = path.basename(confined.absolutePath);
+            const suffix = stagedName.startsWith(stagedPrefix) ? stagedName.slice(stagedPrefix.length) : stagedName.replace(/^[.-]+/, "");
+            const target = resolveSafeOutputPath(runtime.workspaceRoot, runtime.store.sessionsDir, path.join(path.dirname(finalBase), `${path.basename(finalBase)}-${suffix}`), { overwrite });
+            return { stagedPath: confined.absolutePath, target, verified };
+          });
+          const outputs = [];
+          for (const item of planned) {
+            renameSync(item.stagedPath, item.target.absolutePath);
+            stagedPaths.delete(item.stagedPath);
+            outputs.push({ outputPath: item.target.absolutePath, relativePath: toPosix(item.target.relativePath), ...item.verified });
+          }
+          for (const leftover of [stagedOutPath, ...scanLayerFiles(stagedOutPath)]) {
+            removeIfExists(leftover);
+            stagedPaths.delete(leftover);
+          }
+          for (const leftover of stagedPaths) removeIfExists(leftover);
+          return jsonResult({
+            ...data, docId, ok: true, format: "png", profile: "layers_png", outputPath: outPath,
+            relativePath: toPosix(path.relative(runtime.workspaceRoot, outPath)), outputs,
+            files: outputs.map((entry) => entry.outputPath), relativePaths: outputs.map((entry) => entry.relativePath),
+            count: outputs.length, verified: true, ...(dpi !== undefined ? { dpi } : {}),
+          });
+        } catch (error) {
+          for (const leftover of [stagedOutPath, ...scanLayerFiles(stagedOutPath), ...stagedPaths]) removeIfExists(leftover);
+          throw error;
+        }
       }
-      const verified = verifyOutput(outPath, format === "jpeg" ? "jpg" : format);
+      const verifyFormat = format === "jpeg" ? "jpg" : format;
+      const stagedPath = stagedExportPath(outPath, `.${verifyFormat}`);
+      let verified: ReturnType<typeof verifyOutput>;
+      let data: JsonObject;
+      try {
+        const result = await runGimpJob(binary, { action: "export", workingXcfPath: session.workingPath, outputPath: stagedPath, params: params as JsonObject }, options);
+        if (!result.ok) throw new Error(result.error ?? `GIMP export (${format}) failed.`);
+        verified = verifyOutput(stagedPath, verifyFormat);
+        renameSync(stagedPath, outPath);
+        data = result.data ?? {};
+      } catch (error) {
+        removeIfExists(stagedPath);
+        throw error;
+      }
       const entry = { outputPath: outPath, relativePath: toPosix(safe.relativePath), ...verified };
       return jsonResult({
         ...data, docId, ok: true, format, ...(profileArg ? { profile: profileArg } : {}),

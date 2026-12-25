@@ -22,14 +22,19 @@ before laying out type:
 
 1. `inkscape_status { includeFonts: true }` (optionally with `fontQuery`, `glyphSet`, `checkText`)
    — read the installed font families/styles exactly as the host exposes them, plus the Inkscape
-   version and platform. Choose families that exist on the machine; avoid assumed substitutions.
+   version and platform. `glyphSet` offers `german` / `turkish` / `latin_ext` presets; pass
+   `checkText` with the real copy for any language/script. Choose families that exist on the
+   machine; avoid assumed substitutions. If no local family covers the copy, use `oc_fonts`
+   (`list` / `search` / `install` with `checkText`, 1 family / max 4 weights, keyless Google
+   Fonts/Fontsource) to install a covered family before laying out type.
 2. `doc_create` / `doc_open` / `doc_write_svg` — place real `<text>` nodes on `03-typography`
    with explicit `font-family`, `font-weight`, `font-style`, and `font-size`. Do not fake type with
    raw paths in the master.
-3. `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`
-   (run all sets that match the copy) — confirm real `cmap` coverage, live bounds, and any missing
-   codepoints. `includeGeometry: true` triggers Inkscape `--query-all` internally; `--query-all` is
-   not a `doc_inspect` argument.
+3. `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet }` (run any matching
+   presets; for other scripts verify the real copy with `oc_fonts { action: "list", checkText }`
+   against the family used) — confirm real `cmap` coverage, live bounds, and any missing codepoints.
+   `includeGeometry: true` triggers Inkscape `--query-all` internally; `--query-all` is not a
+   `doc_inspect` argument.
 4. `doc_render_preview` with region zoom on the critical glyph clusters — visually confirm that
    each glyph renders as the intended character, not a `.notdef` box, blank, or fallback typeface.
 5. If coverage fails, switch to a fully covered font or apply an explicit, documented fallback
@@ -160,8 +165,8 @@ Inkscape `<text>` does not auto-wrap. Compose lines explicitly with `<tspan>` on
 ## Typography preflight checklist
 
 - `inkscape_status { includeFonts: true }` (optionally `fontQuery`, `glyphSet`, `checkText`) confirms
-  exact installed families; `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`
-  confirms coverage and bounds.
+  exact installed families; `doc_inspect { docId, includeGeometry: true, checkFonts: true }` and
+  `oc_fonts { action: "list", checkText: "<real copy>" }` confirm coverage and bounds for any script.
 - German: `ä ö ü Ä Ö Ü ß ẞ „…“ € –` and non-breaking spaces in `19,90 €` / `50 %` verified.
 - Uppercase `ß` handled with true `ẞ` or explicit documented `SS` fallback.
 - Long *Komposita* width-checked with `doc_inspect`; no clipping or safe-zone collisions on 9:16 / 4:5.

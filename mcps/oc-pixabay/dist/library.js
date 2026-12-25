@@ -4,7 +4,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, u
 import path from "node:path";
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "./config.js";
 import { attribution, attributionNotice } from "./projections.js";
-import { abortDownloadError, assertRealConfined, atomicRename, atomicWriteFile, exportToWorkspace, isInsideOrEqual, resolveWorkspaceTarget, } from "./workspace.js";
+import { abortDownloadError, assertRealConfined, atomicRename, atomicWriteFile, exportToWorkspace, isInsideOrEqual, resolveWorkspaceTarget, sweepStaleTempFiles, } from "./workspace.js";
 export const ENTRY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const MANIFEST_MAX_BYTES = 10 * 1024 * 1024;
 const MIME_EXTENSIONS = {
@@ -77,6 +77,23 @@ export class Library {
         this.manifestPath = path.resolve(manifestPath);
         this.fetchImpl = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
         this.timeoutMs = typeof options === "number" ? options : (options.timeoutMs ?? 60_000);
+        this.sweepTempFiles();
+    }
+    sweepTempFiles() {
+        sweepStaleTempFiles(path.join(this.libraryDir, "files"));
+    }
+    quarantineCorruptManifest() {
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const backupPath = `${this.manifestPath}.${stamp}.corrupt`;
+        try {
+            atomicRename(this.manifestPath, backupPath);
+        }
+        catch {
+            try {
+                unlinkSync(this.manifestPath);
+            }
+            catch { /* best effort recovery */ }
+        }
     }
     loadManifest() {
         let stats;
@@ -105,14 +122,16 @@ export class Library {
             parsed = JSON.parse(raw);
         }
         catch {
-            throw new Error(`Invalid library manifest: ${this.manifestPath}`);
+            this.quarantineCorruptManifest();
+            return { version: 1, entries: [] };
         }
         if (Array.isArray(parsed))
             return { version: 1, entries: parsed.filter(isLibraryEntry) };
         if (typeof parsed === "object" && parsed !== null && Array.isArray(parsed.entries)) {
             return { version: 1, entries: (parsed.entries).filter(isLibraryEntry) };
         }
-        throw new Error(`Invalid library manifest: ${this.manifestPath}`);
+        this.quarantineCorruptManifest();
+        return { version: 1, entries: [] };
     }
     saveManifest(manifest) {
         atomicWriteFile(this.manifestPath, `${JSON.stringify({ version: 1, entries: manifest.entries }, null, 2)}\n`);
@@ -312,6 +331,7 @@ export class Library {
         if (!ENTRY_ID_PATTERN.test(entryId))
             throw new Error("Invalid library entry id.");
         validateDownloadUrl(url);
+        this.sweepTempFiles();
         const existing = this.loadManifest().entries.find((entry) => entry.entry_id === entryId);
         if (existing && existing.kind === kind && this.isExistingLibraryFile(existing)) {
             let workspacePath;
@@ -390,14 +410,17 @@ export class Library {
         }
     }
     list() {
+        this.sweepTempFiles();
         return this.loadManifest().entries.map((entry) => ({ ...entry }));
     }
     count() {
+        this.sweepTempFiles();
         return this.loadManifest().entries.length;
     }
     remove(entryId) {
         if (!ENTRY_ID_PATTERN.test(entryId))
             throw new Error("Invalid library entry_id.");
+        this.sweepTempFiles();
         const manifest = this.loadManifest();
         const index = manifest.entries.findIndex((entry) => entry.entry_id === entryId);
         if (index < 0)

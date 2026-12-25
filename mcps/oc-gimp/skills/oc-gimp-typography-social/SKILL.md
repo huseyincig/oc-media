@@ -35,14 +35,16 @@ and never rasterize text in the working master.
 
 An installed font does **not** guarantee the required characters. Verify before setting type:
 
-1. `gimp_status { includeFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }` — read the
-   exact installed font families exposed by the host and their cmap coverage; do not assume a
-   substitution.
+1. `gimp_status { includeFonts: true, checkText: "<real copy>" }` — read the exact installed font
+   families exposed by the host and their cmap coverage for any language/script; `glyphSet` adds
+   optional `german` / `turkish` / `latin_ext` presets. Do not assume a substitution. If no local
+   family covers the copy, install one via `oc_fonts { action: "search" | "install", checkText }`
+   (keyless, 1 family / max 4 weights).
 2. `doc_edit_batch` with `add_text_layer` / `edit_text_layer` using an exact installed family,
-   explicit size, and the copy's `language` (`"de"`, `"tr"`, etc.).
-3. `doc_inspect { checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }` — confirm
-   coverage results (`coverage`, `missing`, `missingCodePoints`, `complete`, `ok`) for every
-   TextLayer. Run all sets that match the copy.
+   explicit size, and the copy's `language` tag (`"de"`, `"tr"`, etc.).
+3. `doc_inspect { checkFonts: true }` (plus `glyphSet` presets when applicable) — confirm coverage
+   results (`coverage`, `missing`, `missingCodePoints`, `complete`, `ok`) for every TextLayer; for
+   other scripts verify the real copy with `oc_fonts { action: "list", checkText }`.
 4. `doc_render_preview` with a 100% region zoom crop on critical glyph clusters: confirm each glyph
    renders as the intended character, not a `.notdef` box, blank, or fallback typeface.
 5. If coverage fails, choose a fully covered family or apply an explicit, documented fallback

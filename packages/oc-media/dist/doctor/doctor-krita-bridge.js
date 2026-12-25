@@ -243,26 +243,35 @@ async function pingBridge(deps, discovery) {
         return false;
     }
 }
-function findOutdatedBridgeFiles(deps, paths) {
+function findOutdatedBridgeFiles(deps, paths, readText = (candidatePath) => deps.readText(candidatePath)) {
     const sourceDir = resolveBundledPykritaDir(deps.packageRoot, deps.workspaceDir, deps.platform, deps.existsSync);
     if (!sourceDir)
         return [];
     const api = pathApiFor(deps.platform, paths.pykritaDir, sourceDir);
     const drifted = [];
-    const sourceDesktop = deps.readText(api.join(sourceDir, KRITA_BRIDGE_DESKTOP_FILE));
+    const sourceDesktop = readText(api.join(sourceDir, KRITA_BRIDGE_DESKTOP_FILE));
     if (sourceDesktop !== undefined) {
-        const installedDesktop = deps.readText(paths.desktopFilePath);
+        const installedDesktop = readText(paths.desktopFilePath);
         if (installedDesktop !== sourceDesktop)
             drifted.push(KRITA_BRIDGE_DESKTOP_FILE);
     }
     const sourcePluginDir = api.join(sourceDir, KRITA_BRIDGE_PLUGIN_NAME);
     const sourcePyFiles = deps.readDir(sourcePluginDir).filter((name) => name.endsWith(".py")).sort();
+    const sourcePySet = new Set(sourcePyFiles);
     for (const name of sourcePyFiles) {
-        const expected = deps.readText(api.join(sourcePluginDir, name));
+        const expected = readText(api.join(sourcePluginDir, name));
         if (expected === undefined)
             continue;
-        const actual = deps.readText(api.join(paths.pluginDir, name));
+        const actual = readText(api.join(paths.pluginDir, name));
         if (actual !== expected)
+            drifted.push(name);
+    }
+    const installedPyFiles = deps
+        .readDir(paths.pluginDir)
+        .filter((name) => name.endsWith(".py"))
+        .sort();
+    for (const name of installedPyFiles) {
+        if (!sourcePySet.has(name))
             drifted.push(name);
     }
     return drifted;
@@ -276,6 +285,17 @@ export async function probeKritaBridge(deps) {
     catch {
         return false;
     } };
+    const readErrors = [];
+    const readText = (candidatePath) => {
+        try {
+            return deps.readText(candidatePath);
+        }
+        catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            readErrors.push(`${candidatePath}: ${detail}`);
+            return undefined;
+        }
+    };
     const pyFiles = deps.readDir(paths.pluginDir).filter((name) => name.endsWith(".py"));
     const installed = safe(paths.desktopFilePath) &&
         pyFiles.length > 0 &&
@@ -284,14 +304,14 @@ export async function probeKritaBridge(deps) {
     let rcPath = paths.kritaRcPath;
     let enabled = false;
     for (const candidate of candidates) {
-        const content = deps.readText(candidate);
+        const content = readText(candidate);
         if (content !== undefined && isPluginEnabledInRc(content)) {
             enabled = true;
             rcPath = candidate;
             break;
         }
     }
-    const discoveryText = deps.readText(paths.discoveryPath);
+    const discoveryText = readText(paths.discoveryPath);
     const discovery = parseDiscovery(discoveryText);
     let running = false;
     if (discovery.info)
@@ -305,6 +325,16 @@ export async function probeKritaBridge(deps) {
         fixable: true,
         path: paths.pluginDir,
     };
+    if (readErrors.length > 0) {
+        return {
+            ...base,
+            status: "warning",
+            fixable: false,
+            summary: `Krita bridge check could not read ${readErrors.length} path(s): ${readErrors[0]}`,
+            detail: readErrors.join("\n"),
+            hint: "Fix file permissions for the Krita bridge files and re-run oc_doctor.",
+        };
+    }
     if (!installed || !enabled) {
         const missing = [];
         if (!installed)
@@ -319,7 +349,17 @@ export async function probeKritaBridge(deps) {
             installCommand: "oc_doctor_apply targets=[\"krita-bridge\"] confirm=true",
         };
     }
-    const drifted = findOutdatedBridgeFiles(deps, paths);
+    const drifted = findOutdatedBridgeFiles(deps, paths, readText);
+    if (readErrors.length > 0) {
+        return {
+            ...base,
+            status: "warning",
+            fixable: false,
+            summary: `Krita bridge check could not read ${readErrors.length} path(s): ${readErrors[0]}`,
+            detail: readErrors.join("\n"),
+            hint: "Fix file permissions for the Krita bridge files and re-run oc_doctor.",
+        };
+    }
     if (drifted.length > 0) {
         return {
             ...base,

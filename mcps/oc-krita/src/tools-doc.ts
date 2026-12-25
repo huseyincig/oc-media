@@ -147,7 +147,15 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
       let data: JsonObject | null = null, bridgeError: string | undefined;
       if (bridge?.running) {
         try {
-          const response = await getRuntimeBridge(runtime).call("doc_inspect", { document: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(context?.signal ? { signal: context.signal } : {}) });
+          runtime.backgroundBridge?.touch();
+          const releaseActivity = runtime.backgroundBridge?.beginActivity?.();
+          let response;
+          try {
+            response = await getRuntimeBridge(runtime).call("doc_inspect", { document: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(context?.signal ? { signal: context.signal } : {}) });
+          } finally {
+            releaseActivity?.();
+            runtime.backgroundBridge?.touch();
+          }
           if (response?.ok) data = response.data ?? {}; else bridgeError = response?.error ?? response?.code ?? "unknown bridge error";
         } catch (error) { if (context?.signal?.aborted) throw error; bridgeError = errorMessage(error); }
       }

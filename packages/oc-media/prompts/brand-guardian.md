@@ -27,7 +27,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    MakeMyClip timelines or NLE XML in `projects/YYYY-MM-DD-slug/sources/` and any
    `oc-scene-analysis` keyframes/CSV in `projects/YYYY-MM-DD-slug/research/scenes/<video-slug>/`
    or `projects/YYYY-MM-DD-slug/assets/scenes/<video-slug>/`.
-2. Review each asset at its intended viewing size and aspect ratio; verify WCAG AA contrast
+2. Verify glyph coverage for the real copy in the target script with
+   `oc_fonts { action: "list", checkText: "<real copy>" }` (install a covered family via
+   `oc_fonts { action: "install", ... }` if needed) instead of assuming system-font coverage.
+   Review each asset at its intended viewing size and aspect ratio; verify WCAG AA contrast
    (`>= 4.5:1` for body/proof copy, `>= 3:1` for large display text and UI elements/icons) on
    rendered frames. Use `oc_media_preview { path, mode: "compare", compareWith }` with a
    workspace-relative `path` and workspace-relative `compareWith` to place the candidate beside the
@@ -46,13 +49,13 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    stem headroom, final container <= -1.0 dBTP), stream `start_time`/tail integrity via `ffprobe`
    plus caption timing aligned to central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word
    timestamps or `WordBoundary` events and cue frames, captions in 9:16 safe zones
-   (right action-rail clearance, <= 20 chars/s) with clean UTF-8 Turkish/German glyphs, and the
+   (right action-rail clearance, <= 20 chars/s) with clean UTF-8 glyphs for the target script, and the
    distinction between draft (`edge-tts`/Azure F0) and SLA-backed commercially licensed delivery.
    Also check licensing for background music and SFX (track license, attribution, and commercial
    clearance) alongside voiceover licensing, and confirm any mandatory disclosures are present.
    Also verify prepared cutouts (`assets/clean/*.png` inside the active campaign project) for real
-   alpha edges and halos, DE/TR/EN natural copy (no AI-slop, UTF-8 diacritics, consistent register),
-   and distinct spoken vs.
+   alpha edges and halos, natural copy in the target language (no AI-slop, preserved UTF-8
+   characters and diacritics, consistent register), and distinct spoken vs.
    on-screen hooks on short-form video.
    For talking-head or transcript-driven edits routed through MakeMyClip Editor (`@makemyclip/editor`,
    upstream `editor` skill / `makemyclip-editor` MCP), verify that cuts and J/L-cuts do not clip

@@ -98,16 +98,17 @@ At `1080px`-wide canvases (scale proportionally on `1200x628` and `1280x720`):
 
 Never set meaningful copy below ~22-24px. Check actual rendered sizes with
 `doc_inspect { docId, includeGeometry: true, checkFonts: true }` bounds and confirm legibility in
-`doc_render_preview`. For German *Komposita*, Turkish diacritics, and
-other multilingual width or glyph risks, follow `../oc-inkscape-typography/SKILL.md`.
+`doc_render_preview`. For German *Komposita*, Turkish diacritics, and width or glyph risks in any
+language/script, follow `../oc-inkscape-typography/SKILL.md`.
 
 ## Safe-zone preview verification
 
 Run this sequence before every delivery:
 
-1. `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`
-   — verify canvas dimensions, four semantic layers (`01-background`, `02-artwork`, `03-typography`,
-   `04-accents`), stable IDs, text nodes, object bounds, and glyph coverage. `includeGeometry: true`
+1. `doc_inspect { docId, includeGeometry: true, checkFonts: true }` (add `glyphSet` presets when
+   applicable; verify any other script's real copy with `oc_fonts { action: "list", checkText }`)
+   — verify canvas dimensions, four semantic layers (`01-background`, `02-artwork`,
+   `03-typography`, `04-accents`), stable IDs, text nodes, object bounds, and glyph coverage. `includeGeometry: true`
    triggers Inkscape `--query-all` internally; `--query-all` is not a `doc_inspect` argument.
 2. `doc_render_preview` with `safeZone: true` and `grid: true` — confirm no essential element
    crosses the top/bottom/right UI overlay zones or outer margins.

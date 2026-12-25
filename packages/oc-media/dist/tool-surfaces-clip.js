@@ -9,9 +9,9 @@ function clipError(error) {
     const raw = error instanceof Error ? error.message : String(error);
     return raw.split(/\r?\n/)[0]?.slice(0, 240) || "MakeMyClip UI failed.";
 }
-export function binaryExtraDirs() {
+export function binaryExtraDirs(platform = process.platform) {
     const home = homedir();
-    return process.platform === "win32"
+    return platform === "win32"
         ? [join(home, "AppData", "Roaming", "npm")]
         : [join(home, ".local", "bin"), join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin"];
 }
@@ -25,6 +25,7 @@ export const defaultFind = (command, options = {}) => doctorFindOnPath(command, 
     ...(options.env ? { env: options.env } : {}),
     ...(options.existsSync ? { existsSync: options.existsSync } : {}),
     ...(options.extraDirs ? { extraDirs: options.extraDirs } : {}),
+    ...(options.platform ? { platform: options.platform } : {}),
     includeWindowsRegistryRefresh: false,
 });
 export function clipChildAlive(child) {

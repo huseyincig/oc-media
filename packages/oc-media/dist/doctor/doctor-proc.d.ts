@@ -26,6 +26,15 @@ export declare function scrubSecretEnv(env?: NodeJS.ProcessEnv): NodeJS.ProcessE
 /** Case-insensitive environment lookup (Windows commonly exposes `Path` rather than `PATH`). */
 export declare function getEnvValue(env: NodeJS.ProcessEnv, name: string): string | undefined;
 /**
+ * Resolves a trusted Windows system executable beneath `SystemRoot` using an
+ * absolute, non-traversing path and `existsSync` validation. Never returns a
+ * bare executable name or a relative/unvalidated path.
+ */
+export declare function resolveWindowsSystemBinary(relativeParts: readonly string[], options?: {
+    env?: NodeJS.ProcessEnv;
+    existsSync?: (candidatePath: string) => boolean;
+}): string | undefined;
+/**
  * Builds a safe `ComSpec /d /s /c` invocation for Windows `.cmd`/`.bat` shims.
  * Arguments are rejected when they contain quoting or cmd.exe metacharacters so
  * no untrusted string can escape the shim's argument list.

@@ -3,6 +3,7 @@
 var ui = require("@opencode/ui"), helpers = require("../rpc-helpers.js");
 var mediaCache = require("../media-cache.js");
 var projectScope = require("../shell/project-scope.js");
+var tasks = require("../shell/studio-task.js");
 
 var BASE_STAGE_H = 320;
 var ZOOM_PRESETS = [
@@ -12,8 +13,13 @@ var ZOOM_PRESETS = [
 ];
 var SAFE_ZONE_PRESETS = ["off", "9:16", "4:5", "1:1", "16:9"];
 var SAFE_ZONE_CACHE_LIMIT = 16;
+var SAFE_9X16 = { top: 250 / 1920, staticBottom: 380 / 1920, caption: 520 / 1920, rail: 140 / 1080 };
 /** @type {{ images: any, key: string, handle: any }[]} */
 var safeZoneCache = [];
+/** @type {{ images: any, key: string }[]} */
+var safeZonePending = [];
+/** @type {WeakMap<object, { trigger: () => void, cancel: () => void }>} */
+var ratioFireThrottles = new WeakMap();
 
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
 function tr(host, key, args, fallback) {
@@ -37,10 +43,20 @@ function curtainRatio(state) {
     : state && typeof state.compareCurtain === "number" ? state.compareCurtain : 0.5;
   return clamp(Number.isFinite(raw) ? raw : 0.5, 0, 1);
 }
+/** @param {any} host @returns {void} */
+function fireRatio(host) {
+  if (!host || typeof host !== "object") { fire(host); return; }
+  var throttled = ratioFireThrottles.get(host);
+  if (!throttled) {
+    throttled = tasks.throttle(0.024, function () { fire(host); });
+    ratioFireThrottles.set(host, throttled);
+  }
+  throttled.trigger();
+}
 /** @param {any} host @param {any} state @param {number} ratio @returns {void} */
 function setRatio(host, state, ratio) {
   var next = clamp(ratio, 0, 1);
-  state.compareCurtainRatio = next; state.compareCurtain = next; fire(host);
+  state.compareCurtainRatio = next; state.compareCurtain = next; fireRatio(host);
 }
 /** @param {any} host @param {string} path @returns {string} */
 function pathKind(host, path) {
@@ -58,7 +74,7 @@ function imageHandle(host, path) {
       var image = host.imageFor(path);
       if (image !== null && image !== undefined) return image;
     }
-    if (typeof host.svc === "function") return mediaCache.progressiveImage(host.svc, path);
+    if (typeof host.svc === "function") return mediaCache.progressiveImage(host.svc, path, helpers.workspaceScopeKey(host.state));
   } catch (ignored) { /* unavailable image */ }
   return null;
 }
@@ -76,6 +92,47 @@ function resolveImages(target) {
 }
 /** @param {number} value @returns {string} */
 function num(value) { return String(Math.round(value * 100) / 100); }
+/** @param {any} record @returns {{ width: number, height: number } | null} */
+function sizeFrom(record) {
+  if (!record || typeof record !== "object") return null;
+  var dims = record.dimensions && typeof record.dimensions === "object" ? record.dimensions : {};
+  var metrics = record.metrics && typeof record.metrics === "object" ? record.metrics : {};
+  var width = Number(record.width || record.pixelWidth || record.pixel_width || record.intrinsicWidth || record.naturalWidth || dims.width || metrics.width || 0);
+  var height = Number(record.height || record.pixelHeight || record.pixel_height || record.intrinsicHeight || record.naturalHeight || dims.height || metrics.height || 0);
+  return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0 ? { width: width, height: height } : null;
+}
+/** @param {any} host @param {any} state @param {string} path @param {any} handle @returns {{ width: number, height: number } | null} */
+function knownImageSize(host, state, path, handle) {
+  var fromHandle = sizeFrom(handle);
+  if (fromHandle) return fromHandle;
+  if (handle && handle.image) { var nested = sizeFrom(handle.image); if (nested) return nested; }
+  var list = state && Array.isArray(state.assets) ? state.assets : [];
+  var target = helpers.normalizedWorkspacePath(path);
+  for (var i = 0; i < list.length; i += 1) {
+    var asset = list[i], raw = helpers.assetPathOf(asset);
+    if (!raw) continue;
+    if (helpers.normalizedWorkspacePath(raw) === target || helpers.normalizedWorkspacePath(projectScope.relativizePath(state, raw)) === target) {
+      var found = sizeFrom(asset) || sizeFrom(asset && asset.raw);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+/** @param {number} stageW @param {number} stageH @param {number} imageH @param {any} size @returns {{ x: number, y: number, w: number, h: number }} */
+function fitOverlayRect(stageW, stageH, imageH, size) {
+  var boxW = Math.max(1, stageW), boxH = Math.max(1, imageH || stageH);
+  if (!size) return { x: 0, y: 0, w: Math.max(1, Math.round(stageW)), h: Math.max(1, Math.round(stageH)) };
+  var ratio = size.width / size.height, fitW = boxW, fitH = boxH;
+  if (boxW / boxH > ratio) { fitH = boxH; fitW = boxH * ratio; }
+  else { fitW = boxW; fitH = boxW / ratio; }
+  var w = Math.max(1, Math.round(fitW)), h = Math.max(1, Math.round(fitH));
+  return { x: Math.round((stageW - w) / 2), y: Math.round((stageH - h) / 2), w: w, h: h };
+}
+/** @param {string} id @returns {number} */
+function zoomFactor(id) {
+  var match = ZOOM_PRESETS.filter(function (/** @type {any} */ entry) { return entry.id === id; })[0];
+  return match ? match.factor : 1;
+}
 
 /**
  * Build a clean transparent social safe-zone SVG for the given preset and size.
@@ -98,9 +155,12 @@ function buildSafeZoneSvg(preset, width, height) {
     parts.push('<line data-guide="' + guide + '" x1="' + num(x1) + '" y1="' + num(y1) + '" x2="' + num(x2) + '" y2="' + num(y2) + '" stroke="' + stroke + '" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.95"/>');
   }
   if (preset === "9:16") {
-    var top = h * 0.14, cap = h * (1 - 0.25), rail = w * (1 - 0.14);
-    rect(0, 0, w, top, 0.1, "top-14"); rect(0, cap, w, h - cap, 0.14, "caption-25"); rect(rail, 0, w - rail, h, 0.1, "rail-14");
-    line(0, top, w, top, "top-14-line"); line(0, cap, w, cap, "caption-25-line"); line(rail, 0, rail, h, "rail-14-line");
+    var top = h * SAFE_9X16.top, staticY = h - h * SAFE_9X16.staticBottom;
+    var cap = h - h * SAFE_9X16.caption, rail = w * (1 - SAFE_9X16.rail);
+    rect(0, 0, w, top, 0.1, "top-13"); rect(0, cap, w, h - cap, 0.14, "caption-27"); rect(rail, 0, w - rail, h, 0.1, "rail-13");
+    rect(0, staticY, w, h - staticY, 0.06, "static-bottom-20");
+    line(0, top, w, top, "top-13-line"); line(0, staticY, w, staticY, "static-bottom-20-line");
+    line(0, cap, w, cap, "caption-27-line"); line(rail, 0, rail, h, "rail-13-line");
   } else if (preset === "4:5" || preset === "1:1") {
     var mx = w * 0.08, my = h * 0.08;
     rect(mx, my, w - mx * 2, h - my * 2, 0.04, preset === "4:5" ? "margin-4x5" : "margin-1x1");
@@ -163,6 +223,33 @@ function peekSafeZoneImage(svc, preset, width, height) {
   var cached = findCachedSafeZone(svc, preset, width, height);
   return cached ? cached.handle : null;
 }
+/**
+ * Schedule lazy safe-zone allocation outside render when a cache miss occurs
+ * on resize, reopen or session switch; the deferred fire repaints the guide.
+ * @param {any} host @param {string} preset @param {number} width @param {number} height
+ */
+function scheduleSafeZone(host, preset, width, height) {
+  if (!preset || preset === "off" || SAFE_ZONE_PRESETS.indexOf(preset) < 0) return;
+  var images = resolveImages(host);
+  if (!images || typeof images.FromSvg !== "function") return;
+  var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
+  if (findCachedSafeZone(host, preset, w, h)) return;
+  var key = preset + "@" + w + "x" + h;
+  for (var i = 0; i < safeZonePending.length; i += 1) {
+    if (safeZonePending[i].images === images && safeZonePending[i].key === key) return;
+  }
+  var entry = { images: images, key: key };
+  safeZonePending.push(entry);
+  tasks.defer(function () {
+    var idx = safeZonePending.indexOf(entry);
+    if (idx >= 0) safeZonePending.splice(idx, 1);
+    var state = host && host.state ? host.state : {};
+    if (String(state.compareSafeZone || "off") !== preset) return;
+    if (findCachedSafeZone(host, preset, w, h)) return;
+    var handle = getSafeZoneImage(host, preset, w, h);
+    if (handle !== null && handle !== undefined) fire(host);
+  });
+}
 
 /**
  * Release cached safe-zone handles for one Images service (or all when omitted).
@@ -186,7 +273,7 @@ function releaseSafeZoneCache(svc) {
 
 /** @param {any} host @param {string} preset @returns {string} */
 function safeZoneDescribe(host, preset) {
-  if (preset === "9:16") return tr(host, "compare.curtain.zone.9x16", undefined, "9:16 · Top 14% · Caption 25% · Rail 14%");
+  if (preset === "9:16") return tr(host, "compare.curtain.zone.9x16", undefined, "9:16 · Top 13% · Static bottom 20% · Caption 27% · Rail 13%");
   if (preset === "4:5") return tr(host, "compare.curtain.zone.4x5", undefined, "4:5 · 8% safe margin");
   if (preset === "1:1") return tr(host, "compare.curtain.zone.1x1", undefined, "1:1 · 8% safe margin");
   if (preset === "16:9") return tr(host, "compare.curtain.zone.16x9", undefined, "16:9 · 10% title-safe box");
@@ -194,26 +281,29 @@ function safeZoneDescribe(host, preset) {
 }
 /** @param {any} host @param {string} preset @returns {string[]} */
 function safeZoneLabels(host, preset) {
-  if (preset === "9:16") return [tr(host, "compare.curtain.zone.top", undefined, "Top 14%"), tr(host, "compare.curtain.zone.caption", undefined, "Caption 25%"), tr(host, "compare.curtain.zone.rail", undefined, "Right icon rail 14%")];
+  if (preset === "9:16") return [tr(host, "compare.curtain.zone.top", undefined, "Top 13%"), tr(host, "compare.curtain.zone.staticBottom", undefined, "Static bottom 20%"), tr(host, "compare.curtain.zone.caption", undefined, "Caption 27%"), tr(host, "compare.curtain.zone.rail", undefined, "Right icon rail 13%")];
   if (preset === "4:5" || preset === "1:1") return [tr(host, "compare.curtain.zone.margin8", undefined, "8% margin")];
   if (preset === "16:9") return [tr(host, "compare.curtain.zone.titleSafe", undefined, "Title-safe 10%")];
   return [];
 }
-/** @param {any} host @param {any} state @param {number} stageW @param {number} stageH @returns {any} */
-function safeZoneOverlay(host, state, stageW, stageH) {
+/** @param {any} host @param {any} state @param {{ x: number, y: number, w: number, h: number }} rect @returns {any} */
+function safeZoneOverlay(host, state, rect) {
   var zone = typeof state.compareSafeZone === "string" && SAFE_ZONE_PRESETS.indexOf(state.compareSafeZone) >= 0 ? state.compareSafeZone : "off";
   if (zone === "off") return null;
-  var handle = peekSafeZoneImage(host, zone, stageW, stageH);
+  var left = rect && typeof rect.x === "number" ? rect.x : 0, top = rect && typeof rect.y === "number" ? rect.y : 0;
+  var boxW = Math.max(1, Math.round(rect && rect.w || 1)), boxH = Math.max(1, Math.round(rect && rect.h || 1));
+  var handle = peekSafeZoneImage(host, zone, boxW, boxH);
+  if (handle === null || handle === undefined) scheduleSafeZone(host, zone, boxW, boxH);
   /** @type {any[]} */
   var children = [];
   if (handle !== null && handle !== undefined) {
-    children.push(ui.image({ key: "compare-curtain-safe-image", image: handle, label: safeZoneDescribe(host, zone), w: stageW, h: stageH, fit: "fill", pin: { left: 0, top: 0 } }));
+    children.push(ui.image({ key: "compare-curtain-safe-image", image: handle, label: safeZoneDescribe(host, zone), w: boxW, h: boxH, fit: "fill", pin: { left: 0, top: 0 } }));
   }
   safeZoneLabels(host, zone).forEach(function (/** @type {string} */ text, /** @type {number} */ index) {
     children.push(ui.badge({ key: "compare-curtain-safe-label-" + index, text: text, variant: "accent", pin: { left: 8, top: 8 + index * 22 } }));
   });
   children.push(ui.badge({ key: "compare-curtain-safe-badge", text: zone, variant: "subtle", pin: { right: 12, top: 8 } }));
-  return ui.box({ key: "compare-curtain-safe-overlay", w: stageW, h: stageH, pin: { left: 0, top: 0 }, clip: true }, children);
+  return ui.box({ key: "compare-curtain-safe-overlay", w: boxW, h: boxH, pin: { left: left, top: top }, clip: true }, children);
 }
 /** @param {any} host @param {any} state @returns {any} */
 function fallbackCard(host, state) {
@@ -252,9 +342,10 @@ function renderCurtainCompare(view, host, sessionId, layout) {
   var ratio = curtainRatio(state), stageW = layoutWidth(layout), stageH = BASE_STAGE_H;
   var beforeW = Math.round(stageW * ratio);
   var zoom = typeof state.compareZoom === "string" && ZOOM_PRESETS.some(function (/** @type {any} */ e) { return e.id === state.compareZoom; }) ? state.compareZoom : "fit";
-  var factor = ZOOM_PRESETS.filter(function (/** @type {any} */ e) { return e.id === zoom; })[0].factor;
-  var imageH = Math.round(stageH * factor);
+  var imageH = Math.round(stageH * zoomFactor(zoom));
   var handleA = imageHandle(h, pathA), handleB = imageHandle(h, pathB);
+  var imageSize = knownImageSize(h, state, pathA, handleA) || knownImageSize(h, state, pathB, handleB);
+  var overlayRect = fitOverlayRect(stageW, stageH, imageH, imageSize);
   var afterLayer = handleB !== null && handleB !== undefined
     ? ui.image({ key: "compare-curtain-after-image", image: handleB, label: pathB, fit: "contain", w: stageW, h: imageH, radius: 8 })
     : ui.col({ key: "compare-curtain-after-placeholder", w: stageW, h: stageH, align: "center", justify: "center" }, [
@@ -281,7 +372,7 @@ function renderCurtainCompare(view, host, sessionId, layout) {
   }, [
     afterLayer,
     ui.box({ key: "compare-curtain-before-clip", clip: true, w: beforeW, h: stageH, pin: { left: 0, top: 0 }, align: "start", justify: "center" }, [beforeLayer]),
-    safeZoneOverlay(h, state, stageW, stageH),
+    safeZoneOverlay(h, state, overlayRect),
     ui.box({ key: "compare-curtain-divider", w: 1, h: stageH, fill: "accent", pin: { left: beforeW, top: 0 } }),
     ui.box({ key: "compare-curtain-handle", w: 16, h: 36, pin: { left: Math.max(0, beforeW - 8), top: Math.round(stageH / 2) - 18 },
       fill: "surface-1", border: "accent", radius: 8, cursor: "ew-resize", role: "button", label: tr(h, "compare.curtain.handle", undefined, "Drag to compare"), align: "center", justify: "center"
@@ -318,7 +409,8 @@ function renderCurtainCompare(view, host, sessionId, layout) {
       if (!ZOOM_PRESETS.some(function (/** @type {any} */ e) { return e.id === next; })) return;
       state.compareZoom = next;
       var activeZone = typeof state.compareSafeZone === "string" && SAFE_ZONE_PRESETS.indexOf(state.compareSafeZone) >= 0 ? state.compareSafeZone : "off";
-      if (activeZone !== "off") getSafeZoneImage(h, activeZone, stageW, stageH);
+      var nextRect = fitOverlayRect(stageW, stageH, Math.round(stageH * zoomFactor(next)), imageSize);
+      if (activeZone !== "off") getSafeZoneImage(h, activeZone, nextRect.w, nextRect.h);
       fire(h);
     }
   });
@@ -330,7 +422,7 @@ function renderCurtainCompare(view, host, sessionId, layout) {
       if (SAFE_ZONE_PRESETS.indexOf(next) < 0) return;
       state.compareSafeZone = next;
       if (next === "off") releaseSafeZoneCache(h);
-      else getSafeZoneImage(h, next, stageW, stageH);
+      else getSafeZoneImage(h, next, overlayRect.w, overlayRect.h);
       fire(h);
     }
   });

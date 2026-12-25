@@ -43,6 +43,45 @@ function effortLabel(host, mode) {
   return safeT(host, "effort." + name, EFFORT_FALLBACK[name] || name);
 }
 
+/** @param {any} value @returns {string} */
+function normalizeScopeKind(value) {
+  var kind = String(value || "").trim().toLowerCase();
+  return !kind || kind === "all" ? "all" : kind;
+}
+/** @param {any} value @returns {string} */
+function normalizeScopeProject(value) {
+  var project = String(value || "").trim();
+  return !project || project === "all" ? "all" : project;
+}
+/**
+ * Read the declared total and its query scope. Supports the numeric field
+ * plus `assetsTotalScope`, and a tagged object form for callers that carry
+ * `{ count, kind, project }` directly.
+ * @param {any} state
+ * @returns {{ count: number, kind: string, project: string }}
+ */
+function declaredAssetTotal(state) {
+  var raw = state && state.assetsTotalCount;
+  var count = 0, kind = "", project = "";
+  var scope = state && state.assetsTotalScope && typeof state.assetsTotalScope === "object" ? state.assetsTotalScope : {};
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    count = Math.max(0, Math.floor(raw));
+    kind = scope.kind;
+    project = scope.project;
+  } else if (raw && typeof raw === "object") {
+    var value = typeof raw.count === "number" ? raw.count : typeof raw.totalCount === "number" ? raw.totalCount : raw.total;
+    count = typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+    kind = raw.kind !== undefined ? raw.kind : scope.kind;
+    project = raw.project !== undefined ? raw.project : scope.project;
+  }
+  return { count: count, kind: normalizeScopeKind(kind), project: normalizeScopeProject(project) };
+}
+/** @param {any} state @returns {number} */
+function assetTotal(state) {
+  var list = state && Array.isArray(state.assets) ? state.assets : [];
+  return Math.max(list.length, declaredAssetTotal(state).count);
+}
+
 /** @param {any} state @returns {number} */
 function scopedAssetCount(state) {
   var list = state && Array.isArray(state.assets) ? state.assets : [];
@@ -51,7 +90,14 @@ function scopedAssetCount(state) {
     if (!asset) return;
     if (projectScope.assetInScope(state || {}, asset)) count += 1;
   });
-  return count;
+  var declared = declaredAssetTotal(state);
+  var project = normalizeScopeProject(state && state.activeProject);
+  var unfilteredProjectTotal = declared.kind === "all" && declared.project === project ? declared.count : 0;
+  var totals = state && state.assetsProjectTotals && typeof state.assetsProjectTotals === "object" ? state.assetsProjectTotals : null;
+  var cached = totals && typeof totals[project] === "number" && Number.isFinite(totals[project])
+    ? Math.max(0, Math.floor(totals[project]))
+    : 0;
+  return Math.max(count, unfilteredProjectTotal, cached);
 }
 
 /** @param {any} state @returns {number} */
@@ -185,6 +231,7 @@ function buildStudioKpis(host, state, layout) {
 module.exports = {
   safeT: safeT,
   effortLabel: effortLabel,
+  assetTotal: assetTotal,
   scopedAssetCount: scopedAssetCount,
   specialistCount: specialistCount,
   buildStudioHeader: buildStudioHeader,

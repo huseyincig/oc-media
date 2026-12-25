@@ -210,7 +210,7 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
           try { if (host && typeof host.logError === "function") host.logError("OC-Media open brief failed", err); } catch (ignored) { /* best effort */ }
           return;
         }
-        state.previewPath = briefPath;
+        if (host && typeof host.setPreviewPath === "function") host.setPreviewPath(briefPath);
         state.tab = "preview";
         try { if (host && typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ }
       }

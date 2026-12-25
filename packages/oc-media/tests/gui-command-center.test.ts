@@ -341,28 +341,32 @@ describe("OC-Media Agency Command Center — production trajectory", () => {
     expect(typeof exportPill.props.onPress).toBe("function");
     await exportPill.props.onPress();
     expect(env.host.state.teamTrajectorySelected).toBe("activity-a-export");
-    expect(env.calls.open[0]).toEqual({ sessionId: "s1", path: "assets/hero.png", mode: "studio" });
+    expect(env.calls.open[0]).toBeUndefined();
     tree = trajectory.renderTrajectory(env.host, "s1");
     expect(findKey(tree, "team-trajectory-detail")).toBeTruthy();
     expect(findKey(tree, "team-trajectory-detail-path").props.text).toBe("assets/hero.png");
     expect(findKey(tree, "team-trajectory-detail-lane").props.text).toBe("Exports");
     await findKey(tree, "team-trajectory-detail-open").props.onPress();
-    expect(env.calls.open[1]).toEqual({ sessionId: "s1", path: "assets/hero.png", mode: "studio" });
+    expect(env.calls.open[0]).toEqual({ sessionId: "s1", path: "assets/hero.png", mode: "studio" });
 
     const copyPill = findKey(tree, "team-trajectory-event-worker-w-copy");
     copyPill.props.onPress();
-    expect(env.calls.inspect[0]).toEqual({ kind: "worker", workerId: "w-copy", label: "Copy Bot" });
+    expect(env.calls.inspect[0]).toBeUndefined();
     expect(env.host.state.teamTrajectorySelected).toBe("worker-w-copy");
     tree = trajectory.renderTrajectory(env.host, "s1");
     expect(findKey(tree, "team-trajectory-detail-model").props.text).toBe("openai/gpt-5");
     expect(findKey(tree, "team-trajectory-detail-variant").props.text).toBe("high");
     expect(findKey(tree, "team-trajectory-detail-duration").props.text).toBe("30s");
     findKey(tree, "team-trajectory-detail-inspect").props.onPress();
-    expect(env.calls.inspect[1]).toEqual({ kind: "worker", workerId: "w-copy", label: "Copy Bot" });
+    expect(env.calls.inspect[0]).toEqual({ kind: "worker", workerId: "w-copy", label: "Copy Bot" });
 
     const delegationPill = findKey(tree, "team-trajectory-event-activity-a-deleg");
     delegationPill.props.onPress();
-    expect(env.calls.inspect[2]).toEqual({ kind: "worker", workerId: "copywriter", label: "Delegated hero copy" });
+    expect(env.calls.inspect[1]).toBeUndefined();
+    expect(env.host.state.teamTrajectorySelected).toBe("activity-a-deleg");
+    tree = trajectory.renderTrajectory(env.host, "s1");
+    findKey(tree, "team-trajectory-detail-inspect").props.onPress();
+    expect(env.calls.inspect[1]).toEqual({ kind: "worker", workerId: "copywriter", label: "Delegated hero copy" });
     tree = trajectory.renderTrajectory(env.host, "s1");
     findKey(tree, "team-trajectory-detail-clear").props.onPress();
     expect(env.host.state.teamTrajectorySelected).toBe("");

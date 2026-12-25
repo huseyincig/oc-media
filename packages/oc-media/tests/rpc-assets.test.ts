@@ -102,7 +102,7 @@ describe("OcMediaRpc contract", () => {
     expect(schemaOf(setEffort.input).required).toEqual(expect.arrayContaining(["sessionID", "mode"]));
     expect(schemaOf(setEffort.output).required).toEqual(["effortMode"]);
     const listAssets = OcMediaRpc.methods.listAssets;
-    expect(schemaOf(listAssets.output).required).toEqual(["workspaceRoot", "assets"]);
+    expect(schemaOf(listAssets.output).required).toEqual(["workspaceRoot", "assets", "totalCount"]);
     expect(schemaOf(listAssets.input).properties?.limit?.maximum).toBe(100);
     const requestPreview = OcMediaRpc.methods.requestPreview;
     expect(schemaOf(requestPreview.input).required).toEqual(expect.arrayContaining(["sessionID", "path", "mode"]));
@@ -420,6 +420,42 @@ describe("state enrichment and worker activity", () => {
     const degraded = await failing.getState({ sessionID: "s1" });
     expect(degraded.toolHealth).toMatchObject({ configLoaded: 1, assetDirCount: 6 });
     expect(degraded.toolHealth).not.toHaveProperty("mcpServers");
+  });
+
+  it("caches workspace scans, bypasses on refresh, and reports totalCount", async () => {
+    const workspace = makeTempDir("oc-media-scan-cache-");
+    for (let index = 0; index < 105; index += 1) {
+      writeFile(join(workspace, "assets", `scan-${index}.png`));
+    }
+    let now = 5_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const handlers = makeHandlers(workspace);
+    const first = await handlers.listAssets({ sessionID: "s1" });
+    expect(first.assets).toHaveLength(100);
+    expect(first.totalCount).toBe(105);
+
+    writeFile(join(workspace, "assets", "scan-new.png"));
+    const cached = await handlers.listAssets({ sessionID: "s1" });
+    expect(cached.totalCount).toBe(105);
+    const refreshed = await handlers.listAssets({ sessionID: "s1", refresh: true });
+    expect(refreshed.totalCount).toBe(106);
+    expect((refreshed.assets as Array<{ path: string }>).some((asset) => asset.path === "assets/scan-new.png")).toBe(true);
+
+    writeFile(join(workspace, "assets", "scan-next.png"));
+    now += 1_501;
+    const expired = await handlers.listAssets({ sessionID: "s1" });
+    expect(expired.totalCount).toBe(107);
+
+    mkdirSync(join(workspace, "projects", "2026-01-01-cached"), { recursive: true });
+    writeFile(join(workspace, "projects", "2026-01-01-cached", "brief.md"));
+    const cachedState = await handlers.getState({ sessionID: "s1" });
+    expect((cachedState.projects as Array<{ id: string }>).map((project) => project.id)).toContain("2026-01-01-cached");
+    mkdirSync(join(workspace, "projects", "2026-01-02-fresh"), { recursive: true });
+    writeFile(join(workspace, "projects", "2026-01-02-fresh", "brief.md"));
+    const staleState = await handlers.getState({ sessionID: "s1" });
+    expect((staleState.projects as Array<{ id: string }>).map((project) => project.id)).not.toContain("2026-01-02-fresh");
+    const freshState = await handlers.getState({ sessionID: "s1", refresh: true });
+    expect((freshState.projects as Array<{ id: string }>).map((project) => project.id)).toContain("2026-01-02-fresh");
   });
 });
 

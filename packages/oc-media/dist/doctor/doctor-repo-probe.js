@@ -22,8 +22,7 @@ function collectFiles(deps, root) {
     walk(root, 0);
     return files;
 }
-/** Checks whether compiled dist output exists and is at least as new as all src files. */
-export function distNeedsRebuild(deps, packageRoot = deps.packageRoot) {
+function packageNeedsRebuild(deps, packageRoot) {
     const api = pathApiFor(deps.platform, packageRoot);
     const distIndex = api.join(packageRoot, "dist", "index.js");
     const distMtime = deps.mtimeMs(distIndex);
@@ -35,6 +34,64 @@ export function distNeedsRebuild(deps, packageRoot = deps.packageRoot) {
         return mtime !== undefined && mtime > max ? mtime : max;
     }, 0);
     return newest > distMtime;
+}
+function safeExists(deps, candidatePath) {
+    try {
+        return deps.existsSync(candidatePath);
+    }
+    catch {
+        return false;
+    }
+}
+function safeReadDir(deps, candidatePath) {
+    try {
+        return deps.readDir(candidatePath);
+    }
+    catch {
+        return [];
+    }
+}
+/** Lists workspace package roots whose dist output is missing or older than src. */
+export function staleWorkspacePackages(deps, packageRoot = deps.packageRoot) {
+    const repoRoot = repoRootOf(deps.packageRoot, deps.platform);
+    const repoApi = pathApiFor(deps.platform, repoRoot);
+    const packages = [];
+    const seen = new Set();
+    const addPackage = (root, label) => {
+        const key = deps.platform === "win32" ? root.toLowerCase() : root;
+        if (seen.has(key))
+            return;
+        seen.add(key);
+        packages.push({ root, label });
+    };
+    const explicitRootApi = pathApiFor(deps.platform, packageRoot);
+    const explicitLabel = explicitRootApi.relative(repoRoot, packageRoot).replace(/\\/g, "/");
+    addPackage(packageRoot, explicitLabel && !explicitLabel.startsWith("..") ? explicitLabel : packageRoot);
+    const repoSelf = repoApi.join(repoRoot, "packages", "oc-media");
+    if (repoSelf !== packageRoot && safeExists(deps, repoSelf)) {
+        addPackage(repoSelf, "packages/oc-media");
+    }
+    const mcpsRoot = repoApi.join(repoRoot, "mcps");
+    const entries = safeReadDir(deps, mcpsRoot).slice().sort();
+    if (safeExists(deps, mcpsRoot) || entries.length > 0) {
+        for (const entry of entries) {
+            const packageDir = repoApi.join(mcpsRoot, entry);
+            const hasSrc = safeExists(deps, repoApi.join(packageDir, "src")) ||
+                safeReadDir(deps, repoApi.join(packageDir, "src")).length > 0;
+            if (!hasSrc)
+                continue;
+            addPackage(packageDir, `mcps/${entry}`);
+        }
+    }
+    return packages
+        .filter((pkg) => packageNeedsRebuild(deps, pkg.root))
+        .map((pkg) => pkg.label);
+}
+/** Checks whether compiled dist output exists and is at least as new as all src files across workspace packages. */
+export function distNeedsRebuild(deps, packageRoot = deps.packageRoot) {
+    if (packageRoot !== deps.packageRoot)
+        return packageNeedsRebuild(deps, packageRoot);
+    return staleWorkspacePackages(deps, packageRoot).length > 0;
 }
 /** Probes git checkout state and dist freshness for the explicit-only repo-update target. */
 export async function probeRepoUpdate(deps) {
@@ -87,7 +144,7 @@ export async function probeRepoUpdate(deps) {
     catch {
         statusKnown = false;
     }
-    const stale = distNeedsRebuild(deps, deps.packageRoot);
+    const stalePackages = staleWorkspacePackages(deps, deps.packageRoot);
     if (!statusKnown) {
         return {
             ...base,
@@ -104,11 +161,12 @@ export async function probeRepoUpdate(deps) {
             hint: "Commit or stash changes before applying repo-update.",
         };
     }
-    if (stale) {
+    if (stalePackages.length > 0) {
         return {
             ...base,
             status: "warning",
-            summary: "Compiled dist artifacts are missing or older than src; repo-update can rebuild.",
+            summary: `Compiled dist artifacts are missing or older than src for ${stalePackages.join(", ")}; repo-update can rebuild.`,
+            detail: `stale=${stalePackages.join(", ")}`,
             hint: "Apply repo-update explicitly or run npm run build.",
         };
     }

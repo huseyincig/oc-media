@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import path from "node:path";
 import { atomicWriteBufferSync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
 import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
+export { STALE_TEMP_MAX_AGE_MS } from "./session-files.js";
 export { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 export const MAX_SNAPSHOTS = 20;
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;

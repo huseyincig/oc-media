@@ -1,3 +1,4 @@
+import { existsSync as fsExistsSync } from "node:fs";
 import { findJsonProperty, insertJsonProperty, parseJsonc, scanJsonObject, setJsonPropertyValue, skipJsonTrivia, } from "./doctor-jsonc.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -104,13 +105,26 @@ export function patchMakeMyClipConfigText(input, options, warnings) {
     }
     if (Object.keys(desiredEnv).length === 0)
         return text;
+    const exists = options.existsSync ?? fsExistsSync;
     for (const [key, value] of Object.entries(desiredEnv)) {
         state = readEntryState(text, "makemyclip-editor");
         if (!state)
             return text;
         const currentEnv = isRecord(state.parsed.env) ? state.parsed.env : {};
-        if (nonEmpty(currentEnv[key]) !== undefined)
-            continue;
+        const current = nonEmpty(currentEnv[key]);
+        if (current !== undefined) {
+            if (current === value)
+                continue;
+            let currentExists = false;
+            try {
+                currentExists = exists(current);
+            }
+            catch {
+                currentExists = false;
+            }
+            if (currentExists)
+                continue;
+        }
         const envProp = findJsonProperty(state.scan, "env");
         if (!envProp) {
             text = setJsonPropertyValue(text, state.scan, "env", { ...currentEnv, [key]: value });

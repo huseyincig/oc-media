@@ -25,6 +25,7 @@ export function createToolSurfaceManager(options = {}) {
     const exists = options.existsSync ?? fsExistsSync;
     const find = options.findOnPath ?? defaultFind;
     const env = options.env ?? process.env;
+    const platform = options.platform ?? process.platform;
     const launchTimeoutMs = options.launchTimeoutMs ?? TOOL_SURFACE_LAUNCH_TIMEOUT_MS;
     const commandTimeoutMs = options.commandTimeoutMs ?? TOOL_SURFACE_LIST_TIMEOUT_MS;
     const killGraceMs = options.killGraceMs ?? 500;
@@ -110,10 +111,15 @@ export function createToolSurfaceManager(options = {}) {
     };
     const resultOk = (result) => result.ok === true || result.status === 0;
     const resultError = (result) => nonEmpty(result.error) ?? nonEmpty(result.stderr) ?? (result.timedOut ? "Tool command timed out." : "Tool command failed.");
+    const findOptions = {
+        env,
+        existsSync: exists,
+        extraDirs: binaryExtraDirs(platform),
+        platform,
+    };
     const detectHyperframes = async (workspace) => {
         if (nonEmpty(options.hyperframesBinary))
             return { file: options.hyperframesBinary.trim(), prefix: [] };
-        const findOptions = { env, existsSync: exists, extraDirs: binaryExtraDirs() };
         const direct = await Promise.resolve().then(() => find("hyperframes", findOptions)).catch(() => undefined);
         if (direct)
             return { file: direct, prefix: [] };
@@ -126,9 +132,33 @@ export function createToolSurfaceManager(options = {}) {
         return local ? { file: npx, prefix: ["--no-install", "hyperframes"] } : undefined;
     };
     const detectClip = async (workspace) => {
-        if (nonEmpty(options.clipBinary))
-            return { file: options.clipBinary.trim(), prefix: [] };
-        const found = await Promise.resolve().then(() => find("clip", { env, existsSync: exists, extraDirs: binaryExtraDirs() })).catch(() => undefined);
+        if (nonEmpty(options.clipBinary)) {
+            const file = options.clipBinary.trim();
+            if (platform === "win32" && /[\\/]clip\.exe$/i.test(file))
+                return undefined;
+            return { file, prefix: [] };
+        }
+        if (platform === "win32") {
+            const candidatePaths = [];
+            const findCandidate = async (command) => Promise.resolve().then(() => find(command, findOptions)).catch(() => undefined);
+            const cmd = await findCandidate("clip.cmd");
+            if (cmd)
+                candidatePaths.push(cmd);
+            const plain = await findCandidate("clip");
+            if (plain && !candidatePaths.some((entry) => entry.toLowerCase() === plain.toLowerCase())) {
+                candidatePaths.push(plain);
+            }
+            for (const file of candidatePaths) {
+                if (/[\\/]clip\.exe$/i.test(file))
+                    continue;
+                const help = await runExec({ file, prefix: [] }, ["--help"], workspace, commandTimeoutMs);
+                const raw = `${help.stdout ?? ""}\n${help.stderr ?? ""}\n${help.error ?? ""}`;
+                if (/makemyclip/i.test(raw))
+                    return { file, prefix: [] };
+            }
+            return undefined;
+        }
+        const found = await Promise.resolve().then(() => find("clip", findOptions)).catch(() => undefined);
         return found ? { file: found, prefix: [] } : undefined;
     };
     const mergeSnapshot = (workspace, surface) => {

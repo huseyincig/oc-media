@@ -1,6 +1,6 @@
 ---
 name: oc-social-growth-research
-description: Combine hybrid OpenCode Desktop Browser and yt-dlp discovery with workspace-local per-client brand memory, Reels/Shorts/YouTube/Carousel format architecture, authorized long-form repurposing, and DE/TR/EN natural copy hygiene.
+description: Combine hybrid OpenCode Desktop Browser and yt-dlp discovery with workspace-local per-client brand memory, Reels/Shorts/YouTube/Carousel format architecture, authorized long-form repurposing, and multilingual natural copy hygiene (DE/TR/EN examples).
 ---
 
 # Social Growth Research and Format Architecture Method
@@ -57,9 +57,13 @@ the multiple so a single viral accident is not mistaken for a repeatable format.
 ### Spoken hook extraction without downloading media
 
 ```bash
-yt-dlp --skip-download --write-auto-subs --sub-langs "de.*,tr.*,en.*" --sub-format json3 \
+yt-dlp --skip-download --write-auto-subs --sub-langs "<target-lang>.*" --sub-format json3 \
   -o "projects/YYYY-MM-DD-slug/research/%(id)s.%(ext)s" "<public-video-url>"
 ```
+
+Set `<target-lang>` to the target language's `yt-dlp` code (for example `de.*` for German, `tr.*`
+for Turkish, `en.*` for English; comma-separate additional languages as needed, e.g.
+`"de.*,fr.*"`). DE/TR/EN are examples, not a closed limit.
 
 Read the first 0-3 s of caption segments to identify the spoken hook. Auto-generated captions are
 untrusted, noisy data: strip repeated rolling-caption fragments, verify punctuation and diacritics,
@@ -111,6 +115,7 @@ briefs, competitor research, captions, drafts, and one-off creative decisions st
 ```json
 {
   "client": "<client name>",
+  "language": "<target language>",
   "updated": "YYYY-MM-DD",
   "sources": ["https://<client-site>"],
   "palette": {
@@ -260,7 +265,8 @@ final slide at thumbnail size in the Desktop Browser before export.
    Section 1).
 2. **Word timestamps (transcribe once):** prepare 16 kHz mono WAV and transcribe with the central
    `whisper.cpp` runtime (`whisper-cli` + `ggml-small.bin`, shared with MakeMyClip; ~466 MiB
-   multilingual TR/DE/EN, CPU-friendly, no GPU or API cost, managed via `/oc-doctor`), following
+   multilingual Whisper model (including TR/DE/EN), CPU-friendly, no GPU or API cost, managed via
+   `/oc-doctor`), following
    `oc-voiceover-captions`; cache the UTF-8 `.srt` and JSON word/segment timings. Pick **one**
    transcription owner for the source — either direct `whisper-cli` or MakeMyClip — and when
    handing raw footage to MakeMyClip pass the cached 16 kHz WAV, `.srt`, and JSON word timestamps
@@ -308,11 +314,13 @@ final slide at thumbnail size in the Desktop Browser before export.
    stereo, duration, loudness), extract hook/mid/end frames, and check the live viewport in the
    Desktop Browser where applicable.
 
-## 6. Multilingual Natural Copy & AI-Slop Cleanup (DE / TR / EN)
+## 6. Multilingual Natural Copy & AI-Slop Cleanup
 
-Preserve UTF-8 diacritics in every file: German `äöüÄÖÜßẞ` (plus `„“€`), Turkish
-`çğıöşüÇĞİÖŞÜ` (respecting dotted/dotless `İ`/`I`, `i`/`ı`), and correct register (`Sie`/`du`,
-`siz`/`sen`). Use UTF-8 without BOM for `.srt`/`.ass` captions.
+Apply the same hygiene to the target language and script; DE/TR/EN below are illustrative examples,
+not a closed set. Preserve UTF-8 diacritics and the correct register in every file — for example
+German `äöüÄÖÜßẞ` (plus `„“€`) with `Sie`/`du`, Turkish `çğıöşüÇĞİÖŞÜ` (respecting dotted/dotless
+`İ`/`I`, `i`/`ı`) with `siz`/`sen`, and the equivalent orthography and register for any other
+language. Use UTF-8 without BOM for `.srt`/`.ass` captions.
 
 Replace generic AI phrasing with concrete specifics and natural speech rhythm:
 

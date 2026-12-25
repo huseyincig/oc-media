@@ -171,7 +171,12 @@ class MainThreadDispatcher(QObject):
                 envelope["started"] = True
                 started = True
             try:
-                value = self._handler(envelope.get("payload"))
+                payload = envelope.get("payload")
+                deadline = envelope.get("deadline")
+                if isinstance(payload, dict) and deadline is not None:
+                    payload = dict(payload)
+                    payload["_ocDeadlineMonotonic"] = deadline
+                value = self._handler(payload)
                 if not isinstance(value, dict): value = {"value": value}
                 result = {"ok": True, "data": value}
             except Exception as exc:
@@ -279,6 +284,11 @@ class BridgeServer:
         if args is None: args = {}
         if not isinstance(args, dict):
             raise ValueError("Bridge request args must be a JSON object.")
+        deadline = payload.get("_ocDeadlineMonotonic")
+        handler_args = args
+        if deadline is not None:
+            handler_args = dict(args)
+            handler_args["_oc_deadline_monotonic"] = deadline
         allowed_root = payload.get("allowedRoot")
         if allowed_root is not None:
             if not isinstance(allowed_root, str) or not allowed_root.strip() or "\0" in allowed_root:
@@ -306,7 +316,7 @@ class BridgeServer:
             if common != root:
                 raise ValueError("Invalid allowedRoot confinement.")
             allowed_root = root
-        return self.handler(op.strip(), args, allowed_root)
+        return self.handler(op.strip(), handler_args, allowed_root)
 
     def start(self, krita_version=""):
         if self.httpd is not None: return self.port

@@ -256,7 +256,7 @@ describe("oc-inkscape MCP tools", () => {
     expect(previewMeta).toMatchObject({
       width: 16, height: 16, autoDarkBackdrop: true, background: "#333333", grid: true, safeZone: true,
     });
-    const previewCalls = calls.filter((call) => call.args.some((arg) => arg.endsWith("story-preview.png")));
+    const previewCalls = calls.filter((call) => call.args.some((arg) => arg.includes("story-preview.png")));
     expect(previewCalls).toHaveLength(2);
     expect(previewCalls[0].args).not.toContain("--export-background=#333333");
     expect(previewCalls[1].args).toContain("--export-background=#333333");

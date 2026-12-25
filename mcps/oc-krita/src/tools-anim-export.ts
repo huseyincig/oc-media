@@ -196,12 +196,13 @@ export function createAnimExportTools(runtime: OcKritaRuntime): ToolDefinition[]
       }
       const { client } = await requireRunningBridge(runtime, context?.signal), mutating = MUTATING_ANIMATION_OPS.has(animationOp);
       const snapshot = mutating ? runtime.store.snapshotWorkingCopy(docId, argString(args, "label") ?? `doc_animation_ops:${animationOp}`) : undefined;
-      let data: JsonObject, updated: DocumentSession;
+      let data: JsonObject, updated: DocumentSession, mutated = false;
       try {
         data = await callBridgeChecked(runtime, client, "doc_animation_ops", { ...args, document: session.workingPath, op: animationOp }, context?.signal);
+        if (mutating) mutated = true;
         updated = mutating ? await persistBridgeWorkingCopy(runtime, client, session, context?.signal) : session;
       } catch (error) {
-        if (snapshot) runtime.store.deleteSnapshot(docId, snapshot.id);
+        if (snapshot && !mutated) runtime.store.deleteSnapshot(docId, snapshot.id);
         throw error;
       }
       return framePayload(docId, animationOp, data, { ...(snapshot ? { snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot) } : {}), workingPath: updated.workingPath, snapshotCount: updated.snapshotCount });

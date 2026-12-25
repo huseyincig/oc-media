@@ -108,8 +108,7 @@ module.exports = plugin.defineWindow(function (ctx) {
       if (saved.tab) state.tab = String(saved.tab);
       if (saved.previewPath) {
         var restoredPreview = String(saved.previewPath);
-        host.setPreviewPath(restoredPreview);
-        if (state.previewPath !== restoredPreview) state.previewPath = restoredPreview;
+        if (typeof host.setPreviewPath === "function") host.setPreviewPath(restoredPreview);
       }
       if (saved.compareA) state.compareA = String(saved.compareA);
       if (saved.compareB) state.compareB = String(saved.compareB);

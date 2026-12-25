@@ -3,7 +3,8 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resolveKritaBridgePaths } from "../src/doctor/doctor-krita-bridge.js";
 import { applyDoctor } from "../src/doctor/doctor-installers.js";
-import { distNeedsRebuild, probeOcMediaConfig } from "../src/doctor/doctor-probes-env.js";
+import { resolveWindowsSystemBinary } from "../src/doctor/doctor-proc.js";
+import { distNeedsRebuild, probeOcMediaConfig, staleWorkspacePackages } from "../src/doctor/doctor-probes-env.js";
 import { formatDoctorApplyResult } from "../src/doctor/doctor-tools.js";
 import { WHISPER_SMALL_MODEL_BYTES } from "../src/doctor/doctor-video-tools.js";
 import type { DoctorDeps, DoctorExecResult } from "../src/doctor/doctor-types.js";
@@ -349,6 +350,63 @@ describe("oc_doctor_apply orchestration", () => {
     expect(warning.status).toBe("warning");
     expect(warning.detail).toContain("invalid global.defaultEffort");
     expect(warning.detail).toContain("invalid mode");
+  });
+
+  it("validates Windows system binary paths and reports stale dist across workspace packages", async () => {
+    expect(resolveWindowsSystemBinary(["System32", "taskkill.exe"], {
+      env: { SystemRoot: "relative" },
+      existsSync: () => true,
+    })).toBeUndefined();
+    expect(resolveWindowsSystemBinary(["System32", "taskkill.exe"], {
+      env: { SystemRoot: "C:\\Windows\\..\\evil" },
+      existsSync: () => true,
+    })).toBeUndefined();
+    expect(resolveWindowsSystemBinary(["System32", "taskkill.exe"], {
+      env: { SystemRoot: "C:\\Windows" },
+      existsSync: (candidate) => candidate === "C:\\Windows\\System32\\taskkill.exe",
+    })).toBe("C:\\Windows\\System32\\taskkill.exe");
+    expect(resolveWindowsSystemBinary(["System32", "WindowsPowerShell", "v1.0", "powershell.exe"], {
+      env: { SystemRoot: "C:\\Windows" },
+      existsSync: (candidate) => candidate === "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+    })).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    expect(resolveWindowsSystemBinary(["System32", "taskkill.exe"], {
+      env: { SystemRoot: "C:\\Windows" },
+      existsSync: () => false,
+    })).toBeUndefined();
+
+    const fx = makeRepoFixture();
+    const mediaSrc = join(fx.packageRoot, "src");
+    const mediaDist = join(fx.packageRoot, "dist", "index.js");
+    const mcpsRoot = join(fx.root, "mcps");
+    const gimpSrc = join(mcpsRoot, "oc-gimp", "src");
+    const gimpDist = join(mcpsRoot, "oc-gimp", "dist", "index.js");
+    const mtimes: Record<string, number> = {
+      [mediaDist]: 100,
+      [join(mediaSrc, "index.ts")]: 50,
+      [gimpDist]: 100,
+      [join(gimpSrc, "index.ts")]: 200,
+    };
+    const deps = createDoctorDeps({
+      platform: "linux",
+      env: { HOME: fx.homeDir },
+      homeDir: fx.homeDir,
+      workspaceDir: fx.workspaceDir,
+      packageRoot: fx.packageRoot,
+      existsSync: (candidate) =>
+        candidate === mcpsRoot || candidate === join(mcpsRoot, "oc-gimp") || candidate === gimpSrc,
+      readDir: (candidate) => {
+        if (candidate === mediaSrc || candidate === gimpSrc) return ["index.ts"];
+        if (candidate === mcpsRoot) return ["oc-gimp"];
+        return [];
+      },
+      mtimeMs: (candidate) => mtimes[candidate],
+      exec: failExec,
+    });
+    expect(staleWorkspacePackages(deps)).toEqual(["mcps/oc-gimp"]);
+    expect(distNeedsRebuild(deps)).toBe(true);
+    mtimes[join(gimpSrc, "index.ts")] = 50;
+    expect(staleWorkspacePackages(deps)).toEqual([]);
+    expect(distNeedsRebuild(deps)).toBe(false);
   });
 
   it("installs Krita bridge as ready on demand when Krita is closed, and flags outdated plugin files", async () => {

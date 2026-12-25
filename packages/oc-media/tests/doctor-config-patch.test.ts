@@ -1,10 +1,12 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -336,6 +338,75 @@ describe("atomic config writes", () => {
     }
     expect(parsed.mcp).not.toHaveProperty("oc-inkscape");
     expect(parsed.mcp).not.toHaveProperty("oc-pixabay");
+  });
+
+  it("preserves symlinked dotfiles by writing to their resolved target", () => {
+    const root = makeTempDir("oc-doctor-symlink-");
+    const dotfiles = join(root, "dotfiles");
+    mkdirSync(dotfiles, { recursive: true });
+    const target = join(dotfiles, "opencode.json");
+    writeFileSync(target, "{}\n", "utf8");
+    const link = join(root, ".opencode", "opencode.json");
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(target, link);
+    writeFileAtomicSync(link, '{"updated":true}\n');
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readFileSync(target, "utf8")).toBe('{"updated":true}\n');
+  });
+
+  it("flags stale MakeMyClip env paths and preserves valid custom paths during patching", () => {
+    const { packageRoot } = makeRepoFixture();
+    const workspaceDir = makeTempDir("oc-doctor-env-ws-");
+    const homeDir = makeTempDir("oc-doctor-env-home-");
+    const validFfmpeg = join(homeDir, "custom-ffmpeg");
+    const staleWhisper = join(homeDir, "deleted-whisper");
+    const validModel = join(homeDir, "custom-model.bin");
+    const expectedModel = join(homeDir, "expected-model.bin");
+    writeFileSync(validFfmpeg, "");
+    writeFileSync(validModel, "");
+    writeFileSync(expectedModel, "");
+    const configPath = join(workspaceDir, ".opencode", "opencode.json");
+    const base = parseJsonc(
+      patchOpenCodeConfigText(JSON.stringify({ plugins: ["oc-media"] }), { packageRoot, platform: "linux" }).content,
+    ) as { mcp: { servers: Record<string, unknown> }; skills: string[] };
+    base.mcp.servers["makemyclip-editor"] = {
+      type: "local",
+      command: ["clip", "mcp"],
+      env: {
+        MAKEMYCLIP_FFMPEG_PATH: validFfmpeg,
+        MAKEMYCLIP_WHISPER_PATH: staleWhisper,
+        MAKEMYCLIP_WHISPER_MODEL: validModel,
+        MAKEMYCLIP_WORKSPACE: workspaceDir,
+      },
+    };
+    writeJsonc(configPath, JSON.stringify(base, null, 2));
+    const deps = createDoctorDeps({
+      platform: "linux",
+      env: { HOME: homeDir },
+      homeDir,
+      workspaceDir,
+      packageRoot,
+    });
+    const makeMyClip = {
+      ffmpegPath: join(homeDir, "expected-ffmpeg"),
+      whisperPath: join(homeDir, "expected-whisper"),
+      whisperModelPath: expectedModel,
+      workspaceDir,
+    };
+    const findings = inspectOpenCodeConfig(deps, "project", { makeMyClipInstalled: true, makeMyClip });
+    expect(findings.makeMyClipEnvIssues).toEqual([expect.stringContaining("MAKEMYCLIP_WHISPER_PATH")]);
+    const patched = patchOpenCodeConfigText(readFileSync(configPath, "utf8"), {
+      packageRoot,
+      platform: "linux",
+      makeMyClip,
+    });
+    const env = (parseJsonc(patched.content) as {
+      mcp: { servers: { "makemyclip-editor": { env: Record<string, string> } } };
+    }).mcp.servers["makemyclip-editor"].env;
+    expect(env.MAKEMYCLIP_FFMPEG_PATH).toBe(validFfmpeg);
+    expect(env.MAKEMYCLIP_WHISPER_PATH).toBe(join(homeDir, "expected-whisper"));
+    expect(env.MAKEMYCLIP_WHISPER_MODEL).toBe(validModel);
+    expect(env.MAKEMYCLIP_WORKSPACE).toBe(workspaceDir);
   });
 
   it("cleans up the temp file when atomic rename fails and never creates .bak files", () => {

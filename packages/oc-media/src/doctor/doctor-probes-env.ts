@@ -2,10 +2,11 @@ import { isEffortMode } from "../config.js";
 import { OPENCODE_MCP_SERVERS } from "./doctor-config-patch.js";
 import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
-import { probeApps } from "./doctor-probes-apps.js";
+import { probeApps, probeFfmpeg } from "./doctor-probes-apps.js";
 import { probeKritaBridge } from "./doctor-krita-bridge.js";
 import { probeOcMediaModels } from "./doctor-models.js";
 import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
+import type { MakeMyClipPatchOptions } from "./doctor-config-patch.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
 import {
@@ -25,7 +26,7 @@ export {
 } from "./doctor-opencode-config.js";
 export type { OpenCodeConfigFindings } from "./doctor-opencode-config.js";
 export { probeHyperframes } from "./doctor-probes-apps.js";
-export { distNeedsRebuild, probeRepoUpdate } from "./doctor-repo-probe.js";
+export { distNeedsRebuild, probeRepoUpdate, staleWorkspacePackages } from "./doctor-repo-probe.js";
 export { probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel } from "./doctor-video-tools.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,7 +182,15 @@ export function probeOcMediaConfig(deps: DoctorDeps): DoctorItem {
     try { exists = deps.existsSync(candidate); } catch { exists = false; }
     if (!exists) continue;
     existingPath ??= candidate;
-    const text = deps.readText(candidate);
+    const text = (() => {
+      try {
+        return deps.readText(candidate);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        warnings.push(`${candidate}: unable to read oc-media.json (${detail}).`);
+        return undefined;
+      }
+    })();
     if (text === undefined) continue;
     let parsed: unknown;
     try {
@@ -272,12 +281,28 @@ export async function probeEnvironment(
   const makeMyClipSkillDir = makeMyClipSkills?.status === "ok" && makeMyClipSkills.path
     ? makeMyClipSkillRootDir(deps.platform, makeMyClipSkills.path)
     : undefined;
+  let makeMyClipOptions: MakeMyClipPatchOptions | undefined;
+  if (makeMyClip.status === "ok") {
+    const [ffmpeg, whisper, model] = await Promise.all([
+      probeFfmpeg(deps),
+      probeWhisperCpp(deps),
+      probeWhisperModel(deps),
+    ]);
+    makeMyClipOptions = {
+      ...(scope !== "global" ? { workspaceDir: deps.workspaceDir } : {}),
+      ...(ffmpeg.status === "ok" && ffmpeg.path ? { ffmpegPath: ffmpeg.path } : {}),
+      ...(whisper.status === "ok" && whisper.path ? { whisperPath: whisper.path } : {}),
+      ...(model.status === "ok" && model.path ? { whisperModelPath: model.path } : {}),
+      ...(makeMyClipSkillDir ? { skillDir: makeMyClipSkillDir } : {}),
+    };
+  }
   return [
     makeMyClip,
     ...(makeMyClipSkills ? [makeMyClipSkills] : []),
     probeOpenCodeConfig(deps, scope, {
       makeMyClipInstalled: makeMyClip.status === "ok",
       ...(makeMyClipSkillDir ? { makeMyClipSkillDir } : {}),
+      ...(makeMyClipOptions ? { makeMyClip: makeMyClipOptions } : {}),
     }),
     await probeOpenCodeMcp(deps),
     probeOcMediaConfig(deps),

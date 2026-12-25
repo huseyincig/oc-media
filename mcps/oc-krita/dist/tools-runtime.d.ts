@@ -44,7 +44,7 @@ export interface OcKritaRuntime {
     launchGui(binary: KritaBinary, filePath: string): LaunchGuiOutcome | Promise<LaunchGuiOutcome>;
     exportCli?(binary: KritaBinary, inputPath: string, outputPath: string, options?: KritaCliExportOptions): Promise<KritaCliExportResult>;
 }
-export declare const BRIDGE_SETUP_HINT = "Krita 5.x is installed but the bundled oc_krita_bridge PyKrita plugin is not installed. Ask the user for explicit approval before calling krita_bridge_setup { action: \"install\", confirmInstall: true }; never install silently. After installation, ask the user to restart Krita and re-run krita_status { refresh: true }.";
+export declare const BRIDGE_SETUP_HINT = "Krita 5.x is installed but the bundled oc_krita_bridge PyKrita plugin is not installed. Ask the user for explicit approval before calling krita_bridge_setup { action: \"install\", confirmInstall: true }; never install silently. After installation, restart any already-running Krita instance and re-run krita_status { refresh: true }. Once the bridge is installed and enabled in kritarc, oc-krita silently auto-launches Krita in the background on demand; do not ask the user to start Krita manually.";
 export declare const GLYPH_SET_NAMES: NamedGlyphSet[];
 export declare function argString(args: JsonObject, key: string): string | undefined;
 export declare function reqString(args: JsonObject, key: string): string;

@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -91,11 +91,51 @@ describe("cross-OS background Krita launcher", () => {
 
   it("terminates only valid managed PIDs and never kills self", () => {
     const killed: Array<[number, string]> = [];
+    const live = new Set([7001, 7002]);
+    const killImpl = ((pid: number, sig?: string | number) => {
+      killed.push([pid, String(sig)]);
+      if (sig === 0) {
+        const target = pid < 0 ? -pid : pid;
+        if (!live.has(target)) {
+          const error = new Error("ESRCH") as NodeJS.ErrnoException;
+          error.code = "ESRCH";
+          throw error;
+        }
+        return true;
+      }
+      if (sig === "SIGTERM") {
+        if (pid < 0) live.clear(); else live.delete(pid);
+        return true;
+      }
+      return true;
+    }) as typeof process.kill;
     stopBackgroundKrita(
       { launcherPid: 7001, bridgePid: 7002 },
-      { platform: "linux", killImpl: ((pid: number, sig?: string | number) => { killed.push([pid, String(sig)]); return true; }) as typeof process.kill },
+      { platform: "linux", killImpl, graceMs: 25 },
     );
-    expect(killed).toEqual([[-7001, "SIGTERM"], [7002, "SIGTERM"], [7001, "SIGTERM"]]);
+    expect(killed.slice(0, 3)).toEqual([[-7001, "SIGTERM"], [7002, "SIGTERM"], [7001, "SIGTERM"]]);
+    expect(killed.some(([, sig]) => sig === "SIGKILL")).toBe(false);
+  });
+  it("escalates to SIGKILL after a bounded grace when SIGTERM is ignored", () => {
+    const killed: Array<[number, string]> = [];
+    const live = new Set([7002]);
+    const killImpl = ((pid: number, sig?: string | number) => {
+      killed.push([pid, String(sig)]);
+      if (sig === 0) {
+        if (!live.has(pid)) {
+          const error = new Error("ESRCH") as NodeJS.ErrnoException;
+          error.code = "ESRCH";
+          throw error;
+        }
+        return true;
+      }
+      if (sig === "SIGKILL") live.delete(pid);
+      return true;
+    }) as typeof process.kill;
+    stopBackgroundKrita({ bridgePid: 7002 }, { platform: "linux", killImpl, graceMs: 15 });
+    expect(killed.some(([pid, sig]) => pid === 7002 && sig === "SIGTERM")).toBe(true);
+    expect(killed.some(([pid, sig]) => pid === 7002 && sig === "SIGKILL")).toBe(true);
+    expect(live.size).toBe(0);
   });
 });
 
@@ -148,6 +188,195 @@ describe("single-flight on-demand background bridge controller", () => {
     expect(stopped).toEqual([{ launcherPid: 9000, bridgePid: 9001 }]);
   });
 
+  it("captures a discovery PID before ping on startup timeout and disposes the macOS-hidden orphan", async () => {
+    let pollCount = 0, clock = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => {
+        pollCount += 1;
+        if (pollCount > 1) {
+          clock += 1000;
+          return { ...baseStatus(false), pid: 4242 };
+        }
+        return baseStatus(false);
+      },
+      launchBackground: async () => ({ ok: true, mode: "macos-hidden" }),
+      stopProcess: (pids) => { stopped.push(pids); },
+      now: () => clock,
+      pollIntervalMs: 25,
+      startupTimeoutMs: 500,
+    });
+    await expect(controller.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+    expect(stopped).toEqual([{ bridgePid: 4242 }]);
+  });
+
+  it("reads the discovery PID during polling and cleans it up on dispose before the bridge is ready", async () => {
+    let pollCount = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => {
+        pollCount += 1;
+        return pollCount > 1 ? { ...baseStatus(false), pid: 4343 } : baseStatus(false);
+      },
+      launchBackground: async () => ({ ok: true, mode: "macos-hidden" }),
+      stopProcess: (pids) => { stopped.push(pids); },
+      pollIntervalMs: 25,
+      startupTimeoutMs: 2000,
+    });
+    const pending = controller.ensureRunning(baseStatus(false));
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    controller.dispose();
+    await expect(pending).rejects.toThrow(/cancelled/);
+    expect(stopped).toEqual([{ bridgePid: 4343 }]);
+  });
+
+  it("never adopts or kills an unchanged stale discovery PID on timeout", async () => {
+    const staleDiscovery = {
+      url: "http://127.0.0.1:19797", port: 19797, token: "a".repeat(40), pid: 1234,
+      startedAt: "2026-01-01T00:00:00.000Z", discoveryPath: "/mock/oc_krita_bridge.json",
+    };
+    let pollCount = 0, clock = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => { pollCount += 1; if (pollCount > 1) clock += 1000; return baseStatus(false); },
+      readDiscovery: () => staleDiscovery,
+      launchBackground: async () => ({ ok: true, mode: "macos-hidden" }),
+      stopProcess: (pids) => { stopped.push(pids); },
+      now: () => clock,
+      pollIntervalMs: 25,
+      startupTimeoutMs: 500,
+    });
+    await expect(controller.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+    expect(stopped).toEqual([]);
+  });
+
+  it("does not fall back to a stale probe PID when the post-launch discovery file is unreadable", async () => {
+    const staleDiscovery = {
+      url: "http://127.0.0.1:19797", port: 19797, token: "a".repeat(40), pid: 1234,
+      startedAt: "2026-01-01T00:00:00.000Z", discoveryPath: "/mock/oc_krita_bridge.json",
+    };
+    let launched = false, pollCount = 0, clock = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => {
+        pollCount += 1;
+        if (pollCount > 1) { clock += 1000; return { ...baseStatus(false), pid: 1234, port: 19797 }; }
+        return baseStatus(false);
+      },
+      readDiscovery: () => launched ? null : staleDiscovery,
+      launchBackground: async () => { launched = true; return { ok: true, mode: "macos-hidden" }; },
+      stopProcess: (pids) => { stopped.push(pids); },
+      now: () => clock,
+      pollIntervalMs: 25,
+      startupTimeoutMs: 500,
+    });
+    await expect(controller.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+    expect(stopped).toEqual([]);
+  });
+
+  it("does not treat a missing post-launch discovery read as a changed stale PID", async () => {
+    const staleDiscovery = {
+      url: "http://127.0.0.1:19797", port: 19797, token: "a".repeat(40), pid: 1234,
+      startedAt: "2026-01-01T00:00:00.000Z", discoveryPath: "/mock/oc_krita_bridge.json",
+    };
+    let launched = false, pollCount = 0, clock = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => { pollCount += 1; if (pollCount > 1) clock += 1000; return { ...baseStatus(false), ...(pollCount > 1 ? { pid: 1234 } : {}) }; },
+      readDiscovery: () => launched ? null : staleDiscovery,
+      launchBackground: async () => { launched = true; return { ok: true, mode: "macos-hidden" }; },
+      stopProcess: (pids) => { stopped.push(pids); },
+      now: () => clock,
+      pollIntervalMs: 25,
+      startupTimeoutMs: 500,
+    });
+    await expect(controller.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+    expect(stopped).toEqual([]);
+  });
+
+  it("adopts a changed discovery PID after launch and cleans it up on timeout and dispose", async () => {
+    const tokenA = "a".repeat(40), tokenB = "b".repeat(40);
+    const before = {
+      url: "http://127.0.0.1:19797", port: 19797, token: tokenA, pid: 1234,
+      startedAt: "2026-01-01T00:00:00.000Z", discoveryPath: "/mock/oc_krita_bridge.json",
+    };
+    const after = { ...before, token: tokenB, pid: 4242, startedAt: "2026-01-02T00:00:00.000Z" };
+    let launched = false, pollCount = 0, clock = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => { pollCount += 1; if (pollCount > 1) clock += 1000; return baseStatus(false); },
+      readDiscovery: () => launched ? after : before,
+      launchBackground: async () => { launched = true; return { ok: true, mode: "macos-hidden" }; },
+      stopProcess: (pids) => { stopped.push(pids); },
+      now: () => clock,
+      pollIntervalMs: 25,
+      startupTimeoutMs: 500,
+    });
+    await expect(controller.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+    expect(stopped).toEqual([{ bridgePid: 4242 }]);
+  });
+
+  it("rejects an unverified non-macos-hidden discovery PID that differs from the launcher PID", async () => {
+    const before = {
+      url: "http://127.0.0.1:19797", port: 19797, token: "a".repeat(40), pid: 1234,
+      startedAt: "old", discoveryPath: "/mock/oc_krita_bridge.json",
+    };
+    const after = { ...before, token: "b".repeat(40), pid: 4242, startedAt: "new" };
+    let launched = false, pollCount = 0, clock = 0;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => { pollCount += 1; if (pollCount > 1) clock += 1000; return baseStatus(false); },
+      readDiscovery: () => launched ? after : before,
+      launchBackground: async () => { launched = true; return { ok: true, pid: 9000, mode: "xvfb" }; },
+      stopProcess: (pids) => { stopped.push(pids); },
+      now: () => clock,
+      pollIntervalMs: 25,
+      startupTimeoutMs: 500,
+    });
+    await expect(controller.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+    expect(stopped).toEqual([{ launcherPid: 9000 }]);
+  });
+
+  it("holds off idle-stop while a live bridge activity is in flight", async () => {
+    let running = false;
+    const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+    const controller = createBackgroundBridgeController({
+      enabled: true,
+      resolveBinary: async () => binary,
+      probeStatus: async () => baseStatus(running, 9001),
+      launchBackground: async () => {
+        setTimeout(() => { running = true; }, 10);
+        return { ok: true, pid: 9000, mode: "xvfb" };
+      },
+      stopProcess: (pids) => { stopped.push(pids); },
+      pollIntervalMs: 25,
+      startupTimeoutMs: 1000,
+      idleTimeoutMs: 40,
+    });
+    await controller.ensureRunning(baseStatus(false));
+    const release = controller.beginActivity?.();
+    expect(release).toBeTypeOf("function");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(stopped).toEqual([]);
+    release?.();
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    expect(stopped).toEqual([{ launcherPid: 9000, bridgePid: 9001 }]);
+  });
+
   it("does not launch if bridge plugin is not installed or enabled, and never kills user-opened Krita", async () => {
     let launches = 0;
     const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
@@ -168,6 +397,41 @@ describe("single-flight on-demand background bridge controller", () => {
     expect(launches).toBe(0);
     controller.dispose();
     expect(stopped).toEqual([]);
+  });
+
+  it("ignores unchanged stale discovery files and kills a changed discovery PID through server wiring", async () => {
+    for (const changed of [false, true]) {
+      const root = makeTempDir(), discoveryPath = path.join(root, "oc_krita_bridge.json");
+      const stale = {
+        url: "http://127.0.0.1:19797", port: 19797, token: "s".repeat(40), pid: 5151,
+        startedAt: "2026-01-01T00:00:00.000Z",
+      };
+      writeFileSync(discoveryPath, JSON.stringify(stale));
+      const stopped: Array<{ launcherPid?: number; bridgePid?: number }> = [];
+      let calls = 0;
+      const bridgeClient: OcKritaBridgeClient = {
+        status: async () => { calls += 1; if (changed && calls > 1) return baseStatus(false); return baseStatus(false); },
+        call: async () => ({ ok: true, data: {} }),
+        install: async () => ({ ok: true, ...baseStatus(false), restartRequired: false, files: [] }),
+        uninstall: async () => ({ ok: true, ...baseStatus(false), installed: false, removed: [] }),
+      };
+      const instance = createOcKritaServer({
+        workspaceRoot: root, binary, bridgeClient, autoLaunchBridge: true,
+        resourcePaths: { discoveryPath },
+        launchBackground: async () => {
+          if (changed) writeFileSync(discoveryPath, JSON.stringify({
+            ...stale, token: "n".repeat(40), pid: 6161, startedAt: "2026-02-02T00:00:00.000Z",
+          }));
+          return { ok: true, mode: "macos-hidden" };
+        },
+        stopBackground: (pids) => { stopped.push(pids); },
+        backgroundPollIntervalMs: 25,
+        backgroundStartupTimeoutMs: 500,
+      });
+      await expect(instance.runtime.backgroundBridge!.ensureRunning(baseStatus(false))).rejects.toThrow(/Timed out/);
+      expect(stopped).toEqual(changed ? [{ bridgePid: 6161 }] : []);
+      instance.dispose();
+    }
   });
 
   it("wires on-demand auto-launch into createOcKritaServer without launching on krita_status", async () => {

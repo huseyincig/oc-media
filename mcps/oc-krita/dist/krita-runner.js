@@ -461,6 +461,18 @@ export async function launchKritaBackground(binary, options = {}) {
             clearTimeout(timer);
     });
 }
+export const DEFAULT_BACKGROUND_STOP_GRACE_MS = 250;
+function sleepBlocking(ms) {
+    if (ms <= 0)
+        return;
+    try {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    }
+    catch {
+        const end = Date.now() + ms;
+        while (Date.now() < end) { /* bounded fallback when SharedArrayBuffer is unavailable */ }
+    }
+}
 /** Safely terminate only the background Krita PID(s) managed by oc-krita. */
 export function stopBackgroundKrita(pids, options = {}) {
     const effectivePlatform = options.platform ?? process.platform;
@@ -483,15 +495,52 @@ export function stopBackgroundKrita(pids, options = {}) {
         return;
     }
     const killImpl = options.killImpl ?? process.kill.bind(process);
-    if (typeof pids.launcherPid === "number" && Number.isInteger(pids.launcherPid) && pids.launcherPid > 1 && pids.launcherPid !== process.pid) {
+    const validLauncherPid = typeof pids.launcherPid === "number" && Number.isInteger(pids.launcherPid) && pids.launcherPid > 1 && pids.launcherPid !== process.pid ? pids.launcherPid : null;
+    const groupPid = validLauncherPid !== null ? -validLauncherPid : null;
+    if (groupPid !== null) {
         try {
-            killImpl(-pids.launcherPid, "SIGTERM");
+            killImpl(groupPid, "SIGTERM");
         }
         catch { /* group may already be gone */ }
     }
     for (const pid of unique) {
         try {
             killImpl(pid, "SIGTERM");
+        }
+        catch { /* already exited */ }
+    }
+    const isAlive = (pid) => {
+        try {
+            killImpl(pid, 0);
+            return true;
+        }
+        catch (error) {
+            return error?.code === "EPERM";
+        }
+    };
+    const anyAlive = () => (groupPid !== null && isAlive(groupPid)) || unique.some((pid) => isAlive(pid));
+    const graceMs = Math.max(0, options.graceMs ?? DEFAULT_BACKGROUND_STOP_GRACE_MS);
+    const sleepImpl = options.sleepImpl ?? sleepBlocking;
+    const deadline = Date.now() + graceMs;
+    while (anyAlive()) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0)
+            break;
+        sleepImpl(Math.min(25, remaining));
+    }
+    if (!anyAlive())
+        return;
+    if (groupPid !== null && isAlive(groupPid)) {
+        try {
+            killImpl(groupPid, "SIGKILL");
+        }
+        catch { /* group may already be gone */ }
+    }
+    for (const pid of unique) {
+        if (!isAlive(pid))
+            continue;
+        try {
+            killImpl(pid, "SIGKILL");
         }
         catch { /* already exited */ }
     }

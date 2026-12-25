@@ -274,6 +274,46 @@ describe("delegation authorization and worker tracking", () => {
     expect(effortState.getActiveWorkers("s1")).toEqual([]);
   });
 
+  it("keys and releases parallel same-role workers by childSessionID", async () => {
+    const effortState = new EffortStateManager();
+    effortState.setEffortSync("s1", "deep");
+    const options = {
+      ctx: makeDelegationCtx(),
+      config: makeConfig(),
+      effortState,
+      getModelCatalog: async () => CATALOG,
+    };
+    const before = createBeforeExecuteHook(options);
+    const after = createAfterExecuteHook(options);
+    const first: BeforeExecuteEventLike = {
+      tool: "subagent",
+      sessionID: "s1",
+      agent: "creative-director",
+      input: { agent: "copywriter", description: "One", prompt: "One", sessionID: "child-1" },
+    };
+    const second: BeforeExecuteEventLike = {
+      tool: "subagent",
+      sessionID: "s1",
+      agent: "creative-director",
+      input: { agent: "copywriter", description: "Two", prompt: "Two", sessionID: "child-2" },
+    };
+    await before(first);
+    await before(second);
+    const active = effortState.getActiveWorkers("s1");
+    expect(active).toHaveLength(2);
+    expect(active.some((key) => key.includes("child-1"))).toBe(true);
+    expect(active.some((key) => key.includes("child-2"))).toBe(true);
+    await after({
+      tool: "subagent",
+      sessionID: "s1",
+      input: { agent: "copywriter", sessionID: "child-2" },
+    });
+    const remaining = effortState.getActiveWorkers("s1");
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0]).toContain("child-1");
+    expect(remaining[0]).not.toContain("child-2");
+  });
+
   it("rejects delegation hooks invoked by a non-director agent", async () => {
     const effortState = new EffortStateManager();
     effortState.setEffortSync("s1", "deep");

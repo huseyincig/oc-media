@@ -1,4 +1,5 @@
 import { isEffortMode, isEffortTier } from "./config.js";
+import { clearDelegationWorkerTracking } from "./delegation-workers.js";
 import { WorkerActivityTracker } from "./worker-activity.js";
 /** Maximum previews retained per session. */
 export const MAX_RECENT_PREVIEWS = 20;
@@ -198,6 +199,7 @@ export class EffortStateManager {
         requireSessionID(sessionID, "clearWorkers");
         this.workers.delete(sessionID);
         this.workerActivity.clearDetails(sessionID);
+        clearDelegationWorkerTracking(this, sessionID);
     }
     /** Creates or updates a worker detail entry for a session. */
     upsertWorkerDetail(sessionID, detail) {
@@ -270,6 +272,7 @@ export class EffortStateManager {
         this.workers.delete(sessionID);
         this.previews.delete(sessionID);
         this.workerActivity.clearSession(sessionID);
+        clearDelegationWorkerTracking(this, sessionID);
         if (this.storage) {
             try {
                 await this.storage.remove(effortStorageKey(sessionID));

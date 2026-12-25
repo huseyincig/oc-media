@@ -43,6 +43,8 @@ export declare class Library {
     readonly timeoutMs: number;
     private readonly fetchImpl;
     constructor(libraryDir: string, manifestPath: string, fetchImpl?: FetchLike, options?: LibraryOptions | number);
+    private sweepTempFiles;
+    private quarantineCorruptManifest;
     private loadManifest;
     private saveManifest;
     private isConfinedLibraryPath;

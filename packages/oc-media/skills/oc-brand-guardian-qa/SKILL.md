@@ -22,8 +22,11 @@ Before inspecting individual assets, collect the standards to judge against:
   mandatory disclosures.
 - Any approved reference or earlier version being revised, and the exact candidate files under
   `projects/YYYY-MM-DD-slug/deliverables/` or `exports/` (legacy top-level `exports/` and
-  `deliverables/` remain accepted). Campaign folders are created incrementally — only the folders
-  the job needs, with no empty folder bloat.
+  `deliverables/` remain accepted). For edited footage, also consult editable MakeMyClip timelines
+  or NLE XML in `projects/YYYY-MM-DD-slug/sources/` and any PySceneDetect keyframes/CSV from
+  `oc-scene-analysis` in `projects/YYYY-MM-DD-slug/research/scenes/<video-slug>/` or
+  `projects/YYYY-MM-DD-slug/assets/scenes/<video-slug>/`. Campaign folders are created
+  incrementally — only the folders the job needs, with no empty folder bloat.
 
 Without a baseline, a review becomes a matter of taste.
 
@@ -56,8 +59,9 @@ GUI preview is unavailable, fall back to `open_file`, the side Browser (`tools.b
 8. **Short-form hook separation:** for Reels/Shorts, confirm the 0-3 s spoken hook and the <= 6 word
    on-screen hook are distinct (never duplicated verbatim) and that value beats reset visually every
    2-4 s.
-9. **Natural copy hygiene:** check DE/TR/EN lines for AI-slop phrasing, preserved UTF-8 diacritics
-   (`äöüÄÖÜßẞ`, `çğıöşüÇĞİÖŞÜ`), and consistent `Sie`/`du` or `siz`/`sen` register.
+9. **Natural copy hygiene:** check lines in the target language/script for AI-slop phrasing,
+   preserved UTF-8 characters and diacritics (for example German `äöüÄÖÜßẞ`, Turkish
+   `çğıöşüÇĞİÖŞÜ`), and consistent register (for example `Sie`/`du` or `siz`/`sen`).
 10. **Live viewport verification:** use the OpenCode Desktop Browser (`tools.browser.*`) to inspect
     live HTML/SVG or motion previews at the real viewport (`1080x1920`, `1080x1350`, `1280x720`)
     alongside `ffprobe` and frame checks for rendered files.
@@ -73,12 +77,23 @@ For rendered video, verify the technical container before visual sign-off (see
   -1.5 dBTP stem headroom before final AAC encode); captions still carry the message when muted.
 - When voiceover or captions are present, apply `oc-voiceover-captions`: verify 48 kHz AAC 192 kbps
   speech, `ffprobe` stream `start_time`/tail integrity plus caption alignment against word
-  timestamps and rendered cue frames, UTF-8 Turkish/German glyphs, 9:16 safe zones (including right
+  timestamps and rendered cue frames, UTF-8 glyphs for the target script, 9:16 safe zones (including right
   action-rail clearance and <= 20 chars/s readability), commercial licensing for the voice engine
   (draft `edge-tts` / Azure F0 is not final SLA delivery), and music/SFX licensing (track license,
   attribution, and commercial clearance for every bed, sting, or effect).
 - Extract representative frames (hook, midpoints, subtitle samples, final frame) and spot-check
-  legibility, diacritics, UI safe zones, and clean endings.
+  legibility, script glyphs, UI safe zones, and clean endings.
+- For talking-head or transcript-driven edits routed through MakeMyClip Editor (`@makemyclip/editor`,
+  upstream `editor` skill / `makemyclip-editor` MCP), verify cuts and J/L-cuts do not clip words,
+  silence/retake removal preserves natural rhythm, word-highlighted captions stay inside 9:16 safe
+  zones, loudness lands at -14 LUFS, system FFmpeg and the central `whisper.cpp` model are reused
+  (`MAKEMYCLIP_FFMPEG_PATH`, `MAKEMYCLIP_WHISPER_PATH`, `MAKEMYCLIP_WHISPER_MODEL`, no duplicate
+  Whisper downloads), and an editable timeline or DaVinci Resolve / Premiere Pro / Final Cut Pro XML
+  landed in `projects/YYYY-MM-DD-slug/sources/`. Use the Desktop Browser (`tools.browser.*`) for the
+  `clip ui` browser timeline and live viewport previews alongside `ffprobe` checks.
+- Cross-check hook pacing, shot rhythm, and transitions against PySceneDetect `list-scenes` CSV
+  timestamps and representative keyframes from `oc-scene-analysis` (`scenedetect-headless`) before
+  signing off on edited footage.
 
 Treat a broken codec, `pix_fmt`, aspect ratio, audio track, or clipped caption as a blocker.
 
@@ -116,10 +131,12 @@ approved, approved with notes, or blocked pending specific corrections.
 - Baseline `projects/YYYY-MM-DD-slug/brief.md` and `brand/{profile.md,brand-kit.json,brand-voice.md}`
   gathered before review, with campaign findings kept out of `brand/`.
 - All check areas covered for every deliverable, including cutout alpha, hook separation, natural
-  DE/TR/EN copy, WCAG AA contrast (>= 4.5:1 body / >= 3:1 large display and UI), voiceover and
-  music/SFX licensing, `oc_media_preview` compare mode (or stated non-GUI fallback), and Desktop
+  copy in the target language/script, WCAG AA contrast (>= 4.5:1 body / >= 3:1 large display and
+  UI), voiceover and music/SFX licensing,
+  `oc_media_preview` compare mode (or stated non-GUI fallback), and Desktop
   Browser live viewport previews.
-- Video `ffprobe` metadata and extracted frames checked when a clip is delivered.
+- Video `ffprobe` metadata and extracted frames checked when a clip is delivered, with MakeMyClip
+  timeline/XML and PySceneDetect scene-keyframe evidence verified when edited footage is reviewed.
 - Findings ranked by severity with exact locations and concrete fixes.
 - Objective failures separated from creative preferences.
 - Revisions verified against both the original findings and regressions.

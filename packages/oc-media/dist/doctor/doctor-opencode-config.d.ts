@@ -3,6 +3,11 @@ import type { DoctorDeps, DoctorItem, DoctorScope } from "./doctor-types.js";
 export interface OpenCodeInspectionOptions {
     makeMyClipInstalled?: boolean;
     makeMyClipSkillDir?: string;
+    makeMyClip?: MakeMyClipPatchOptions;
+    ffmpegPath?: string;
+    whisperPath?: string;
+    whisperModelPath?: string;
+    workspaceDir?: string;
 }
 export interface OpenCodeConfigFindings {
     files: string[];
@@ -25,6 +30,7 @@ export interface OpenCodeConfigFindings {
     missingMakeMyClip: string[];
     missingMakeMyClipServers: string[];
     missingMakeMyClipSkills: string[];
+    makeMyClipEnvIssues: string[];
     ok: boolean;
 }
 /** Lists project/global opencode.json(c) candidates in stable order for the chosen scope. */

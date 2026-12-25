@@ -43,7 +43,7 @@ export interface OcKritaRuntime {
   exportCli?(binary: KritaBinary, inputPath: string, outputPath: string, options?: KritaCliExportOptions): Promise<KritaCliExportResult>;
 }
 
-export const BRIDGE_SETUP_HINT = "Krita 5.x is installed but the bundled oc_krita_bridge PyKrita plugin is not installed. Ask the user for explicit approval before calling krita_bridge_setup { action: \"install\", confirmInstall: true }; never install silently. After installation, ask the user to restart Krita and re-run krita_status { refresh: true }.";
+export const BRIDGE_SETUP_HINT = "Krita 5.x is installed but the bundled oc_krita_bridge PyKrita plugin is not installed. Ask the user for explicit approval before calling krita_bridge_setup { action: \"install\", confirmInstall: true }; never install silently. After installation, restart any already-running Krita instance and re-run krita_status { refresh: true }. Once the bridge is installed and enabled in kritarc, oc-krita silently auto-launches Krita in the background on demand; do not ask the user to start Krita manually.";
 export const GLYPH_SET_NAMES: NamedGlyphSet[] = ["german", "turkish", "latin_ext"];
 const defaultBridgeCache = new WeakMap<OcKritaRuntime, OcKritaBridgeClient>();
 
@@ -107,7 +107,7 @@ export function findInstalledFont(fonts: FontFaceRecord[], family: string): Font
 }
 
 export function bridgeNotRunningMessage(status: KritaBridgeStatus | null): string {
-  return `Krita live bridge is not running. Live editing, painting, vector text, filters, animation and bridge previews require Krita 5.x with the bundled oc_krita_bridge PyKrita plugin. Run krita_status for binary/bridge state. If Krita is installed but bridge.installed is false, ask the user for explicit approval before calling krita_bridge_setup { action: "install", confirmInstall: true }, then ask the user to restart Krita and re-run krita_status { refresh: true }.${status?.error ? ` Bridge status: ${status.error}` : ""}`;
+  return `Krita live bridge is not running. Live editing, painting, vector text, filters, animation and bridge previews require Krita 5.x with the bundled oc_krita_bridge PyKrita plugin. Run krita_status for binary/bridge state. If Krita is installed but bridge.installed is false, ask the user for explicit approval before calling krita_bridge_setup { action: "install", confirmInstall: true }, then restart any already-running Krita instance and re-run krita_status { refresh: true }. When the bridge is installed and enabled in kritarc, oc-krita silently auto-launches Krita in the background on demand for live tools; do not ask the user to start Krita manually.${status?.error ? ` Bridge status: ${status.error}` : ""}`;
 }
 
 /** Return the injected bridge client or a default loopback client bound to resource paths. */
@@ -121,7 +121,14 @@ export function getRuntimeBridge(runtime: OcKritaRuntime): OcKritaBridgeClient {
     call: async (op, args, options) => {
       const discovery = readBridgeDiscovery(paths);
       if (!discovery) throw new Error(bridgeNotRunningMessage(null));
-      return callKritaBridge(discovery, { op, args, ...(options?.allowedRoot ? { allowedRoot: options.allowedRoot } : {}), ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) }, { ...(options?.signal ? { signal: options.signal } : {}) });
+      runtime.backgroundBridge?.touch();
+      const releaseActivity = runtime.backgroundBridge?.beginActivity?.();
+      try {
+        return await callKritaBridge(discovery, { op, args, ...(options?.allowedRoot ? { allowedRoot: options.allowedRoot } : {}), ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) }, { ...(options?.signal ? { signal: options.signal } : {}) });
+      } finally {
+        releaseActivity?.();
+        runtime.backgroundBridge?.touch();
+      }
     },
     install: async (options) => installBridgePlugin({ ...paths, ...(options?.confirmInstall !== undefined ? { confirmInstall: options.confirmInstall } : {}) }),
     uninstall: async (options) => uninstallBridgePlugin({ ...paths, ...(options?.confirmInstall !== undefined ? { confirmInstall: options.confirmInstall } : {}) }),
@@ -165,6 +172,7 @@ export async function bridgeStatus(runtime: OcKritaRuntime, signal?: AbortSignal
   try {
     const status = await getRuntimeBridge(runtime).status({ ...(signal ? { signal } : {}) });
     throwIfAborted(signal);
+    if (status?.running) runtime.backgroundBridge?.touch();
     return status;
   } catch (error) {
     if (isAbortFailure(error, signal)) throw abortError(signal);
@@ -190,28 +198,38 @@ export async function requireRunningBridge(runtime: OcKritaRuntime, signal?: Abo
   return { client, status };
 }
 
-const MAX_BRIDGE_BUSY_ATTEMPTS = 6;
+const BRIDGE_BUSY_BASE_BACKOFF_MS = 50;
+const BRIDGE_BUSY_MAX_BACKOFF_MS = 1000;
+const MAX_BRIDGE_BUSY_ATTEMPTS = 1000;
 export async function callBridgeChecked(runtime: OcKritaRuntime, client: OcKritaBridgeClient, op: string, args: JsonObject, signal?: AbortSignal): Promise<JsonObject> {
   throwIfAborted(signal);
   const deadlineMs = Date.now() + bridgeTimeoutForOp(op, args);
-  const maxAttempts = MAX_BRIDGE_BUSY_ATTEMPTS;
   let lastResponse: KritaBridgeResponse | undefined, lastError: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = 1; attempt <= MAX_BRIDGE_BUSY_ATTEMPTS; attempt += 1) {
     throwIfAborted(signal);
+    if (attempt > 1 && Date.now() >= deadlineMs) break;
     const remaining = Math.max(1, deadlineMs - Date.now());
+    runtime.backgroundBridge?.touch();
+    const releaseActivity = runtime.backgroundBridge?.beginActivity?.();
     try {
       lastResponse = await client.call(op, args, { allowedRoot: runtime.workspaceRoot, timeoutMs: remaining, ...(signal ? { signal } : {}) });
       lastError = undefined;
     } catch (error) {
       if (isAbortFailure(error, signal)) throw abortError(signal);
       lastError = error; lastResponse = undefined;
+    } finally {
+      releaseActivity?.();
+      runtime.backgroundBridge?.touch();
     }
     if (signal?.aborted) throw abortError(signal);
     if (lastResponse?.ok) return lastResponse.data ?? {};
     const busy = lastResponse?.code === "BRIDGE_BUSY"
       || (lastError instanceof Error && (lastError as { code?: string }).code === "BRIDGE_BUSY");
-    if (!busy || attempt >= maxAttempts) break;
-    const backoff = Math.min(250, 25 * 2 ** (attempt - 1)), waitMs = Math.min(backoff, Math.max(0, deadlineMs - Date.now()));
+    if (!busy || attempt >= MAX_BRIDGE_BUSY_ATTEMPTS) break;
+    const remainingAfterAttempt = deadlineMs - Date.now();
+    if (remainingAfterAttempt <= 0) break;
+    const backoff = Math.min(BRIDGE_BUSY_MAX_BACKOFF_MS, BRIDGE_BUSY_BASE_BACKOFF_MS * 2 ** Math.min(20, attempt - 1));
+    const waitMs = Math.min(backoff, remainingAfterAttempt);
     if (waitMs <= 0) break;
     await delayWithAbort(waitMs, signal);
   }
@@ -237,7 +255,15 @@ export async function persistBridgeWorkingCopy(runtime: OcKritaRuntime, client: 
 
 export async function syncLiveDocumentToWorkingCopy(runtime: OcKritaRuntime, client: OcKritaBridgeClient, session: DocumentSession, signal?: AbortSignal): Promise<JsonObject | null> {
   throwIfAborted(signal);
-  const response = await client.call("doc_save", { document: session.workingPath, path: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(signal ? { signal } : {}) });
+  runtime.backgroundBridge?.touch();
+  const releaseActivity = runtime.backgroundBridge?.beginActivity?.();
+  let response: KritaBridgeResponse;
+  try {
+    response = await client.call("doc_save", { document: session.workingPath, path: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(signal ? { signal } : {}) });
+  } finally {
+    releaseActivity?.();
+    runtime.backgroundBridge?.touch();
+  }
   throwIfAborted(signal);
   if (response?.ok) {
     const content = readFileSync(session.workingPath);

@@ -173,8 +173,9 @@ Execute this checklist on **every** `doc_render_preview` pass and record concret
 
 ## Polish pass workflow
 
-1. `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`
-   to confirm layers, IDs, bounds, and text/glyph health (`includeGeometry: true` triggers Inkscape
+1. `doc_inspect { docId, includeGeometry: true, checkFonts: true }` (plus `glyphSet` presets when
+   matching; use `oc_fonts { action: "list", checkText: "<real copy>" }` for any other script) to
+   confirm layers, IDs, bounds, and text/glyph health (`includeGeometry: true` triggers Inkscape
    `--query-all` internally; `--query-all` is not a `doc_inspect` argument).
 2. `doc_render_preview` (full canvas + `grid: true` + region zoom crops) and visually inspect PNGs.
 3. Run the 7-point checklist; write down the top defects in priority order.

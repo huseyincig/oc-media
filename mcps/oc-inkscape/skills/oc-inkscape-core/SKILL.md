@@ -56,10 +56,12 @@ Treat each stage as a gate. Do not skip visual review or rely on a command's exi
 3. Call `doc_create` with the exact preset (including `logo_1024` for a 1024x1024 square brand
    mark canvas) or explicit `width`/`height` and `viewBox`, or `doc_open` on a **copy** of an
    existing master. Never mutate an original client file in place.
-4. Preflight fonts before setting type: verify the exact family is installed and that its `cmap`
-   covers the client's language with `inkscape_status { includeFonts: true, fontQuery: "<family>", glyphSet: "german" | "turkish" | "latin_ext" }`
-   and `doc_inspect { docId, includeGeometry: true, checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }`.
-   See `../oc-inkscape-typography/SKILL.md`.
+4. Preflight fonts before setting type: verify the exact family and real-copy `cmap` coverage for
+   any script with `inkscape_status { includeFonts: true, fontQuery: "<family>", checkText: "<real copy>" }`
+   and `doc_inspect { docId, includeGeometry: true, checkFonts: true }` (`glyphSet` adds optional
+   `german` / `turkish` / `latin_ext` presets). If no local family covers the copy, install one via
+   `oc_fonts { action: "search" | "install", checkText: "<real copy>" }`. See
+   `../oc-inkscape-typography/SKILL.md`.
 5. Establish the safe margins and UI overlay zones for the target format: the default safe-margin
    overlay is **5% of each axis** (`safeMarginRatio: 0.05` in `doc_render_preview` — for example
    54px on a 1080px axis), with preset-specific `safeMarginPx` values such as `facebook_feed_ad`
@@ -239,7 +241,7 @@ unreviewed full replacement; save a versioned copy first (`name_v01.svg`, `name_
 | --- | --- |
 | [Social & Ad Formats](../oc-inkscape-social-ads/SKILL.md) | Designing feed posts, Stories, Reels covers, thumbnails, carousels, or layer exports for motion |
 | [Logo & Brand Marks](../oc-inkscape-logo-brand/SKILL.md) | Constructing logos, monograms, icons, tracing bitmaps, or running legibility stress tests |
-| [Multilingual Typography](../oc-inkscape-typography/SKILL.md) | Setting German, Turkish, or pan-European copy, checking glyphs, or handling long compounds |
+| [Multilingual Typography](../oc-inkscape-typography/SKILL.md) | Setting copy in any language/script, checking glyphs, or handling long compounds |
 | [Visual Polish & Critique](../oc-inkscape-visual-polish/SKILL.md) | Adding depth, gradients, masks, patterns, LPEs, or running the visual critique checklist |
 
 ## Non-negotiable rules

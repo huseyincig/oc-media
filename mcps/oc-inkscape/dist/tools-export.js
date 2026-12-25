@@ -277,10 +277,6 @@ export function createExportTools(runtime) {
                 let inspection = inspectPreviewPng(previewPath), autoDark = false, finalBackground = background;
                 if (inspection.nearWhiteRatio >= NEAR_WHITE_RATIO_THRESHOLD && argBool(args, "autoDarkBackdrop") !== false && background === undefined) {
                     assertNotAborted(context?.signal);
-                    try {
-                        unlinkSync(previewPath);
-                    }
-                    catch { /* fresh output path */ }
                     await exportWithInkscape(binary, renderSvgPath, previewPath, { ...spec, background: "#333333", backgroundOpacity: 1, ...outputOptions });
                     autoDark = true;
                     finalBackground = "#333333";

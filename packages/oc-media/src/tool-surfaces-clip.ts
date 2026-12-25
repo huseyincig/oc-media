@@ -21,9 +21,9 @@ function clipError(error: unknown): string {
   return raw.split(/\r?\n/)[0]?.slice(0, 240) || "MakeMyClip UI failed.";
 }
 
-export function binaryExtraDirs(): string[] {
+export function binaryExtraDirs(platform: NodeJS.Platform = process.platform): string[] {
   const home = homedir();
-  return process.platform === "win32"
+  return platform === "win32"
     ? [join(home, "AppData", "Roaming", "npm")]
     : [join(home, ".local", "bin"), join(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin"];
 }
@@ -40,6 +40,7 @@ export const defaultFind: ToolSurfaceFindOnPath = (command, options = {}) =>
     ...(options.env ? { env: options.env } : {}),
     ...(options.existsSync ? { existsSync: options.existsSync } : {}),
     ...(options.extraDirs ? { extraDirs: options.extraDirs } : {}),
+    ...(options.platform ? { platform: options.platform } : {}),
     includeWindowsRegistryRefresh: false,
   });
 

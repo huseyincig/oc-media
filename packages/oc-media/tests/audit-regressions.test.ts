@@ -10,6 +10,7 @@ import type { BeforeExecuteEventLike, DelegationContextLike } from "../src/deleg
 import { EffortStateManager } from "../src/effort-state.js";
 import plugin from "../src/index.js";
 import { loadRolePrompts } from "../src/roles.js";
+import { isRealPathContained, isSafePromptFile } from "../src/path-containment.js";
 import { createServerHandlers } from "../src/server-handlers.js";
 import type { ModelInfoLike } from "../src/variants.js";
 import { listWorkspaceAssets, resolveWorkspacePath } from "../src/workspace-assets.js";
@@ -157,6 +158,20 @@ describe("workspace association and prompt file confinement regressions", () => 
     const fallback = loadRolePrompts(direct, { workspaceDir: workspace, packageRoot });
     expect(fallback.copywriter).not.toContain(secret);
     expect(fallback.copywriter).toContain("Copywriter");
+  });
+
+  it("fails closed without canonical root and tries workspace then package prompt roots", () => {
+    expect(isRealPathContained(undefined, "/tmp/anything.md")).toBe(false);
+    const workspace = makeTempDir("oc-media-prompt-fallback-ws-");
+    const packageRootDir = makeTempDir("oc-media-prompt-fallback-pkg-");
+    const outside = makeTempDir("oc-media-prompt-fallback-outside-");
+    mkdirSync(join(packageRootDir, "prompts"), { recursive: true });
+    writeFileSync(join(packageRootDir, "prompts", "copy.md"), "Approved prompt", "utf8");
+    writeFileSync(join(outside, "copy.md"), "Outside prompt", "utf8");
+    symlinkDir(outside, join(workspace, "prompts"));
+    expect(isSafePromptFile("prompts/copy.md", workspace, packageRootDir)).toBe(true);
+    const emptyPackageRoot = makeTempDir("oc-media-prompt-fallback-empty-");
+    expect(isSafePromptFile("prompts/copy.md", workspace, emptyPackageRoot)).toBe(false);
   });
 });
 

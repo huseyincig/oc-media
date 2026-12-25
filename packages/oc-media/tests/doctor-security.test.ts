@@ -358,4 +358,35 @@ describe("review regression: Krita bridge hardening", () => {
     });
     expect(ok.status).toBe("ok");
   });
+
+  it("flags obsolete installed .py files and unreadable bridge files as warnings", async () => {
+    const fx = makeRepoFixture();
+    const bundled = join(fx.root, "mcps", "oc-krita", "pykrita");
+    mkdirSync(join(bundled, "oc_krita_bridge"), { recursive: true });
+    writeFileSync(join(bundled, "oc_krita_bridge.desktop"), "[Desktop Entry]\n");
+    writeFileSync(join(bundled, "oc_krita_bridge", "__init__.py"), "# init\n");
+    writeFileSync(join(bundled, "oc_krita_bridge", "bridge_server.py"), "# server\n");
+    const paths = resolveKritaBridgePaths("linux", fx.env, fx.homeDir);
+    mkdirSync(paths.pluginDir, { recursive: true });
+    writeFileSync(paths.desktopFilePath, "[Desktop Entry]\n");
+    writeFileSync(join(paths.pluginDir, "__init__.py"), "# init\n");
+    writeFileSync(join(paths.pluginDir, "bridge_server.py"), "# server\n");
+    writeFileSync(join(paths.pluginDir, "obsolete.py"), "# obsolete\n");
+    mkdirSync(dirname(paths.kritaRcPath), { recursive: true });
+    writeFileSync(paths.kritaRcPath, "[python]\nenable_oc_krita_bridge=true\n");
+    const outdated = await probeKritaBridge(fx.deps);
+    expect(outdated.status).toBe("outdated");
+    expect(`${outdated.summary} ${outdated.detail ?? ""}`).toContain("obsolete.py");
+    const unreadable = await probeKritaBridge({
+      ...fx.deps,
+      readText: (candidate: string) => {
+        if (candidate === paths.kritaRcPath) {
+          throw Object.assign(new Error("EACCES denied"), { code: "EACCES" });
+        }
+        return fx.deps.readText(candidate);
+      },
+    });
+    expect(unreadable.status).toBe("warning");
+    expect(unreadable.summary).toMatch(/could not read|EACCES/i);
+  });
 });

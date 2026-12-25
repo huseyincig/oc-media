@@ -149,11 +149,11 @@ function quickPickCard(host, sessionId, item, index, state) {
         } catch (ignored) { /* host reports open errors */ }
         return;
       }
-      state.previewPath = path;
-      if (host && host.editors && host.editors.path && typeof host.editors.path.SetText === "function") {
+      if (host && typeof host.setPreviewPath === "function") {
+        host.setPreviewPath(path);
+      } else if (host && host.editors && host.editors.path && typeof host.editors.path.SetText === "function") {
         host.editors.path.SetText(path);
       }
-      try { if (host && typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ }
     }
   }, [
     thumb,

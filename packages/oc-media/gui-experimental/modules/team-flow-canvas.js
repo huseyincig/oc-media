@@ -42,7 +42,9 @@ function roleStatusMap(state) {
   activity.forEach(function (/** @type {any} */ entry) {
     var text = String((entry && (entry.label || entry.text || entry.message || entry.summary)) || "").toLowerCase();
     SPECIALISTS.concat([{ id: "brand-guardian", short: "QA", icon: "check" }]).forEach(function (/** @type {any} */ node) {
-      if (!map[node.id] && text.indexOf(node.id) >= 0) map[node.id] = { status: "done", worker: null };
+      if (!map[node.id] && text.indexOf(node.id) >= 0) {
+        map[node.id] = { status: /error|fail|block/.test(text) ? "error" : "done", worker: null };
+      }
     });
   });
   return map;
@@ -122,8 +124,11 @@ function flowNode(host, key, label, icon, status, worker) {
  */
 function renderAgencyFlow(host, state, compact) {
   var statuses = roleStatusMap(state || {});
-  var hasActive = Object.keys(statuses).some(function (/** @type {string} */ key) { return statuses[key].status === "active"; });
-  var directorStatus = hasActive ? "active" : (Object.keys(statuses).length ? "done" : "idle");
+  var statusKeys = Object.keys(statuses);
+  var hasActive = statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "active"; });
+  var hasError = statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "error"; });
+  var hasDone = statusKeys.some(function (/** @type {string} */ key) { return statuses[key].status === "done"; });
+  var directorStatus = hasActive ? "active" : hasError ? "error" : hasDone ? "done" : "idle";
   var qaInfo = statuses["brand-guardian"] || { status: "idle", worker: null };
 
   /** @type {any[]} */

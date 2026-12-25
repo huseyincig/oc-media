@@ -42,7 +42,10 @@ directly when no coordinator delegates the work.
      `oc-gimp-core`, `oc-gimp-color-retouch`, `oc-gimp-masks-compositing`, and
      `oc-gimp-typography-social`.
    - **Krita 5 (`oc-krita`):** digital painting, illustration, concept art, and 2D frame animation
-     via `oc-krita-core`, `oc-krita-illustration-painting`, and `oc-krita-vector-text`.
+     via `oc-krita-core`, `oc-krita-illustration-painting`, and `oc-krita-vector-text`. Krita live
+     operations auto-launch a silent managed background bridge on demand (`autoLaunchBridge` in
+     `krita_status`); do not ask the user to open Krita manually unless auto-launch fails or Krita
+     is already open while the bridge plugin is being updated.
    - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations, and
      vectors; export locally into `projects/YYYY-MM-DD-slug/assets/stock/` with attribution
      preserved (never hotlinking), then feed stock visuals into `oc-local-image-prep`
@@ -50,6 +53,10 @@ directly when no coordinator delegates the work.
    - **Shared media library (`sharedLibraryDir`):** if a user-configured shared asset is needed,
      copy it into `projects/YYYY-MM-DD-slug/assets/` with attribution preserved; never link or
      hotlink outside the workspace and do not duplicate the central `oc-pixabay` stock library.
+   - **Typography in any language/script (`oc_fonts`):** verify real-copy glyph coverage with
+     `oc_fonts { action: "list" | "search", checkText: "<real copy>" }` and install only needed
+     families/weights via `oc_fonts { action: "install", family, weights, checkText }` instead of
+     guessing system fonts.
    - Use image generation tools when appropriate for original supporting visuals.
    If a needed local application or MCP is missing, suggest `oc_doctor` for a read-only check
    before proceeding.

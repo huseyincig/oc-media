@@ -82,9 +82,9 @@ export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from 
 export type { BundledSkill, SkillEditorLike, SkillInfoLike } from "./skills.js";
 export {
   ASSET_EXTENSIONS, MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, escapesRelativePath,
-  listWorkspaceAssets, resolveWorkspacePath,
+  listWorkspaceAssets, listWorkspaceAssetsListing, resolveWorkspacePath,
 } from "./workspace-assets.js";
-export type { AssetKind, AssetRole, WorkspaceAsset } from "./workspace-assets.js";
+export type { AssetKind, AssetRole, WorkspaceAsset, WorkspaceAssetListing } from "./workspace-assets.js";
 export {
   DELEGATE_TOOL_NAME, OC_DELEGATE_INPUT_SCHEMA, SUBAGENT_TOOL_NAME, createAfterExecuteHook,
   createBeforeExecuteHook, createContextHook, findModelInfo, registerDelegationTool, resolveModelRefParts,
@@ -94,6 +94,9 @@ export type {
   BeforeExecuteHook, BeforeExecuteHookOptions, ContextHook, ContextHookEventLike, DelegationContextLike,
   OcDelegateInput, ToolEditorLike,
 } from "./delegation.js";
+export {
+  clearDelegationWorkerTracking, createWorkerKey, releaseDelegatedWorker, trackDelegatedWorker,
+} from "./delegation-workers.js";
 export { OC_EFFORT_COMMANDS, applyEffortMode, registerCommands } from "./commands.js";
 export type {
   ApplyEffortResult, CommandContextLike, CommandDefinitionLike, CommandEditorLike,
@@ -167,6 +170,8 @@ export type { ParsedFontInfo, TextGlyphCoverage } from "./fonts/fonts-cmap.js";
 export {
   ALLOWED_FONT_HOSTS,
   DEFAULT_INSTALL_WEIGHTS,
+  MAX_CATALOG_BYTES,
+  MAX_CSS_BYTES,
   MAX_WEIGHTS_PER_INSTALL,
   assertAllowedFontUrl,
   clearFontCatalogCache,
@@ -231,6 +236,7 @@ export type {
 } from "./doctor/doctor-models.js";
 export {
   detectMakeMyClipConfig,
+  distNeedsRebuild,
   inspectOpenCodeConfig,
   isProjectConfigPath,
   normalizeMcpEntries,
@@ -238,7 +244,9 @@ export {
   probeOcMediaConfig,
   probeOpenCodeConfig,
   probeOpenCodeMcp,
+  probeRepoUpdate,
   runDoctor,
+  staleWorkspacePackages,
 } from "./doctor/doctor-probes-env.js";
 export type { DoctorMcpEntry, OpenCodeConfigFindings } from "./doctor/doctor-probes-env.js";
 export {

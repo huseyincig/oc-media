@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { findFontFamily, parseFontBuffer, parseFontFileFaces } from "../src/fonts-cmap";
+import { discoverSystemFonts, FONT_DISCOVERY_CACHE_TTL_MS, findFontFamily, parseFontBuffer, parseFontFileFaces } from "../src/fonts-cmap";
 import { findInstalledFont } from "../src/tools-runtime";
 import type { FontFaceRecord } from "../src/types";
 
@@ -84,6 +84,40 @@ describe("font hardening", () => {
       expect(() => parseFontFileFaces(truncated)).toThrow(/truncated|Malformed/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("discovers $XDG_DATA_HOME/fonts on Linux and expires cached system font lists after the TTL", () => {
+    if (process.platform !== "linux") return;
+    const previous = process.env.XDG_DATA_HOME;
+    const xdg = mkdtempSync(path.join(tmpdir(), "oc-krita-xdg-fonts-"));
+    try {
+      const fontsDir = path.join(xdg, "fonts"), nestedDir = path.join(fontsDir, "nested");
+      const ocMediaDir = path.join(fontsDir, "oc-media");
+      mkdirSync(nestedDir, { recursive: true });
+      mkdirSync(ocMediaDir, { recursive: true });
+      writeFileSync(path.join(nestedDir, "a.ttf"), Buffer.from([1]));
+      process.env.XDG_DATA_HOME = xdg;
+      const originalNow = Date.now;
+      let now = 2_000_000;
+      Date.now = () => now;
+      try {
+        const initial = discoverSystemFonts([], { forceRefresh: true });
+        expect(initial.some((font) => font.filePath === path.join(nestedDir, "a.ttf"))).toBe(true);
+        writeFileSync(path.join(nestedDir, "b.ttf"), Buffer.from([2]));
+        const cached = discoverSystemFonts([]);
+        expect(cached.some((font) => font.filePath === path.join(nestedDir, "b.ttf"))).toBe(false);
+        now += FONT_DISCOVERY_CACHE_TTL_MS + 1;
+        const expired = discoverSystemFonts([]);
+        expect(expired.some((font) => font.filePath === path.join(nestedDir, "b.ttf"))).toBe(true);
+        writeFileSync(path.join(ocMediaDir, "c.ttf"), Buffer.from([3]));
+        const ocMediaDiscovered = discoverSystemFonts([]);
+        expect(ocMediaDiscovered.some((font) => font.filePath === path.join(ocMediaDir, "c.ttf"))).toBe(true);
+      } finally {
+        Date.now = originalNow;
+      }
+    } finally {
+      if (previous === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = previous;
+      rmSync(xdg, { recursive: true, force: true });
     }
   });
   it("fails closed when SFNT name or cmap tables exceed their slice caps", () => {

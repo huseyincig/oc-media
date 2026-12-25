@@ -30,17 +30,17 @@ function outputArg(args: string[]): string | undefined {
 }
 
 describe("output freshness and runner regressions", () => {
-  it("accepts changed content hashes when coarse mtime did not tick", async () => {
-    const root = makeTempDir(), outPath = path.join(root, "out.svg"), past = new Date(Date.now() - 60_000);
+  it("writes exports through a sibling temp file and renames atomically", async () => {
+    const root = makeTempDir(), outPath = path.join(root, "out.svg");
     writeFileSync(outPath, "<svg>old</svg>");
-    utimesSync(outPath, past, past);
     const calls: InkscapeCommandInvocation[] = [];
     const result = await exportWithInkscape(linuxBinary, "/in.svg", outPath, {
       executor: (invocation) => {
         calls.push(invocation);
         const target = outputArg(invocation.args) as string;
+        expect(target).not.toBe(outPath);
+        expect(path.dirname(target)).toBe(path.dirname(outPath));
         writeFileSync(target, "<svg>new</svg>");
-        utimesSync(target, past, past);
         return { exitCode: 0, stdout: "", stderr: "" };
       },
     });
@@ -168,7 +168,41 @@ describe("font matching, discovery refresh and cmap format-12 bounds", () => {
     expect(findFontFamily([brand], "Missing Sans")).toBeUndefined();
   });
 
-  it("supports forceRefresh for discovered system fonts", () => {
+  it("discovers fonts from $XDG_DATA_HOME/fonts and expires cached font lists after the TTL", () => {
+    if (process.platform !== "linux") return;
+    const previous = process.env.XDG_DATA_HOME;
+    const xdg = makeTempDir();
+    try {
+      const fontsDir = path.join(xdg, "fonts"), nestedDir = path.join(fontsDir, "nested");
+      const ocMediaDir = path.join(fontsDir, "oc-media");
+      mkdirSync(nestedDir, { recursive: true });
+      mkdirSync(ocMediaDir, { recursive: true });
+      writeFileSync(path.join(nestedDir, "a.ttf"), Buffer.from([1]));
+      process.env.XDG_DATA_HOME = xdg;
+      const originalNow = Date.now;
+      let now = 5_000_000;
+      Date.now = () => now;
+      try {
+        const initial = discoverSystemFonts([], { forceRefresh: true });
+        expect(initial.some((font) => font.filePath === path.join(nestedDir, "a.ttf"))).toBe(true);
+        writeFileSync(path.join(nestedDir, "b.ttf"), Buffer.from([2]));
+        const cached = discoverSystemFonts([]);
+        expect(cached.some((font) => font.filePath === path.join(nestedDir, "b.ttf"))).toBe(false);
+        now += 10_001;
+        const expired = discoverSystemFonts([]);
+        expect(expired.some((font) => font.filePath === path.join(nestedDir, "b.ttf"))).toBe(true);
+        writeFileSync(path.join(ocMediaDir, "c.ttf"), Buffer.from([3]));
+        const ocMediaDiscovered = discoverSystemFonts([]);
+        expect(ocMediaDiscovered.some((font) => font.filePath === path.join(ocMediaDir, "c.ttf"))).toBe(true);
+      } finally {
+        Date.now = originalNow;
+      }
+    } finally {
+      if (previous === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = previous;
+    }
+  });
+
+  it("auto-invalidates discovered fonts when extraDirs change and still supports forceRefresh", () => {
     const fontDir = makeTempDir(), first = path.join(fontDir, "a.ttf"), second = path.join(fontDir, "b.ttf");
     writeFileSync(first, Buffer.from([1]));
     const initial = discoverSystemFonts([fontDir]);
@@ -176,8 +210,8 @@ describe("font matching, discovery refresh and cmap format-12 bounds", () => {
     unlinkSync(first);
     writeFileSync(second, Buffer.from([2]));
     const cached = discoverSystemFonts([fontDir]);
-    expect(cached.some((font) => font.filePath === first)).toBe(true);
-    expect(cached.some((font) => font.filePath === second)).toBe(false);
+    expect(cached.some((font) => font.filePath === first)).toBe(false);
+    expect(cached.some((font) => font.filePath === second)).toBe(true);
     const refreshed = discoverSystemFonts([fontDir], { forceRefresh: true });
     expect(refreshed.some((font) => font.filePath === second)).toBe(true);
     expect(refreshed.some((font) => font.filePath === first)).toBe(false);

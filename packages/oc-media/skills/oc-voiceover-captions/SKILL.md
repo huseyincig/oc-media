@@ -1,6 +1,6 @@
 ---
 name: oc-voiceover-captions
-description: Produce multilingual (Turkish, German, English) voiceover and synced Reels/Shorts captions with hardware-aware ONNX-first TTS selection, central whisper.cpp word-level transcription, speech-ready text normalization, 9:16 safe-zone caption design, loudness and ducking mastering, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
+description: Produce multilingual voiceover and synced Reels/Shorts captions with hardware-aware ONNX-first TTS selection, central whisper.cpp word-level transcription for any Whisper language, speech-ready text normalization, 9:16 safe-zone caption design, loudness and ducking mastering, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
 ---
 
 # Voiceover and Synced Captions Method
@@ -26,7 +26,7 @@ dedicated managed venv) and confirm before running it.
 | German native + fast TR/EN draft + auto subtitles | `edge-tts` (isolated install: `uv tool install edge-tts`) | 0 local model weight; supports `--write-media` and `--write-subtitles` in one call | Draft/internal preview only, not a commercial SLA |
 | Commercial SLA final ad delivery | Microsoft Azure AI Speech | Cloud service; paid S0+ tier for formal commercial SLA (`WordBoundary` timestamps); free F0 tier (500K chars/month) for drafts/testing | Paid S0+ for SLA final delivery; F0 for draft/testing |
 | Commercial cloning / emotional direction | ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service | Commercial plan required for client delivery |
-| Local word-level subtitles (TR + DE + EN) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; see the single central Whisper path callout below | Works on client footage and TTS tracks; never download a second Whisper model |
+| Local word-level subtitles (any Whisper language) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; see the single central Whisper path callout below | Works on client footage and TTS tracks; never download a second Whisper model |
 
 **Isolated environment policy** (matches `oc-local-image-prep`): never install `seslen-tts`,
 `pocket-tts-turkish`, `kokoro-onnx`, or `edge-tts` into global system Python or into the embedded
@@ -112,8 +112,8 @@ rail and lower caption band while keeping subtitles readable over motion. It is 
 **Static 9:16 Story / Reels Cover Graphics** (`top 250 px, bottom 380 px, right 140 px, left 54 px`),
 which govern static art and headlines; do not merge the two standards.
 
-- **Format:** deliver UTF-8 `.srt` or `.ass`; write UTF-8 without a BOM so Turkish and German
-  glyphs never garble in FFmpeg/libass.
+- **Format:** deliver UTF-8 `.srt` or `.ass`; write UTF-8 without a BOM so diacritics and
+  non-Latin scripts never garble in FFmpeg/libass.
 - **Density:** 2-4 words per beat, maximum 2 lines. Break at phrase boundaries, not inside words
   or articles.
 - **Timing:** set starts and ends to spoken word boundaries; enforce a reading-speed ceiling of
@@ -129,7 +129,10 @@ which govern static art and headlines; do not merge the two standards.
   one active color and verify the highlight stays aligned with the spoken word.
 - **ASS skeleton:** `PlayResX: 1080`, `PlayResY: 1920`, `Alignment: 2`, `MarginV` around 260-320,
   `MarginL` >= 96, and `MarginR` around 180-240 to clear the action rail. Name an installed font
-  whose glyph coverage includes German `äöüÄÖÜßẞ„“€` and Turkish `ğüşöçıİĞÜŞÖÇ`.
+  with verified coverage of the real caption copy in any script: check with
+  `oc_fonts { action: "list", checkText: "<real copy>" }`, and if needed search/install one family
+  via `oc_fonts { action: "search" | "install", checkText }` (keyless, bounded to 1 family / 4
+  weights).
 
 Align captions from the synthesis path when possible (`edge-tts --write-subtitles` or Azure
 `WordBoundary` events). For recorded or generated audio without word timing, transcribe locally
@@ -141,7 +144,8 @@ ffmpeg -i vo_track.mp4 -vn -ac 1 -ar 16000 -c:a pcm_s16le vo_track_16k.wav
 
 # 2) Transcribe once with the single central model shared with MakeMyClip, using the
 #    literal path from oc_doctor's whisper-model item (see the central Whisper path callout).
-#    -l accepts tr | de | en | auto; -ojf/-sow give segment and word timestamps; -osrt writes UTF-8 SRT
+#    -l accepts any Whisper language code (e.g. de, tr, en, ja, ar) or auto;
+#    -ojf/-sow give segment and word timestamps; -osrt writes UTF-8 SRT
 whisper-cli -m "<whisper-model-path>" -f vo_track_16k.wav -l de -ojf -osrt -sow
 ```
 
@@ -228,7 +232,7 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 | Speech and caption sync | Caption cue starts/ends verified against `WordBoundary` / `whisper-cli` word timestamps and spot-checked at cue boundary frames |
 | Codec and format | 48 kHz stereo AAC 192 kbps; final container verified by `oc-ffmpeg-production` |
 | Loudness | Integrated around -14 LUFS; stem headroom -1.5 dBTP, final delivery container at or below -1.0 dBTP |
-| Glyphs | Burned-in frames render every German and Turkish character with no boxes or garbling |
+| Glyphs | Burned-in frames render every character of the target script with no boxes or garbling |
 | Caption layout | 2-4 words per beat, max 2 lines, <= 20 chars/s, inside 9:16 safe zones, clear of the action rail |
 | Licensing | Delivery path matches the client's commercial requirement |
 

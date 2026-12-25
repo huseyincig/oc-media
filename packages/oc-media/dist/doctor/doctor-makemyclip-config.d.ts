@@ -5,6 +5,7 @@ export interface MakeMyClipPatchOptions {
     whisperPath?: string;
     whisperModelPath?: string;
     skillDir?: string;
+    existsSync?: (candidatePath: string) => boolean;
 }
 /** Builds non-empty MAKEMYCLIP_* env variables from resolved system paths. */
 export declare function resolvedMakeMyClipEnv(options: MakeMyClipPatchOptions): Record<string, string>;

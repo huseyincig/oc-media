@@ -1,5 +1,5 @@
 """Extended allowlisted Krita 5.x libkis ops split from ops.py to stay within module limits."""
-import os, unicodedata
+import os, time, unicodedata
 
 try:
     from . import ops as core
@@ -203,10 +203,18 @@ def _export_frame_sequence(doc, args, allowed_root):
     if end < start: raise core.OpError("endFrame must be greater than or equal to startFrame.", "INVALID_ARGUMENT")
     if end - start + 1 > core.MAX_FRAME: raise core.OpError("Frame sequence exceeds the %d frame limit." % core.MAX_FRAME, "INVALID_ARGUMENT")
     info = core._info_object({"alpha": True, "saveSRGBProfile": True}); written = []
+    deadline_raw = core._arg(args, "_oc_deadline_monotonic")
+    try: deadline = float(deadline_raw) if deadline_raw is not None else None
+    except (TypeError, ValueError): deadline = None
+    def _check_deadline():
+        if deadline is not None and time.monotonic() >= deadline:
+            raise core.OpError("Frame sequence export timed out at its deadline after %d frame(s)." % len(written), "BRIDGE_TIMEOUT")
     core._call(doc, "setBatchmode", True)
     try:
         for frame in range(start, end + 1):
+            _check_deadline()
             _set_frame(doc, frame)
+            _check_deadline()
             filename = pattern.replace("{frame:04d}", "%04d" % frame).replace("{frame}", str(frame))
             if "%" in filename:
                 try: filename = filename % frame

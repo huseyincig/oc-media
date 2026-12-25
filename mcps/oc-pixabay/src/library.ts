@@ -7,7 +7,7 @@ import type { FetchLike } from "./client.js";
 import { attribution, attributionNotice } from "./projections.js";
 import {
   abortDownloadError, assertRealConfined, atomicRename, atomicWriteFile, exportToWorkspace, isInsideOrEqual,
-  resolveWorkspaceTarget, type WorkspaceTarget,
+  resolveWorkspaceTarget, sweepStaleTempFiles, type WorkspaceTarget,
 } from "./workspace.js";
 
 export const ENTRY_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -134,6 +134,21 @@ export class Library {
     this.manifestPath = path.resolve(manifestPath);
     this.fetchImpl = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = typeof options === "number" ? options : (options.timeoutMs ?? 60_000);
+    this.sweepTempFiles();
+  }
+
+  private sweepTempFiles(): void {
+    sweepStaleTempFiles(path.join(this.libraryDir, "files"));
+  }
+
+  private quarantineCorruptManifest(): void {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const backupPath = `${this.manifestPath}.${stamp}.corrupt`;
+    try {
+      atomicRename(this.manifestPath, backupPath);
+    } catch {
+      try { unlinkSync(this.manifestPath); } catch { /* best effort recovery */ }
+    }
   }
 
   private loadManifest(): Manifest {
@@ -158,13 +173,15 @@ export class Library {
     try {
       parsed = JSON.parse(raw);
     } catch {
-      throw new Error(`Invalid library manifest: ${this.manifestPath}`);
+      this.quarantineCorruptManifest();
+      return { version: 1, entries: [] };
     }
     if (Array.isArray(parsed)) return { version: 1, entries: parsed.filter(isLibraryEntry) };
     if (typeof parsed === "object" && parsed !== null && Array.isArray((parsed as { entries?: unknown }).entries)) {
       return { version: 1, entries: ((parsed as { entries: unknown[] }).entries).filter(isLibraryEntry) };
     }
-    throw new Error(`Invalid library manifest: ${this.manifestPath}`);
+    this.quarantineCorruptManifest();
+    return { version: 1, entries: [] };
   }
 
   private saveManifest(manifest: Manifest): void {
@@ -352,6 +369,7 @@ export class Library {
     const entryId = `${kind}-${hit.id}-${size}`;
     if (!ENTRY_ID_PATTERN.test(entryId)) throw new Error("Invalid library entry id.");
     validateDownloadUrl(url);
+    this.sweepTempFiles();
 
     const existing = this.loadManifest().entries.find((entry) => entry.entry_id === entryId);
     if (existing && existing.kind === kind && this.isExistingLibraryFile(existing)) {
@@ -430,15 +448,18 @@ export class Library {
   }
 
   list(): LibraryEntry[] {
+    this.sweepTempFiles();
     return this.loadManifest().entries.map((entry) => ({ ...entry }));
   }
 
   count(): number {
+    this.sweepTempFiles();
     return this.loadManifest().entries.length;
   }
 
   remove(entryId: string): boolean {
     if (!ENTRY_ID_PATTERN.test(entryId)) throw new Error("Invalid library entry_id.");
+    this.sweepTempFiles();
     const manifest = this.loadManifest();
     const index = manifest.entries.findIndex((entry) => entry.entry_id === entryId);
     if (index < 0) return false;

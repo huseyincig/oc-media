@@ -1,7 +1,7 @@
 /** Workspace-confined document session registry with reversible snapshots and safe saves. */
 import { randomBytes } from "node:crypto";
 import {
-  chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync,
   unlinkSync, writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -22,6 +22,7 @@ export interface WriteWorkingCopyOptions { label?: string; snapshot?: boolean; }
 export interface SaveResult { path: string; relativePath: string; sizeBytes: number; session: DocumentSession; }
 export interface RestoreResult { session: DocumentSession; restoredSnapshot: SnapshotRecord; preRestoreSnapshot: SnapshotRecord; }
 export const MAX_SNAPSHOTS = 20;
+export const STALE_TEMP_MAX_AGE_MS = 5 * 60_000;
 
 function validateSessionId(sessionId: string): string {
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sessionId)) throw new Error(`Invalid session id: ${String(sessionId)}`);
@@ -44,7 +45,7 @@ function writeImmutableFileSync(filePath: string, content: string): void {
   writeFileSync(filePath, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
   try { chmodSync(filePath, 0o400); } catch { /* best effort on Windows */ }
 }
-function sweepStaleTempFiles(rootDir: string): void {
+function sweepStaleTempFiles(rootDir: string, nowMs = Date.now()): void {
   const stack: Array<{ dir: string; depth: number }> = [{ dir: rootDir, depth: 0 }];
   while (stack.length > 0) {
     const { dir, depth } = stack.pop() as { dir: string; depth: number };
@@ -53,8 +54,12 @@ function sweepStaleTempFiles(rootDir: string): void {
     for (const entry of entries) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) { if (depth < 8) stack.push({ dir: full, depth: depth + 1 }); continue; }
-      if (entry.isFile() && entry.name.endsWith(".tmp")) {
-        try { unlinkSync(full); } catch { /* best effort stale cleanup */ }
+      if (entry.isFile() && entry.name.toLowerCase().endsWith(".tmp")) {
+        try {
+          const info = lstatSync(full);
+          if (nowMs - info.mtimeMs < STALE_TEMP_MAX_AGE_MS) continue;
+          unlinkSync(full);
+        } catch { /* best effort stale cleanup */ }
       }
     }
   }

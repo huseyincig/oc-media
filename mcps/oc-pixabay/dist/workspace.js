@@ -1,8 +1,34 @@
 /** Confined path checks, atomic writes and workspace export helpers for the media library. */
 import { randomBytes } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+export const STALE_TMP_MAX_AGE_MS = 5 * 60_000;
+/** Best-effort removal of stale `.tmp.*` files older than the safe age threshold. */
+export function sweepStaleTempFiles(directory, maxAgeMs = STALE_TMP_MAX_AGE_MS, nowMs = Date.now()) {
+    let entries;
+    try {
+        entries = readdirSync(directory, { withFileTypes: true });
+    }
+    catch {
+        return 0;
+    }
+    let removed = 0;
+    for (const entry of entries) {
+        if (!entry.isFile() || (!entry.name.includes(".tmp.") && !entry.name.endsWith(".tmp")))
+            continue;
+        const full = path.join(directory, entry.name);
+        try {
+            const info = lstatSync(full);
+            if (!info.isFile() || nowMs - info.mtimeMs < maxAgeMs)
+                continue;
+            unlinkSync(full);
+            removed += 1;
+        }
+        catch { /* best effort cleanup */ }
+    }
+    return removed;
+}
 export function isInsideOrEqual(root, candidate) {
     const relative = path.relative(root, candidate);
     return relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));

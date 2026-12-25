@@ -1,9 +1,11 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   DEFAULT_CONFIG,
+  MAX_CATALOG_BYTES,
+  MAX_CSS_BYTES,
   MAX_WEIGHTS_PER_INSTALL,
   OC_FONTS_TOOL_NAME,
   assertAllowedFontUrl,
@@ -37,10 +39,16 @@ function utf16be(text: string): Buffer {
   return out;
 }
 
-function buildMinimalTtf(chars: string, family = "Studio Sans", subfamily = "Regular"): Buffer {
+function buildMinimalTtf(
+  chars: string,
+  family = "Studio Sans",
+  subfamily = "Regular",
+  meta: { fullName?: string; weight?: number; italic?: boolean; weightRange?: { min: number; max: number } } = {},
+): Buffer {
   const entries = [
     [1, family],
     [2, subfamily],
+    ...(meta.fullName ? [[4, meta.fullName] as [number, string]] : []),
   ].map(([id, text]) => ({ id: id as number, bytes: utf16be(text as string) }));
   const nameHeader = 6 + entries.length * 12;
   const name = Buffer.alloc(nameHeader + entries.reduce((sum, e) => sum + e.bytes.length, 0));
@@ -102,6 +110,29 @@ function buildMinimalTtf(chars: string, family = "Studio Sans", subfamily = "Reg
     { tag: "maxp", data: maxp },
     { tag: "name", data: name },
   ];
+  if (meta.weight !== undefined || meta.italic !== undefined) {
+    const os2 = Buffer.alloc(64);
+    os2.writeUInt16BE(4, 0);
+    os2.writeUInt16BE(meta.weight ?? 400, 4);
+    os2.writeUInt16BE(meta.italic ? 0x0001 : 0, 62);
+    tables.push({ tag: "OS/2", data: os2 });
+  }
+  if (meta.weightRange) {
+    const fvar = Buffer.alloc(36);
+    fvar.writeUInt16BE(1, 0);
+    fvar.writeUInt16BE(0, 2);
+    fvar.writeUInt16BE(16, 4);
+    fvar.writeUInt16BE(0, 6);
+    fvar.writeUInt16BE(1, 8);
+    fvar.writeUInt16BE(20, 10);
+    fvar.writeUInt16BE(0, 12);
+    fvar.writeUInt16BE(0, 14);
+    fvar.write("wght", 16, 4, "ascii");
+    fvar.writeInt32BE(Math.round(meta.weightRange.min * 65536), 20);
+    fvar.writeInt32BE(400 * 65536, 24);
+    fvar.writeInt32BE(Math.round(meta.weightRange.max * 65536), 28);
+    tables.push({ tag: "fvar", data: fvar });
+  }
   let offset = 12 + tables.length * 16;
   const records = tables.map((t) => {
     const r = { ...t, offset };
@@ -143,6 +174,29 @@ describe("universal Unicode font cmap & script detection", () => {
     const partial = checkTextGlyphs(parsed.codePoints, "ABC مرحبا");
     expect(partial.complete).toBe(false);
     expect(partial.missing.length).toBeGreaterThan(0);
+  });
+
+  it("parses OS/2 weight, italic selection bit, and full font name", () => {
+    const ttf = buildMinimalTtf("ABC", "Brand Sans", "Regular", {
+      fullName: "Brand Sans Bold Italic",
+      weight: 700,
+      italic: true,
+    });
+    const parsed = inspectFontBuffer(ttf);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.fullName).toBe("Brand Sans Bold Italic");
+    expect(parsed.weight).toBe(700);
+    expect(parsed.italic).toBe(true);
+  });
+
+  it("parses fvar wght ranges for variable fonts", () => {
+    const ttf = buildMinimalTtf("ABC", "Variable Sans", "Regular", {
+      weight: 400,
+      weightRange: { min: 100, max: 900 },
+    });
+    const parsed = inspectFontBuffer(ttf);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.weightRange).toEqual({ min: 100, max: 900 });
   });
 });
 
@@ -207,6 +261,24 @@ describe("font catalog security, search, bounded weights, and cross-OS paths", (
     const resolved = await resolveGoogleFontTtfUrls("Brand Sans", [400, 700], { fetchImpl });
     expect(resolved.map((r) => r.weight)).toEqual([400, 700]);
 
+    expect(() => assertAllowedFontUrl("https://fonts.gstatic.com:444/s/test.ttf")).toThrow(/port/i);
+    expect(() => assertAllowedFontUrl("https://user:pass@fonts.gstatic.com/s/test.ttf")).toThrow(/credentials/i);
+
+    const fallbackCss = [
+      `@font-face { font-family: 'Brand Sans'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/s/brandsans/v1/variable.ttf) format('truetype'); }`,
+      `@font-face { font-family: 'Brand Sans'; font-style: italic; font-weight: 100 900; src: url(https://fonts.gstatic.com/s/brandsans/v1/variable-italic.ttf) format('truetype'); }`,
+      `@font-face { font-family: 'Brand Sans'; font-style: normal; font-weight: 500; src: url(https://fonts.gstatic.com/s/brandsans/v1/500.ttf) format('truetype'); }`,
+    ].join("\n");
+    const filtered = await resolveGoogleFontTtfUrls("Brand Sans", [432], {
+      fetchImpl: (async () => new Response(fallbackCss, { status: 200 })) as typeof fetch,
+    });
+    expect(filtered).toEqual([{
+      weight: 400,
+      style: "normal",
+      url: "https://fonts.gstatic.com/s/brandsans/v1/variable.ttf",
+      weightRange: { min: 100, max: 900 },
+    }]);
+
     const first = await installGoogleFont("Brand Sans", {
       platform: "linux",
       env: { XDG_DATA_HOME: join(homeDir, ".local", "share") },
@@ -237,6 +309,38 @@ describe("font catalog security, search, bounded weights, and cross-OS paths", (
     expect(second.status).toBe("already_installed");
     expect(downloads).toBe(2);
 
+    const duplicateWeightCss = [
+      `@font-face { font-family: 'Brand Sans'; font-style: normal; font-weight: 400; src: url(https://fonts.gstatic.com/s/brandsans/v1/400b.ttf) format('truetype'); }`,
+      `@font-face { font-family: 'Brand Sans'; font-style: normal; font-weight: 700; src: url(https://fonts.gstatic.com/s/brandsans/v1/700b.ttf) format('truetype'); }`,
+    ].join("\n");
+    let duplicateWeightDownloads = 0;
+    const duplicateWeightFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://fonts.googleapis.com/css2")) return new Response(duplicateWeightCss, { status: 200 });
+      duplicateWeightDownloads += 1;
+      return new Response(new Uint8Array(ttf400), { status: 200 });
+    }) as typeof fetch;
+    const homeDir2 = makeTempDir();
+    const third = await installGoogleFont("Brand Sans", {
+      platform: "linux",
+      env: { XDG_DATA_HOME: join(homeDir2, ".local", "share") },
+      homeDir: homeDir2,
+      weights: [400, 700],
+      fetchImpl: duplicateWeightFetch,
+      refreshFontCache: async () => "cached",
+    });
+    expect(third.status).toBe("installed");
+    const fourth = await installGoogleFont("Brand Sans", {
+      platform: "linux",
+      env: { XDG_DATA_HOME: join(homeDir2, ".local", "share") },
+      homeDir: homeDir2,
+      weights: [400, 700],
+      fetchImpl: duplicateWeightFetch,
+      refreshFontCache: async () => "cached",
+    });
+    expect(fourth.status).toBe("installed");
+    expect(duplicateWeightDownloads).toBe(4);
+
     const listed = listLocalFonts({
       platform: "linux",
       env: { XDG_DATA_HOME: join(homeDir, ".local", "share") },
@@ -246,6 +350,99 @@ describe("font catalog security, search, bounded weights, and cross-OS paths", (
     });
     expect(listed.length).toBeGreaterThanOrEqual(2);
     expect(listed[0]?.glyphCoverage?.complete).toBe(true);
+  });
+
+  it("deduplicates variable-range downloads and recognizes ranges on repeat install", async () => {
+    const variableCss = "@font-face { font-family: 'Variable Sans'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/s/variablesans/v1/VariableSans.ttf) format('truetype'); }";
+    const ttf = buildMinimalTtf("ABC", "Variable Sans", "Regular", { weight: 400 });
+    let binaryDownloads = 0;
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://fonts.googleapis.com/css2")) {
+        return new Response(variableCss, { status: 200 });
+      }
+      binaryDownloads += 1;
+      return new Response(new Uint8Array(ttf), { status: 200 });
+    }) as typeof fetch;
+    const resolved = await resolveGoogleFontTtfUrls("Variable Sans", [400, 700], { fetchImpl });
+    expect(resolved).toHaveLength(1);
+    expect(resolved[0]).toMatchObject({
+      weight: 400,
+      style: "normal",
+      weightRange: { min: 100, max: 900 },
+    });
+    const homeDir = makeTempDir();
+    const env = { XDG_DATA_HOME: join(homeDir, ".local", "share") };
+    const first = await installGoogleFont("Variable Sans", {
+      platform: "linux",
+      env,
+      homeDir,
+      weights: [400, 700],
+      fetchImpl,
+      refreshFontCache: async () => "cached",
+    });
+    expect(first.status).toBe("installed");
+    expect(first.files).toHaveLength(1);
+    expect(first.files[0]?.weightRange).toEqual({ min: 100, max: 900 });
+    expect(binaryDownloads).toBe(1);
+    const second = await installGoogleFont("Variable Sans", {
+      platform: "linux",
+      env,
+      homeDir,
+      weights: [400, 700],
+      fetchImpl,
+      refreshFontCache: async () => "cached",
+    });
+    expect(second.status).toBe("already_installed");
+    expect(second.files).toHaveLength(1);
+    expect(binaryDownloads).toBe(1);
+  });
+
+  it("bounds catalog JSON and CSS response body reads", async () => {
+    const oversizedCatalog = (async () =>
+      new Response("[]", {
+        status: 200,
+        headers: { "content-length": String(MAX_CATALOG_BYTES + 1) },
+      })) as typeof fetch;
+    await expect(searchFontCatalog({ fetchImpl: oversizedCatalog })).rejects.toThrow(/byte limit/i);
+    const oversizedCssStream = (async () =>
+      new Response(new Uint8Array(MAX_CSS_BYTES + 16), { status: 200 })) as typeof fetch;
+    await expect(resolveGoogleFontTtfUrls("Brand Sans", [400], { fetchImpl: oversizedCssStream }))
+      .rejects.toThrow(/byte limit/i);
+    const oversizedCssHeader = (async () =>
+      new Response("x", {
+        status: 200,
+        headers: { "content-length": String(MAX_CSS_BYTES + 1) },
+      })) as typeof fetch;
+    await expect(resolveGoogleFontTtfUrls("Brand Sans", [400], { fetchImpl: oversizedCssHeader }))
+      .rejects.toThrow(/byte limit/i);
+  });
+
+  it("refuses symlinked shared library mirror paths", async () => {
+    const homeDir = makeTempDir();
+    const sharedDir = makeTempDir();
+    const outside = makeTempDir();
+    symlinkSync(outside, join(sharedDir, "fonts"));
+    const css = "@font-face { font-family: 'Shared Sans'; font-style: normal; font-weight: 400; src: url(https://fonts.gstatic.com/s/sharedsans/v1/SharedSans.ttf) format('truetype'); }";
+    const ttf = buildMinimalTtf("ABC", "Shared Sans", "Regular");
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://fonts.googleapis.com/css2")) return new Response(css, { status: 200 });
+      return new Response(new Uint8Array(ttf), { status: 200 });
+    }) as typeof fetch;
+    const result = await installGoogleFont("Shared Sans", {
+      platform: "linux",
+      env: { XDG_DATA_HOME: join(homeDir, ".local", "share") },
+      homeDir,
+      sharedLibraryDir: sharedDir,
+      weights: [400],
+      fetchImpl,
+      refreshFontCache: async () => "cached",
+    });
+    expect(result.status).toBe("installed");
+    expect(result.sharedFontsDir).toBeUndefined();
+    expect(result.files[0]?.sharedPath).toBeUndefined();
+    expect(existsSync(join(outside, "shared-sans"))).toBe(false);
   });
 
   it("registers and executes the native oc_fonts tool", async () => {
@@ -270,5 +467,95 @@ describe("font catalog security, search, bounded weights, and cross-OS paths", (
     expect(res.output.count).toBe(1);
     expect(res.content).toContain("Local Brand");
     expect(res.content).toContain("[glyphs: OK]");
+  });
+
+  it("caps catalog and CSS streams, deduplicates variable ranges, and refuses symlinked shared mirrors", async () => {
+    await expect(
+      resolveGoogleFontTtfUrls("Brand Sans", [400], {
+        fetchImpl: (async () =>
+          new Response("a".repeat(MAX_CSS_BYTES + 1), { status: 200 })) as typeof fetch,
+      }),
+    ).rejects.toThrow(/byte limit/i);
+
+    await expect(
+      searchFontCatalog({
+        fetchImpl: (async () =>
+          new Response("[]", {
+            status: 200,
+            headers: { "content-length": String(MAX_CATALOG_BYTES + 1) },
+          })) as typeof fetch,
+      }),
+    ).rejects.toThrow(/byte limit/i);
+
+    const variableTtf = buildMinimalTtf("ABC", "Variable Sans", "Regular", { weight: 400 });
+    const variableCss =
+      `@font-face { font-family: 'Variable Sans'; font-style: normal; font-weight: 100 900; src: url(https://fonts.gstatic.com/s/variable/v1/v.ttf) format('truetype'); }`;
+    let variableDownloads = 0;
+    const variableFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://fonts.googleapis.com/css2")) return new Response(variableCss, { status: 200 });
+      variableDownloads += 1;
+      return new Response(new Uint8Array(variableTtf), { status: 200 });
+    }) as typeof fetch;
+    const resolvedVariable = await resolveGoogleFontTtfUrls("Variable Sans", [400, 700], {
+      fetchImpl: variableFetch,
+    });
+    expect(resolvedVariable).toEqual([{
+      weight: 400,
+      style: "normal",
+      url: "https://fonts.gstatic.com/s/variable/v1/v.ttf",
+      weightRange: { min: 100, max: 900 },
+    }]);
+    const variableHome = makeTempDir();
+    const variableEnv = { XDG_DATA_HOME: join(variableHome, "share") };
+    const firstVariable = await installGoogleFont("Variable Sans", {
+      platform: "linux",
+      env: variableEnv,
+      homeDir: variableHome,
+      weights: [400, 700],
+      fetchImpl: variableFetch,
+      refreshFontCache: async () => "cached",
+    });
+    expect(firstVariable.status).toBe("installed");
+    expect(firstVariable.files).toHaveLength(1);
+    expect(firstVariable.files[0]?.weightRange).toEqual({ min: 100, max: 900 });
+    expect(variableDownloads).toBe(1);
+    const secondVariable = await installGoogleFont("Variable Sans", {
+      platform: "linux",
+      env: variableEnv,
+      homeDir: variableHome,
+      weights: [400, 700],
+      fetchImpl: variableFetch,
+      refreshFontCache: async () => "cached",
+    });
+    expect(secondVariable.status).toBe("already_installed");
+    expect(secondVariable.files).toHaveLength(1);
+    expect(variableDownloads).toBe(1);
+
+    const sharedRoot = makeTempDir();
+    const outsideDir = makeTempDir();
+    symlinkSync(outsideDir, join(sharedRoot, "fonts"));
+    const symlinkHome = makeTempDir();
+    const symlinkTtf = buildMinimalTtf("ABC", "Sym Sans", "Regular", { weight: 400 });
+    const symlinkCss =
+      `@font-face { font-family: 'Sym Sans'; font-style: normal; font-weight: 400; src: url(https://fonts.gstatic.com/s/symsans/v1/400.ttf) format('truetype'); }`;
+    const symlinkFetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://fonts.googleapis.com/css2")) return new Response(symlinkCss, { status: 200 });
+      return new Response(new Uint8Array(symlinkTtf), { status: 200 });
+    }) as typeof fetch;
+    const symlinkResult = await installGoogleFont("Sym Sans", {
+      platform: "linux",
+      env: { XDG_DATA_HOME: join(symlinkHome, "share") },
+      homeDir: symlinkHome,
+      sharedLibraryDir: sharedRoot,
+      weights: [400],
+      fetchImpl: symlinkFetch,
+      refreshFontCache: async () => "cached",
+    });
+    expect(symlinkResult.status).toBe("installed");
+    expect(symlinkResult.sharedFontsDir).toBeUndefined();
+    expect(symlinkResult.files[0]?.sharedPath).toBeUndefined();
+    expect(existsSync(join(outsideDir, "sym-sans"))).toBe(false);
   });
 });

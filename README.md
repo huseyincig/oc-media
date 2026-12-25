@@ -77,8 +77,8 @@ The role prompts and bundled skills organize multi-client work in three layers (
 
 | Layer | Path | Role |
 | --- | --- | --- |
-| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-media.json` key, e.g. `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
-| 2. Client / Personal Channel | `clients/<client>/` or `personal/<channel>/` | Permanent approved brand memory in `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, plus reusable client assets in `assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`); strict memory boundary keeps campaign briefs, competitor research, drafts, and one-off decisions out of `brand/` |
+| 1. Optional Shared Media Library | `global.sharedLibraryDir` (implemented optional `oc-media.json` key, e.g. `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Read-only cross-client asset pool resolved in `getState` as informational metadata; never added to `assetDirs` or MCP write boundaries and never scanned as workspace media. `oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the directory exists. Copy any used asset into the active campaign's `assets/` with attribution, never link/hotlink, and do not create a duplicate stock archive (`oc-pixabay` manages `~/.oc-pixabay/library/` and exports into the active project) |
+| 2. Client / Personal Channel | Active session workspace root (one OpenCode workspace per client/channel, e.g. a `clients/<client>/` or `personal/<channel>/` directory opened as the session root) | Permanent approved brand memory directly at workspace root in `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`, plus reusable client assets in top-level `assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`); strict memory boundary keeps campaign briefs, competitor research, drafts, and one-off decisions out of `brand/` |
 | 3. Per-Campaign Project | `projects/YYYY-MM-DD-slug/` | Date-prefixed ASCII-safe slug (chronological, collision-free, OS-safe; UTF-8 DE/TR/EN content); subfolders created incrementally: `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, `deliverables/` |
 
 Initialize a client/channel with the registered `/oc-init-client` slash command (non-destructive
@@ -133,13 +133,18 @@ contract and Windows registration examples.
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
 | Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
+| Fonts for any language/script (keyless search, bounded install, real `checkText` glyph checks) | `oc_fonts` (`list` / `search` / `install`; 1 family, max 4 weights per call; optional `<sharedLibraryDir>/fonts` mirroring) |
 | Client and competitor websites, live HTML or motion previews | Desktop side Browser (`tools.browser.*`) |
 | Deliverable review, Split Compare | `oc_media_preview` |
 
 ### Clean upstream strategy
 
 - **Inkscape, GIMP 3, Krita 5:** connected through the modular `mcps/oc-*` MCP servers in this
-  repository, registered only when installed.
+  repository, registered only when installed. Once the `oc_krita_bridge` plugin is installed and
+  enabled, `oc-krita` silently auto-launches a managed background Krita on demand for live bridge
+  operations (`autoLaunchBridge` / `backgroundBridgeActive` in `krita_status`, 10-minute idle stop,
+  disable with `OC_KRITA_AUTO_LAUNCH=0`); no manual Krita restart is needed. Only ask for a restart
+  when Krita is already open while updating the bridge plugin or if auto-launch fails.
 - **PySceneDetect (`scenedetect-headless`):** CPU-only shot/scene detection in an isolated Python
   environment managed by `/oc-doctor` (never global system pip or GIMP/Krita Python; zero
   GPU/API/LLM requirement), guided by `packages/oc-media/skills/oc-scene-analysis/SKILL.md`.
@@ -183,9 +188,11 @@ targets. After that single choice, `oc_doctor_apply` (`confirm: true`) performs 
 install/fix without further per-item prompts and automatically re-verifies the environment.
 
 Caveats worth stating honestly: on Windows an installer may trigger a UAC elevation prompt, a
-newly installed CLI may require a PATH refresh or new session before it is visible, and the Krita 5
-PyKrita bridge requires restarting Krita before its plugin is active. Follow any restart or
-elevation notice returned by the doctor and re-run the check before tool-dependent work.
+newly installed CLI may require a PATH refresh or new session before it is visible, and a live
+`oc-krita` bridge operation auto-launches Krita silently in the background once the PyKrita plugin
+is installed and enabled (no manual restart unless Krita is already open during a bridge update).
+Follow any restart or elevation notice returned by the doctor and re-run the check before
+tool-dependent work.
 
 Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
 `realesrgan` (`realesrgan-ncnn-vulkan` 4x upscale), `rembg` (isolated CPU/ONNX background removal),
@@ -203,6 +210,11 @@ declarative role model & variant preset in
 and ask whether to apply it to project (`.opencode/oc-media.json`) or global
 (`~/.config/opencode/oc-media.json`) `oc-media.json`; existing role model assignments and custom
 roles are preserved, and unsupported variants are filtered out.
+
+`repo-update` is a second explicit-only doctor target (`oc_doctor_apply` with
+`targets: ["repo-update"], confirm: true`), never included in `"all"`. It applies only to local git
+checkouts, requires a clean working tree, and runs `git pull --ff-only`, `npm install`, and
+`npm run build` to update the checkout and rebuild `dist/`.
 
 ## OpenCode Desktop installation (Windows, Linux, macOS)
 
@@ -226,6 +238,9 @@ artifacts are tracked in git so a fresh checkout can be loaded directly.
      "plugins": ["oc-media"]
    }
    ```
+
+   The `file:///` form registers **this local repository checkout**. The `"oc-media"` package-name
+   form is for a published npm package; a local checkout is not installed under that name.
 
    OpenCode V2 watches the `gui-experimental/` GUI surface live, while the server plugin loads
    compiled `dist/` artifacts: after editing `packages/oc-media/src/`, run
@@ -274,7 +289,8 @@ The implemented shape has two top-level objects: `global` (`defaultEffort`, `dir
 array. `assetDirs` defaults to
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `global.sharedLibraryDir`
 is optional (`~` expansion is resolved in `getState`); it is read-only Studio metadata and is never
-added to `assetDirs` or MCP write boundaries. Each role entry accepts
+added to `assetDirs` or MCP write boundaries, while `oc_fonts` reads `<sharedLibraryDir>/fonts` and
+optionally mirrors installed fonts there when the directory exists. Each role entry accepts
 `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`, `disabled`, and
 `permissions` (plus optional `name`, `description`, and `instructions`). Optional MCP modules are
 registered in `opencode.json` under `mcp`, not in `oc-media.json`.
@@ -336,7 +352,9 @@ Effort is chosen per delegation through `oc_delegate` with
 | Deep | Brand-defining work, multi-format campaigns, unfamiliar markets | Research, multiple angles, explicit review loop |
 
 The coordinating role states the chosen level and why, then adjusts only if new information changes
-the risk.
+the risk. `/oc-low`, `/oc-balanced`, `/oc-deep`, and `/oc-auto` set a session effort lock that takes
+precedence over a per-delegation `effort` (and switches the session model variant when available);
+`/oc-auto` clears the lock.
 
 ## Desktop capabilities used by the workflow
 
@@ -346,6 +364,10 @@ the risk.
 - **`Session media`**: attach and review visual or video material within the session.
 - **`oc_media_preview`**: show deliverables in Studio Preview, Split Compare, or Browser mode.
 - **`oc_delegate`**: assign work to roles sequentially or in parallel with an explicit effort level.
+- **`oc_fonts`**: `list` / `search` / `install` keyless open-source fonts with real `checkText` glyph
+  checks for any language/script (1 family, max 4 weights per install).
+- **`oc_doctor` / `oc_doctor_apply`**: read-only environment check and explicit approved batch fixes
+  (including explicit-only `repo-update`).
 
 ## Project convention: 500 lines maximum per file
 

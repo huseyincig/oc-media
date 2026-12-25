@@ -172,7 +172,7 @@ server-driven edits.
 | --- | --- |
 | [Masks & Compositing](../oc-gimp-masks-compositing/SKILL.md) | Building layer masks, luminosity masks, product cutouts, or multi-layer composites |
 | [Color & Retouch](../oc-gimp-color-retouch/SKILL.md) | Histogram review, tone mapping, color correction, retouch, B&W, sharpening, NDE filters |
-| [Typography & Social](../oc-gimp-typography-social/SKILL.md) | TextLayers, font/glyph verification, German/Turkish copy, canvas presets, safe zones |
+| [Typography & Social](../oc-gimp-typography-social/SKILL.md) | TextLayers, font/glyph verification for any script, multilingual copy, canvas presets, safe zones |
 | [Export & Critique](../oc-gimp-export-critique/SKILL.md) | Closed-loop visual critique, delivery profiles, resize-and-sharpen-last, XCF preservation |
 
 ## Non-negotiable rules

@@ -63,7 +63,7 @@ function cancel(handle) {
       s.cancel(handle);
       return;
     }
-    if (typeof handle === "number") clearTimeout(handle);
+    clearTimeout(handle);
   } catch (ignored) { /* already fired or torn down */ }
 }
 
@@ -183,6 +183,56 @@ function debounce(seconds, fn) {
   };
 }
 
+/**
+ * Coalesce high-frequency events with a leading call and one trailing call
+ * inside a ~24ms window so pointer drags never refresh chrome per raw event.
+ * @param {number} seconds
+ * @param {() => any} fn
+ * @returns {{ trigger: () => void, cancel: () => void }}
+ */
+function throttle(seconds, fn) {
+  var waitMs = Math.max(0, Number(seconds) * 1000 || 0);
+  /** @type {any} */
+  var handle = null;
+  var lastRun = 0;
+  var trailing = false;
+  function now() {
+    try { return Date.now(); } catch (ignored) { return 0; }
+  }
+  function runTrailing() {
+    handle = null;
+    var signal = taskSignal();
+    if (signal && signal.aborted) { trailing = false; return; }
+    trailing = false;
+    lastRun = now();
+    fn();
+  }
+  function clearPending() {
+    cancel(handle);
+    handle = null;
+    trailing = false;
+  }
+  return {
+    trigger: function () {
+      var signal = taskSignal();
+      if (signal && signal.aborted) return;
+      var current = now();
+      var elapsed = current - lastRun;
+      if ((!handle && lastRun === 0) || elapsed >= waitMs) {
+        if (handle) { cancel(handle); handle = null; }
+        trailing = false;
+        lastRun = current;
+        fn();
+        return;
+      }
+      trailing = true;
+      cancel(handle);
+      handle = delay(Math.max(0, waitMs - elapsed) / 1000, runTrailing);
+    },
+    cancel: clearPending
+  };
+}
+
 module.exports = {
   taskSignal: taskSignal,
   defer: defer,
@@ -190,5 +240,6 @@ module.exports = {
   cancel: cancel,
   delay: delay,
   startWait: startWait,
-  debounce: debounce
+  debounce: debounce,
+  throttle: throttle
 };

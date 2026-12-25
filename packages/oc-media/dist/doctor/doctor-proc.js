@@ -29,6 +29,37 @@ export function getEnvValue(env, name) {
     }
     return undefined;
 }
+/**
+ * Resolves a trusted Windows system executable beneath `SystemRoot` using an
+ * absolute, non-traversing path and `existsSync` validation. Never returns a
+ * bare executable name or a relative/unvalidated path.
+ */
+export function resolveWindowsSystemBinary(relativeParts, options = {}) {
+    const env = options.env ?? process.env;
+    const exists = options.existsSync ?? fsExistsSync;
+    const rawRoot = getEnvValue(env, "SystemRoot")?.trim();
+    if (!rawRoot)
+        return undefined;
+    const root = rawRoot.replace(/[\\/]+$/g, "");
+    const windowsRooted = isWindowsRootedPath(root);
+    const posixRooted = posix.isAbsolute(root);
+    if (!windowsRooted && !posixRooted)
+        return undefined;
+    if (/[\0"]/u.test(root) || root.split(/[\\/]/).some((part) => part === ".."))
+        return undefined;
+    const api = windowsRooted ? win32 : posix;
+    const candidate = api.join(root, ...relativeParts);
+    if (!isWindowsRootedPath(candidate) && !api.isAbsolute(candidate))
+        return undefined;
+    if (/[\0"]/u.test(candidate))
+        return undefined;
+    try {
+        return exists(candidate) ? candidate : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
 function quoteCmdArg(value) {
     return value.length === 0 || /[\s"']/u.test(value) ? `"${value}"` : value;
 }
@@ -213,7 +244,7 @@ function createInitialResult(file, args) {
         aborted: false,
     };
 }
-function killChild(child, platform) {
+function killChild(child, platform, env = scrubSecretEnv(process.env)) {
     const fallbackKill = () => {
         try {
             child.kill("SIGKILL");
@@ -223,10 +254,16 @@ function killChild(child, platform) {
         }
     };
     if (platform === "win32" && typeof child.pid === "number" && child.pid > 0) {
+        const taskkill = resolveWindowsSystemBinary(["System32", "taskkill.exe"], { env: scrubSecretEnv(env) });
+        if (!taskkill) {
+            fallbackKill();
+            return;
+        }
         try {
-            const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
+            const killer = spawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
                 windowsHide: true,
                 stdio: "ignore",
+                env: scrubSecretEnv(env),
             });
             killer.once("error", () => {
                 fallbackKill();
@@ -296,7 +333,7 @@ async function executeCapture(file, args, options, onStream) {
             if (settled)
                 return;
             if (child)
-                killChild(child, platform);
+                killChild(child, platform, env);
             abortFallback = setTimeout(settle, 750);
             abortFallback.unref?.();
         };

@@ -7,12 +7,13 @@ import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath,
 export { WorkspacePathError, canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath } from "./session-paths.js";
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const MAX_SNAPSHOTS = 20;
+export const STALE_TEMP_MAX_AGE_MS = 5 * 60_000;
 function validateSessionId(sessionId) {
     if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId))
         throw new Error(`Invalid session id: ${String(sessionId)}`);
     return sessionId;
 }
-function sweepStaleTempFiles(directory, depth = 0) {
+function sweepStaleTempFiles(directory, depth = 0, nowMs = Date.now()) {
     if (depth > 8)
         return;
     let entries;
@@ -25,11 +26,14 @@ function sweepStaleTempFiles(directory, depth = 0) {
     for (const entry of entries) {
         const candidate = path.join(directory, entry.name);
         if (entry.isDirectory()) {
-            sweepStaleTempFiles(candidate, depth + 1);
+            sweepStaleTempFiles(candidate, depth + 1, nowMs);
             continue;
         }
         if (entry.isFile() && entry.name.toLowerCase().endsWith(".tmp")) {
             try {
+                const info = lstatSync(candidate);
+                if (nowMs - info.mtimeMs < STALE_TEMP_MAX_AGE_MS)
+                    continue;
                 unlinkSync(candidate);
             }
             catch { /* best effort cleanup */ }

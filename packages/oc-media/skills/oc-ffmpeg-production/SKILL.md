@@ -111,13 +111,16 @@ ffmpeg -i voiceover.wav -i music.wav -filter_complex \
   with `-c:v copy` when the video stream is already final.
 - Verify the result with `ffmpeg -i delivery.mp4 -af "loudnorm=I=-14:TP=-1:LRA=11:print_format=json" -f null -`.
 
-## 5. UTF-8 subtitle burn-in (German and Turkish)
+## 5. UTF-8 subtitle burn-in (any language/script)
 
-Save captions as UTF-8 (`SRT` for plain timed lines, `ASS` for styled typography). Verify that the
-selected font actually contains every required glyph — German `äöüÄÖÜßẞ„“€–` and Turkish
-`ğüşöçıİĞÜŞÖÇ` — and render a test frame to confirm no missing-glyph boxes appear. Segoe UI, Arial,
-or Noto Sans with a matching style typically cover both sets; use `fontsdir=<dir>` in the filter when
-loading a custom font.
+Save captions as UTF-8 (`SRT` for plain timed lines, `ASS` for styled typography). Verify glyph
+coverage for the real caption copy with `oc_fonts { action: "list", checkText: "<real copy>" }`;
+if no local font covers it, search the keyless catalog with
+`oc_fonts { action: "search", checkText: "<real copy>" }` and install one family plus needed weights
+(default `[400, 700]`, max 4 weights) via `oc_fonts { action: "install", family, weights, checkText }`.
+Reference that exact installed family in `force_style` or the ASS style and pass `fontsdir=<dir>`
+when loading a custom font; render a test frame to confirm no missing-glyph boxes appear for any
+script (German `äöüÄÖÜßẞ„“€–` and Turkish `ğüşöçıİĞÜŞÖÇ` are covered by the same real-copy check).
 
 **Windows filter path escaping:** use forward slashes and escape the drive colon with a backslash
 inside single quotes, for example `subtitles='C\:/path/subs.srt'`. Escape any additional colons in
@@ -145,9 +148,9 @@ ffmpeg -i master.mp4 -vf "ass='C\:/path/subs.ass'" \
   into controls. Do not use the static cover-graphics clearance (top 250 px, bottom 380 px, right
   140 px, left 54 px) for burned-in captions; those are separate standards. For ASS files prepared
   via `oc-voiceover-captions`, preserve the ASS safe-zone skeleton verbatim.
-- If libass reports font substitution or missing glyphs, specify an installed font with full
-  coverage, save the file as UTF-8 without a conflicting legacy codepage declaration, and re-check
-  an extracted frame containing `İ`, `ğ`, `ß`, `ẞ`, `„`, and `€`.
+- If libass reports font substitution or missing glyphs, re-check the real copy with `oc_fonts`,
+  specify an installed font with full coverage, save the file as UTF-8 without a conflicting legacy
+  codepage declaration, and re-check an extracted frame containing the affected characters.
 - Burn-in is irreversible; retain the clean master and the `.srt`/`.ass` source alongside the
   captioned delivery.
 
@@ -210,8 +213,9 @@ visible in a new session; re-run `ffmpeg -version` and `ffprobe -version` to con
 - `libx264` / `yuv420p` / `+faststart` and AAC 192k 48 kHz stereo verified by `ffprobe`.
 - CRF 18 master preserved; CRF 23 used for social delivery.
 - Voiceover intelligible over ducked music; -14 LUFS / -1 dBTP verified.
-- UTF-8 burned-in captions use a verified font, the video-caption safe zones (150 / 260-320 /
-  180-240 / >= 96 px), and correctly escaped Windows paths.
+- UTF-8 burned-in captions use an `oc_fonts` `checkText`-verified font for the target script, the
+  video-caption safe zones (150 / 260-320 / 180-240 / >= 96 px), and correctly escaped Windows
+  paths.
 - Extracted frames visually inspected for glyphs, safe zones, and clean start/end frames.
 - `blackdetect`/`freezedetect` used for black or frozen stretches (no Auto-Editor needed), and
   MakeMyClip reuses this system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH`.

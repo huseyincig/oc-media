@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  createOcGimpServer, LATIN_EXT_REQUIRED_CHARS, type GimpBinary, type McpServer, type TextContent, type ToolResult,
+  createOcGimpServer, discoverSystemFonts, FONT_DISCOVERY_CACHE_TTL_MS, LATIN_EXT_REQUIRED_CHARS,
+  type GimpBinary, type GimpCommandExecutor, type McpServer, type TextContent, type ToolResult,
 } from "../src/index";
 
 const tempDirs: string[] = [];
@@ -21,6 +22,15 @@ const BINARY: GimpBinary = {
   versionParts: { major: 3, minor: 0, patch: 4, raw: "GIMP 3.0.4 (mock)" }, platform: "linux",
   source: "env", supported: true, pythonFuAvailable: true, rawVersion: "GIMP 3.0.4 (mock)",
 };
+function pngHeader(width = 1, height = 1): Buffer {
+  const header = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(header, 0);
+  header.writeUInt32BE(13, 8);
+  header.write("IHDR", 12, "ascii");
+  header.writeUInt32BE(width, 16);
+  header.writeUInt32BE(height, 20);
+  return header;
+}
 
 let rpcId = 0;
 async function request(server: McpServer, method: string, params?: unknown): Promise<any> {
@@ -109,7 +119,7 @@ describe("oc-gimp tool regressions", () => {
     expect(third.relativePath).toBe("exports/repeat.xcf");
   });
 
-  it("forces font rediscovery when gimp_status is called with refresh: true", async () => {
+  it("detects new fonts in extra fontDirs without refresh and still supports refresh: true", async () => {
     const workspaceRoot = makeTempDir();
     const fontsDir = path.join(workspaceRoot, "fonts");
     mkdirSync(fontsDir, { recursive: true });
@@ -118,10 +128,106 @@ describe("oc-gimp tool regressions", () => {
     expect(before.fontCount).toBe(0);
     writeFileSync(path.join(fontsDir, "RefreshSans-Regular.ttf"), buildTtf(FONT_CHARS, "Refresh Sans"));
     const cached = data(await callTool(server, "gimp_status", { includeFonts: true, fontQuery: "Refresh Sans" }));
-    expect(cached.fontCount).toBe(0);
+    expect(cached.fontCount).toBe(1);
     const refreshed = data(await callTool(server, "gimp_status", { includeFonts: true, fontQuery: "Refresh Sans", refresh: true }));
     expect(refreshed.fontCount).toBe(1);
     expect(refreshed.fonts[0]).toMatchObject({ family: "Refresh Sans" });
+  });
+
+  it("discovers fonts from $XDG_DATA_HOME/fonts and refreshes cached system fonts after the TTL", () => {
+    if (process.platform !== "linux") return;
+    const previous = process.env.XDG_DATA_HOME;
+    const xdg = makeTempDir();
+    try {
+      const fontsDir = path.join(xdg, "fonts"), nestedDir = path.join(fontsDir, "nested");
+      const ocMediaDir = path.join(fontsDir, "oc-media");
+      mkdirSync(nestedDir, { recursive: true });
+      mkdirSync(ocMediaDir, { recursive: true });
+      writeFileSync(path.join(nestedDir, "First.ttf"), buildTtf(FONT_CHARS, "Xdg First"));
+      process.env.XDG_DATA_HOME = xdg;
+      const originalNow = Date.now;
+      let now = 8_000_000;
+      Date.now = () => now;
+      try {
+        const initial = discoverSystemFonts([], { forceRefresh: true });
+        expect(initial.some((font) => font.family === "Xdg First")).toBe(true);
+        writeFileSync(path.join(nestedDir, "Second.ttf"), buildTtf(FONT_CHARS, "Xdg Second"));
+        const cached = discoverSystemFonts([]);
+        expect(cached.some((font) => font.family === "Xdg Second")).toBe(false);
+        now += FONT_DISCOVERY_CACHE_TTL_MS + 1;
+        const expired = discoverSystemFonts([]);
+        expect(expired.some((font) => font.family === "Xdg Second")).toBe(true);
+        writeFileSync(path.join(ocMediaDir, "Third.ttf"), buildTtf(FONT_CHARS, "Xdg Third"));
+        const ocMediaDiscovered = discoverSystemFonts([]);
+        expect(ocMediaDiscovered.some((font) => font.family === "Xdg Third")).toBe(true);
+      } finally {
+        Date.now = originalNow;
+      }
+    } finally {
+      if (previous === undefined) delete process.env.XDG_DATA_HOME; else process.env.XDG_DATA_HOME = previous;
+    }
+  });
+
+  it("preserves an existing export when GIMP fails mid-export", async () => {
+    const workspaceRoot = makeTempDir();
+    const outputPath = path.join(workspaceRoot, "exports", "existing.png");
+    mkdirSync(path.dirname(outputPath), { recursive: true });
+    writeFileSync(outputPath, "GOOD-PREVIOUS-OUTPUT");
+    const executor: GimpCommandExecutor = (invocation) => {
+      const job = JSON.parse(readFileSync(String(invocation.env.OC_GIMP_JOB_FILE), "utf8"));
+      writeFileSync(String(job.outputPath), "PARTIAL-NEW-OUTPUT");
+      writeFileSync(String(invocation.env.OC_GIMP_RESULT_FILE), JSON.stringify({ ok: false, data: null, error: "boom", failedStep: null, steps: [], traceback: null }));
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const { server, runtime } = createOcGimpServer({ workspaceRoot, binary: BINARY, executor, fontDirs: [] });
+    const session = runtime.store.createSession({ title: "atomic-export", initialBuffer: Buffer.from("XCF") });
+    const result = await callTool(server, "doc_export", { docId: session.id, format: "png", outputPath: "exports/existing.png", overwrite: true });
+    expect(result.isError).toBe(true);
+    expect(readFileSync(outputPath, "utf8")).toBe("GOOD-PREVIOUS-OUTPUT");
+    expect(readdirSync(path.dirname(outputPath))).toEqual(["existing.png"]);
+  });
+
+  it("enforces overwrite on every layers_png target before renaming any staged file", async () => {
+    const workspaceRoot = makeTempDir();
+    const layersDir = path.join(workspaceRoot, "exports", "layers");
+    mkdirSync(layersDir, { recursive: true });
+    const existingSecond = path.join(layersDir, "story-02-artwork.png");
+    writeFileSync(existingSecond, "KEEP-EXISTING");
+    const png = pngHeader();
+    const executor: GimpCommandExecutor = (invocation) => {
+      const job = JSON.parse(readFileSync(String(invocation.env.OC_GIMP_JOB_FILE), "utf8"));
+      const out = String(job.outputPath);
+      const base = out.endsWith(".png") ? out.slice(0, -4) : out;
+      const files = ["01-background", "02-artwork"].map((name) => {
+        const file = `${base}-${name}.png`;
+        writeFileSync(file, png);
+        return file;
+      });
+      writeFileSync(out, png);
+      writeFileSync(String(invocation.env.OC_GIMP_RESULT_FILE), JSON.stringify({
+        ok: true, data: { outputPath: out, profile: "layers_png", format: "png", files, sizeBytes: png.length * files.length },
+        error: null, failedStep: null, steps: [], traceback: null,
+      }));
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const { server, runtime } = createOcGimpServer({ workspaceRoot, binary: BINARY, executor, fontDirs: [] });
+    const session = runtime.store.createSession({ title: "layers-overwrite", initialBuffer: Buffer.from("XCF") });
+    const failed = await callTool(server, "doc_export", {
+      docId: session.id, profile: "layers_png", outputPath: "exports/layers/story.png", overwrite: false,
+    });
+    expect(failed.isError).toBe(true);
+    expect(textOf(failed)).toMatch(/overwrite|exists/i);
+    expect(readFileSync(existingSecond, "utf8")).toBe("KEEP-EXISTING");
+    expect(readdirSync(layersDir).sort()).toEqual(["story-02-artwork.png"]);
+    const succeeded = data(await callTool(server, "doc_export", {
+      docId: session.id, profile: "layers_png", outputPath: "exports/layers/story.png", overwrite: true,
+    }));
+    expect(succeeded).toMatchObject({ ok: true, profile: "layers_png", count: 2 });
+    expect(succeeded.outputs.map((entry: { relativePath: string }) => entry.relativePath).sort()).toEqual([
+      "exports/layers/story-01-background.png",
+      "exports/layers/story-02-artwork.png",
+    ]);
+    expect(readdirSync(layersDir).sort()).toEqual(["story-01-background.png", "story-02-artwork.png"]);
   });
 
   it("exposes text spacing and justification fields on doc_edit_batch ops schema", async () => {

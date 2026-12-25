@@ -2,6 +2,8 @@
 export declare function atomicWriteBufferSync(filePath: string, content: Buffer): void;
 /** Create a read-only (`0o400`) immutable file, failing if the target already exists. */
 export declare function writeImmutableBufferSync(filePath: string, content: Buffer): void;
-/** Remove orphaned atomic-write temp files left in session storage by a crashed process. */
-export declare function sweepOrphanedTempFiles(rootDir: string, depth?: number): number;
+/** Temp files younger than this may belong to a concurrent live MCP instance and must not be swept. */
+export declare const STALE_TEMP_MAX_AGE_MS: number;
+/** Remove orphaned atomic-write temp files older than the safe age threshold. */
+export declare function sweepOrphanedTempFiles(rootDir: string, depth?: number, nowMs?: number): number;
 //# sourceMappingURL=session-files.d.ts.map

@@ -32,8 +32,10 @@ export function writeImmutableBufferSync(filePath, content) {
     }
     catch { /* best effort on Windows */ }
 }
-/** Remove orphaned atomic-write temp files left in session storage by a crashed process. */
-export function sweepOrphanedTempFiles(rootDir, depth = 0) {
+/** Temp files younger than this may belong to a concurrent live MCP instance and must not be swept. */
+export const STALE_TEMP_MAX_AGE_MS = 5 * 60_000;
+/** Remove orphaned atomic-write temp files older than the safe age threshold. */
+export function sweepOrphanedTempFiles(rootDir, depth = 0, nowMs = Date.now()) {
     if (depth > 4)
         return 0;
     let entries;
@@ -50,13 +52,14 @@ export function sweepOrphanedTempFiles(rootDir, depth = 0) {
         if (entry.isSymbolicLink())
             continue;
         if (isDirectory) {
-            removed += sweepOrphanedTempFiles(full, depth + 1);
+            removed += sweepOrphanedTempFiles(full, depth + 1, nowMs);
             continue;
         }
-        if (!isFile || !entry.name.startsWith(".") || !entry.name.endsWith(".tmp"))
+        if (!isFile || !entry.name.toLowerCase().endsWith(".tmp"))
             continue;
         try {
-            if (!lstatSync(full).isFile())
+            const info = lstatSync(full);
+            if (!info.isFile() || nowMs - info.mtimeMs < STALE_TEMP_MAX_AGE_MS)
                 continue;
             unlinkSync(full);
             removed += 1;

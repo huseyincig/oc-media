@@ -146,9 +146,10 @@ describe("Pro Creative Review — compare-curtain.js", () => {
     const { buildSafeZoneSvg } = env.load("modules/compare-curtain.js");
     const reels = buildSafeZoneSvg("9:16", 360, 640);
     expect(reels).toContain('fill="none"');
-    expect(reels).toContain('data-guide="top-14"');
-    expect(reels).toContain('data-guide="caption-25"');
-    expect(reels).toContain('data-guide="rail-14"');
+    expect(reels).toContain('data-guide="top-13"');
+    expect(reels).toContain('data-guide="static-bottom-20"');
+    expect(reels).toContain('data-guide="caption-27"');
+    expect(reels).toContain('data-guide="rail-13"');
     expect(reels).toContain("<line ");
     const ig = buildSafeZoneSvg("4:5", 400, 500);
     expect(ig).toContain("margin-4x5");
@@ -187,8 +188,8 @@ describe("Pro Creative Review — compare-curtain.js", () => {
     expect(findNode(overlay, (n) => n.props.key === "compare-curtain-safe-badge").props).toMatchObject({ text: "9:16", pin: { right: 12, top: 8 } });
     expect(findNode(zoned, (n) => n.props.key === "compare-curtain-stage").props.clip).toBe(true);
     expect(images.svgs).toHaveLength(1);
-    expect(images.svgs[0]).toContain("rail-14");
-    expect(findAll(overlay, (n) => n.kind === "badge").map((n) => n.props.text)).toEqual(expect.arrayContaining(["Top 14%", "Caption 25%", "Right icon rail 14%"]));
+    expect(images.svgs[0]).toContain("rail-13");
+    expect(findAll(overlay, (n) => n.kind === "badge").map((n) => n.props.text)).toEqual(expect.arrayContaining(["Top 13%", "Static bottom 20%", "Caption 27%", "Right icon rail 13%"]));
     mod.renderCurtainCompare({}, host, "s1", { width: 400 });
     expect(images.svgs).toHaveLength(1);
 
@@ -401,5 +402,46 @@ describe("Pro Creative Review — Nyx-grade Assets gallery", () => {
     liveState.activeWorkers = [];
     const idle = mod.renderAssets({}, env.host, "s1", { width: 960, isWide: true });
     expect(findNode(idle, (n) => n.props.key === "assets-producing-strip")).toBeUndefined();
+  });
+
+  it("uses canonical 9:16 safe-zone ratios and fits the overlay to known image dimensions", async () => {
+    const env = makeHost();
+    const mod = env.load("modules/compare-curtain.js");
+    const rectAttrs = (svg: string, guide: string) => {
+      const match = new RegExp(`<rect data-guide="${guide}"[^>]*>`).exec(svg);
+      expect(match).toBeTruthy();
+      const attrs: Record<string, number> = {};
+      for (const pair of match![0].matchAll(/(\w+)="([^"]*)"/g)) {
+        const value = Number(pair[2]);
+        if (Number.isFinite(value)) attrs[pair[1]] = value;
+      }
+      return attrs;
+    };
+    const reels = mod.buildSafeZoneSvg("9:16", 1080, 1920);
+    expect(rectAttrs(reels, "top-13")).toMatchObject({ y: 0, height: 250 });
+    expect(rectAttrs(reels, "static-bottom-20")).toMatchObject({ y: 1540, height: 380 });
+    expect(rectAttrs(reels, "caption-27")).toMatchObject({ y: 1400, height: 520 });
+    expect(rectAttrs(reels, "rail-13")).toMatchObject({ x: 940, width: 140 });
+
+    const images = makeSafeZoneImages();
+    const fitted = makeHost({
+      images,
+      state: {
+        compareA: "projects/p1/a.png", compareB: "projects/p1/b.png",
+        compareSafeZone: "9:16", compareZoom: "fit",
+        assets: [
+          { path: "projects/p1/a.png", kind: "image", width: 1080, height: 1920 },
+          { path: "projects/p1/b.png", kind: "image", width: 1080, height: 1920 }
+        ]
+      }
+    });
+    const fittedMod = fitted.load("modules/compare-curtain.js");
+    const tree = fittedMod.renderCurtainCompare({}, fitted.host, "s1", { width: 400 });
+    const overlay = findNode(tree, (n) => n.props.key === "compare-curtain-safe-overlay");
+    expect(overlay.props).toMatchObject({ w: 180, h: 320, pin: { left: 110, top: 0 } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(images.svgs).toHaveLength(1);
+    expect(images.svgs[0]).toContain('width="180" height="320" viewBox="0 0 180 320"');
+    expect(rectAttrs(images.svgs[0], "top-13").height).toBeCloseTo(41.67, 1);
   });
 });

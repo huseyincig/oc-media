@@ -47,6 +47,7 @@ export interface ToolSurfaceFindOptions {
     env?: NodeJS.ProcessEnv;
     existsSync?: (candidatePath: string) => boolean;
     extraDirs?: string[];
+    platform?: NodeJS.Platform;
 }
 export type ToolSurfaceFindOnPath = (command: string, options?: ToolSurfaceFindOptions) => string | undefined | Promise<string | undefined>;
 export interface ToolSurfaceManagerOptions {
@@ -61,6 +62,7 @@ export interface ToolSurfaceManagerOptions {
     launchTimeoutMs?: number;
     commandTimeoutMs?: number;
     killGraceMs?: number;
+    platform?: NodeJS.Platform;
     now?: () => number;
     onSurfaceChange?: (event: ToolSurfaceUpdatedEvent) => unknown;
 }

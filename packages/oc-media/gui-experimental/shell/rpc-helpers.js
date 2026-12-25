@@ -13,6 +13,7 @@ function createInitialState() {
     activeToolSurface: "",
     toolEmbeds: {},
     toolSurfaceBusy: {},
+    toolEmbedMeta: {},
     workerHistory: [],
     stale: false
   });

@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -174,12 +174,20 @@ describe("session-store and path hardening", () => {
     expect(readdirSync(root).some((name) => name.endsWith(".tmp"))).toBe(false);
     const sessionsDir = path.join(root, ".oc-krita", "sessions"), orphanDir = path.join(sessionsDir, "keep", "snapshots");
     mkdirSync(orphanDir, { recursive: true });
-    writeFileSync(path.join(sessionsDir, ".session.json.123.abc.tmp"), "orphan");
-    writeFileSync(path.join(orphanDir, ".0001.kra.4.ff.tmp"), "orphan");
+    const staleFiles = [
+      path.join(sessionsDir, ".session.json.123.abc.tmp"),
+      path.join(orphanDir, ".0001.kra.4.ff.tmp"),
+    ];
+    for (const file of staleFiles) writeFileSync(file, "orphan");
+    const old = new Date(Date.now() - 10 * 60_000);
+    for (const file of staleFiles) utimesSync(file, old, old);
+    const fresh = path.join(sessionsDir, ".fresh.1.2.tmp");
+    writeFileSync(fresh, "live");
     writeFileSync(path.join(sessionsDir, "keep.txt"), "keep");
     const store = new SessionStore(root);
-    expect(existsSync(path.join(sessionsDir, ".session.json.123.abc.tmp"))).toBe(false);
-    expect(existsSync(path.join(orphanDir, ".0001.kra.4.ff.tmp"))).toBe(false);
+    expect(existsSync(staleFiles[0])).toBe(false);
+    expect(existsSync(staleFiles[1])).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
     expect(existsSync(path.join(sessionsDir, "keep.txt"))).toBe(true);
     const session = store.createSession({ title: "immutable", initialBuffer: Buffer.from("KRA") });
     const snapshot = store.snapshotWorkingCopy(session.id, "snap");

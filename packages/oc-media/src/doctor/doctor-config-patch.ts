@@ -4,15 +4,18 @@ import {
   existsSync as fsExistsSync,
   fchmodSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
+  readlinkSync,
+  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   appendJsonArrayItems,
   deleteJsonProperty,
@@ -364,7 +367,13 @@ export function patchOpenCodeConfigText(
     }
   }
   if (options.makeMyClip) {
-    text = patchMakeMyClipConfigText(text, options.makeMyClip, warnings);
+    const makeMyClipOptions: MakeMyClipPatchOptions = {
+      ...options.makeMyClip,
+      ...(options.makeMyClip.existsSync
+        ? {}
+        : { existsSync: options.existsSync ?? fsExistsSync }),
+    };
+    text = patchMakeMyClipConfigText(text, makeMyClipOptions, warnings);
   }
   return { content: text, changed: text !== input, warnings };
 }
@@ -379,17 +388,35 @@ function configIoError(targetPath: string, cause: unknown): Error {
   return error;
 }
 
+function resolveAtomicWriteTarget(targetPath: string): string {
+  try {
+    if (!lstatSync(targetPath).isSymbolicLink()) return targetPath;
+  } catch {
+    return targetPath;
+  }
+  try {
+    return realpathSync(targetPath);
+  } catch {
+    try {
+      return resolve(dirname(targetPath), readlinkSync(targetPath));
+    } catch {
+      return targetPath;
+    }
+  }
+}
+
 /** Writes atomically via a same-directory hidden temp file, fsync, and rename (zero `.bak` files). */
 export function writeFileAtomicSync(targetPath: string, content: string | Buffer): void {
-  const directory = dirname(targetPath);
+  const writeTarget = resolveAtomicWriteTarget(targetPath);
+  const directory = dirname(writeTarget);
   mkdirSync(directory, { recursive: true });
   const tempPath = join(
     directory,
-    `.${basename(targetPath)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
+    `.${basename(writeTarget)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
   );
   let mode = 0o600;
   try {
-    const existing = statSync(targetPath);
+    const existing = statSync(writeTarget);
     if (existing.isFile()) mode = existing.mode & 0o777;
   } catch {
     // Missing or unreadable target: create with private default permissions.
@@ -409,7 +436,7 @@ export function writeFileAtomicSync(targetPath: string, content: string | Buffer
     fsyncSync(fd);
     closeSync(fd);
     fd = undefined;
-    renameSync(tempPath, targetPath);
+    renameSync(tempPath, writeTarget);
   } catch (error) {
     if (fd !== undefined) {
       try {

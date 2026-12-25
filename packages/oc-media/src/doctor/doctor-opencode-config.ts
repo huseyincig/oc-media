@@ -8,6 +8,7 @@ import {
   parseJsonc,
 } from "./doctor-config-patch.js";
 import type { MakeMyClipPatchOptions, OpenCodeMcpServerName } from "./doctor-config-patch.js";
+import { resolvedMakeMyClipEnv } from "./doctor-makemyclip-config.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
 import { probeFfmpeg } from "./doctor-probes-apps.js";
@@ -64,6 +65,11 @@ function isProjectConfigPathConfined(deps: DoctorDeps, candidatePath: string): b
 export interface OpenCodeInspectionOptions {
   makeMyClipInstalled?: boolean;
   makeMyClipSkillDir?: string;
+  makeMyClip?: MakeMyClipPatchOptions;
+  ffmpegPath?: string;
+  whisperPath?: string;
+  whisperModelPath?: string;
+  workspaceDir?: string;
 }
 
 export interface OpenCodeConfigFindings {
@@ -81,6 +87,7 @@ export interface OpenCodeConfigFindings {
   missingMakeMyClip: string[];
   missingMakeMyClipServers: string[];
   missingMakeMyClipSkills: string[];
+  makeMyClipEnvIssues: string[];
   ok: boolean;
 }
 
@@ -217,6 +224,7 @@ export function inspectOpenCodeConfig(
   }
   let pluginFound = false;
   let makeMyClipServerPresent = false;
+  const makeMyClipEntries: Array<{ file: string; entry: Record<string, unknown> }> = [];
   const presentServers = new Set<string>();
   const disabledServers = new Set<string>();
   const legacyEnabled: Array<{ server: string; file: string }> = [];
@@ -242,7 +250,10 @@ export function inspectOpenCodeConfig(
       }
       if (options.makeMyClipInstalled === true) {
         const entry = mcp.servers["makemyclip-editor"];
-        if (isRecord(entry) && isUsableMcpEntry(entry, deps.existsSync)) makeMyClipServerPresent = true;
+        if (isRecord(entry) && isUsableMcpEntry(entry, deps.existsSync)) {
+          makeMyClipServerPresent = true;
+          makeMyClipEntries.push({ file: record.path, entry });
+        }
       }
     }
     for (const server of OPENCODE_MCP_SERVERS) {
@@ -262,10 +273,17 @@ export function inspectOpenCodeConfig(
   } catch {
     targetIsProject = scope !== "global";
   }
+  let patchPath: string;
+  try {
+    patchPath = selectedPatchPath ?? selectOpenCodeConfigPath(deps, scope);
+  } catch {
+    patchPath = candidates.global[0] ?? "";
+  }
   const makeMyClipInstalled = options.makeMyClipInstalled === true;
   const missingMakeMyClip: string[] = [];
   const missingMakeMyClipServers: string[] = [];
   const missingMakeMyClipSkills: string[] = [];
+  const makeMyClipEnvIssues: string[] = [];
   if (makeMyClipInstalled) {
     if (!makeMyClipServerPresent) {
       missingMakeMyClipServers.push("makemyclip-editor");
@@ -278,12 +296,52 @@ export function inspectOpenCodeConfig(
       missingSkills.push(skillDir);
       missingMakeMyClip.push(`skills: ${skillDir}`);
     }
-  }
-  let patchPath: string;
-  try {
-    patchPath = selectedPatchPath ?? selectOpenCodeConfigPath(deps, scope);
-  } catch {
-    patchPath = candidates.global[0] ?? "";
+    const envOptions: MakeMyClipPatchOptions = { ...(options.makeMyClip ?? {}) };
+    const envFallback = (key: string): string | undefined =>
+      getEnvValue(deps.env, key)?.trim() || undefined;
+    if (!envOptions.ffmpegPath) {
+      envOptions.ffmpegPath = options.ffmpegPath?.trim() || envFallback("MAKEMYCLIP_FFMPEG_PATH");
+    }
+    if (!envOptions.whisperPath) {
+      envOptions.whisperPath = options.whisperPath?.trim() || envFallback("MAKEMYCLIP_WHISPER_PATH");
+    }
+    if (!envOptions.whisperModelPath) {
+      envOptions.whisperModelPath =
+        options.whisperModelPath?.trim() || envFallback("MAKEMYCLIP_WHISPER_MODEL");
+    }
+    if (targetIsProject) {
+      if (!envOptions.workspaceDir) {
+        envOptions.workspaceDir =
+          options.workspaceDir?.trim() || envFallback("MAKEMYCLIP_WORKSPACE") || deps.workspaceDir;
+      }
+    } else {
+      delete envOptions.workspaceDir;
+    }
+    const desiredEnv = resolvedMakeMyClipEnv(envOptions);
+    const targetEntries = makeMyClipEntries.filter((item) => item.file === patchPath);
+    const entryToCheck = targetEntries[targetEntries.length - 1] ?? makeMyClipEntries[makeMyClipEntries.length - 1];
+    if (entryToCheck && !Object.prototype.hasOwnProperty.call(entryToCheck.entry, "url")) {
+      const rawEnv = isRecord(entryToCheck.entry.env) ? entryToCheck.entry.env : {};
+      for (const [key, expected] of Object.entries(desiredEnv)) {
+        const current = typeof rawEnv[key] === "string" ? rawEnv[key].trim() : "";
+        if (current.length === 0) {
+          makeMyClipEnvIssues.push(`mcp.servers.makemyclip-editor.env.${key} (missing)`);
+          missingMakeMyClip.push(`mcp.servers.makemyclip-editor.env.${key}`);
+          continue;
+        }
+        if (current === expected) continue;
+        let currentExists = false;
+        try {
+          currentExists = deps.existsSync(current);
+        } catch {
+          currentExists = false;
+        }
+        if (!currentExists) {
+          makeMyClipEnvIssues.push(`mcp.servers.makemyclip-editor.env.${key} (stale path)`);
+          missingMakeMyClip.push(`mcp.servers.makemyclip-editor.env.${key}`);
+        }
+      }
+    }
   }
   const ok =
     files.length > 0 &&
@@ -310,6 +368,7 @@ export function inspectOpenCodeConfig(
     missingMakeMyClip,
     missingMakeMyClipServers,
     missingMakeMyClipSkills,
+    makeMyClipEnvIssues,
     ok,
   };
 }
@@ -374,6 +433,16 @@ export function probeOpenCodeConfig(
       summary: `OpenCode configuration could not be parsed: ${f.errors[0]}`,
       detail: f.errors.join("\n"),
       errorCode: ioError ? "config-io-error" : "config-invalid",
+    };
+  }
+  if (f.makeMyClipEnvIssues.length > 0) {
+    return {
+      ...base,
+      status: f.configExists ? "warning" : "missing",
+      fixable: true,
+      summary: `OpenCode configuration MakeMyClip env needs update: ${f.makeMyClipEnvIssues.join(", ")}.`,
+      ...(f.files.length > 0 ? { detail: `files=${f.files.join("; ")}` } : {}),
+      hint: "Apply the opencode-config target to update missing or stale MakeMyClip env paths safely.",
     };
   }
   const missing: string[] = [];

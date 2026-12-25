@@ -1,5 +1,6 @@
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
 export type { RestoreResult, SaveResult } from "./types.js";
+export { STALE_TEMP_MAX_AGE_MS } from "./session-files.js";
 export { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, type ResolvedWorkspacePath, type SafeOutputPathOptions, } from "./workspace-paths.js";
 export interface SessionStoreOptions {
     sessionsDir?: string;

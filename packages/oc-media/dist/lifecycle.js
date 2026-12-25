@@ -1,3 +1,4 @@
+import { clearDelegationWorkerTracking } from "./delegation-workers.js";
 /** Session lifecycle events consumed by the plugin. */
 export const SESSION_LIFECYCLE_EVENT_TYPES = [
     "session.execution.succeeded",
@@ -31,12 +32,14 @@ export async function watchSessionLifecycle(ctx, options) {
                 continue;
             if (event.type === "session.deleted") {
                 await options.effortState.clearSession(sid);
+                clearDelegationWorkerTracking(options.effortState, sid);
                 continue;
             }
             if (event.type === "session.execution.succeeded" ||
                 event.type === "session.execution.failed" ||
                 event.type === "session.execution.interrupted") {
                 options.effortState.clearWorkers(sid);
+                clearDelegationWorkerTracking(options.effortState, sid);
                 try {
                     await options.emitState(sid);
                 }

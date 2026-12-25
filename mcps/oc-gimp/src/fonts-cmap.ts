@@ -46,7 +46,14 @@ function systemFontDirs(): string[] {
     return [path.join(windir, "Fonts"), path.join(local, "Microsoft", "Windows", "Fonts")];
   }
   if (process.platform === "darwin") return ["/Library/Fonts", "/System/Library/Fonts", path.join(home, "Library", "Fonts")];
-  return ["/usr/share/fonts", "/usr/local/share/fonts", path.join(home, ".fonts"), path.join(home, ".local", "share", "fonts")];
+  const dirs = ["/usr/share/fonts", "/usr/local/share/fonts", path.join(home, ".fonts"), path.join(home, ".local", "share", "fonts")];
+  const xdgDataHome = process.env.XDG_DATA_HOME?.trim();
+  if (xdgDataHome) {
+    const expanded = xdgDataHome === "~" ? home : xdgDataHome.startsWith("~/") ? path.join(home, xdgDataHome.slice(2)) : xdgDataHome;
+    const xdgFonts = path.join(expanded, "fonts");
+    if (!dirs.includes(xdgFonts)) dirs.push(xdgFonts);
+  }
+  return dirs;
 }
 
 function errorRecord(filePath: string, error: unknown, faceIndex = 0): FontFaceRecord {
@@ -57,7 +64,24 @@ function errorRecord(filePath: string, error: unknown, faceIndex = 0): FontFaceR
   };
 }
 
-const fontDiscoveryCache = new Map<string, FontFaceRecord[]>();
+export const FONT_DISCOVERY_CACHE_TTL_MS = 10_000;
+const fontDiscoveryCache = new Map<string, { records: FontFaceRecord[]; cachedAt: number; signature: string }>();
+function systemFontSignature(dirs: readonly string[]): string {
+  const watched = new Set<string>();
+  for (const dir of dirs) {
+    const resolved = path.resolve(dir);
+    watched.add(resolved);
+    watched.add(path.join(resolved, "oc-media"));
+  }
+  return [...watched].sort().map((dir) => {
+    try {
+      const info = statSync(dir);
+      return `${dir}:${info.mtimeMs}`;
+    } catch {
+      return `${dir}:-`;
+    }
+  }).join("|");
+}
 
 /** Discover installed fonts, scanning `extraDirs` first (tests/custom collections). */
 export function discoverSystemFonts(
@@ -68,7 +92,8 @@ export function discoverSystemFonts(
   const dirs = [...extras, ...systemFontDirs()].filter((dir): dir is string => typeof dir === "string" && dir.trim().length > 0);
   const cacheKey = [...new Set(dirs.map((dir) => path.resolve(dir)))].sort().join("\0");
   const cached = refresh ? undefined : fontDiscoveryCache.get(cacheKey);
-  if (cached) return cached.slice();
+  const signature = systemFontSignature(dirs);
+  if (cached && cached.signature === signature && Date.now() - cached.cachedAt < FONT_DISCOVERY_CACHE_TTL_MS) return cached.records.slice();
   const files: string[] = [], visitedDirs = new Set<string>();
   for (const dir of dirs) collectFontFiles(dir, files, visitedDirs, 0);
   const seenFiles = new Set<string>(), records: FontFaceRecord[] = [];
@@ -83,7 +108,7 @@ export function discoverSystemFonts(
       for (const face of parseFontFileFaces(filePath)) records.push(face);
     } catch (error) { records.push(errorRecord(filePath, error)); }
   }
-  fontDiscoveryCache.set(cacheKey, records.slice());
+  fontDiscoveryCache.set(cacheKey, { records: records.slice(), cachedAt: Date.now(), signature });
   return records;
 }
 

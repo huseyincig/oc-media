@@ -5,8 +5,11 @@ export const GOOGLE_FONTS_CSS2_URL = "https://fonts.googleapis.com/css2";
 export const MAX_WEIGHTS_PER_INSTALL = 4;
 export const DEFAULT_INSTALL_WEIGHTS = [400, 700];
 export const MAX_FONT_DOWNLOAD_BYTES = 15 * 1024 * 1024;
+export const MAX_CATALOG_BYTES = 10 * 1024 * 1024;
+export const MAX_CSS_BYTES = 1024 * 1024;
 export const CATALOG_CACHE_TTL_MS = 10 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 20_000;
+const MAX_FONT_REDIRECTS = 5;
 export const ALLOWED_FONT_HOSTS = new Set([
     "api.fontsource.org",
     "fonts.googleapis.com",
@@ -30,6 +33,12 @@ export function assertAllowedFontUrl(rawUrl) {
     if (parsed.protocol !== "https:" || !ALLOWED_FONT_HOSTS.has(parsed.hostname.toLowerCase())) {
         throw new Error(`Refusing font URL outside allowlisted hosts: ${parsed.hostname}`);
     }
+    if (parsed.username || parsed.password) {
+        throw new Error("Refusing font URL containing credentials.");
+    }
+    if (parsed.port && parsed.port !== "443") {
+        throw new Error(`Refusing font URL on non-default port: ${parsed.port}`);
+    }
     return parsed;
 }
 function normalizeCatalogEntry(raw) {
@@ -48,27 +57,121 @@ function normalizeCatalogEntry(raw) {
     const category = typeof r.category === "string" ? r.category.trim().toLowerCase() : "sans-serif";
     return { id, family, subsets, weights, styles, category, variable: r.variable === true };
 }
-async function fetchWithTimeout(url, init, fetchImpl, signal) {
+async function fetchWithAbort(url, init, fetchImpl, signal, consume) {
     assertAllowedFontUrl(url);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("Font request timed out.")), DOWNLOAD_TIMEOUT_MS);
     const onAbort = () => controller.abort(signal?.reason);
-    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted)
+        controller.abort(signal.reason);
+    else
+        signal?.addEventListener("abort", onAbort, { once: true });
     try {
-        const response = await fetchImpl(url, { ...init, redirect: "manual", signal: controller.signal });
-        if (response.status >= 300 && response.status < 400) {
-            const location = response.headers.get("location");
-            if (!location)
-                throw new Error(`Font host returned redirect without location (${response.status}).`);
-            const nextUrl = new URL(location, url).toString();
-            assertAllowedFontUrl(nextUrl);
-            return await fetchImpl(nextUrl, { ...init, redirect: "error", signal: controller.signal });
+        let currentUrl = assertAllowedFontUrl(url).toString();
+        for (let redirects = 0;; redirects += 1) {
+            const response = await fetchImpl(currentUrl, {
+                ...init,
+                redirect: "manual",
+                signal: controller.signal,
+            });
+            if (response.status >= 300 && response.status < 400) {
+                if (redirects >= MAX_FONT_REDIRECTS) {
+                    throw new Error(`Too many font redirects (max ${MAX_FONT_REDIRECTS}).`);
+                }
+                const location = response.headers.get("location");
+                if (!location)
+                    throw new Error(`Font host returned redirect without location (${response.status}).`);
+                currentUrl = assertAllowedFontUrl(new URL(location, currentUrl).toString()).toString();
+                continue;
+            }
+            return await consume(response, controller.signal);
         }
-        return response;
     }
     finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
+    }
+}
+async function readResponseBodyCapped(response, requestSignal, maxBytes, label) {
+    const lenHeader = response.headers.get("content-length");
+    if (lenHeader) {
+        const expected = Number(lenHeader);
+        if (Number.isFinite(expected) && expected > maxBytes) {
+            throw new Error(`${label} exceeds ${maxBytes} byte limit.`);
+        }
+    }
+    const body = response.body;
+    if (!body)
+        throw new Error(`${label} response has no readable body.`);
+    let abortReject;
+    const abortPromise = new Promise((_, reject) => {
+        abortReject = reject;
+    });
+    const abortError = () => {
+        const reason = requestSignal.reason;
+        return reason instanceof Error ? reason : new Error("Font request timed out.");
+    };
+    const onAbort = () => {
+        abortReject?.(abortError());
+    };
+    if (requestSignal.aborted)
+        onAbort();
+    else
+        requestSignal.addEventListener("abort", onAbort, { once: true });
+    try {
+        const chunks = [];
+        let total = 0;
+        const appendChunk = (value) => {
+            const chunk = Buffer.isBuffer(value)
+                ? value
+                : value instanceof Uint8Array
+                    ? Buffer.from(value)
+                    : typeof value === "string"
+                        ? Buffer.from(value)
+                        : undefined;
+            if (!chunk)
+                throw new Error(`${label} stream returned an unsupported chunk type.`);
+            total += chunk.length;
+            if (total > maxBytes) {
+                throw new Error(`${label} exceeds ${maxBytes} byte limit.`);
+            }
+            chunks.push(chunk);
+        };
+        if (typeof body.getReader === "function") {
+            const reader = body.getReader();
+            try {
+                for (;;) {
+                    const result = (await Promise.race([reader.read(), abortPromise]));
+                    if (result.done)
+                        break;
+                    appendChunk(result.value);
+                }
+            }
+            catch (error) {
+                try {
+                    await reader.cancel();
+                }
+                catch { /* best effort cancel */ }
+                throw error;
+            }
+            finally {
+                try {
+                    reader.releaseLock();
+                }
+                catch { /* best effort release */ }
+            }
+        }
+        else if (typeof body[Symbol.asyncIterator] === "function") {
+            for await (const value of body)
+                appendChunk(value);
+        }
+        else {
+            throw new Error(`${label} response body is not streamable.`);
+        }
+        return Buffer.concat(chunks, total);
+    }
+    finally {
+        requestSignal.removeEventListener("abort", onAbort);
     }
 }
 /** Fetches the keyless Fontsource catalog (cached for 10 minutes; zero font files downloaded). */
@@ -78,16 +181,26 @@ export async function loadFontCatalog(options = {}) {
         return cachedCatalog.entries;
     }
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    const response = await fetchWithTimeout(FONTSOURCE_CATALOG_URL, { headers: { Accept: "application/json" } }, fetchImpl, options.signal);
-    if (!response.ok) {
-        if (cachedCatalog && !options.fetchImpl)
-            return cachedCatalog.entries;
-        throw new Error(`Font catalog request failed with HTTP ${response.status}.`);
-    }
-    const raw = (await response.json());
-    if (!Array.isArray(raw))
-        throw new Error("Font catalog returned unexpected payload.");
-    const entries = raw.map(normalizeCatalogEntry).filter((item) => item !== undefined);
+    const entries = await fetchWithAbort(FONTSOURCE_CATALOG_URL, { headers: { Accept: "application/json" } }, fetchImpl, options.signal, async (response, requestSignal) => {
+        if (!response.ok) {
+            if (cachedCatalog && !options.fetchImpl)
+                return undefined;
+            throw new Error(`Font catalog request failed with HTTP ${response.status}.`);
+        }
+        const body = await readResponseBodyCapped(response, requestSignal, MAX_CATALOG_BYTES, "Font catalog");
+        let raw;
+        try {
+            raw = JSON.parse(body.toString("utf8"));
+        }
+        catch {
+            throw new Error("Font catalog returned invalid JSON.");
+        }
+        if (!Array.isArray(raw))
+            throw new Error("Font catalog returned unexpected payload.");
+        return raw.map(normalizeCatalogEntry).filter((item) => item !== undefined);
+    });
+    if (entries === undefined)
+        return cachedCatalog?.entries ?? [];
     if (!options.fetchImpl)
         cachedCatalog = { entries, fetchedAt: now };
     return entries;
@@ -136,7 +249,10 @@ export async function searchFontCatalog(options = {}) {
 /** Normalizes and bounds requested weights (defaults to [400, 700], max 4 weights). */
 export function normalizeInstallWeights(rawWeights) {
     const input = rawWeights && rawWeights.length > 0 ? rawWeights : DEFAULT_INSTALL_WEIGHTS;
-    const valid = [...new Set(input.map((w) => Math.round(w)).filter((w) => w >= 100 && w <= 900))].sort((a, b) => a - b);
+    const snapped = input
+        .filter((w) => Number.isFinite(w) && w >= 100 && w <= 900)
+        .map((w) => Math.min(900, Math.max(100, Math.round(Math.round(w) / 100) * 100)));
+    const valid = [...new Set(snapped)].sort((a, b) => a - b);
     if (valid.length === 0)
         return [...DEFAULT_INSTALL_WEIGHTS];
     if (valid.length > MAX_WEIGHTS_PER_INSTALL) {
@@ -156,43 +272,81 @@ export async function resolveGoogleFontTtfUrls(family, weights, options = {}) {
     const url = `${GOOGLE_FONTS_CSS2_URL}?family=${encodeURIComponent(familySpec)}&display=swap`;
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
     // Classic User-Agent instructs Google Fonts CSS2 to return full-charset .ttf files (not split web .woff2).
-    const response = await fetchWithTimeout(url, { headers: { "User-Agent": "Mozilla/4.0", Accept: "text/css" } }, fetchImpl, options.signal);
-    if (!response.ok) {
-        throw new Error(`Google Fonts did not find "${cleanFamily}" with weights [${sorted.join(", ")}] (HTTP ${response.status}).`);
-    }
-    const css = await response.text();
+    const css = await fetchWithAbort(url, { headers: { "User-Agent": "Mozilla/4.0", Accept: "text/css" } }, fetchImpl, options.signal, async (response, requestSignal) => {
+        if (!response.ok) {
+            throw new Error(`Google Fonts did not find "${cleanFamily}" with weights [${sorted.join(", ")}] (HTTP ${response.status}).`);
+        }
+        const body = await readResponseBodyCapped(response, requestSignal, MAX_CSS_BYTES, "Google Fonts CSS");
+        return body.toString("utf8");
+    });
     const blocks = css.match(/@font-face\s*\{[^}]*\}/g) ?? [];
+    const requestedStyles = options.italic ? ["normal", "italic"] : ["normal"];
+    const requestedStyleSet = new Set(requestedStyles);
+    const maxFaces = sorted.length * requestedStyles.length;
     const downloads = [];
+    const selectedUrls = new Set();
+    const coveredTuples = new Set();
     for (const block of blocks) {
+        if (downloads.length >= maxFaces || coveredTuples.size >= maxFaces)
+            break;
         const urlMatch = block.match(/url\((https:\/\/[^)'"]+\.(?:ttf|otf))\)/i);
         if (!urlMatch?.[1])
             continue;
         assertAllowedFontUrl(urlMatch[1]);
-        const weightMatch = block.match(/font-weight:\s*(\d+)/i);
         const styleMatch = block.match(/font-style:\s*(italic|normal)/i);
-        const weight = weightMatch?.[1] ? Number(weightMatch[1]) : 400;
         const style = styleMatch?.[1]?.toLowerCase() === "italic" ? "italic" : "normal";
-        downloads.push({ weight, style, url: urlMatch[1] });
+        if (!requestedStyleSet.has(style))
+            continue;
+        const weightMatch = block.match(/font-weight:\s*([^;{}]+)/i);
+        const weightSpec = weightMatch?.[1] ?? "";
+        const numbers = (weightSpec.match(/\d+(?:\.\d+)?/g) ?? [])
+            .map((value) => Math.round(Number(value)))
+            .filter((value) => Number.isFinite(value));
+        let minWeight = 400;
+        let maxWeight = 400;
+        if (numbers.length >= 2) {
+            minWeight = Math.min(numbers[0], numbers[1]);
+            maxWeight = Math.max(numbers[0], numbers[1]);
+        }
+        else if (numbers.length === 1) {
+            minWeight = numbers[0];
+            maxWeight = numbers[0];
+        }
+        else if (/\bbold\b/i.test(weightSpec)) {
+            minWeight = 700;
+            maxWeight = 700;
+        }
+        const matched = sorted.filter((weight) => weight >= minWeight && weight <= maxWeight);
+        if (matched.length === 0)
+            continue;
+        const urlKey = `${urlMatch[1]}\0${style}`;
+        if (selectedUrls.has(urlKey))
+            continue;
+        const uncovered = matched.filter((weight) => !coveredTuples.has(`${style}:${weight}`));
+        if (uncovered.length === 0)
+            continue;
+        selectedUrls.add(urlKey);
+        for (const weight of matched)
+            coveredTuples.add(`${style}:${weight}`);
+        downloads.push({
+            weight: uncovered[0],
+            style,
+            url: urlMatch[1],
+            ...(minWeight < maxWeight ? { weightRange: { min: minWeight, max: maxWeight } } : {}),
+        });
     }
     if (downloads.length === 0) {
         throw new Error(`No downloadable TTF/OTF files returned for "${cleanFamily}".`);
     }
     return downloads;
 }
-/** Downloads one allowlisted font binary with a strict byte cap. */
+/** Downloads one allowlisted font binary with a strict streaming byte cap and full-body timeout. */
 export async function downloadFontBinary(url, options = {}) {
     const fetchImpl = options.fetchImpl ?? globalThis.fetch;
-    const response = await fetchWithTimeout(url, {}, fetchImpl, options.signal);
-    if (!response.ok)
-        throw new Error(`Font download failed with HTTP ${response.status}: ${url}`);
-    const lenHeader = response.headers.get("content-length");
-    if (lenHeader && Number(lenHeader) > MAX_FONT_DOWNLOAD_BYTES) {
-        throw new Error(`Font binary exceeds ${MAX_FONT_DOWNLOAD_BYTES} byte limit.`);
-    }
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > MAX_FONT_DOWNLOAD_BYTES) {
-        throw new Error(`Font binary exceeds ${MAX_FONT_DOWNLOAD_BYTES} byte limit.`);
-    }
-    return buffer;
+    return await fetchWithAbort(url, {}, fetchImpl, options.signal, async (response, requestSignal) => {
+        if (!response.ok)
+            throw new Error(`Font download failed with HTTP ${response.status}: ${url}`);
+        return await readResponseBodyCapped(response, requestSignal, MAX_FONT_DOWNLOAD_BYTES, "Font binary");
+    });
 }
 //# sourceMappingURL=fonts-catalog.js.map

@@ -13,7 +13,8 @@ illustration and painting, concept art, vector text, or animation and color mana
 OpenCode session they are prefixed with `oc-krita_` (for example `oc-krita_doc_inspect`).
 
 **Language rule:** All skill instructions are in English. On-canvas copy is written in the client's
-target language (German, English, Turkish, or as briefed); never translate approved client copy.
+target language and script (German, English, Turkish, or any other language as briefed); never
+translate approved client copy.
 
 **Craft sources:** Grounded in the official Krita 5.x manual at `https://docs.krita.org`
 (Basic Concepts, General Concepts/Colors, Flat Coloring, Inking, Brush Engines, Clipping and Alpha
@@ -24,7 +25,7 @@ Inheritance, Working with Text, Soft Proofing, Animation). Tool contracts are gr
 
 | Tool | Purpose |
 | --- | --- |
-| `krita_status` | Preflight: Krita binary/version/platform/`supported`, `installGuidance`, `bridge` status; `includeFonts: true` (optional `glyphSet`) lists fonts and cmap coverage; `refresh: true` re-detects |
+| `krita_status` | Preflight: Krita binary/version/platform/`supported`, `installGuidance`, `bridge` status including `autoLaunchBridge`/`backgroundBridgeActive`; `includeFonts: true` (optional `glyphSet` or universal `checkText`) lists fonts and cmap coverage; `refresh: true` re-detects |
 | `krita_bridge_setup` | Installs/enables the bundled authenticated `oc_krita_bridge` PyKrita plugin (`action: "install"`, `confirmInstall: true`) and reports bridge discovery state |
 | `doc_create` | Create a new `.kra` document from a canvas preset or explicit dimensions/DPI/color model/depth |
 | `doc_open` | Open an existing `.kra` or source image as the working document |
@@ -88,8 +89,10 @@ engine-specific interactive painting.
 ### Stage 4 — Type, Detail & Effects
 
 Add editable SVG text on `06-vector-text` with `doc_vector_text { op: "addShapesFromSvg" }` — never
-rasterize text before QA — and non-destructive filter layers/masks on `07-effects`. Load
-[Vector & Text](../oc-krita-vector-text/SKILL.md) for glyph verification, German/Turkish typography,
+rasterize text before QA — and non-destructive filter layers/masks on `07-effects`. Verify real-copy
+glyph coverage for any language/script with `checkText` (or install a covered family via `oc_fonts`
+`list` / `search` / `install` with `checkText`). Load
+[Vector & Text](../oc-krita-vector-text/SKILL.md) for glyph verification, multilingual typography,
 and 9:16 safe zones. Load [Animation & Color](../oc-krita-animation-color/SKILL.md) for timelines
 and color-space conversion.
 
@@ -157,7 +160,7 @@ authoritative undo mechanism.
 | Tempting assumption | Actual behavior | Correct response |
 | --- | --- | --- |
 | All 14 tools need a live Krita bridge | Offline `.kra` paths work without the live bridge: `doc_open` for `.kra`, `doc_inspect`, `doc_save`, `doc_history`, font/cmap discovery and offline merged preview extraction in `doc_render_export { mode: "preview" }`; live painting, layer ops, vector text, filters, animation and bridge previews need `oc_krita_bridge` | Use `krita_status` to see `installed` and `bridge` state; choose offline `.kra` work or the live bridge path explicitly |
-| Krita 5.x alone enables painting | Live painting, brush presets, layer ops, vector text, filters, and animation need the bundled authenticated `oc_krita_bridge` PyKrita plugin running over loopback | Follow the bridge setup workflow below; ask the user to start/restart Krita |
+| Krita 5.x alone enables painting | Live painting, brush presets, layer ops, vector text, filters, and animation need the bundled authenticated `oc_krita_bridge` PyKrita plugin running over loopback; once installed and enabled, live tools auto-launch a managed silent background Krita (`autoLaunchBridge` in `krita_status`) | Follow the bridge setup workflow below; do not ask for a manual Krita restart after install |
 | A filter layer or filter mask works on any selection | Krita `createFilterLayer`/`createFilterMask` need a non-empty selection; an empty selection silently skips the effect | The bridge creates a full-canvas selection when the active one is missing/empty; use `set_selection` for local effects and pass explicit `filter` when needed |
 | Documents can be closed programmatically | Upstream Krita/Qt timer crash on programmatic document close | **Never close documents programmatically**; leave the document open and let the user close Krita |
 | Repeated destructive direct transforms are safe in one process | Repeated destructive direct transforms in a single Krita process can destabilize state or compound quality loss | Snapshot with `doc_history`, batch purposeful edits, and verify between passes; avoid repeated destructive transforms |
@@ -190,9 +193,13 @@ authoritative undo mechanism.
    remain available when it is absent, as do font/cmap checks.
 2. **Offer to install it via `krita_bridge_setup { action: "install", confirmInstall: true }` ONLY
    after explicit user approval**, never silently.
-3. After installation, **ask the user to start or restart Krita** so the plugin loads and registers
-   its loopback discovery file, then call `krita_status { refresh: true }` and confirm
-   `bridge.installed` and `bridge.running` before live operations.
+3. After installation, **do not ask the user to start or restart Krita**. The next live bridge
+   operation silently auto-launches a managed background Krita instance and loads the plugin
+   (`autoLaunchBridge` / `backgroundBridgeActive` in `krita_status`; managed lifecycle with idle
+   stop, disable with `OC_KRITA_AUTO_LAUNCH=0`). Simply invoke the live tool; call
+   `krita_status { refresh: true }` to confirm `bridge.installed` and `bridge.running` only if a
+   live call fails. **Only ask the user to restart Krita when Krita is already open while the bridge
+   plugin is being updated**, or if the background auto-launch fails/times out.
 
 ## Companion skills
 
@@ -200,7 +207,7 @@ authoritative undo mechanism.
 | --- | --- |
 | [Illustration & Painting](../oc-krita-illustration-painting/SKILL.md) | Sketch, inking, flats, Alpha-Inherited shading, brush engines, paint-over, glow |
 | [Concept Art](../oc-krita-concept-art/SKILL.md) | Value-first thumbnails, silhouettes, lighting studies, variation sheets, storyboards |
-| [Vector & Text](../oc-krita-vector-text/SKILL.md) | Editable SVG vector text, font/glyph checks, German/Turkish type, 9:16 safe zones |
+| [Vector & Text](../oc-krita-vector-text/SKILL.md) | Editable SVG vector text, font/glyph checks for any script, multilingual type, 9:16 safe zones |
 | [Animation & Color](../oc-krita-animation-color/SKILL.md) | 12 fps frame-by-frame animation, PNG sequence export, color space and soft-proofing |
 
 ## Non-negotiable rules

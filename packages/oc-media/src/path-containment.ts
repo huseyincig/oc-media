@@ -121,7 +121,7 @@ function isInside(candidate: ParsedPath, workspace: ParsedPath): boolean {
 }
 
 export function isRealPathContained(rootReal: string | undefined, candidatePath: string): boolean {
-  if (rootReal === undefined) return true;
+  if (typeof rootReal !== "string" || rootReal.trim().length === 0) return false;
   const candidateReal = canonicalizeWithExistingParents(candidatePath);
   return candidateReal !== undefined && isCanonicalPathInside(rootReal, candidateReal);
 }
@@ -130,7 +130,9 @@ function containedWorkspaceTarget(
   workspaceDir: string,
   resolved: string,
 ): string | undefined {
-  const rootReal = realpathOrUndefined(workspaceDir);
+  if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(workspaceDir)) return resolved;
+  const rootReal = realpathOrUndefined(workspaceDir) ?? canonicalizeWithExistingParents(workspaceDir);
+  if (rootReal === undefined) return undefined;
   return isRealPathContained(rootReal, resolved) ? resolved : undefined;
 }
 
@@ -276,8 +278,7 @@ export function isSafePromptFile(
     if (candidateReal === undefined) continue;
     sawExisting = true;
     const rootReal = realpathOrUndefined(root) ?? canonicalizeWithExistingParents(root);
-    if (!rootReal || !isCanonicalPathInside(rootReal, candidateReal)) return false;
-    return true;
+    if (rootReal && isCanonicalPathInside(rootReal, candidateReal)) return true;
   }
   if (sawExisting) return false;
 

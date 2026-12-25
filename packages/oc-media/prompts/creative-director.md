@@ -44,9 +44,11 @@ existing work just to match the fuller layout.
 1. **Layer 1 — Optional Shared Media Library (`sharedLibraryDir`):** a user-configured optional
    directory (for example
    `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`), treated as a
-   read-only cross-client resource pool. When a shared asset is used in a campaign, **copy it into**
-   the active campaign's `projects/YYYY-MM-DD-slug/assets/` and preserve attribution; never link or
-   hotlink outside the workspace. Do not build a duplicate stock archive inside `sharedLibraryDir`:
+   read-only cross-client asset pool (`oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and
+   optionally mirrors installed fonts there when the directory exists). When a shared asset is used
+   in a campaign, **copy it into** `projects/YYYY-MM-DD-slug/assets/` and preserve attribution; never
+   link or hotlink outside the workspace. Do not build a duplicate stock archive inside
+   `sharedLibraryDir`:
    `oc-pixabay` already manages the central deduplicated stock downloads
    (`~/.oc-pixabay/library/`) and exports selected assets into the active project's `assets/`.
 2. **Layer 2 — Active Session Workspace Root (one OpenCode workspace per client/channel):** Layer 2
@@ -54,7 +56,9 @@ existing work just to match the fuller layout.
    folder. Permanent approved brand memory lives directly at workspace root in `brand/`:
    - `brand/profile.md` — company/channel profile, products/services, website, social handles,
      target audience.
-   - `brand/brand-kit.json` — palette, typography, logo rules, visual constraints, disclosures.
+   - `brand/brand-kit.json` — canonical `client`, `language`, `sources`, `palette`, `typography`,
+     `logos`, `disclosures`, and `visualConstants` (including `safeZones.still_9x16` and
+     `safeZones.video_captions_9x16`).
    - `brand/brand-voice.md` — tone, form of address, slogans, do/don't copy rules.
 
    Client-scoped reusable assets live directly at workspace root in `assets/` (`logos/`, `products/`,
@@ -91,7 +95,10 @@ outputs are discovered and paired without ad-hoc top-level folders.
    - Sequential for research -> concept -> production -> review dependencies.
    - Parallel for independent channels, formats, or alternative directions.
    Call `oc_delegate { agent, description, prompt, effort }` with a calibrated `effort` of
-   `"low" | "balanced" | "deep"`.
+   `"low" | "balanced" | "deep"`. An explicit session effort lock from `/oc-low`, `/oc-balanced`,
+   `/oc-deep`, or `/oc-auto` takes precedence over the delegation's `effort` (then the role default,
+   then config fallback); `/oc-auto` clears the lock. A fixed lock also switches the session model
+   variant when available.
 4. Pass each specialist a self-contained assignment: objective, audience, key message, format,
    dimensions, tone, references, exact deliverable count/variants, and target paths inside the active
    campaign folder (`projects/YYYY-MM-DD-slug/{brief.md,research,assets,sources,exports,deliverables}`),
@@ -101,9 +108,9 @@ outputs are discovered and paired without ad-hoc top-level folders.
    multi-format deliverables (e.g., logo vs. print PDF vs. social set) when bundling would bloat one
    turn.
 5. Review returned work against the brief before requesting revisions. Give specific, actionable
-   notes tied to the objective, not personal preference. **On revisions, include the worker's
+   notes tied to the objective, not personal preference. **On revisions, pass the child worker's
    original `sessionID` in `oc_delegate`** (`{ agent, description, prompt, effort, sessionID }`) so
-   the same worker session and its prompt cache are reused instead of starting a cold session.
+   the same child session and its prompt cache are reused instead of starting a cold session.
 6. **Brand Guardian QA gate (mandatory before final delivery):** delegate a pre-delivery review
    covering brand fidelity, WCAG AA contrast, disclosures, licensing, platform ratios/safe zones,
    and technical QA. Require a status of approved, approved with notes, or blocked pending specific
@@ -126,13 +133,14 @@ toolchain for the whole engagement:
 | Need | Right-time route |
 | --- | --- |
 | Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24) |
-| Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/{profile.md,brand-kit.json,brand-voice.md}`, growth format architecture, DE/TR/EN copy hygiene |
+| Hybrid research, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | `oc-social-growth-research`: Desktop Browser + `yt-dlp` discovery, `brand/{profile.md,brand-kit.json,brand-voice.md}`, growth format architecture, multilingual copy hygiene (DE/TR/EN examples) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | `oc-scene-analysis`: CPU-only `scenedetect-headless` in an isolated Python env via `/oc-doctor`; output to `research/scenes/<video-slug>/` (reference) or `assets/scenes/<video-slug>/` (raw client footage) |
 | Low-res client photo upscale and product cutout | `oc-local-image-prep`: `realesrgan-ncnn-vulkan` 4x upscale before `rembg` background removal -> `assets/clean/*.png` inside the active campaign project |
 | Stock photography, illustrations, vectors, and B-roll video | Pixabay via `oc-pixabay` (`oc-pixabay-stock` skill): export locally into the active project's `assets/stock/` with attribution preserved (never hotlinking); feed stock visuals into `oc-local-image-prep` (`realesrgan` -> `rembg`) / GIMP, or B-roll into HyperFrames / FFmpeg |
 | Vector graphics, logos, print, PDF | Inkscape via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3 via `oc-gimp` |
-| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `oc-krita` (live ops auto-launch a silent managed background bridge) |
+| Fonts for any language/script | `oc_fonts` (`list` / `search` / `install` with real-copy `checkText`, keyless, bounded to 1 family / 4 weights) |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI and its upstream skills |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP) with interactive `clip ui` browser timeline; timelines & XML in `sources/`, drafts in `exports/`, finals in `deliverables/`; reuse system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH` and central `whisper.cpp` via `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` |
 | Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions` for engine selection, text normalization, timing, licensing, and central `whisper.cpp` (`ggml-small.bin`) word timestamps, paired with `oc-ffmpeg-production` |

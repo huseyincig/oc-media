@@ -39,6 +39,7 @@ const FATAL_MARKERS = ["could not find action", "InkFileExportCmd::do_export", "
 const GENERIC_STDERR_MARKERS = new Set(["Failed to load"]);
 const FORBIDDEN_ACTIONS = new Set(["text-convert-to-glyphs"]), UNSAFE_PARAM = /[;\r\n\0]/, TARGET_ID = /^[A-Za-z_][A-Za-z0-9_.:-]*$/;
 const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL)/i, MAX_OUTPUT_BYTES = 1024 * 1024;
+export const DEFAULT_INKSCAPE_EXPORT_TIMEOUT_MS = 90_000;
 const MAX_EXPORT_DIMENSION = 16384, MAX_EXPORT_PIXELS = 64_000_000;
 let appIdUnsupported = new WeakSet<InkscapeBinary>(), appIdSequence = 0, tempSequence = 0;
 
@@ -329,7 +330,8 @@ function resolveExportFormat(spec: ExportSpec, outPath: string): ExportFormat {
 export async function exportWithInkscape(binary: InkscapeBinary, svgPath: string, outPath: string, spec: ExportSpec = {}): Promise<ExportResult> {
   assertAbsoluteSvgPath(svgPath);
   const format = resolveExportFormat(spec, outPath), exportType = format === "plain-svg" ? "svg" : format;
-  const args = [`--export-filename=${outPath}`, `--export-type=${exportType}`];
+  const tempPath = path.join(path.dirname(outPath), `.${path.basename(outPath)}.oc-${process.pid}-${++tempSequence}.tmp.${exportType}`);
+  const args = [`--export-filename=${tempPath}`, `--export-type=${exportType}`];
   if (spec.dpi !== undefined) {
     if (!Number.isFinite(spec.dpi) || spec.dpi <= 0) throw new Error("Export dpi must be a positive number.");
     args.push(`--export-dpi=${clampRange(spec.dpi, 1, 2400, "Export dpi")}`);
@@ -357,18 +359,26 @@ export async function exportWithInkscape(binary: InkscapeBinary, svgPath: string
   spec.background !== undefined && args.push(`--export-background=${spec.background}`);
   spec.backgroundOpacity !== undefined && args.push(`--export-background-opacity=${clampRange(spec.backgroundOpacity, 0, 1, "Export backgroundOpacity")}`);
   args.push(svgPath);
-  const beforeSnapshot = await snapshotOutputFile(outPath);
-  const startedAt = Date.now(), result = await runInkscape(binary, args, spec), fatalMarker = findFatalStderrMarker(result.stderr);
-  if (result.timedOut || result.truncated || result.errorMessage || result.errorCode || result.exitCode !== 0) {
-    assertCommandSuccess(result, `Inkscape export (${format})`);
+  try {
+    const runOptions: ExportSpec = spec.timeoutMs === undefined ? { ...spec, timeoutMs: DEFAULT_INKSCAPE_EXPORT_TIMEOUT_MS } : spec;
+    const beforeSnapshot = await snapshotOutputFile(tempPath);
+    const startedAt = Date.now(), result = await runInkscape(binary, args, runOptions), fatalMarker = findFatalStderrMarker(result.stderr);
+    if (result.timedOut || result.truncated || result.errorMessage || result.errorCode || result.exitCode !== 0) {
+      assertCommandSuccess(result, `Inkscape export (${format})`);
+    }
+    const freshness = await checkFreshOutput(tempPath, beforeSnapshot, startedAt);
+    if (!freshness.ok) {
+      if (fatalMarker) assertCommandSuccess(result, `Inkscape export (${format})`);
+      throw new InkscapeRunnerError(freshness.message);
+    }
+    if (fatalMarker && !GENERIC_STDERR_MARKERS.has(fatalMarker)) assertCommandSuccess(result, `Inkscape export (${format})`);
+    if (runOptions.signal?.aborted) throw createAbortError(runOptions.signal);
+    await rename(tempPath, outPath);
+    return { outputPath: outPath, format, sizeBytes: freshness.sizeBytes, stdout: result.stdout, stderr: result.stderr };
+  } catch (error) {
+    try { await unlink(tempPath); } catch { /* temp may not exist or was already renamed */ }
+    throw error;
   }
-  const freshness = await checkFreshOutput(outPath, beforeSnapshot, startedAt);
-  if (!freshness.ok) {
-    if (fatalMarker) assertCommandSuccess(result, `Inkscape export (${format})`);
-    throw new InkscapeRunnerError(freshness.message);
-  }
-  if (fatalMarker && !GENERIC_STDERR_MARKERS.has(fatalMarker)) assertCommandSuccess(result, `Inkscape export (${format})`);
-  return { outputPath: outPath, format, sizeBytes: freshness.sizeBytes, stdout: result.stdout, stderr: result.stderr };
 }
 
 export async function launchInkscapeGui(binary: InkscapeBinary, svgPath: string, options: LaunchGuiOptions = {}): Promise<LaunchGuiResult> {

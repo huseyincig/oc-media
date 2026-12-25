@@ -46,6 +46,8 @@ function createRefreshController(deps) {
 
   var refreshRunning = false;
   var refreshQueued = false;
+  /** @type {{ sessionId: string, directory: string, serverId: string } | null} */
+  var refreshTarget = null;
   var refreshPromise = Promise.resolve();
   var assetsRunning = false;
   var assetsQueued = false;
@@ -56,6 +58,22 @@ function createRefreshController(deps) {
   var generation = 0;
   /** @type {any} */
   var pendingWait = null;
+
+  /** @returns {{ sessionId: string, directory: string, serverId: string }} */
+  function currentIdentity() {
+    return {
+      sessionId: String(state.sessionId || ""),
+      directory: String(state.sessionDirectory || ""),
+      serverId: String(state.sessionServer || "")
+    };
+  }
+  /** @param {any} target @returns {boolean} */
+  function matchesIdentity(target) {
+    if (!target) return false;
+    return String(state.sessionId || "") === target.sessionId &&
+      String(state.sessionDirectory || "") === target.directory &&
+      String(state.sessionServer || "") === target.serverId;
+  }
 
   function cancelPendingWait() {
     if (!pendingWait) return;
@@ -139,26 +157,33 @@ function createRefreshController(deps) {
     try {
       while (!disposed && !signalAborted() && refreshQueued) {
         refreshQueued = false;
-        var sid = state.sessionId;
+        var target = refreshTarget || currentIdentity();
+        var sid = target.sessionId;
         var gen = generation;
         state.loading = true;
         state.error = "";
         fire();
         try {
           var data = await fetchState(sid, gen);
-          if (disposed || state.sessionId !== sid) continue;
+          if (disposed || signalAborted()) continue;
+          if (gen !== generation || !matchesIdentity(target)) continue;
           if (data && typeof data === "object") {
-            stateHelpers.applyServerState(state, data, svc("System").Now(), t);
+            stateHelpers.applyServerState(state, data, svc("System").Now(), t, {
+              releaseToolEmbeds: deps.releaseToolEmbeds
+            });
           }
           state.stale = false;
           await refreshAssets(sid);
         } catch (err) {
-          if (!disposed && !signalAborted() && state.sessionId === sid) {
+          if (!disposed && !signalAborted() && gen === generation && matchesIdentity(target)) {
             state.error = errorText(err, t);
             state.stale = true;
           }
         } finally {
-          if (!disposed && !signalAborted() && state.sessionId === sid) {
+          if (!disposed && !signalAborted() && gen === generation && matchesIdentity(target)) {
+            state.loading = false;
+            fire();
+          } else if (!disposed && !refreshQueued) {
             state.loading = false;
             fire();
           }
@@ -166,6 +191,10 @@ function createRefreshController(deps) {
       }
     } finally {
       refreshRunning = false;
+      if (refreshQueued && !disposed && !signalAborted()) {
+        refreshRunning = true;
+        refreshPromise = runRefresh();
+      }
     }
   }
 
@@ -181,6 +210,7 @@ function createRefreshController(deps) {
     if (disposed || signalAborted()) return Promise.resolve();
     ensureSession(sessionId, directory, serverId);
     if (!state.sessionId) return Promise.resolve();
+    refreshTarget = currentIdentity();
     refreshQueued = true;
     if (!refreshRunning) {
       refreshRunning = true;
@@ -236,13 +266,18 @@ function createRefreshController(deps) {
         var sid = state.sessionId;
         var seq = assetsRequested;
         var project = assetsProject;
+        var assetGen = generation;
+        var assetTarget = currentIdentity();
         state.assetsLoading = true;
         fire();
         try {
           /** @type {any[]} */
           var responses = [];
           var usedFallback = false;
-          var otherQuery = state.assetKind === "other";
+          var queryKind = String(state.assetKind || "all").trim().toLowerCase();
+          if (!queryKind) queryKind = "all";
+          var queryProject = project || "all";
+          var otherQuery = queryKind === "other";
           if (otherQuery) {
             // Newer servers filter "other" in one call; older ones reject the kind.
             /** @type {any} */
@@ -274,10 +309,22 @@ function createRefreshController(deps) {
             if (result.fallback) usedFallback = true;
             responses = [result.data];
           }
-          if (disposed || state.sessionId !== sid || seq !== assetsRequested) continue;
+          if (disposed || signalAborted() || assetGen !== generation || !matchesIdentity(assetTarget) || seq !== assetsRequested) continue;
           var root = "";
+          var declaredTotal = 0;
+          var hasDeclaredTotal = false;
+          var rawTotal = 0;
           responses.forEach(function (/** @type {any} */ data) {
-            if (data && typeof data === "object" && !root && data.workspaceRoot) root = String(data.workspaceRoot);
+            if (!data || typeof data !== "object") return;
+            if (!root && data.workspaceRoot) root = String(data.workspaceRoot);
+            var rowsAvailable = Array.isArray(data.assets) ? data.assets.length : 0;
+            rawTotal += rowsAvailable;
+            if (typeof data.totalCount === "number" && Number.isFinite(data.totalCount) && data.totalCount >= 0) {
+              hasDeclaredTotal = true;
+              declaredTotal += Math.max(Math.floor(data.totalCount), rowsAvailable);
+            } else {
+              declaredTotal += rowsAvailable;
+            }
           });
           if (root) state.workspaceRoot = root;
           var roots = [state.workspaceRoot, state.sessionDirectory];
@@ -291,14 +338,23 @@ function createRefreshController(deps) {
           });
           if (otherQuery) merged = merged.slice(0, 100);
           state.assets = stateHelpers.normalizeAssetRows(merged, roots);
+          var totalCount = (hasDeclaredTotal && !usedFallback)
+            ? Math.max(declaredTotal, state.assets.length)
+            : Math.max(rawTotal, state.assets.length);
+          state.assetsTotalCount = totalCount;
+          state.assetsTotalScope = { kind: queryKind, project: queryProject };
+          if (queryKind === "all" && !usedFallback) {
+            var projectTotals = state.assetsProjectTotals && typeof state.assetsProjectTotals === "object" ? state.assetsProjectTotals : (state.assetsProjectTotals = {});
+            projectTotals[queryProject] = totalCount;
+          }
           // Assets-only refresh must not clear state.stale; only full getState success does.
         } catch (err) {
-          if (!disposed && !signalAborted() && state.sessionId === sid && seq === assetsRequested) {
+          if (!disposed && !signalAborted() && assetGen === generation && matchesIdentity(assetTarget) && seq === assetsRequested) {
             state.error = errorText(err, t);
             state.stale = true;
           }
         } finally {
-          if (!disposed && !signalAborted() && state.sessionId === sid && seq === assetsRequested) {
+          if (!disposed && !signalAborted() && assetGen === generation && matchesIdentity(assetTarget) && seq === assetsRequested) {
             state.assetsLoading = false;
             fire();
           }

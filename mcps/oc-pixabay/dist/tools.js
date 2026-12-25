@@ -1,7 +1,7 @@
 /** MCP tool runtime construction, strict schemas and handlers for oc-pixabay. */
 import path from "node:path";
 import process from "node:process";
-import { CACHE_TTL_SECONDS, loadConfig, maskedKey } from "./config.js";
+import { CACHE_TTL_SECONDS, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, loadConfig, maskedKey } from "./config.js";
 import { PixabayClient } from "./client.js";
 import { DiskCache } from "./cache.js";
 import { IMAGE_SIZE_FIELDS, VIDEO_SIZES } from "./projections.js";
@@ -288,7 +288,7 @@ export function createPixabayTools(runtime) {
                         type: ["integer", "string"],
                         description: "Hit ID from the cached search result.",
                     },
-                    size: enumProp(DOWNLOAD_SIZES, "Rendition size; defaults to web (images) or medium (videos)."),
+                    size: enumProp(DOWNLOAD_SIZES, `Rendition size; defaults to web for images or medium for videos. Images support ${Object.keys(IMAGE_SIZE_FIELDS).join(", ")}; videos support ${VIDEO_SIZES.join(", ")}. Downloads are capped at ${MAX_IMAGE_BYTES / (1024 * 1024)} MiB for images and ${MAX_VIDEO_BYTES / (1024 * 1024)} MiB for videos.`),
                     save_to_workspace: booleanProp("Export the asset into the workspace (default true)."),
                     workspace_path: stringProp("Optional workspace-relative destination confined under assets/ or projects/<slug>/assets/ (updates that assets root's stock/ATTRIBUTION.md)."),
                 },

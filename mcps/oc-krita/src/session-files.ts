@@ -26,8 +26,10 @@ export function writeImmutableBufferSync(filePath: string, content: Buffer): voi
   writeFileSync(filePath, content, { flag: "wx", mode: 0o400 });
   try { chmodSync(filePath, 0o400); } catch { /* best effort on Windows */ }
 }
-/** Remove orphaned atomic-write temp files left in session storage by a crashed process. */
-export function sweepOrphanedTempFiles(rootDir: string, depth = 0): number {
+/** Temp files younger than this may belong to a concurrent live MCP instance and must not be swept. */
+export const STALE_TEMP_MAX_AGE_MS = 5 * 60_000;
+/** Remove orphaned atomic-write temp files older than the safe age threshold. */
+export function sweepOrphanedTempFiles(rootDir: string, depth = 0, nowMs = Date.now()): number {
   if (depth > 4) return 0;
   let entries;
   try { entries = readdirSync(rootDir, { withFileTypes: true }); } catch { return 0; }
@@ -36,9 +38,14 @@ export function sweepOrphanedTempFiles(rootDir: string, depth = 0): number {
     const full = path.join(rootDir, entry.name);
     let isDirectory = entry.isDirectory(), isFile = entry.isFile();
     if (entry.isSymbolicLink()) continue;
-    if (isDirectory) { removed += sweepOrphanedTempFiles(full, depth + 1); continue; }
-    if (!isFile || !entry.name.startsWith(".") || !entry.name.endsWith(".tmp")) continue;
-    try { if (!lstatSync(full).isFile()) continue; unlinkSync(full); removed += 1; } catch { /* best effort */ }
+    if (isDirectory) { removed += sweepOrphanedTempFiles(full, depth + 1, nowMs); continue; }
+    if (!isFile || !entry.name.toLowerCase().endsWith(".tmp")) continue;
+    try {
+      const info = lstatSync(full);
+      if (!info.isFile() || nowMs - info.mtimeMs < STALE_TEMP_MAX_AGE_MS) continue;
+      unlinkSync(full);
+      removed += 1;
+    } catch { /* best effort */ }
   }
   return removed;
 }

@@ -6,7 +6,7 @@ export interface ClipUrlResult {
     error?: string;
     cancelled?: boolean;
 }
-export declare function binaryExtraDirs(): string[];
+export declare function binaryExtraDirs(platform?: NodeJS.Platform): string[];
 export declare const defaultExec: ToolSurfaceExec;
 export declare const defaultSpawn: ToolSurfaceSpawn;
 export declare const defaultFind: ToolSurfaceFindOnPath;

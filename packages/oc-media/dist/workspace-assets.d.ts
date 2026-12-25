@@ -31,6 +31,11 @@ export declare const MAX_ASSET_LIST_LIMIT = 100;
 export declare function classifyAssetPath(filePath: string): AssetKind | undefined;
 /** Alias for {@link classifyAssetPath}. */
 export declare const classifyAsset: typeof classifyAssetPath;
+/** Workspace asset page plus the total number of matching assets before limiting. */
+export interface WorkspaceAssetListing {
+    assets: WorkspaceAsset[];
+    totalCount: number;
+}
 /**
  * Recursively lists recognized assets under the given workspace-relative
  * directories. Missing directories and paths escaping the workspace are
@@ -40,5 +45,7 @@ export declare const classifyAsset: typeof classifyAssetPath;
  * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default). An optional
  * `project` filter accepts `all`/empty, `__brand__`, or a single project id.
  */
+export declare function listWorkspaceAssetsListing(workspaceDir: string, assetDirs: readonly string[], kind?: AssetKind | "all" | "other" | null, limit?: number, project?: string): WorkspaceAssetListing;
+/** Lists recognized workspace assets (page only); see {@link listWorkspaceAssetsListing} for totals. */
 export declare function listWorkspaceAssets(workspaceDir: string, assetDirs: readonly string[], kind?: AssetKind | "all" | "other" | null, limit?: number, project?: string): WorkspaceAsset[];
 //# sourceMappingURL=workspace-assets.d.ts.map

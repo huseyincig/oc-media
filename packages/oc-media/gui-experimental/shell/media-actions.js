@@ -4,8 +4,10 @@
 // playback, reference picking, text previews and subagent tab opening.
 var helpers = require("./rpc-helpers.js");
 var tasks = require("./studio-task.js");
+var textPreviewStore = require("./text-preview-store.js");
 var MAX_TEXT_PREVIEW_BYTES = 64 * 1024;
 var MAX_TEXT_PREVIEW_READ_BYTES = 256 * 1024;
+var TEXT_PREVIEW_CACHE_LIMIT = textPreviewStore.TEXT_PREVIEW_CACHE_LIMIT, storeTextPreview = textPreviewStore.storeTextPreview;
 /** @param {string} value @returns {string} */
 function normalizeSlashes(value) {
   return String(value || "").replace(/\\/g, "/");
@@ -66,13 +68,14 @@ function createMediaActions(deps) {
   var setPreviewPath = deps.setPreviewPath;
   var rpc = deps.rpc;
   var releaseClipboardImage = typeof deps.releaseClipboardImage === "function" ? deps.releaseClipboardImage : function () {};
-  var audioSeq = 0;
+  var audioSeq = 0, embedOpenGen = 0;
   /** @type {Map<string, Promise<any>>} */
   var textPreviewPending = new Map();
   /** @param {string} path @param {string} sessionId @returns {Promise<boolean>} */
   async function openInBrowser(path, sessionId) {
     var target = String(path || "");
     if (!target) return false;
+    var openGen = ++embedOpenGen;
     var sid = String(sessionId || state.sessionId || "");
     try {
       var live = svc("Contracts").Use("browser");
@@ -96,9 +99,9 @@ function createMediaActions(deps) {
       if (embeds && embeds.Available() && helpers.isUrlLike(target)) {
         var id = await embeds.CreateAsync({ url: target, title: helpers.baseName(target) });
         if (id) {
-          if (sid && state.sessionId !== sid) {
+          if ((sid && state.sessionId !== sid) || openGen !== embedOpenGen) {
             try { embeds.Close(id); } catch (ignored) { /* already closed */ }
-            return true;
+            return false;
           }
           if (state.embedId) {
             try { embeds.Close(state.embedId); } catch (ignored) { /* already closed */ }
@@ -196,6 +199,7 @@ function createMediaActions(deps) {
     }
     if (state.sessionId !== sid) return { ok: false, normalizedPath: normalized };
     if (mode === "compare") {
+      if (state.audioPlaying || state.audioTimer) pauseAudio();
       state.compareA = normalized;
       state.compareB = normalizedCompare || state.compareB || "";
       editors.compareA.SetText(state.compareA);
@@ -221,52 +225,63 @@ function createMediaActions(deps) {
     if (!target) return Promise.resolve(null);
     var force = Boolean(options && typeof options === "object" && options.force);
     if (!state.textPreviews || typeof state.textPreviews !== "object") state.textPreviews = {};
+    var cacheKey = helpers.workspaceCacheKey(state, target);
     var invalid = textPreviewPathError(target, state);
     if (invalid) {
       var rejected = { path: target, status: "error", ok: false, text: "", truncated: false, error: invalid };
-      state.textPreviews[target] = rejected;
+      storeTextPreview(state, cacheKey, rejected);
       if (typeof fire === "function") fire();
       return Promise.resolve(rejected);
     }
-    var cached = state.textPreviews[target];
+    var cached = state.textPreviews[cacheKey];
     var cachedError = Boolean(cached && typeof cached === "object" && cached.status === "error");
     if (!force && !cachedError) {
       if (typeof cached === "string") {
-        return Promise.resolve({
-          path: target, status: "loaded", ok: true, text: cached, truncated: false, error: ""
-        });
+        var wrapped = { path: target, status: "loaded", ok: true, text: cached, truncated: false, error: "" };
+        storeTextPreview(state, cacheKey, wrapped);
+        return Promise.resolve(wrapped);
       }
-      if (cached && cached.status !== "loading") return Promise.resolve(cached);
+      if (cached && cached.status !== "loading") {
+        storeTextPreview(state, cacheKey, cached);
+        return Promise.resolve(cached);
+      }
     }
-    var pending = textPreviewPending.get(target);
-    if (pending) return pending;
     var sid = state.sessionId;
-    state.textPreviews[target] = {
+    var pendingKey = sid + "|" + cacheKey;
+    var pending = textPreviewPending.get(pendingKey);
+    if (pending) return pending;
+    storeTextPreview(state, cacheKey, {
       path: target, status: "loading", ok: false, text: "", truncated: false, error: ""
-    };
+    });
     var promise = Promise.resolve().then(function () {
       var workspace = null;
       try { workspace = svc("Workspace"); } catch (ignored) { workspace = null; }
       if (!workspace || typeof workspace.ReadFileAsync !== "function") {
         return { ok: false, text: "", truncated: false, error: t("toast.previewFailed") };
       }
-      return workspace.ReadFileAsync(target);
+      return workspace.ReadFileAsync(target, { maxBytes: MAX_TEXT_PREVIEW_READ_BYTES });
     }).then(function (/** @type {any} */ result) {
       var rawText = "";
       var error = "";
+      var reportedSize = 0;
       if (typeof result === "string") rawText = result;
       else if (result && typeof result === "object") {
         rawText = typeof result.text === "string" ? result.text : "";
         error = result.error ? String(result.error) : "";
+        if (typeof result.sizeBytes === "number" && Number.isFinite(result.sizeBytes)) reportedSize = result.sizeBytes;
+        else if (typeof result.bytes === "number" && Number.isFinite(result.bytes)) reportedSize = result.bytes;
       }
       if (!rawText && error) return { ok: false, text: "", truncated: false, error: error };
+      if (reportedSize > MAX_TEXT_PREVIEW_READ_BYTES || rawText.length > MAX_TEXT_PREVIEW_READ_BYTES) {
+        return { ok: false, text: "", truncated: false, error: "File too large for text preview" };
+      }
       var truncated = rawText.length > MAX_TEXT_PREVIEW_BYTES;
       var text = truncated ? rawText.slice(0, MAX_TEXT_PREVIEW_BYTES) : rawText;
       return { ok: true, text: text, truncated: truncated, error: "" };
     }).catch(function (/** @type {any} */ err) {
       return { ok: false, text: "", truncated: false, error: helpers.errorText(err, t) };
     }).then(function (/** @type {any} */ outcome) {
-      textPreviewPending.delete(target);
+      textPreviewPending.delete(pendingKey);
       var record = {
         path: target,
         status: outcome.ok ? "loaded" : "error",
@@ -275,14 +290,13 @@ function createMediaActions(deps) {
         truncated: Boolean(outcome.truncated),
         error: outcome.error ? String(outcome.error) : ""
       };
-      if (state.sessionId === sid) {
-        if (!state.textPreviews || typeof state.textPreviews !== "object") state.textPreviews = {};
-        state.textPreviews[target] = record;
+      if (state.sessionId === sid && helpers.workspaceCacheKey(state, target) === cacheKey) {
+        storeTextPreview(state, cacheKey, record);
         if (typeof fire === "function") fire();
       }
       return record;
     });
-    textPreviewPending.set(target, promise);
+    textPreviewPending.set(pendingKey, promise);
     return promise;
   }
   /** @returns {void} */
@@ -299,6 +313,11 @@ function createMediaActions(deps) {
     } catch (ignored) { platform = ""; }
     return platform !== "linux";
   }
+  /** @returns {boolean} */
+  function audioPollAllowed() {
+    if (!state.audioPlaying || state.audioPaused) return false;
+    return String(state.tab || "preview") === "preview";
+  }
 
   /**
    * @param {string} sid
@@ -309,12 +328,39 @@ function createMediaActions(deps) {
   function scheduleAudioPoll(sid, seq, target) {
     cancelAudioPoll();
     if (state.sessionId !== sid || state.audioPath !== target || !state.audioPlaying || audioSeq !== seq) return;
+    if (!audioPollAllowed()) return;
     state.audioTimer = tasks.delay(0.25, function () {
       state.audioTimer = null;
       if (state.sessionId !== sid || state.audioPath !== target || !state.audioPlaying || audioSeq !== seq) return;
+      if (!audioPollAllowed()) {
+        if (String(state.tab || "preview") !== "preview") pauseAudio();
+        return;
+      }
       try { if (typeof fire === "function") fire(); } catch (ignored) { /* disposed */ }
       scheduleAudioPoll(sid, seq, target);
     });
+  }
+
+  /** Pause playback and audio clock polling (used off-tab or panel hidden). @returns {void} */
+  function pauseAudio() {
+    cancelAudioPoll();
+    if (!state.audioPlaying || state.audioPaused) return;
+    try {
+      var audio = svc("Audio");
+      if (audio && typeof audio.Pause === "function") audio.Pause();
+    } catch (ignored) { /* unavailable */ }
+    state.audioPaused = true;
+  }
+
+  /** Resume playback and restart the single host-owned clock poll. @returns {void} */
+  function resumeAudio() {
+    if (!state.audioPlaying) return;
+    try {
+      var audio = svc("Audio");
+      if (audio && typeof audio.Resume === "function") audio.Resume();
+    } catch (ignored) { /* unavailable */ }
+    state.audioPaused = false;
+    if (shouldPollAudio() && audioPollAllowed()) scheduleAudioPoll(state.sessionId, audioSeq, state.audioPath);
   }
 
   /** Stop audio playback and cancel any pending clock poll. @returns {void} */
@@ -406,7 +452,7 @@ function createMediaActions(deps) {
       }
       releaseClipboardImage();
       state.clipboardImage = result;
-      state.previewPath = "";
+      if (typeof setPreviewPath === "function") setPreviewPath("");
       state.tab = "preview";
       fire();
       toastInfo(t("preview.clipboardDone"));
@@ -435,6 +481,8 @@ function createMediaActions(deps) {
     readTextPreview: readTextPreview,
     playAudioFile: playAudioFile,
     stopAudio: stopAudio,
+    pauseAudio: pauseAudio,
+    resumeAudio: resumeAudio,
     importReference: importReference,
     pickReferenceFile: pickReferenceFile,
     openLocalApp: openLocalApp,
@@ -447,5 +495,6 @@ function createMediaActions(deps) {
 module.exports = {
   MAX_TEXT_PREVIEW_BYTES: MAX_TEXT_PREVIEW_BYTES,
   MAX_TEXT_PREVIEW_READ_BYTES: MAX_TEXT_PREVIEW_READ_BYTES,
+  TEXT_PREVIEW_CACHE_LIMIT: TEXT_PREVIEW_CACHE_LIMIT,
   createMediaActions: createMediaActions
 };

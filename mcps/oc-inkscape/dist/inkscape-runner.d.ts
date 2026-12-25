@@ -105,6 +105,7 @@ export declare class InkscapeRunnerError extends Error {
         fatalMarker?: string;
     });
 }
+export declare const DEFAULT_INKSCAPE_EXPORT_TIMEOUT_MS = 90000;
 export declare function resetRunnerState(): void;
 export declare function buildInkscapeEnv(platform: NodeJS.Platform, baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export declare function resolveTaskkillPath(env?: NodeJS.ProcessEnv): string;

@@ -51,14 +51,16 @@ single-project workspaces; no migration is required.
    resource pool (for example
    `~/OC-Media-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`). `getState`
    resolves it as **read-only metadata** for the Studio Team view; it is never added to
-   `assetDirs`, never scanned as workspace media, and never inside MCP write boundaries. When a
-   shared asset is used in a campaign, **copy it into** the active project's
+   `assetDirs`, never scanned as workspace media, and never inside MCP write boundaries.
+   `oc_fonts` additionally reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts
+   there when the directory exists. When a shared asset is used in a campaign, **copy it into**
    `projects/YYYY-MM-DD-slug/assets/` and preserve attribution; never link or hotlink outside the
    workspace. Do not create a duplicate stock archive inside `sharedLibraryDir`:
    `oc-pixabay` already manages central deduplicated stock downloads
    (`~/.oc-pixabay/library/`) and exports selected assets into the active project.
-2. **Layer 2 — Client / Personal Channel Workspace (`clients/<client>/` or `personal/<channel>/`):**
-   permanent approved brand memory in `brand/`:
+2. **Layer 2 — Active Session Workspace Root (one OpenCode workspace per client/channel, e.g. a
+   `clients/<client>/` or `personal/<channel>/` directory opened as the session root):** permanent
+   approved brand memory directly at workspace root in `brand/`:
    - `brand/profile.md` — company/channel profile, products/services, website, social handles,
      target audience.
    - `brand/brand-kit.json` — palette, typography, logo rules, visual constraints.
@@ -73,12 +75,13 @@ single-project workspaces; no migration is required.
    client/project in natural language and create the needed folders automatically.
 3. **Layer 3 — Per-Campaign Project Folder (`projects/YYYY-MM-DD-slug/`):** a date-prefixed ASCII-safe
    slug prevents same-month collisions, sorts chronologically, and stays OS-safe across
-   Linux/macOS/Windows; actual copy and content stay UTF-8 in the target language (DE/TR/EN).
-   Subfolders are created **incrementally** (only what the job needs, no empty folder bloat for a
-   single post): `brief.md` (objective, deliverables, constraints), `research/` (campaign-only
-   competitor/reference research), `assets/` (campaign media, cutouts, copied shared/stock assets),
-   `sources/` (editable masters: `.kra`, `.xcf`, `.svg`, HyperFrames projects, video edit timelines),
-   `exports/` (drafts, WIP renders, alternatives), `deliverables/` (approved final delivery files).
+   Linux/macOS/Windows; actual copy and content stay UTF-8 in the target language and script
+   (DE/TR/EN examples). Subfolders are created **incrementally** (only what the job needs, no empty
+   folder bloat for a single post): `brief.md` (objective, deliverables, constraints), `research/`
+   (campaign-only competitor/reference research), `assets/` (campaign media, cutouts, copied
+   shared/stock assets), `sources/` (editable masters: `.kra`, `.xcf`, `.svg`, HyperFrames projects,
+   video edit timelines), `exports/` (drafts, WIP renders, alternatives), `deliverables/` (approved
+   final delivery files).
 
 **OpenCode session workspace and Studio active-project focus:** the plugin resolves the active
 session's `location.directory` as the workspace root. That directory **must be the client/brand root
@@ -90,9 +93,11 @@ Studio discovers assets under `global.assetDirs` (default `["assets", "outputs",
 "deliverables", "brand", "projects"]`), pairs editable masters in `projects/<id>/sources/` with
 exports in the same project's `exports/` or `deliverables/`, and exposes a project selector
 (All, `__brand__`, and each `projects/<id>/` campaign). The `__brand__` brand & assets scope (labeled
-"Brand & Shared" in the Studio UI) filters **top-level `brand/` and `assets/` only**; `sharedLibraryDir` stays outside workspace scanning and is copy-in only. Its
-resolved path appears in `getState().sharedLibraryDir` as informational metadata and is never added
-to `assetDirs` or MCP write boundaries.
+"Brand & Shared" in the Studio UI) filters **top-level `brand/` and `assets/` only**;
+`sharedLibraryDir` stays outside workspace scanning and is copy-in only. Its resolved path appears
+in `getState().sharedLibraryDir` as informational metadata and is never added to `assetDirs` or MCP
+write boundaries (`oc_fonts` separately reads `<sharedLibraryDir>/fonts` and optionally mirrors
+installed fonts there when the directory exists).
 
 ## Bundled methodology skills
 
@@ -106,7 +111,8 @@ installers:
   insight, evidence hygiene, creative brief.
 - `skills/oc-social-growth-research/SKILL.md` - hybrid Desktop Browser + `yt-dlp` discovery,
   workspace-local `brand-kit.json` / `brand-voice.md`, Reels/Shorts/Carousel/YouTube format
-  architecture, authorized long-form repurposing, DE/TR/EN natural copy hygiene.
+  architecture, authorized long-form repurposing, multilingual natural copy hygiene (DE/TR/EN
+  examples).
 - `skills/oc-advertising-copywriting/SKILL.md` - angles, hooks, message arcs, format adaptation,
   claim verification.
 - `skills/oc-art-direction-design/SKILL.md` - visual territory, reference adaptation, composition,
@@ -123,21 +129,28 @@ installers:
 - `skills/oc-ffmpeg-production/SKILL.md` - role-agnostic FFmpeg/ffprobe delivery recipes: social
   profiles, H.264/AAC, -14 LUFS loudness, UTF-8 subtitles, `blackdetect`/`freezedetect`,
   verification, and system FFmpeg reuse by MakeMyClip.
-- `skills/oc-voiceover-captions/SKILL.md` - role-agnostic multilingual (Turkish, German, English)
-  voiceover and synced caption method: hardware-aware ONNX-first TTS selection, central
-  `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word-level transcription, speech-ready text
-  normalization, 9:16 caption safe zones, music ducking and loudness mastering, licensing checks.
+- `skills/oc-voiceover-captions/SKILL.md` - role-agnostic multilingual voiceover and synced caption
+  method: hardware-aware ONNX-first TTS selection, central `whisper.cpp`
+  (`whisper-cli` + `ggml-small.bin`) word-level transcription for any Whisper language,
+  speech-ready text normalization, 9:16 caption safe zones, music ducking and loudness mastering,
+  licensing checks.
 - `skills/oc-brand-guardian-qa/SKILL.md` - severity-ranked pre-delivery review, video delivery QA,
   and regression checks.
 
 ## Commands and desktop capabilities
 
-The agency workflow centers on two plugin tools plus native OpenCode Desktop capabilities:
+The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_media_preview`, `oc_fonts`,
+`oc_doctor`, `oc_doctor_apply`) alongside native OpenCode Desktop capabilities:
 
 - `oc_delegate`: assign a role a self-contained brief, selecting sequential or parallel execution
   and `effort: "low" | "balanced" | "deep"`.
 - `oc_media_preview`: present deliverables in **Studio Preview**, **Split Compare** (candidate
   beside a brief, reference, or earlier version), or **Browser** mode.
+- `oc_fonts`: `list` / `search` / `install` keyless open-source Google Fonts / Fontsource families
+  with real `checkText` glyph checks for any language/script (1 family, max 4 weights per install);
+  installed fonts are immediately available to Inkscape, GIMP, Krita, FFmpeg, and HyperFrames.
+- `oc_doctor` / `oc_doctor_apply`: read-only environment check and explicit approved batch fixes
+  (including explicit-only `repo-update` and `oc-media-models`).
 - `tools.browser.*`: the built-in side Browser for client and competitor websites, public social
   research, and live HTML, SVG, or HyperFrames previews.
 - `open_file`: open a produced file in the Desktop session.
@@ -154,14 +167,15 @@ The agency workflow centers on two plugin tools plus native OpenCode Desktop cap
 | --- | --- |
 | Vector graphics, logos, print, PDF | Inkscape via `mcps/oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3 via `mcps/oc-gimp` |
-| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `mcps/oc-krita` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5 via `mcps/oc-krita` (live ops auto-launch a silent managed background bridge) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | PySceneDetect (`scenedetect-headless`) via bundled `oc-scene-analysis`; outputs in `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline; system FFmpeg and central `whisper.cpp` reuse |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
-| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Hardware-aware TTS (ONNX-first local or licensed cloud) + central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via bundled `oc-voiceover-captions` |
+| Voiceover, narration, spoken Reels, synced captions, multilingual transcription (TR/DE/EN examples) | Hardware-aware TTS (ONNX-first local or licensed cloud) + central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via bundled `oc-voiceover-captions` |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI + bundled `oc-ffmpeg-production` |
 | Hybrid social/video research, brand memory, growth formats, long-form repurposing | Desktop Browser (`tools.browser.*`) + `yt-dlp` + bundled `oc-social-growth-research` |
 | 4x raster upscale and background removal (<= 4 GB VRAM, 0 API keys) | `realesrgan-ncnn-vulkan` then `rembg` + bundled `oc-local-image-prep` |
+| Fonts for any language/script (keyless search, bounded install, real `checkText` glyph checks) | `oc_fonts` (`list` / `search` / `install`, 1 family / max 4 weights per call, optional `<sharedLibraryDir>/fonts` mirroring) |
 
 Production tools are not bundled into the plugin. Inkscape, GIMP 3, and Krita 5 connect through the
 modular `mcps/oc-*` servers. HyperFrames (`heygen-com/hyperframes`) is used directly via its
@@ -188,8 +202,11 @@ See `../../mcps/README.md` for MCP registration.
 outdated items are presented in the user's language with one choice: install/fix all or selected
 targets. A single `oc_doctor_apply` (`confirm: true`) then performs the batch install/fix silently
 and automatically re-verifies the environment. On Windows, allow any UAC elevation prompt, expect a
-PATH refresh or new session for newly installed CLIs, and restart Krita so the PyKrita bridge becomes
-active; re-check with `oc_doctor` before starting tool-dependent work.
+PATH refresh or new session for newly installed CLIs. A live `oc-krita` bridge operation silently
+auto-launches Krita in the background once the PyKrita plugin is installed and enabled
+(`autoLaunchBridge` in `krita_status`, `OC_KRITA_AUTO_LAUNCH=0` to disable); only restart Krita if
+it is already open while updating the bridge plugin or if auto-launch fails. Re-check with
+`oc_doctor` before starting tool-dependent work.
 
 Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
 `realesrgan` (`realesrgan-ncnn-vulkan` upscaling), `rembg` (isolated CPU/ONNX background removal via
@@ -209,6 +226,12 @@ available (filtering `variantsByEffort` to advertised variants). Apply it explic
 global settings, custom roles, and already-configured role models are preserved. `"all"` never
 includes `oc-media-models`.
 
+`repo-update` is a second explicit-only doctor target
+(`oc_doctor_apply` with `targets: ["repo-update"], confirm: true`), never included in `"all"`. For
+local git checkouts with a clean working tree, it runs `git pull --ff-only`, `npm install`, and
+`npm run build` to update the checkout and rebuild `dist/`; it is not applicable to npm-installed
+packages.
+
 ## Configuration schema
 
 `oc-media.json` is resolved in layers, with later layers overriding earlier ones: bundled defaults
@@ -222,12 +245,13 @@ The implemented shape has two top-level objects: `global` (`defaultEffort`, `dir
 `assetDirs`, optional `sharedLibraryDir`) and `roles`, an object keyed by role ID (not an array).
 `assetDirs` defaults to `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`.
 `global.sharedLibraryDir` is optional (`~` expansion is resolved in `getState`); it is exposed as
-read-only metadata for Studio and is never added to `assetDirs` or MCP write boundaries. Each role
-entry accepts `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`,
-`disabled`, and `permissions` (plus optional `name`, `description`, and `instructions`). Default
-effort modes are `"auto"`, `"low"`, `"balanced"`, and `"deep"`; `variantsByEffort` maps each tier to
-a model variant such as `"low"`, `"medium"`, or `"high"`. Optional MCP modules are registered in
-`opencode.json` under `mcp`.
+read-only metadata for Studio and is never added to `assetDirs` or MCP write boundaries, while
+`oc_fonts` reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the
+directory exists. Each role entry accepts `mode`, `model`, `defaultEffort`, `variantsByEffort`,
+`promptFile`, `defaultSkills`, `disabled`, and `permissions` (plus optional `name`, `description`,
+and `instructions`). Default effort modes are `"auto"`, `"low"`, `"balanced"`, and `"deep"`;
+`variantsByEffort` maps each tier to a model variant such as `"low"`, `"medium"`, or `"high"`.
+Optional MCP modules are registered in `opencode.json` under `mcp`.
 
 The JSON below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
 The full six-role default configuration is in
@@ -322,5 +346,7 @@ Run `opencode plugin list` to confirm `oc-media` is registered, and approve/enab
 OpenCode Desktop **Settings › Extensions › Plugins** if prompted so the **OC-Media Studio** panel
 and `oc_media_preview` tool become available in sessions.
 
-Once published, `"plugins": ["oc-media"]` loads the package by name. See the
-[root README](../../README.md) for installation steps.
+This `file:///` registration loads the local repository checkout directly. The
+`"plugins": ["oc-media"]` form loads the package by name only after an npm package is published; a
+local checkout is not installed under that name. See the [root README](../../README.md) for
+installation steps.

@@ -354,6 +354,7 @@ export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorIt
   ];
   const seen = new Set<string>();
   const matches: string[] = [];
+  const readErrors: string[] = [];
   for (const root of roots) {
     const key = deps.platform === "win32" || api === win32 ? root.toLowerCase() : root;
     if (seen.has(key)) continue;
@@ -367,9 +368,27 @@ export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorIt
         matches.push(entryPath);
         continue;
       }
-      const content = deps.readText(api.join(entryPath, "SKILL.md"));
-      if (content && content.toLowerCase().includes("hyperframes")) matches.push(entryPath);
+      const skillPath = api.join(entryPath, "SKILL.md");
+      try {
+        const content = deps.readText(skillPath);
+        if (content && content.toLowerCase().includes("hyperframes")) matches.push(entryPath);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        readErrors.push(`${skillPath}: ${detail}`);
+      }
     }
+  }
+  if (readErrors.length > 0) {
+    return {
+      id: "hyperframes-skills",
+      target: "hyperframes-skills",
+      title: doctorTargetTitle("hyperframes-skills"),
+      status: "warning",
+      fixable: false,
+      summary: `HyperFrames skills could not be fully inspected: ${readErrors[0]}`,
+      detail: readErrors.join("\n"),
+      ...(matches[0] ? { path: matches[0] } : {}),
+    };
   }
   if (matches.length === 0) {
     return missingItem(

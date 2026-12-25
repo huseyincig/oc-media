@@ -381,6 +381,7 @@ describe("MakeMyClip OpenCode config wiring", () => {
       makeMyClip: {
         workspaceDir: "/workspace/project", ffmpegPath: "/usr/bin/ffmpeg", whisperPath: "/usr/local/bin/whisper-cli",
         whisperModelPath: "/home/u/.cache/oc-media/whisper/ggml-small.bin", skillDir: "/home/u/.agents/skills/editor",
+        existsSync: (candidate: string) => candidate === "/custom/ffmpeg",
       },
     };
     const result = patchOpenCodeConfigText(source, options);

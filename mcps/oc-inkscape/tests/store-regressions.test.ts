@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -53,12 +53,17 @@ describe("session-store security and compatibility regressions", () => {
   it("sweeps stale temp files on construction and keeps immutable files owner-readable only", () => {
     const root = makeTempDir(), sessionsDir = path.join(root, ".oc-inkscape", "sessions");
     mkdirSync(path.join(sessionsDir, "nested"), { recursive: true });
-    writeFileSync(path.join(sessionsDir, ".stale.123.abcdef.tmp"), "partial");
-    writeFileSync(path.join(sessionsDir, "nested", ".other.456.tmp"), "partial");
+    const staleFiles = [path.join(sessionsDir, ".stale.123.abcdef.tmp"), path.join(sessionsDir, "nested", ".other.456.tmp")];
+    for (const file of staleFiles) writeFileSync(file, "partial");
+    const old = new Date(Date.now() - 10 * 60_000);
+    for (const file of staleFiles) utimesSync(file, old, old);
+    const fresh = path.join(sessionsDir, ".live.789.tmp");
+    writeFileSync(fresh, "live");
     writeFileSync(path.join(sessionsDir, "keep.txt"), "keep");
     const store = new SessionStore(root);
-    expect(existsSync(path.join(sessionsDir, ".stale.123.abcdef.tmp"))).toBe(false);
-    expect(existsSync(path.join(sessionsDir, "nested", ".other.456.tmp"))).toBe(false);
+    expect(existsSync(staleFiles[0])).toBe(false);
+    expect(existsSync(staleFiles[1])).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
     expect(existsSync(path.join(sessionsDir, "keep.txt"))).toBe(true);
     const session = store.createSession({ id: "perm-1", svg: "<svg>v1</svg>" });
     store.writeWorkingCopy("perm-1", "<svg>v2</svg>");

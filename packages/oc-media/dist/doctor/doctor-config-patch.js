@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync as fsExistsSync, fchmodSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeSync, } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { closeSync, existsSync as fsExistsSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, unlinkSync, writeSync, } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { appendJsonArrayItems, deleteJsonProperty, findJsonProperty, insertJsonProperty, parseJsonc, scanJsonObject, setJsonPropertyValue, skipJsonTrivia, } from "./doctor-jsonc.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { fileUrlFor, isOcMediaPluginReference } from "./doctor-plugin-ref.js";
@@ -288,7 +288,13 @@ export function patchOpenCodeConfigText(input, options) {
         }
     }
     if (options.makeMyClip) {
-        text = patchMakeMyClipConfigText(text, options.makeMyClip, warnings);
+        const makeMyClipOptions = {
+            ...options.makeMyClip,
+            ...(options.makeMyClip.existsSync
+                ? {}
+                : { existsSync: options.existsSync ?? fsExistsSync }),
+        };
+        text = patchMakeMyClipConfigText(text, makeMyClipOptions, warnings);
     }
     return { content: text, changed: text !== input, warnings };
 }
@@ -300,14 +306,35 @@ function configIoError(targetPath, cause) {
     error.code = "config-io-error";
     return error;
 }
+function resolveAtomicWriteTarget(targetPath) {
+    try {
+        if (!lstatSync(targetPath).isSymbolicLink())
+            return targetPath;
+    }
+    catch {
+        return targetPath;
+    }
+    try {
+        return realpathSync(targetPath);
+    }
+    catch {
+        try {
+            return resolve(dirname(targetPath), readlinkSync(targetPath));
+        }
+        catch {
+            return targetPath;
+        }
+    }
+}
 /** Writes atomically via a same-directory hidden temp file, fsync, and rename (zero `.bak` files). */
 export function writeFileAtomicSync(targetPath, content) {
-    const directory = dirname(targetPath);
+    const writeTarget = resolveAtomicWriteTarget(targetPath);
+    const directory = dirname(writeTarget);
     mkdirSync(directory, { recursive: true });
-    const tempPath = join(directory, `.${basename(targetPath)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+    const tempPath = join(directory, `.${basename(writeTarget)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
     let mode = 0o600;
     try {
-        const existing = statSync(targetPath);
+        const existing = statSync(writeTarget);
         if (existing.isFile())
             mode = existing.mode & 0o777;
     }
@@ -330,7 +357,7 @@ export function writeFileAtomicSync(targetPath, content) {
         fsyncSync(fd);
         closeSync(fd);
         fd = undefined;
-        renameSync(tempPath, targetPath);
+        renameSync(tempPath, writeTarget);
     }
     catch (error) {
         if (fd !== undefined) {

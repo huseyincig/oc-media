@@ -43,15 +43,19 @@ glyph verification.
 An installed font does **not** guarantee the required characters. Run both checks for every target
 language used on canvas:
 
-1. `krita_status { includeFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }` — read exact
-   installed font families, formats, and cmap coverage; do not assume automatic substitution. Pass
-   `refresh: true` to force re-discovery. SVG/CSS comma-separated fallback lists resolve to the
-   first installed family in order; for editable SVG text still author one exact installed family.
+1. `krita_status { includeFonts: true, checkText: "<real copy>" }` — read exact installed font
+   families, formats, and cmap coverage for any language/script; `glyphSet` adds optional `german` /
+   `turkish` / `latin_ext` presets. Do not assume automatic substitution. Pass `refresh: true` to
+   force re-discovery. If no local family covers the copy, install one via `oc_fonts`
+   (`list` / `search` / `install` with `checkText`, keyless, 1 family / max 4 weights). SVG/CSS
+   comma-separated fallback lists resolve to the first installed family in order; for editable SVG
+   text still author one exact installed family.
 2. `doc_vector_text { op: "addShapesFromSvg" }` with the chosen exact family and approved copy. It
    accepts local `#fragment` references and capped raster `data:image/*` URIs; local file paths and
    `data:image/svg+xml` references are stripped during sanitization.
-3. `doc_inspect { checkFonts: true, glyphSet: "german" | "turkish" | "latin_ext" }` — check
-   `coverage`, `missing`, `missingCodePoints`, `complete`, and `ok` for every set matching the copy.
+3. `doc_inspect { checkFonts: true }` (plus `glyphSet` presets when applicable) — check `coverage`,
+   `missing`, `missingCodePoints`, `complete`, and `ok`; for other scripts verify the real copy with
+   `oc_fonts { action: "list", checkText }`.
 4. `doc_render_export { mode: "preview" }` at 100% zoom on critical clusters: confirm each glyph is
    the intended character, not a `.notdef` box, blank, or mismatched fallback face.
 5. If coverage fails, choose a fully covered family or apply the documented uppercase-Eszett
@@ -139,8 +143,9 @@ presets also include `ig_post_4x5`, `hd_16x9`, and `custom`).
 
 ## Typography preflight checklist
 
-- `krita_status { includeFonts: true, glyphSet }` and
-  `doc_inspect { checkFonts: true, glyphSet }` confirm exact families and cmap coverage.
+- `krita_status { includeFonts: true, checkText: "<real copy>" }`,
+  `doc_inspect { checkFonts: true }`, and `oc_fonts { action: "list", checkText }` confirm exact
+  families and cmap coverage for the target script.
 - German: `ä ö ü Ä Ö Ü ß ẞ „…“ € –` and `\u00A0` in `19,90 €` / `50 %`; NFC-normalized copy.
 - Uppercase `ß` verified as `ẞ` or documented `SS` fallback; long *Komposita* width-checked.
 - Turkish `ğüşöçıİĞÜŞÖÇ` and required `latin_ext` glyphs verified at 100% preview zoom.

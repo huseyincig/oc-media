@@ -1,12 +1,13 @@
 /** Cross-OS user-level font installation (zero admin/sudo) and local font discovery. */
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, } from "node:fs";
 import { homedir } from "node:os";
-import { basename, extname, join, posix, win32 } from "node:path";
+import { basename, extname, isAbsolute, join, posix, relative, win32 } from "node:path";
 import { promisify } from "node:util";
 import { checkTextGlyphs, inspectFontBuffer } from "./fonts-cmap.js";
 import { downloadFontBinary, normalizeInstallWeights, resolveGoogleFontTtfUrls, } from "./fonts-catalog.js";
+import { resolveWindowsSystemBinary, scrubSecretEnv } from "../doctor/doctor-proc.js";
 const execFileAsync = promisify(execFile);
 const FONT_EXTS = new Set([".ttf", ".otf"]);
 const MAX_SCAN_FILES = 1500;
@@ -109,13 +110,26 @@ export function listLocalFonts(options = {}) {
             if (!parsed.valid || parsed.format === "unknown")
                 continue;
             const family = parsed.family ?? basename(filePath, extname(filePath));
-            if (query && !family.toLowerCase().includes(query) && !basename(filePath).toLowerCase().includes(query)) {
+            const fullName = parsed.fullName ?? "";
+            const queryNorm = normalizeFontName(query);
+            const matchesQuery = !query ||
+                family.toLowerCase().includes(query) ||
+                basename(filePath).toLowerCase().includes(query) ||
+                fullName.toLowerCase().includes(query) ||
+                (queryNorm.length > 0 && (normalizeFontName(family).includes(queryNorm) ||
+                    normalizeFontName(fullName).includes(queryNorm) ||
+                    normalizeFontName(basename(filePath, extname(filePath))).includes(queryNorm)));
+            if (!matchesQuery)
                 continue;
-            }
             const coverage = options.checkText ? checkTextGlyphs(parsed.codePoints, options.checkText) : undefined;
+            const weightRange = parsed.weightRange ?? parseWeightRangeFromFilename(filePath);
             results.push({
                 family,
                 subfamily: parsed.subfamily ?? "Regular",
+                ...(fullName ? { fullName } : {}),
+                weight: parsed.weight,
+                ...(weightRange ? { weightRange } : {}),
+                italic: parsed.italic,
                 path: filePath,
                 format: parsed.format,
                 source: root.source,
@@ -131,28 +145,177 @@ export function listLocalFonts(options = {}) {
 function slugifyFamily(family) {
     return family.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "font";
 }
+const STYLE_TOKEN_PATTERN = /^(?:thin|hairline|extralight|ultralight|light|regular|normal|book|roman|medium|semibold|demibold|bold|extrabold|ultrabold|black|heavy|italic|oblique|[1-9]00)+$/;
+function normalizeFontName(value) {
+    return value
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "");
+}
+function isStyleSuffix(rest) {
+    return rest.length === 0 || STYLE_TOKEN_PATTERN.test(rest);
+}
+function matchesRequestedFamily(item, family) {
+    const target = normalizeFontName(family);
+    if (!target)
+        return false;
+    if (normalizeFontName(item.family) === target)
+        return true;
+    if (item.fullName) {
+        const full = normalizeFontName(item.fullName);
+        if (full === target)
+            return true;
+        if (full.startsWith(target) && isStyleSuffix(full.slice(target.length)))
+            return true;
+    }
+    const fileSlug = normalizeFontName(basename(item.path, extname(item.path)));
+    if (fileSlug === target)
+        return true;
+    return fileSlug.startsWith(target) && isStyleSuffix(fileSlug.slice(target.length));
+}
+function parseWeightRangeFromFilename(filePath) {
+    const stem = basename(filePath, extname(filePath));
+    const match = stem.match(/(?:^|[-_])(\d{3})[-_](\d{3})(?:[-_]|$)/);
+    if (match) {
+        const min = Number(match[1]);
+        const max = Number(match[2]);
+        if (Number.isFinite(min) && Number.isFinite(max) && min >= 1 && max <= 1000 && max > min) {
+            return { min, max };
+        }
+    }
+    if (/variable/i.test(stem))
+        return { min: 100, max: 900 };
+    return undefined;
+}
 function atomicWriteBuffer(targetPath, data) {
     const dir = targetPath.includes("/") || targetPath.includes("\\")
         ? targetPath.slice(0, Math.max(targetPath.lastIndexOf("/"), targetPath.lastIndexOf("\\")))
         : ".";
     mkdirSync(dir, { recursive: true });
-    const tmpPath = `${targetPath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+    const tmpPath = `${targetPath}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
+    let created = false;
     try {
-        writeFileSync(tmpPath, data);
+        writeFileSync(tmpPath, data, { flag: "wx" });
+        created = true;
         renameSync(tmpPath, targetPath);
     }
     catch (error) {
-        try {
-            unlinkSync(tmpPath);
+        if (created) {
+            try {
+                unlinkSync(tmpPath);
+            }
+            catch { /* ignore */ }
         }
-        catch { /* ignore */ }
         throw error;
     }
 }
-async function defaultRefreshFontCache(platform, env, installDir, installedFiles) {
+function lstatIfExists(candidatePath) {
+    try {
+        return lstatSync(candidatePath);
+    }
+    catch {
+        return undefined;
+    }
+}
+function isRealContained(rootReal, candidateReal) {
+    const rel = relative(rootReal, candidateReal);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+function prepareSharedMirror(sharedRoot) {
+    if (!sharedRoot)
+        return undefined;
+    const rootStat = lstatIfExists(sharedRoot);
+    if (!rootStat || rootStat.isSymbolicLink() || !rootStat.isDirectory())
+        return undefined;
+    try {
+        const rootReal = realpathSync(sharedRoot);
+        return { root: sharedRoot, rootReal };
+    }
+    catch {
+        return undefined;
+    }
+}
+function ensureSharedSubdir(mirror, parts) {
+    let current = mirror.root;
+    for (const part of parts) {
+        if (!part || part === "." || part === ".." || /[\\/]/.test(part) || part.includes("\0")) {
+            return undefined;
+        }
+        current = join(current, part);
+        let stat = lstatIfExists(current);
+        if (!stat) {
+            try {
+                mkdirSync(current);
+            }
+            catch {
+                return undefined;
+            }
+            stat = lstatIfExists(current);
+        }
+        if (!stat || stat.isSymbolicLink() || !stat.isDirectory())
+            return undefined;
+    }
+    try {
+        const dirReal = realpathSync(current);
+        return isRealContained(mirror.rootReal, dirReal) ? current : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+function prepareSharedDestination(mirror, slug, fileName) {
+    if (!fileName || /[\\/]/.test(fileName) || fileName === "." || fileName === "..")
+        return undefined;
+    const dir = ensureSharedSubdir(mirror, ["fonts", slug]);
+    if (!dir)
+        return undefined;
+    const destination = join(dir, fileName);
+    const stat = lstatIfExists(destination);
+    if (stat) {
+        if (stat.isSymbolicLink() || !stat.isFile())
+            return undefined;
+    }
+    try {
+        const dirReal = realpathSync(dir);
+        if (!isRealContained(mirror.rootReal, dirReal))
+            return undefined;
+    }
+    catch {
+        return undefined;
+    }
+    return destination;
+}
+function quotePowerShell(value) {
+    return `'${value.replace(/'/g, "''")}'`;
+}
+async function registerWindowsFontResources(paths, env, existsSyncFn = existsSync) {
+    if (paths.length === 0)
+        return;
+    const powershell = resolveWindowsSystemBinary(["System32", "WindowsPowerShell", "v1.0", "powershell.exe"], { env, existsSync: existsSyncFn });
+    if (!powershell)
+        return;
+    const signature = [
+        "[DllImport(\"gdi32.dll\", CharSet=CharSet.Unicode)] public static extern int AddFontResourceW(string lpFileName);",
+        "[DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);",
+    ].join(" ");
+    const script = [
+        `$sig='${signature}'`,
+        "$api=Add-Type -MemberDefinition $sig -Name FontApi -Namespace OcMedia -PassThru",
+        `$paths=@(${paths.map(quotePowerShell).join(",")})`,
+        "foreach($p in $paths){if($p){[void]$api::AddFontResourceW($p)}}",
+        "$WM_FONTCHANGE=0x001D",
+        "$result=[UIntPtr]::Zero",
+        "[void]$api::SendMessageTimeoutW([IntPtr]0xffff,$WM_FONTCHANGE,[UIntPtr]::Zero,[IntPtr]::Zero,2,1000,[ref]$result)",
+    ].join("; ");
+    const encoded = Buffer.from(script, "utf16le").toString("base64");
+    await execFileAsync(powershell, ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded], { env, timeout: 10_000, windowsHide: true });
+}
+async function defaultRefreshFontCache(platform, env, installDir, installedFiles, existsSyncFn = existsSync) {
+    const safeEnv = scrubSecretEnv(env);
     if (platform === "linux") {
         try {
-            await execFileAsync("fc-cache", ["-f", installDir], { env, timeout: 15_000 });
+            await execFileAsync("fc-cache", ["-f", installDir], { env: safeEnv, timeout: 15_000 });
             return "Refreshed fontconfig cache (fc-cache -f).";
         }
         catch {
@@ -160,16 +323,26 @@ async function defaultRefreshFontCache(platform, env, installDir, installedFiles
         }
     }
     if (platform === "win32") {
-        const sysRoot = getEnv(env, "SystemRoot")?.trim() || "C:\\Windows";
-        const regExe = win32.join(sysRoot, "System32", "reg.exe");
-        for (const file of installedFiles) {
-            const valueName = `${file.family} ${file.weight}${file.style === "italic" ? " Italic" : ""} (TrueType)`;
-            try {
-                await execFileAsync(regExe, ["add", "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "/v", valueName, "/t", "REG_SZ", "/d", file.userPath, "/f"], { env, timeout: 8_000, windowsHide: true });
+        const regExe = resolveWindowsSystemBinary(["System32", "reg.exe"], {
+            env,
+            existsSync: existsSyncFn,
+        });
+        if (regExe) {
+            for (const file of installedFiles) {
+                const displayName = file.fullName?.trim() ||
+                    `${file.family} ${file.weight}${file.style === "italic" ? " Italic" : ""}`;
+                const valueName = `${displayName} (TrueType)`;
+                try {
+                    await execFileAsync(regExe, ["add", "HKCU\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts", "/v", valueName, "/t", "REG_SZ", "/d", file.userPath, "/f"], { env: safeEnv, timeout: 8_000, windowsHide: true });
+                }
+                catch { /* best effort */ }
             }
-            catch { /* best effort */ }
         }
-        return "Registered font in per-user Windows registry (HKCU).";
+        try {
+            await registerWindowsFontResources(installedFiles.map((file) => file.userPath), safeEnv, existsSyncFn);
+        }
+        catch { /* best effort */ }
+        return "Registered font in per-user Windows registry (HKCU) and broadcast font change.";
     }
     return "Installed to ~/Library/Fonts/oc-media (available immediately to macOS apps).";
 }
@@ -182,32 +355,98 @@ export async function installGoogleFont(family, options = {}) {
     const env = options.env ?? process.env;
     const home = options.homeDir ?? homedir();
     const weights = normalizeInstallWeights(options.weights);
+    const requestedStyles = options.italic ? ["normal", "italic"] : ["normal"];
+    const requestedTuples = weights.flatMap((weight) => requestedStyles.map((style) => ({ weight, style })));
     const installDir = resolveUserFontsDir(platform, env, home);
-    const sharedFontsDir = options.sharedLibraryDir ? join(options.sharedLibraryDir, "fonts", slugifyFamily(cleanFamily)) : undefined;
+    const slug = slugifyFamily(cleanFamily);
+    const sharedRoot = options.sharedLibraryDir;
+    const sharedMirror = prepareSharedMirror(sharedRoot);
+    const sharedFontsDir = sharedMirror ? join(sharedMirror.root, "fonts", slug) : undefined;
+    const mirrorExistingToShared = (sourcePath) => {
+        if (!sharedMirror || !sharedFontsDir)
+            return undefined;
+        const destination = prepareSharedDestination(sharedMirror, slug, basename(sourcePath));
+        if (!destination)
+            return undefined;
+        try {
+            if (!lstatIfExists(destination)) {
+                atomicWriteBuffer(destination, readFileSync(sourcePath));
+            }
+            return destination;
+        }
+        catch {
+            return undefined;
+        }
+    };
     if (!options.force) {
         const local = listLocalFonts({
             ...options,
             query: cleanFamily,
             ...(options.checkText ? { checkText: options.checkText } : {}),
-            limit: 20,
-        }).filter((item) => item.family.toLowerCase() === cleanFamily.toLowerCase());
-        if (local.length >= weights.length) {
-            const files = local.slice(0, weights.length).map((item, idx) => ({
-                family: item.family,
-                weight: weights[idx] ?? 400,
-                style: item.subfamily.toLowerCase().includes("italic") ? "italic" : "normal",
-                userPath: item.path,
-                bytes: 0,
-                glyphCount: item.glyphCount,
-                ...(item.glyphCoverage ? { glyphCoverage: item.glyphCoverage } : {}),
-            }));
+            limit: 200,
+        }).filter((item) => matchesRequestedFamily(item, cleanFamily));
+        const chosen = new Map();
+        let covered = true;
+        for (const tuple of requestedTuples) {
+            const italic = tuple.style === "italic";
+            let selection;
+            for (const existing of chosen.values()) {
+                const range = existing.match.weightRange;
+                if (existing.style === tuple.style &&
+                    existing.match.italic === italic &&
+                    range &&
+                    tuple.weight >= range.min &&
+                    tuple.weight <= range.max) {
+                    selection = existing;
+                    break;
+                }
+            }
+            if (!selection) {
+                const exact = local.find((candidate) => !chosen.has(candidate.path) && candidate.italic === italic && candidate.weight === tuple.weight);
+                const ranged = local.find((candidate) => {
+                    const range = candidate.weightRange;
+                    return !chosen.has(candidate.path) &&
+                        candidate.italic === italic &&
+                        range !== undefined &&
+                        tuple.weight >= range.min &&
+                        tuple.weight <= range.max;
+                });
+                const match = exact ?? ranged;
+                if (match) {
+                    selection = { match, style: tuple.style, weights: [] };
+                    chosen.set(match.path, selection);
+                }
+            }
+            if (!selection) {
+                covered = false;
+                break;
+            }
+            selection.weights.push(tuple.weight);
+        }
+        if (covered) {
+            const files = [...chosen.values()].map((selection) => {
+                const sharedPath = mirrorExistingToShared(selection.match.path);
+                const coveredWeights = [...selection.weights].sort((a, b) => a - b);
+                return {
+                    family: selection.match.family,
+                    ...(selection.match.fullName ? { fullName: selection.match.fullName } : {}),
+                    weight: coveredWeights[0] ?? selection.match.weight,
+                    ...(selection.match.weightRange ? { weightRange: selection.match.weightRange } : {}),
+                    style: selection.style,
+                    userPath: selection.match.path,
+                    ...(sharedPath ? { sharedPath } : {}),
+                    bytes: 0,
+                    glyphCount: selection.match.glyphCount,
+                    ...(selection.match.glyphCoverage ? { glyphCoverage: selection.match.glyphCoverage } : {}),
+                };
+            });
             return {
                 status: "already_installed",
-                family: local[0].family,
+                family: files[0]?.family ?? local[0]?.family ?? cleanFamily,
                 installDir,
-                ...(sharedFontsDir ? { sharedFontsDir } : {}),
+                ...(files.some((file) => file.sharedPath) && sharedFontsDir ? { sharedFontsDir } : {}),
                 files,
-                ...(local[0]?.glyphCoverage ? { glyphCoverage: local[0].glyphCoverage } : {}),
+                ...(files[0]?.glyphCoverage ? { glyphCoverage: files[0].glyphCoverage } : {}),
             };
         }
     }
@@ -216,7 +455,6 @@ export async function installGoogleFont(family, options = {}) {
         ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
     });
-    const slug = slugifyFamily(cleanFamily);
     const installedFiles = [];
     const mergedCodePoints = new Set();
     for (const dl of downloads) {
@@ -230,19 +468,33 @@ export async function installGoogleFont(family, options = {}) {
         }
         for (const cp of parsed.codePoints)
             mergedCodePoints.add(cp);
-        const suffix = dl.style === "italic" ? `${dl.weight}-italic` : String(dl.weight);
+        const weightRange = dl.weightRange ?? parsed.weightRange;
+        const suffix = weightRange
+            ? `${weightRange.min}-${weightRange.max}${dl.style === "italic" ? "-italic" : ""}`
+            : dl.style === "italic" ? `${dl.weight}-italic` : String(dl.weight);
         const fileName = `${slug}-${suffix}.${parsed.format}`;
         const userPath = platform === "win32" ? win32.join(installDir, fileName) : join(installDir, fileName);
         atomicWriteBuffer(userPath, buf);
         let sharedPath;
-        if (sharedFontsDir && options.sharedLibraryDir && existsSync(options.sharedLibraryDir)) {
-            sharedPath = join(sharedFontsDir, fileName);
-            atomicWriteBuffer(sharedPath, buf);
+        if (sharedMirror) {
+            const destination = prepareSharedDestination(sharedMirror, slug, fileName);
+            if (destination) {
+                try {
+                    atomicWriteBuffer(destination, buf);
+                    sharedPath = destination;
+                }
+                catch {
+                    sharedPath = undefined;
+                }
+            }
         }
         const coverage = options.checkText ? checkTextGlyphs(parsed.codePoints, options.checkText) : undefined;
+        const fullName = parsed.fullName?.trim();
         installedFiles.push({
             family: parsed.family ?? cleanFamily,
+            ...(fullName ? { fullName } : {}),
             weight: dl.weight,
+            ...(weightRange ? { weightRange } : {}),
             style: dl.style,
             userPath,
             ...(sharedPath ? { sharedPath } : {}),
@@ -253,13 +505,13 @@ export async function installGoogleFont(family, options = {}) {
     }
     const cacheRefreshNote = options.refreshFontCache
         ? await options.refreshFontCache(installedFiles)
-        : await defaultRefreshFontCache(platform, env, installDir, installedFiles);
+        : await defaultRefreshFontCache(platform, env, installDir, installedFiles, options.existsSync ?? existsSync);
     const overallCoverage = options.checkText ? checkTextGlyphs(mergedCodePoints, options.checkText) : undefined;
     return {
         status: "installed",
         family: installedFiles[0]?.family ?? cleanFamily,
         installDir,
-        ...(sharedFontsDir ? { sharedFontsDir } : {}),
+        ...(installedFiles.some((file) => file.sharedPath) && sharedFontsDir ? { sharedFontsDir } : {}),
         files: installedFiles,
         ...(cacheRefreshNote ? { cacheRefreshNote } : {}),
         ...(overallCoverage ? { glyphCoverage: overallCoverage } : {}),

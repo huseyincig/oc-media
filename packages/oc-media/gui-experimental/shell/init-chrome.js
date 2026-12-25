@@ -7,6 +7,7 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var tasks = require("./studio-task.js");
+var chromeHelpers = require("./studio-chrome-helpers.js");
 /** @type {Record<string, string>} */
 var EFFORT_FALLBACK = { auto: "Auto", low: "Low", balanced: "Balanced", deep: "Deep" };
 
@@ -69,6 +70,8 @@ function registerChrome(ctx, host, callbacks) {
   /** @param {any} routed @param {any} props @returns {boolean} */
   function matchesRoute(routed, props) {
     if (!routed || !props || typeof props !== "object") return Boolean(routed);
+    var propSession = props.sessionId !== undefined && props.sessionId !== null ? String(props.sessionId) : "";
+    if (propSession && routed.id && propSession !== String(routed.id)) return false;
     var server = props.server !== undefined && props.server !== null ? String(props.server) : "";
     var routedServer = routed.serverId || routed.server ? String(routed.serverId || routed.server) : "";
     if (server && routedServer && server !== routedServer) return false;
@@ -77,6 +80,16 @@ function registerChrome(ctx, host, callbacks) {
     if (directory && routedDirectory && directory !== routedDirectory) return false;
     return true;
   }
+  /** @param {any} props @returns {string} routed session id only when it matches route + state */
+  function routedMatchId(props) {
+    var routed = routedSession();
+    if (!routed || !routed.id) return "";
+    if (!matchesRoute(routed, props)) return "";
+    var routedId = String(routed.id);
+    var stateSession = String(state.sessionId || "");
+    if (stateSession && stateSession !== routedId) return "";
+    return routedId;
+  }
 
   var pillContribution = ctx.AddComposerPill({
     id: "effort",
@@ -84,7 +97,7 @@ function registerChrome(ctx, host, callbacks) {
     show: function (/** @type {any} */ props) {
       // Reading the version re-runs show after every host.fire().
       host.changed.Version();
-      var sessionId = props && props.sessionId ? String(props.sessionId) : routedSessionId();
+      var sessionId = routedMatchId(props);
       if (!sessionId) return null;
       var workers = state.activeWorkers ? state.activeWorkers.length : 0;
       /** @type {any[]} */
@@ -129,8 +142,7 @@ function registerChrome(ctx, host, callbacks) {
     order: 20,
     render: function (/** @type {any} */ view, /** @type {any} */ props) {
       host.changed.Version();
-      var sessionId =
-        props && props.sessionId ? String(props.sessionId) : routedSessionId();
+      var sessionId = routedMatchId(props);
       if (!sessionId) return null;
       var workers = state.activeWorkers ? state.activeWorkers.length : 0;
       return ui.row({ key: "studio-toolbar-row", gap: 6, align: "center" }, [
@@ -166,14 +178,12 @@ function registerChrome(ctx, host, callbacks) {
     order: 20,
     render: function (/** @type {any} */ view, /** @type {any} */ props) {
       host.changed.Version();
-      var routed = routedSession();
-      if (!routed || !routed.id) return null;
-      if (!matchesRoute(routed, props)) return null;
-      var sessionId = String(routed.id);
+      var sessionId = routedMatchId(props);
+      if (!sessionId) return null;
       var workers = state.activeWorkers ? state.activeWorkers.length : 0;
       var summary = state.brandSummary && typeof state.brandSummary === "object" ? state.brandSummary : null;
       var brandName = summary && summary.brandName ? String(summary.brandName) : "";
-      var assetCount = Array.isArray(state.assets) ? state.assets.length : 0;
+      var assetCount = chromeHelpers.assetTotal(state);
       var scope = String(state.activeProject || "all");
       var parts = [];
       if (brandName) parts.push(brandName);
@@ -198,6 +208,10 @@ function registerChrome(ctx, host, callbacks) {
           });
       /** @param {string} tab @returns {void} */
       function jump(tab) {
+        var nextTab = tab || (state.tab ? String(state.tab) : "preview");
+        if (String(state.tab || "preview") !== nextTab && nextTab !== "preview" && typeof host.pauseAudio === "function") {
+          try { host.pauseAudio(); } catch (ignored) { /* paused */ }
+        }
         if (tab) state.tab = tab;
         else if (!state.tab) state.tab = "preview";
         try { if (typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ }
@@ -329,9 +343,10 @@ function registerChrome(ctx, host, callbacks) {
         keywords: "oc-media studio effort auto low balanced deep"
       }
     ],
-    render: function () {
+    render: function (/** @type {any} */ view, /** @type {any} */ props) {
       host.changed.Version();
-      var sessionId = routedSessionId();
+      var sessionId = routedMatchId(props);
+      var matched = Boolean(sessionId);
       return ui.col({ key: "studio-settings", gap: 10 }, [
         ui.settingsRow(
           {
@@ -340,19 +355,21 @@ function registerChrome(ctx, host, callbacks) {
             title: host.t("settings.row.effort"),
             description: host.t("settings.description")
           },
-          ui.segmented({
-            key: "studio-settings-effort",
-            value: state.effortMode,
-            showLabels: true,
-            items: helpers.EFFORT_MODES.map(function (mode) {
-              return { id: mode, label: host.t("effort." + mode) };
-            }),
-            onChange: async function (event) {
-              var mode = event && event.value ? String(event.value) : "";
-              var id = routedSessionId();
-              if (mode && id) await host.setEffortMode(id, mode);
-            }
-          })
+          matched
+            ? ui.segmented({
+                key: "studio-settings-effort",
+                value: state.effortMode,
+                showLabels: true,
+                items: helpers.EFFORT_MODES.map(function (mode) {
+                  return { id: mode, label: host.t("effort." + mode) };
+                }),
+                onChange: async function (event) {
+                  var mode = event && event.value ? String(event.value) : "";
+                  var id = routedMatchId(props);
+                  if (mode && id) await host.setEffortMode(id, mode);
+                }
+              })
+            : ui.text(host.t("status.noSession"), { key: "studio-settings-no-session", size: 12, color: "text-weak" })
         ),
         ui.button({
           key: "studio-settings-open",
@@ -360,9 +377,9 @@ function registerChrome(ctx, host, callbacks) {
           icon: "photo",
           size: "small",
           variant: "ghost",
-          disabled: !sessionId,
+          disabled: !matched,
           onPress: function () {
-            openStudio();
+            openStudio(sessionId || undefined);
           }
         })
       ]);

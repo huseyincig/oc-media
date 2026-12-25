@@ -7,6 +7,7 @@
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
+var tasks = require("../shell/studio-task.js");
 
 var MIN_ZOOM = 0.5;
 var MAX_ZOOM = 1.6;
@@ -30,6 +31,19 @@ var ROLE_ALIASES = {
 };
 /** @type {any} */
 var panGesture = { active: false, x: 0, y: 0 };
+/** @type {WeakMap<object, { trigger: () => void, cancel: () => void }>} */
+var panFireThrottles = new WeakMap();
+
+/** @param {any} host @returns {void} */
+function firePan(host) {
+  if (!host || typeof host !== "object") { teamCards.safeFire(host); return; }
+  var throttled = panFireThrottles.get(host);
+  if (!throttled) {
+    throttled = tasks.throttle(0.024, function () { teamCards.safeFire(host); });
+    panFireThrottles.set(host, throttled);
+  }
+  throttled.trigger();
+}
 
 /** @param {any} value @returns {string} */
 function normRole(value) { return String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, ""); }
@@ -297,7 +311,7 @@ function renderTaskGraph(host, sessionId, layout) {
       if (!dx && !dy) return;
       state.teamGraphPanX = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanX, -1000, 1000, 0) + dx, -1000, 1000, 0);
       state.teamGraphPanY = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanY, -1000, 1000, 0) + dy, -1000, 1000, 0);
-      teamCards.safeFire(host);
+      firePan(host);
     },
     onPointerUp: function () { panGesture.active = false; },
     onScroll: function (/** @type {any} */ event) {
@@ -312,7 +326,7 @@ function renderTaskGraph(host, sessionId, layout) {
       if (!sdx && !sdy) return;
       state.teamGraphPanX = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanX, -1000, 1000, 0) - sdx, -1000, 1000, 0);
       state.teamGraphPanY = teamCards.clampNumber(teamCards.clampNumber(state.teamGraphPanY, -1000, 1000, 0) - sdy, -1000, 1000, 0);
-      teamCards.safeFire(host);
+      firePan(host);
     }
   };
   var surfaceNode = typeof ui.surface === "function" ? ui.surface(/** @type {any} */ ({

@@ -12,6 +12,51 @@ function abortError(signal) {
     err.name = "AbortError";
     return err;
 }
+function validPid(value) {
+    return typeof value === "number" && Number.isInteger(value) && value > 1;
+}
+function snapshotFromDiscovery(discovery) {
+    if (!discovery)
+        return null;
+    return {
+        pid: validPid(discovery.pid) ? discovery.pid : null,
+        port: Number.isInteger(discovery.port) ? discovery.port : null,
+        token: typeof discovery.token === "string" ? discovery.token : null,
+        startedAt: typeof discovery.startedAt === "string" ? discovery.startedAt : null,
+    };
+}
+function snapshotFromStatus(status) {
+    if (!status)
+        return null;
+    const pid = validPid(status.pid) ? status.pid : null;
+    const port = typeof status.port === "number" && Number.isInteger(status.port) ? status.port : null;
+    if (pid === null && port === null)
+        return null;
+    return { pid, port, token: null, startedAt: null };
+}
+function mergeDiscoverySnapshot(reader, status) {
+    const probe = snapshotFromStatus(status);
+    if (!reader)
+        return probe;
+    if (!probe)
+        return reader;
+    return {
+        pid: reader.pid ?? probe.pid,
+        port: reader.port ?? probe.port,
+        token: reader.token,
+        startedAt: reader.startedAt,
+    };
+}
+function discoveryChanged(before, after) {
+    if (!after)
+        return false;
+    if (!before)
+        return true;
+    return before.pid !== after.pid
+        || before.port !== after.port
+        || before.token !== after.token
+        || before.startedAt !== after.startedAt;
+}
 function delay(ms) {
     return new Promise((resolve) => {
         setTimeout(resolve, ms);
@@ -40,7 +85,11 @@ export function createBackgroundBridgeController(options) {
     let inflightStart = null;
     let managedBridgePid = null;
     let managedLauncherPid = null;
+    let pendingBridgePid = null;
+    let pendingLauncherPid = null;
+    let lastStoppedBridgePid = null;
     let idleTimer = null;
+    let activeActivities = 0;
     let disposed = false;
     const clearIdleTimer = () => {
         if (idleTimer) {
@@ -50,10 +99,14 @@ export function createBackgroundBridgeController(options) {
     };
     const stopManaged = () => {
         clearIdleTimer();
-        const bridgePid = managedBridgePid;
-        const launcherPid = managedLauncherPid;
+        const bridgePid = managedBridgePid ?? pendingBridgePid;
+        const launcherPid = managedLauncherPid ?? pendingLauncherPid;
         managedBridgePid = null;
         managedLauncherPid = null;
+        pendingBridgePid = null;
+        pendingLauncherPid = null;
+        if (bridgePid !== null)
+            lastStoppedBridgePid = bridgePid;
         if (bridgePid === null && launcherPid === null)
             return;
         options.logger?.(`stopping managed background Krita bridge (bridgePid=${bridgePid ?? "none"}, launcherPid=${launcherPid ?? "none"})`);
@@ -64,7 +117,7 @@ export function createBackgroundBridgeController(options) {
     };
     const scheduleIdleStop = () => {
         clearIdleTimer();
-        if (disposed || idleTimeoutMs <= 0)
+        if (disposed || idleTimeoutMs <= 0 || activeActivities > 0)
             return;
         if (managedBridgePid === null && managedLauncherPid === null)
             return;
@@ -78,33 +131,121 @@ export function createBackgroundBridgeController(options) {
         const existing = await options.probeStatus();
         if (existing?.running)
             return existing;
+        const readDiscoverySnapshot = async () => {
+            if (options.readDiscovery) {
+                try {
+                    return snapshotFromDiscovery(await options.readDiscovery());
+                }
+                catch {
+                    return null;
+                }
+            }
+            if (options.readDiscoveryPid) {
+                try {
+                    const pid = await options.readDiscoveryPid();
+                    return validPid(pid) ? { pid, port: null, token: null, startedAt: null } : null;
+                }
+                catch {
+                    return null;
+                }
+            }
+            return null;
+        };
+        // Snapshot discovery state BEFORE launching so a stale pre-launch PID is never adopted or killed.
+        const rawPreLaunchReader = await readDiscoverySnapshot();
+        const preLaunchDiscovery = mergeDiscoverySnapshot(rawPreLaunchReader, existing);
+        const combineDiscovery = (reader, probe) => reader === null && rawPreLaunchReader !== null
+            ? null
+            : mergeDiscoverySnapshot(reader, probe);
         options.logger?.(`auto-launching Krita silently in background (${binary.executablePath})`);
+        lastStoppedBridgePid = null;
         const launched = await launchBackground(binary);
         if (!launched.ok) {
             throw new Error(`Failed to auto-launch background Krita bridge: ${launched.error ?? "unknown spawn error"}`);
         }
-        const launcherPid = launched.mode === "macos-hidden" ? undefined : launched.pid;
+        const launchMode = launched.mode ?? "background";
+        const launcherPid = launchMode === "macos-hidden" ? undefined : launched.pid;
+        pendingLauncherPid = validPid(launcherPid) ? launcherPid : null;
         const deadline = now() + startupTimeoutMs;
+        let lastProbe = null;
+        const acceptedBridgePid = (current, probe) => {
+            const changed = discoveryChanged(preLaunchDiscovery, current);
+            if (!changed)
+                return null;
+            const verified = probe?.running === true;
+            const candidate = validPid(current?.pid)
+                ? current.pid
+                : verified && validPid(probe?.pid) ? probe.pid : null;
+            if (!validPid(candidate))
+                return null;
+            if (launchMode === "macos-hidden")
+                return candidate;
+            if (validPid(launcherPid) && candidate === launcherPid)
+                return candidate;
+            if (verified)
+                return candidate;
+            return null;
+        };
+        const applyDiscoveryState = (reader, probe) => {
+            const current = combineDiscovery(reader, probe);
+            const accepted = acceptedBridgePid(current, probe);
+            if (accepted !== null && accepted !== lastStoppedBridgePid)
+                pendingBridgePid = accepted;
+            return accepted;
+        };
         while (!disposed && now() < deadline) {
             await delay(Math.min(pollIntervalMs, Math.max(25, deadline - now())));
             if (disposed)
                 break;
-            const probe = await options.probeStatus();
+            const readerSnapshot = await readDiscoverySnapshot();
+            // Capture a changed discovery PID even if the ping hangs or fails.
+            applyDiscoveryState(readerSnapshot, null);
+            let probe = null;
+            try {
+                probe = await options.probeStatus();
+            }
+            catch (error) {
+                lastProbe = null;
+                applyDiscoveryState(readerSnapshot, null);
+                if (disposed)
+                    break;
+                options.logger?.(`background bridge probe failed while starting: ${error instanceof Error ? error.message : String(error)}`);
+                continue;
+            }
+            lastProbe = probe;
+            const acceptedPid = applyDiscoveryState(readerSnapshot, probe);
+            if (disposed)
+                break;
             if (probe?.running) {
-                managedBridgePid = typeof probe.pid === "number" && probe.pid > 1 ? probe.pid : null;
-                managedLauncherPid = launched.mode === "xvfb" && typeof launcherPid === "number" && launcherPid > 1
+                managedBridgePid = acceptedPid;
+                managedLauncherPid = launchMode === "xvfb" && validPid(launcherPid)
                     ? launcherPid
                     : null;
-                if (managedBridgePid === null && typeof launcherPid === "number" && launcherPid > 1) {
+                if (managedBridgePid === null && validPid(launcherPid)) {
                     managedLauncherPid = launcherPid;
                 }
+                pendingBridgePid = null;
+                pendingLauncherPid = null;
                 scheduleIdleStop();
-                options.logger?.(`background Krita bridge ready (mode=${launched.mode ?? "background"}, pid=${managedBridgePid ?? "unknown"})`);
+                options.logger?.(`background Krita bridge ready (mode=${launchMode}, pid=${managedBridgePid ?? "unknown"})`);
                 return probe;
             }
         }
-        if (typeof launcherPid === "number" && launcherPid > 1) {
-            stopProcess({ launcherPid });
+        // Capture a changed discovery PID written just before timeout/dispose even when the ping never succeeded.
+        const finalReaderSnapshot = await readDiscoverySnapshot();
+        const finalCurrent = combineDiscovery(finalReaderSnapshot, lastProbe);
+        const finalAccepted = acceptedBridgePid(finalCurrent, lastProbe);
+        if (finalAccepted !== null && finalAccepted !== lastStoppedBridgePid) {
+            pendingBridgePid = finalAccepted;
+        }
+        if (pendingBridgePid !== null || pendingLauncherPid !== null) {
+            const bridgePid = pendingBridgePid, launcherPidToStop = pendingLauncherPid;
+            pendingBridgePid = null;
+            pendingLauncherPid = null;
+            stopProcess({
+                ...(launcherPidToStop !== null ? { launcherPid: launcherPidToStop } : {}),
+                ...(bridgePid !== null ? { bridgePid } : {}),
+            });
         }
         if (disposed) {
             throw new Error("Krita background bridge startup was cancelled during server shutdown.");
@@ -142,6 +283,19 @@ export function createBackgroundBridgeController(options) {
         touch: () => {
             if (managedBridgePid !== null || managedLauncherPid !== null)
                 scheduleIdleStop();
+        },
+        beginActivity: () => {
+            let released = false;
+            activeActivities += 1;
+            clearIdleTimer();
+            return () => {
+                if (released)
+                    return;
+                released = true;
+                activeActivities = Math.max(0, activeActivities - 1);
+                if (activeActivities === 0)
+                    scheduleIdleStop();
+            };
         },
         ensureRunning,
         stopManaged,

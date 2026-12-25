@@ -3,6 +3,8 @@ export declare const GOOGLE_FONTS_CSS2_URL = "https://fonts.googleapis.com/css2"
 export declare const MAX_WEIGHTS_PER_INSTALL = 4;
 export declare const DEFAULT_INSTALL_WEIGHTS: readonly [400, 700];
 export declare const MAX_FONT_DOWNLOAD_BYTES: number;
+export declare const MAX_CATALOG_BYTES: number;
+export declare const MAX_CSS_BYTES: number;
 export declare const CATALOG_CACHE_TTL_MS: number;
 export declare const ALLOWED_FONT_HOSTS: Set<string>;
 export interface FontCatalogEntry {
@@ -28,6 +30,10 @@ export interface ResolvedFontDownload {
     weight: number;
     style: "normal" | "italic";
     url: string;
+    weightRange?: {
+        min: number;
+        max: number;
+    };
 }
 /** Clears the in-memory catalog cache (used by tests). */
 export declare function clearFontCatalogCache(): void;
@@ -53,7 +59,7 @@ export declare function resolveGoogleFontTtfUrls(family: string, weights: readon
     fetchImpl?: typeof fetch;
     signal?: AbortSignal;
 }): Promise<ResolvedFontDownload[]>;
-/** Downloads one allowlisted font binary with a strict byte cap. */
+/** Downloads one allowlisted font binary with a strict streaming byte cap and full-body timeout. */
 export declare function downloadFontBinary(url: string, options?: {
     fetchImpl?: typeof fetch;
     signal?: AbortSignal;

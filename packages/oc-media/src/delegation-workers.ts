@@ -37,6 +37,7 @@ export interface DelegationCallEventLike {
   sessionID: string;
   id?: string;
   callID?: string;
+  childSessionID?: string;
   status?: string;
   input?: unknown;
   onWorkerChange?: WorkerChangeHandler;
@@ -80,6 +81,19 @@ function roleOf(event: DelegationCallEventLike): string | undefined {
   }
   const agent = (event.input as Record<string, unknown>).agent;
   return typeof agent === "string" && agent.trim().length > 0 ? agent.trim() : undefined;
+}
+
+function childSessionIDOf(event: DelegationCallEventLike): string | undefined {
+  const direct = typeof event.childSessionID === "string" ? event.childSessionID.trim() : "";
+  if (direct.length > 0) return direct;
+  if (typeof event.input !== "object" || event.input === null || Array.isArray(event.input)) {
+    return undefined;
+  }
+  const record = event.input as Record<string, unknown>;
+  const fromChild = typeof record.childSessionID === "string" ? record.childSessionID.trim() : "";
+  if (fromChild.length > 0) return fromChild;
+  const fromInput = typeof record.sessionID === "string" ? record.sessionID.trim() : "";
+  return fromInput.length > 0 ? fromInput : undefined;
 }
 
 function safeCall(action: (() => unknown) | undefined): void {
@@ -132,10 +146,10 @@ function taskSummaryOf(input: unknown): string | undefined {
 }
 
 /** Builds a unique worker key so parallel same-role workers never collapse. */
-export function createWorkerKey(agent: string, _childSessionID?: string, callID?: string): string {
-  const unique = typeof callID === "string" && callID.trim().length > 0
-    ? callID.trim()
-    : randomUUID();
+export function createWorkerKey(agent: string, childSessionID?: string, callID?: string): string {
+  const child = typeof childSessionID === "string" ? childSessionID.trim() : "";
+  const call = typeof callID === "string" ? callID.trim() : "";
+  const unique = [child, call].filter((part) => part.length > 0).join(":") || randomUUID();
   return `${agent}:${unique}`;
 }
 
@@ -152,7 +166,11 @@ export function trackDelegatedWorker(
   const tracking = normalizeTrackingOptions(optionsOrCallback);
   const onWorkerChange = tracking.onWorkerChange ?? event.onWorkerChange;
   const callID = callIDOf(event);
-  const workerKey = createWorkerKey(agent, childSessionID, callID);
+  const explicitChild = typeof childSessionID === "string" && childSessionID.trim().length > 0
+    ? childSessionID.trim()
+    : undefined;
+  const resolvedChildSessionID = explicitChild ?? childSessionIDOf(event);
+  const workerKey = createWorkerKey(agent, resolvedChildSessionID, callID);
   const state = effortState as DelegationWorkerStateLike;
   const startedAt = new Date().toISOString();
   let tracked = false;
@@ -177,7 +195,7 @@ export function trackDelegatedWorker(
     workerKey,
     agent,
     startedAt,
-    ...(childSessionID ? { childSessionID } : {}),
+    ...(resolvedChildSessionID ? { childSessionID: resolvedChildSessionID } : {}),
   };
   const list = tracker.bySession.get(sessionID) ?? [];
   if (callID) {
@@ -196,7 +214,7 @@ export function trackDelegatedWorker(
             roleId: agent,
             label: agent,
             status: "running",
-            ...(childSessionID ? { childSessionID } : {}),
+            ...(resolvedChildSessionID ? { childSessionID: resolvedChildSessionID } : {}),
             startedAt,
             ...(taskSummary ? { taskSummary } : {}),
             ...(tracking.model ? { model: tracking.model } : {}),
@@ -240,23 +258,58 @@ export function releaseDelegatedWorker(
   const tracker = trackers.get(effortState);
   if (!tracker) return undefined;
   const callID = callIDOf(event);
-  const sessionList = tracker.bySession.get(sessionID);
+  const childSessionID = childSessionIDOf(event);
+  let trackerSessionID = sessionID;
+  let sessionList = tracker.bySession.get(trackerSessionID);
+  if (!sessionList) {
+    for (const [candidateSessionID, list] of tracker.bySession) {
+      if (list.some((item) => item.childSessionID === sessionID)) {
+        trackerSessionID = candidateSessionID;
+        sessionList = list;
+        break;
+      }
+    }
+  }
+  const lookupChild = childSessionID ??
+    (sessionID !== trackerSessionID ? sessionID : undefined);
+  const role = roleOf(event);
   let entry: PendingWorker | undefined;
   if (callID) {
-    const callKey = `${sessionID}:${callID}`;
-    entry = tracker.byCall.get(callKey);
-    if (entry) tracker.byCall.delete(callKey);
-  } else if (sessionList && sessionList.length > 0) {
-    const role = roleOf(event);
-    entry = role
-      ? sessionList.find((candidate) => candidate.agent === role)
-      : sessionList[0];
-    if (entry?.callKey) tracker.byCall.delete(entry.callKey);
+    const callKey = `${trackerSessionID}:${callID}`;
+    const candidate = tracker.byCall.get(callKey) ?? (
+      lookupChild
+        ? [...tracker.byCall.values()].find((item) =>
+          item.sessionID === trackerSessionID && item.childSessionID === lookupChild,
+        )
+        : undefined
+    );
+    if (
+      candidate &&
+      (!lookupChild || !candidate.childSessionID || candidate.childSessionID === lookupChild)
+    ) {
+      entry = candidate;
+    } else if (lookupChild && sessionList) {
+      entry = sessionList.find((item) => item.callKey === callKey && item.childSessionID === lookupChild);
+    }
+  }
+  if (!entry && sessionList && sessionList.length > 0) {
+    if (lookupChild) {
+      const matchingChild = sessionList.filter((candidate) => candidate.childSessionID === lookupChild);
+      entry = role
+        ? matchingChild.find((candidate) => candidate.agent === role)
+        : matchingChild[0];
+      if (!entry && !role) entry = matchingChild[0];
+    } else if (!callID) {
+      entry = role
+        ? sessionList.find((candidate) => candidate.agent === role)
+        : sessionList[0];
+    }
   }
   if (!entry) return undefined;
+  if (entry.callKey) tracker.byCall.delete(entry.callKey);
   if (sessionList) {
     removeEntry(sessionList, entry);
-    if (sessionList.length === 0) tracker.bySession.delete(sessionID);
+    if (sessionList.length === 0) tracker.bySession.delete(trackerSessionID);
   }
   const state = effortState as DelegationWorkerStateLike;
   const failed = event.status === "error" || event.status === "failed";
@@ -298,4 +351,21 @@ export function releaseDelegatedWorker(
   );
   notifyWorker(entry.sessionID, entry.workerKey, entry.agent, status, onWorkerChange);
   return entry.workerKey;
+}
+
+/** Drops all pending delegation tracker state for a cleared or deleted session. */
+export function clearDelegationWorkerTracking(effortState: object, sessionID: string): void {
+  if (typeof sessionID !== "string" || sessionID.trim().length === 0) return;
+  const tracker = trackers.get(effortState);
+  if (!tracker) return;
+  const list = tracker.bySession.get(sessionID);
+  if (list) {
+    for (const entry of list) {
+      if (entry.callKey) tracker.byCall.delete(entry.callKey);
+    }
+    tracker.bySession.delete(sessionID);
+  }
+  for (const [key, entry] of tracker.byCall) {
+    if (entry.sessionID === sessionID) tracker.byCall.delete(key);
+  }
 }

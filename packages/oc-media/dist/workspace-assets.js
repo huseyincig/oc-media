@@ -287,18 +287,16 @@ function enrichAssets(assets) {
  * most {@link MAX_ASSET_LIST_LIMIT} entries (100 by default). An optional
  * `project` filter accepts `all`/empty, `__brand__`, or a single project id.
  */
-export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit, project) {
+export function listWorkspaceAssetsListing(workspaceDir, assetDirs, kind, limit, project) {
     const filter = projectFilterOf(project);
     if (filter.mode === "invalid")
-        return [];
+        return { assets: [], totalCount: 0 };
     const root = resolveWorkspacePath(workspaceDir, ".");
     if (root === undefined)
-        return [];
+        return { assets: [], totalCount: 0 };
     const rootReal = realpathOrUndefined(root) ?? realpathOrUndefined(workspaceDir);
     const requested = limit === undefined || !Number.isFinite(limit) ? MAX_ASSET_LIST_LIMIT : Math.floor(limit);
     const effectiveLimit = Math.max(0, Math.min(MAX_ASSET_LIST_LIMIT, requested));
-    if (effectiveLimit === 0)
-        return [];
     const found = new Map();
     const visited = new Set();
     const visit = (dirAbsolute, depth) => {
@@ -393,12 +391,19 @@ export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit, projec
     }
     const enriched = [...found.values()];
     enrichAssets(enriched);
-    return enriched
+    const matching = enriched
         .filter((asset) => matchesProjectFilter(asset, filter))
         .sort((a, b) => {
         const timeCompare = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
         return timeCompare !== 0 ? timeCompare : a.path.localeCompare(b.path);
-    })
-        .slice(0, effectiveLimit);
+    });
+    return {
+        assets: matching.slice(0, effectiveLimit),
+        totalCount: matching.length,
+    };
+}
+/** Lists recognized workspace assets (page only); see {@link listWorkspaceAssetsListing} for totals. */
+export function listWorkspaceAssets(workspaceDir, assetDirs, kind, limit, project) {
+    return listWorkspaceAssetsListing(workspaceDir, assetDirs, kind, limit, project).assets;
 }
 //# sourceMappingURL=workspace-assets.js.map

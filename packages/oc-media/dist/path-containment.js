@@ -115,13 +115,17 @@ function isInside(candidate, workspace) {
     return true;
 }
 export function isRealPathContained(rootReal, candidatePath) {
-    if (rootReal === undefined)
-        return true;
+    if (typeof rootReal !== "string" || rootReal.trim().length === 0)
+        return false;
     const candidateReal = canonicalizeWithExistingParents(candidatePath);
     return candidateReal !== undefined && isCanonicalPathInside(rootReal, candidateReal);
 }
 function containedWorkspaceTarget(workspaceDir, resolved) {
-    const rootReal = realpathOrUndefined(workspaceDir);
+    if (process.platform !== "win32" && /^[A-Za-z]:[\\/]/.test(workspaceDir))
+        return resolved;
+    const rootReal = realpathOrUndefined(workspaceDir) ?? canonicalizeWithExistingParents(workspaceDir);
+    if (rootReal === undefined)
+        return undefined;
     return isRealPathContained(rootReal, resolved) ? resolved : undefined;
 }
 /** Returns true when the relative path escapes the workspace root. */
@@ -253,9 +257,8 @@ export function isSafePromptFile(promptFile, workspaceDir, packageRoot) {
             continue;
         sawExisting = true;
         const rootReal = realpathOrUndefined(root) ?? canonicalizeWithExistingParents(root);
-        if (!rootReal || !isCanonicalPathInside(rootReal, candidateReal))
-            return false;
-        return true;
+        if (rootReal && isCanonicalPathInside(rootReal, candidateReal))
+            return true;
     }
     if (sawExisting)
         return false;

@@ -252,6 +252,11 @@ class FakeDocument:
         data = b"" if self.save_empty else (b"KRA:" + path.encode("utf-8"))
         with open(path, "wb") as handle: handle.write(data)
         return True
+    def exportImage(self, path, info):
+        with open(path, "wb") as handle: handle.write(b"FRAME")
+        delay = getattr(self, "export_delay", 0)
+        if delay: time.sleep(delay)
+        return True
 class FakeKrita:
     _instance = None
     @classmethod
@@ -372,8 +377,8 @@ assert "local.png" not in layer.last_svg and "<text>ok</text>" in layer.last_svg
 # 6. Origin rejection + timeout fencing + no permanent BRIDGE_BUSY lock wedge.
 import socket
 sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
-calls = []
-def handler(op, args, allowed_root): calls.append(op); return {"pong": True}
+calls, seen_args = [], []
+def handler(op, args, allowed_root): calls.append(op); seen_args.append(dict(args)); return {"pong": True}
 bridge = bridge_server.BridgeServer(port_start=port, port_end=port, token="t" * 32, discovery_path=os.path.join(tempfile.mkdtemp(), "d.json"), handler=handler)
 def _forbid_getfqdn(*args): raise AssertionError("socket.getfqdn must not be called during bridge bind")
 orig_getfqdn = socket.getfqdn; socket.getfqdn = _forbid_getfqdn
@@ -401,8 +406,21 @@ try:
         pump_signals(); time.sleep(0.005)
     thread.join(1.0); pump_signals()
     assert box.get("r", {}).get("ok") is True and calls == ["ping"], (box, calls)
+    assert "_oc_deadline_monotonic" in seen_args[-1], seen_args
 finally:
     bridge.stop()
+
+# 6b. Frame-sequence export stops writing frames at its deadline.
+doc, _ = make_doc(4, 4)
+doc.export_delay = 0.25
+frame_root = tempfile.mkdtemp()
+try:
+    ops_extra._export_frame_sequence(doc, {"outputDir": "frames", "pattern": "frame-{frame:04d}.png", "startFrame": 0, "endFrame": 5, "_oc_deadline_monotonic": time.monotonic() + 0.2}, frame_root)
+    raise AssertionError("expected BRIDGE_TIMEOUT")
+except ops.OpError as exc:
+    assert exc.code == "BRIDGE_TIMEOUT", exc.code
+written = os.listdir(os.path.join(frame_root, "frames"))
+assert len(written) == 1, written
 
 # 7. PyQt6 fallback when PyQt5 is absent (Krita 6.x on Ubuntu 26.04).
 class FakeQt6:

@@ -2,6 +2,13 @@ import type { TextGlyphCoverage } from "./fonts-cmap.js";
 export interface LocalFontRecord {
     family: string;
     subfamily: string;
+    fullName?: string;
+    weight: number;
+    weightRange?: {
+        min: number;
+        max: number;
+    };
+    italic: boolean;
     path: string;
     format: "ttf" | "otf";
     source: "user" | "shared" | "workspace" | "system";
@@ -16,11 +23,17 @@ export interface FontEnvOptions {
     sharedLibraryDir?: string;
     fetchImpl?: typeof fetch;
     signal?: AbortSignal;
+    existsSync?: (candidatePath: string) => boolean;
     refreshFontCache?: (installedFiles: InstalledFontFile[]) => Promise<string | undefined>;
 }
 export interface InstalledFontFile {
     family: string;
+    fullName?: string;
     weight: number;
+    weightRange?: {
+        min: number;
+        max: number;
+    };
     style: "normal" | "italic";
     userPath: string;
     sharedPath?: string;

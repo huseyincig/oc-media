@@ -4,6 +4,13 @@ export interface ParsedFontInfo {
     format: "ttf" | "otf" | "unknown";
     family?: string;
     subfamily?: string;
+    fullName?: string;
+    weight: number;
+    weightRange?: {
+        min: number;
+        max: number;
+    };
+    italic: boolean;
     codePoints: Set<number>;
     glyphCount: number;
 }

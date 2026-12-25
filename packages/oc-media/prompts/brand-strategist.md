@@ -25,7 +25,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 1. Establish the goal, market, audience, and constraints from the assignment before gathering data.
 2. Inspect approved permanent brand memory (`brand/profile.md`, `brand/brand-kit.json`,
    `brand/brand-voice.md`) and the client's own surfaces first: website, product copy, visual
-   identity, and supplied assets. Note what is explicit versus implied.
+   identity, and supplied assets. Note what is explicit versus implied. Before recording or reusing
+   typography for any target language/script, confirm local glyph coverage with
+   `oc_fonts { action: "list", checkText: "<real copy>" }` (search/install via `oc_fonts` if
+   needed); do not guess system fonts by language.
 3. Start with the built-in side Browser (`tools.browser.*`) for public client and competitor
    websites and live pages, and use installed web or social MCPs for platform research where they
    are available. Follow `oc-social-growth-research` for the hybrid Desktop Browser + `yt-dlp`

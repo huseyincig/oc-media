@@ -6,8 +6,9 @@
 
 var ui = require("@opencode/ui");
 var projectScope = require("../shell/project-scope.js");
+var brandColors = require("./brand-colors.js");
 
-var HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+var HEX_COLOR_RE = brandColors.HEX_COLOR_RE;
 var GRID_PAGE_SIZE = 24;
 /** @type {Record<string, [string, string]>} */
 var ROLE_FALLBACK = {
@@ -41,7 +42,7 @@ function label(host, key, fallback, args) {
 
 /** @param {any} value @returns {boolean} */
 function isValidHexColor(value) {
-  return typeof value === "string" && HEX_COLOR_RE.test(value);
+  return brandColors.isValidHexColor(value);
 }
 
 /** @param {string} key @param {string} icon @param {string} name @param {any} onPress @param {boolean} [pressed] @returns {any} */
@@ -61,40 +62,9 @@ function cardButton(key, icon, name, onPress, pressed) {
   return ui.button(props);
 }
 
-/**
- * Render validated brand color swatch chips.
- * @param {any} host
- * @param {any} summary
- * @returns {any}
- */
+/** @param {any} host @param {any} summary @returns {any} */
 function swatchChips(host, summary) {
-  var raw = summary && Array.isArray(summary.colors) ? summary.colors : [];
-  var valid = raw.filter(isValidHexColor).slice(0, 6);
-  if (!valid.length) return null;
-  var chips = valid.map(function (/** @type {any} */ color, /** @type {number} */ index) {
-    var hex = String(color);
-    return ui.row({
-      key: "brand-color-chip-" + index,
-      fill: "surface-2",
-      border: "border-weak",
-      radius: 6,
-      px: 6,
-      py: 3,
-      gap: 5,
-      align: "center"
-    }, [
-      ui.box({
-        key: "brand-color-box-" + index,
-        w: 12,
-        h: 12,
-        radius: 3,
-        fill: /** @type {any} */ (hex),
-        border: "border-weak"
-      }),
-      ui.badge({ key: "brand-color-" + index, text: hex, variant: "subtle", mono: true })
-    ]);
-  });
-  return ui.row({ key: "brand-kit-colors", gap: 5, wrap: true, align: "center" }, chips);
+  return brandColors.swatchChips(host, summary);
 }
 
 /** @param {any} asset @returns {string} */
@@ -445,28 +415,56 @@ function renderAssetCards(host, sessionId, assets, layout, ops, versionToken) {
 function renderAssetGrid(host, sessionId, assets, layout, ops) {
   var state = host && host.state ? host.state : {};
   var list = Array.isArray(assets) ? assets : [];
-  var shown = state.assetShowAll ? list : list.slice(0, GRID_PAGE_SIZE);
-  var cards = shown.map(function (/** @type {any} */ asset) {
-    return renderAssetCard(host, sessionId, asset, ops);
-  });
   var width = layout && typeof layout.width === "number" ? layout.width : 0;
   var compact = Boolean(layout && layout.isCompact);
   var collections = compact ? 1 : (layout && layout.isWide && (width === 0 || width >= 860) ? 3 : 2);
+  var total = Math.max(list.length, typeof ops.assetTotal === "number" ? ops.assetTotal : 0);
+  var gridLimit = Math.max(GRID_PAGE_SIZE, Number(state.assetGridLimit) || GRID_PAGE_SIZE);
+  var useVirtual = state.assetShowAll && list.length > GRID_PAGE_SIZE && typeof ui.virtualList === "function";
+  var shownCount = state.assetShowAll ? (useVirtual ? list.length : Math.min(list.length, gridLimit)) : Math.min(list.length, GRID_PAGE_SIZE);
   /** @type {any[]} */
-  var children = [
-    ui.box({ key: "assets-grid", cols: collections, gap: 8 }, cards)
-  ];
-  if (list.length > GRID_PAGE_SIZE) {
+  var gridChildren = [];
+  if (useVirtual) {
+    /** @type {any[][]} */
+    var rows = [];
+    for (var i = 0; i < list.length; i += collections) rows.push(list.slice(i, i + collections));
+    var version = [String(list.length), collections, String(ops.gridVersion || "")].join("|");
+    gridChildren.push(ui.virtualList({
+      key: "assets-grid-vlist", count: rows.length, estimatedRowHeight: 250, scrollY: false, gap: 8, version: version,
+      rowKey: function (/** @type {number} */ index) { return "assets-grid-row-" + index; },
+      renderRow: function (/** @type {number} */ index) {
+        var row = rows[index] || [];
+        return ui.box({ key: "assets-grid-row-" + index, cols: collections, gap: 8 }, row.map(function (/** @type {any} */ asset) {
+          return renderAssetCard(host, sessionId, asset, ops);
+        }));
+      }
+    }));
+  } else {
+    var shown = list.slice(0, shownCount);
+    var cards = shown.map(function (/** @type {any} */ asset) {
+      return renderAssetCard(host, sessionId, asset, ops);
+    });
+    gridChildren.push(ui.box({ key: "assets-grid", cols: collections, gap: 8 }, cards));
+  }
+  /** @type {any[]} */
+  var children = gridChildren;
+  if (list.length > GRID_PAGE_SIZE || total > list.length) {
     /** @type {any[]} */
     var footer = [
       ui.text(label(host, "assets.showingFirst", "Showing first {{shown}} of {{total}} assets", {
-        shown: shown.length,
-        total: list.length
+        shown: shownCount,
+        total: total
       }), { key: "assets-grid-count", size: 11, color: "text-weak", truncate: true, grow: 1 })
     ];
     if (!state.assetShowAll) {
       footer.push(ops.btn("assets-grid-show-all", label(host, "assets.showAll", "Show all"), "expand", function () {
         state.assetShowAll = true;
+        state.assetGridLimit = GRID_PAGE_SIZE;
+        ops.safeFire(host);
+      }));
+    } else if (!useVirtual && shownCount < list.length) {
+      footer.push(ops.btn("assets-grid-show-more", label(host, "assets.showAll", "Show all"), "expand", function () {
+        state.assetGridLimit = gridLimit + GRID_PAGE_SIZE;
         ops.safeFire(host);
       }));
     }
@@ -483,6 +481,7 @@ module.exports = {
   HEX_COLOR_RE: HEX_COLOR_RE,
   GRID_PAGE_SIZE: GRID_PAGE_SIZE,
   isValidHexColor: isValidHexColor,
+  isValidBrandColor: brandColors.isValidBrandColor,
   swatchChips: swatchChips,
   renderAssetCard: renderAssetCard,
   renderAssetVisualCard: renderAssetVisualCard,

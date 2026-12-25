@@ -70,6 +70,13 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
     }>;
     listAssets: (input: unknown) => Promise<{
         workspaceRoot: string;
+        totalCount: number;
+        assets: {
+            [x: string]: unknown;
+        }[];
+    } | {
+        workspaceRoot: string;
+        totalCount: number;
         assets: {
             path: string;
             absolutePath: string;

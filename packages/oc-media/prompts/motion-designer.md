@@ -51,14 +51,19 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      12 fps using `doc_animation_ops` (`configure_timeline`, `set_current_frame`,
      `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`), keeping the `.kra` master in
      `projects/YYYY-MM-DD-slug/sources/` and passing numbered PNG frames to FFmpeg for final
-     H.264/AAC encoding.
+     H.264/AAC encoding. Krita live operations auto-launch a silent managed background bridge on
+     demand (`autoLaunchBridge` in `krita_status`); do not ask the user to open Krita manually
+     unless auto-launch fails or Krita is already open while updating the bridge plugin.
    - **FFmpeg with `oc-ffmpeg-production`:** custom filters (`blackdetect`/`freezedetect`), bespoke
      audio mixing, format transcoding, UTF-8 subtitle burn-in, final H.264/AAC encoding, and
-     `ffprobe` QA.
+     `ffprobe` QA. For any language/script, verify and install fonts with
+     `oc_fonts { action: "list" | "search" | "install", checkText: "<real copy>" }` so captions and
+     kinetic type render with verified local glyph coverage.
    - **Voiceover and synced captions with `oc-voiceover-captions`:** pick a light CPU/ONNX or
-     licensed TTS engine for Turkish, German, or English, normalize scripts for speech, time
-     captions inside 9:16 safe zones using central `whisper-cli` word timestamps where needed,
-     master speech with ducked music, then pass stems and captions to FFmpeg or MakeMyClip.
+     licensed TTS engine for the target language (Turkish, German, English, or as briefed),
+     normalize scripts for speech, time captions inside 9:16 safe zones using central `whisper-cli`
+     word timestamps where needed, master speech with ducked music, then pass stems and captions to
+     FFmpeg or MakeMyClip.
    - **Pixabay (`oc-pixabay`, `oc-pixabay-stock` skill):** stock photography, illustrations,
      vectors, and B-roll video; export locally into the active project's `assets/stock/` with
      attribution preserved (never hotlinking), then feed B-roll into HyperFrames / FFmpeg edits and

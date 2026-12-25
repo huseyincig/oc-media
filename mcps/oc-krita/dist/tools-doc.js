@@ -186,7 +186,16 @@ export function createDocTools(runtime) {
             let data = null, bridgeError;
             if (bridge?.running) {
                 try {
-                    const response = await getRuntimeBridge(runtime).call("doc_inspect", { document: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(context?.signal ? { signal: context.signal } : {}) });
+                    runtime.backgroundBridge?.touch();
+                    const releaseActivity = runtime.backgroundBridge?.beginActivity?.();
+                    let response;
+                    try {
+                        response = await getRuntimeBridge(runtime).call("doc_inspect", { document: session.workingPath }, { allowedRoot: runtime.workspaceRoot, ...(context?.signal ? { signal: context.signal } : {}) });
+                    }
+                    finally {
+                        releaseActivity?.();
+                        runtime.backgroundBridge?.touch();
+                    }
                     if (response?.ok)
                         data = response.data ?? {};
                     else

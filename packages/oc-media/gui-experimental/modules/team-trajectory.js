@@ -89,7 +89,14 @@ function collectEvents(state) {
   var events = [];
   /** @type {Record<string, number>} */
   var seen = {};
+  /** @type {Record<string, number>} */
+  var workerIds = {};
+  /** @type {Record<string, number>} */
+  var workerLabels = {};
   teamCards.mergeWorkers(state).forEach(function (/** @type {any} */ worker) {
+    workerIds[String(worker.id || "")] = 1;
+    var workerLabel = String(worker.label || "").trim().toLowerCase();
+    if (workerLabel) workerLabels[workerLabel] = 1;
     var rawTs = worker.startedAt || worker.updatedAt || worker.endedAt;
     var ts = teamCards.parseTimestamp(rawTs);
     if (!Number.isFinite(ts)) return;
@@ -113,6 +120,10 @@ function collectEvents(state) {
     var ts = teamCards.parseTimestamp(rawTs);
     if (!Number.isFinite(ts)) return;
     var kind = String(item.kind || item.type || "info").toLowerCase();
+    var itemWorkerId = String(item.workerId || item.worker || "").trim();
+    var workerActivity = kind === "worker" || kind === "delegation";
+    if (workerActivity && itemWorkerId && workerIds[itemWorkerId]) return;
+    if (workerActivity && (workerIds[String(item.id || "")] || workerLabels[text.toLowerCase()])) return;
     events.push({
       id: uniqueEventId("activity-" + String(item.id || index), seen), source: "activity", lane: activityLane(item), ts: ts,
       tsText: String(rawTs), kind: kind, label: text, detail: String(item.detail || item.description || ""), path: path,
@@ -161,12 +172,10 @@ function inspectEventWorker(host, event) {
   try { host.openInspect({ kind: "worker", workerId: String(workerId), label: String(event.label || workerId) }); } catch (ignored) { /* inspect failed */ }
 }
 
-/** @param {any} host @param {any} state @param {string} sessionId @param {any} event @returns {void} */
-function handleEventPress(host, state, sessionId, event) {
+/** @param {any} host @param {any} state @param {any} event @returns {void} */
+function handleEventPress(host, state, event) {
   state.teamTrajectorySelected = event.id;
   teamCards.safeFire(host);
-  if (event.path) openEventPath(host, state, sessionId, event);
-  else inspectEventWorker(host, event);
 }
 
 /** @param {any} host @param {any} state @param {string} sessionId @param {any} event @param {string} selectedId @returns {any} */
@@ -178,7 +187,7 @@ function eventPill(host, state, sessionId, event, selectedId) {
     fill: selected ? "accent-subtle" : "surface-2", border: selected ? "accent" : "border-weak", radius: 6, px: 6, py: 3, gap: 4,
     align: "center", shrink: true, minW: 0, maxW: 260,
     label: formatClock(event.ts) + " " + kindLabel(host, event.kind) + ": " + event.label,
-    onPress: function () { handleEventPress(host, state, sessionId, event); }
+    onPress: function () { handleEventPress(host, state, event); }
   };
   return ui.box(props, [
     ui.box({ key: "team-trajectory-pill-dot-" + event.id, w: 6, h: 6, radius: 3, fill: laneColor(event.lane) }),

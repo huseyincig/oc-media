@@ -59,25 +59,125 @@ describe("bridge timeout, retry and abort hardening", () => {
     expect(calls[0].options?.timeoutMs).toBeGreaterThan(0);
     expect(calls.every((entry) => entry.op === "doc_inspect")).toBe(true);
   });
-  it("bounds persistent BRIDGE_BUSY retries and rejects abort during retry delay", async () => {
+  it("keeps retrying BRIDGE_BUSY past the old ~625ms window until aborted", async () => {
     let attempts = 0;
     const busyClient = mockClient({
       call: async () => { attempts += 1; return { ok: false, code: "BRIDGE_BUSY", error: "busy" }; },
     });
     const { runtime } = createOcKritaServer({ workspaceRoot: makeTempDir(), bridgeClient: busyClient });
-    await expect(callBridgeChecked(runtime, busyClient, "doc_inspect", {})).rejects.toThrow(/BRIDGE_BUSY/);
-    expect(attempts).toBe(6);
     const controller = new AbortController();
+    const pending = callBridgeChecked(runtime, busyClient, "doc_inspect", {}, controller.signal);
+    setTimeout(() => controller.abort(abortError()), 900);
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(attempts).toBeGreaterThanOrEqual(5);
+
+    const delayController = new AbortController();
     let retryAttempts = 0;
     const slowBusy = mockClient({
       call: async () => {
         retryAttempts += 1;
-        setTimeout(() => controller.abort(abortError()), 5);
+        setTimeout(() => delayController.abort(abortError()), 5);
         return { ok: false, code: "BRIDGE_BUSY", error: "busy" };
       },
     });
-    await expect(callBridgeChecked(runtime, slowBusy, "doc_inspect", {}, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    await expect(callBridgeChecked(runtime, slowBusy, "doc_inspect", {}, delayController.signal)).rejects.toMatchObject({ name: "AbortError" });
     expect(retryAttempts).toBe(1);
+  });
+  it("calls touch on every live bridge path so idle-stop cannot fire mid-export", async () => {
+    const root = makeTempDir();
+    const { runtime, tools } = createOcKritaServer({
+      workspaceRoot: root,
+      bridgeClient: mockClient(),
+      autoLaunchBridge: true,
+      launchBackground: async () => ({ ok: true, pid: 9100, mode: "xvfb" }),
+      backgroundPollIntervalMs: 25,
+      backgroundStartupTimeoutMs: 1000,
+    });
+    const controller = runtime.backgroundBridge!;
+    let touches = 0;
+    controller.touch = () => { touches += 1; };
+    const session = runtime.store.createSession({ title: "touch", initialBuffer: Buffer.from("KRA") });
+    const inspect = tools.find((tool) => tool.name === "doc_inspect")!;
+    await inspect.handler({ docId: session.id }, { requestId: 1 });
+    expect(touches).toBeGreaterThanOrEqual(2);
+    const before = touches;
+    const render = tools.find((tool) => tool.name === "doc_render_export")!;
+    await render.handler({ docId: session.id, mode: "export", profile: "animation_frames_png", outputDir: "frames" }, { requestId: 2 });
+    expect(touches).toBeGreaterThan(before);
+    const anim = tools.find((tool) => tool.name === "doc_animation_ops")!;
+    const beforeAnim = touches;
+    await anim.handler({ docId: session.id, op: "configure_timeline", fps: 12 }, { requestId: 3 });
+    expect(touches).toBeGreaterThan(beforeAnim);
+  });
+  it("keeps rollback snapshots when a bridge mutation succeeded but working-copy persistence failed", async () => {
+    const root = makeTempDir();
+    const client = mockClient({
+      call: async (op) => {
+        if (op === "doc_save") return { ok: false, code: "SAVE_FAILED", error: "disk full" } satisfies KritaBridgeResponse;
+        return { ok: true, data: { ok: true } };
+      },
+    });
+    const { runtime, tools } = createOcKritaServer({ workspaceRoot: root, bridgeClient: client });
+    const session = runtime.store.createSession({ title: "snapshots", initialBuffer: Buffer.from("KRA") });
+    const cases: Array<[string, JsonObject]> = [
+      ["doc_layer_ops", { docId: session.id, op: "add_paint_layer", name: "Extra" }],
+      ["doc_paint_ops", { docId: session.id, op: "paint_stroke", points: [[0, 0], [1, 1]], color: "#ff0000", size: 1 }],
+      ["doc_vector_text", { docId: session.id, svg: "<svg><text>Hi</text></svg>" }],
+      ["doc_filter_color", { docId: session.id, op: "invert" }],
+      ["doc_animation_ops", { docId: session.id, op: "configure_timeline", fps: 12 }],
+    ];
+    for (const [name, args] of cases) {
+      const before = runtime.store.getSession(session.id).snapshotCount;
+      const tool = tools.find((candidate) => candidate.name === name)!;
+      await expect(tool.handler(args, { requestId: 1 })).rejects.toThrow(/SAVE_FAILED/);
+      expect(runtime.store.getSession(session.id).snapshotCount).toBe(before + 1);
+    }
+  });
+  it("reports applied batch operations and the pre-batch snapshotId when a later batch operation fails", async () => {
+    const cases: Array<{ tool: string; ops: JsonObject[]; failedOp: string }> = [
+      {
+        tool: "doc_layer_ops",
+        failedOp: "add_paint_layer",
+        ops: [{ op: "add_paint_layer", name: "One" }, { op: "add_paint_layer", name: "Two" }],
+      },
+      {
+        tool: "doc_paint_ops",
+        failedOp: "paint_stroke",
+        ops: [
+          { op: "paint_stroke", points: [[0, 0], [1, 1]], color: "#ff0000", size: 1 },
+          { op: "paint_stroke", points: [[0, 0], [1, 1]], color: "#ff0000", size: 1 },
+        ],
+      },
+    ];
+    for (const testCase of cases) {
+      const root = makeTempDir();
+      let batchCalls = 0;
+      const client = mockClient({
+        call: async (op) => {
+          if (op === "doc_save") return { ok: true, data: { ok: true } };
+          batchCalls += 1;
+          if (batchCalls === 2) return { ok: false, code: "OP_FAILED", error: "second op boom" } satisfies KritaBridgeResponse;
+          return { ok: true, data: { ok: true } };
+        },
+      });
+      const { runtime, tools } = createOcKritaServer({ workspaceRoot: root, bridgeClient: client });
+      const session = runtime.store.createSession({ title: "batch-failure", initialBuffer: Buffer.from("KRA") });
+      const tool = tools.find((candidate) => candidate.name === testCase.tool)!;
+      let caught: unknown;
+      try {
+        await tool.handler({ docId: session.id, ops: testCase.ops }, { requestId: 1 });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      const message = (caught as Error).message;
+      const snapshots = runtime.store.listSnapshots(session.id);
+      expect(snapshots).toHaveLength(1);
+      expect(message).toMatch(/applied 1\/2 operation/);
+      expect(message).toContain(testCase.failedOp);
+      expect(message).toContain(`snapshotId=${snapshots[0]!.id}`);
+      expect(message).toContain("second op boom");
+    }
   });
   it("rethrows abort immediately in bridgeStatus, isBridgeRunning, getBridgeStatus, doc_open and doc_save", async () => {
     const root = makeTempDir(), signal = abortedSignal();
@@ -124,7 +224,7 @@ describe("bridge timeout, retry and abort hardening", () => {
     writeFileSync(path.join(fontsDir, "B.ttf"), "bad");
     const cached = discoverSystemFonts([fontsDir]);
     const refreshed = discoverSystemFonts([fontsDir], { forceRefresh: true });
-    expect(cached.length).toBe(first.length);
-    expect(refreshed.length).toBeGreaterThan(first.length);
+    expect(cached.length).toBeGreaterThan(first.length);
+    expect(refreshed.length).toBe(cached.length);
   });
 });

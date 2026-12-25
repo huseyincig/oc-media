@@ -21,6 +21,7 @@ export interface CommitWorkingFileOptions {
     snapshot?: boolean;
 }
 export declare const MAX_SNAPSHOTS = 20;
+export declare const STALE_TEMP_MAX_AGE_MS: number;
 /** Workspace-confined registry for XCF sessions, binary snapshots, undo/restore and safe saves. */
 export declare class SessionStore {
     readonly workspaceRoot: string;

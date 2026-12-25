@@ -1,5 +1,5 @@
 import {
-  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -83,8 +83,13 @@ describe("session store hardening", () => {
     const sessionDir = path.join(root, ".oc-gimp", "sessions", "stale-1");
     const stale = path.join(sessionDir, ".working.xcf.123.deadbeef.tmp");
     writeFileSync(stale, "stale");
+    const old = new Date(Date.now() - 10 * 60_000);
+    utimesSync(stale, old, old);
+    const fresh = path.join(sessionDir, ".working.xcf.456.fresh.tmp");
+    writeFileSync(fresh, "live");
     const store = new SessionStore(root);
     expect(existsSync(stale)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
 
     const temp = path.join(sessionDir, "next.xcf");
     writeFileSync(temp, Buffer.from("XCF-v2"));

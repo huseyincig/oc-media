@@ -206,13 +206,13 @@ describe("OC-Media Studio visual upgrade", () => {
     expect(findNode(compactTree, (n) => n.props.key === "studio-subtitle")).toBeUndefined();
   });
 
-  it("renders validated Brand Kit hex swatches and filters malformed colors", () => {
+  it("renders validated Brand Kit hex, rgb(), hsl() and named swatches and filters malformed colors", () => {
     const env = makeHost(), { host } = env;
     Object.assign(host.state, {
       sessionId: "s1", assetView: "list",
       brandSummary: {
         brandName: "Acme", hasKit: true,
-        colors: ["#fff", "#123456", "#12345678", "#12345", "red", "url(javascript:1)"]
+        colors: ["#fff", "#123456", "#12345678", "#12345", "red", "rgb(10, 20, 30)", "hsl(120 50% 40%)", "rgb(1;2)", "url(javascript:1)"]
       },
       assets: []
     });
@@ -221,13 +221,13 @@ describe("OC-Media Studio visual upgrade", () => {
       fill: "surface-1", border: "border-weak", radius: 10, pad: 10
     });
     const swatchBoxes = findAll(tree, (n) => n.kind === "box" && String(n.props.key || "").startsWith("brand-color-box-"));
-    expect(swatchBoxes.map((node) => node.props.fill)).toEqual(["#fff", "#123456", "#12345678"]);
+    expect(swatchBoxes.map((node) => node.props.fill)).toEqual(["#fff", "#123456", "#12345678", "red", "rgb(10, 20, 30)", "hsl(120 50% 40%)"]);
     for (const box of swatchBoxes) expect(box.props).toMatchObject({ w: 12, h: 12, radius: 3, border: "border-weak" });
     const chips = findAll(tree, (n) => n.kind === "row" && /^brand-color-chip-\d+$/.test(String(n.props.key || "")));
-    expect(chips).toHaveLength(3);
+    expect(chips).toHaveLength(6);
     for (const chip of chips) expect(chip.props).toMatchObject({ fill: "surface-2", border: "border-weak", radius: 6, px: 6, py: 3, gap: 5, align: "center" });
-    const badges = findAll(tree, (n) => n.kind === "badge" && /^#/.test(String(n.props.text || "")));
-    expect(badges.map((node) => [node.props.text, node.props.mono])).toEqual([["#fff", true], ["#123456", true], ["#12345678", true]]);
+    const badges = findAll(tree, (n) => n.kind === "badge" && ["#fff", "#123456", "#12345678", "red"].includes(String(n.props.text || "")));
+    expect(badges.map((node) => [node.props.text, node.props.mono])).toEqual([["#fff", true], ["#123456", true], ["#12345678", true], ["red", true]]);
   });
 
   it("switches Assets between the default thumbnail Grid and framed virtual List views", async () => {
@@ -296,7 +296,12 @@ describe("OC-Media Studio visual upgrade", () => {
     const showAll = findNode(bounded, (n) => n.kind === "button" && n.props.key === "assets-grid-show-all");
     showAll.props.onPress();
     expect(host.state.assetShowAll).toBe(true);
-    expect(findNode(render(), (n) => n.props.key === "assets-grid").children).toHaveLength(30);
+    const virtualGrid = render();
+    expect(findNode(virtualGrid, (n) => n.props.key === "assets-grid")).toBeUndefined();
+    const gridList = findNode(virtualGrid, (n) => n.props.key === "assets-grid-vlist");
+    expect(gridList.kind).toBe("virtualList");
+    expect(gridList.props.count).toBe(10);
+    expect(findNode(gridList.props.renderRow(0), (n) => n.props.key === "assets-grid-row-0").children).toHaveLength(3);
   });
 
   it("renders Preview quick-pick cards in the empty state and a framed stage when active", async () => {

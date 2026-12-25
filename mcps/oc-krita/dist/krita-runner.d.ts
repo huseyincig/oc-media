@@ -104,6 +104,7 @@ export declare function findXvfbRun(env?: NodeJS.ProcessEnv, existsSyncImpl?: (c
 export declare function resolveMacAppBundle(executablePath: string): string | null;
 /** Launch Krita silently in the background without stealing user focus across Linux, macOS, and Windows. */
 export declare function launchKritaBackground(binary: KritaBinary | string, options?: LaunchKritaBackgroundOptions): Promise<LaunchKritaBackgroundResult>;
+export declare const DEFAULT_BACKGROUND_STOP_GRACE_MS = 250;
 /** Safely terminate only the background Krita PID(s) managed by oc-krita. */
 export declare function stopBackgroundKrita(pids: {
     launcherPid?: number;
@@ -113,5 +114,7 @@ export declare function stopBackgroundKrita(pids: {
     env?: NodeJS.ProcessEnv;
     spawnImpl?: typeof spawn;
     killImpl?: typeof process.kill;
+    graceMs?: number;
+    sleepImpl?: (ms: number) => void;
 }): void;
 //# sourceMappingURL=krita-runner.d.ts.map

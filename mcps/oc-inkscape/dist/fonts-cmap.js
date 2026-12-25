@@ -72,7 +72,15 @@ function systemFontDirs() {
     }
     if (process.platform === "darwin")
         return ["/Library/Fonts", "/System/Library/Fonts", path.join(home, "Library", "Fonts")];
-    return ["/usr/share/fonts", "/usr/local/share/fonts", path.join(home, ".fonts"), path.join(home, ".local", "share", "fonts")];
+    const dirs = ["/usr/share/fonts", "/usr/local/share/fonts", path.join(home, ".fonts"), path.join(home, ".local", "share", "fonts")];
+    const xdgDataHome = process.env.XDG_DATA_HOME?.trim();
+    if (xdgDataHome) {
+        const expanded = xdgDataHome === "~" ? home : xdgDataHome.startsWith("~/") ? path.join(home, xdgDataHome.slice(2)) : xdgDataHome;
+        const xdgFonts = path.join(expanded, "fonts");
+        if (!dirs.includes(xdgFonts))
+            dirs.push(xdgFonts);
+    }
+    return dirs;
 }
 function errorRecord(filePath, error) {
     return {
@@ -81,7 +89,25 @@ function errorRecord(filePath, error) {
         sizeBytes: 0, error: error instanceof Error ? error.message : String(error),
     };
 }
+export const FONT_DISCOVERY_CACHE_TTL_MS = 10_000;
 const fontDiscoveryCache = new Map();
+function systemFontSignature(dirs) {
+    const watched = new Set();
+    for (const dir of dirs) {
+        const resolved = path.resolve(dir);
+        watched.add(resolved);
+        watched.add(path.join(resolved, "oc-media"));
+    }
+    return [...watched].sort().map((dir) => {
+        try {
+            const info = statSync(dir);
+            return `${dir}:${info.mtimeMs}`;
+        }
+        catch {
+            return `${dir}:-`;
+        }
+    }).join("|");
+}
 /** Discover installed fonts, scanning `extraDirs` first (tests/custom collections). */
 export function discoverSystemFonts(extraDirs = [], forceRefresh = false) {
     const refresh = typeof forceRefresh === "boolean" ? forceRefresh : forceRefresh?.forceRefresh === true;
@@ -89,8 +115,9 @@ export function discoverSystemFonts(extraDirs = [], forceRefresh = false) {
     const dirs = [...extras, ...systemFontDirs()].filter((dir) => typeof dir === "string" && dir.trim().length > 0);
     const cacheKey = [...new Set(dirs.map((dir) => path.resolve(dir)))].sort().join("\0");
     const cached = refresh ? undefined : fontDiscoveryCache.get(cacheKey);
-    if (cached)
-        return cached.slice();
+    const signature = systemFontSignature(dirs);
+    if (cached && cached.signature === signature && Date.now() - cached.cachedAt < FONT_DISCOVERY_CACHE_TTL_MS)
+        return cached.records.slice();
     const files = [], visitedDirs = new Set();
     for (const dir of dirs)
         collectFontFiles(dir, files, visitedDirs, 0);
@@ -111,7 +138,7 @@ export function discoverSystemFonts(extraDirs = [], forceRefresh = false) {
             records.push(errorRecord(filePath, error));
         }
     }
-    fontDiscoveryCache.set(cacheKey, records.slice());
+    fontDiscoveryCache.set(cacheKey, { records: records.slice(), cachedAt: Date.now(), signature });
     return records;
 }
 function mergeRanges(input) {

@@ -5,6 +5,7 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../shell/media-cache.js");
+var tasks = require("../shell/studio-task.js");
 /** @type {number[]} */
 var RATES = [0.5, 1, 1.5, 2];
 /** @type {Record<string, number>} */
@@ -69,8 +70,32 @@ function imageHandle(host, path) {
   if (!target) return null;
   try { if (host && typeof host.progressiveImage === "function") { var progressive = host.progressiveImage(target); if (progressive !== null && progressive !== undefined) return progressive; } } catch (ignored) { /* fall through */ }
   try { if (host && typeof host.imageFor === "function") { var full = host.imageFor(target); if (full !== null && full !== undefined) return full; } } catch (ignored) { /* fall through */ }
-  try { if (host && typeof host.svc === "function") return mediaCache.imageFor(host.svc, target); } catch (ignored) { /* unavailable */ }
+  try { if (host && typeof host.svc === "function") return mediaCache.imageFor(host.svc, target, "full", helpers.workspaceScopeKey(stateOf(host))); } catch (ignored) { /* unavailable */ }
   return null;
+}
+/** Schedule Inspect-tab video handle allocation outside render when missing. @param {any} host @param {string} path */
+function ensureVideoDeferred(host, path) {
+  var state = stateOf(host);
+  if (!host || typeof host.ensureVideo !== "function" || !path) return;
+  if (state.videoId && (!state.videoSrc || state.videoSrc === path)) return;
+  var sid = String(state.sessionId || "");
+  var scope = helpers.workspaceScopeKey(state);
+  var key = sid + "|" + scope + "|" + path;
+  var attempts = host.__videoEnsureAttempted && typeof host.__videoEnsureAttempted === "object" ? host.__videoEnsureAttempted : (host.__videoEnsureAttempted = {});
+  if (attempts[key]) return;
+  attempts[key] = true;
+  tasks.defer(function () {
+    var fresh = stateOf(host);
+    if (String(fresh.sessionId || "") !== sid || helpers.workspaceScopeKey(fresh) !== scope) return;
+    if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) return;
+    try {
+      host.ensureVideo(path);
+      if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) {
+        delete attempts[key];
+        fire(host);
+      }
+    } catch (ignored) { /* allocation failed; keep guard to avoid render loops */ }
+  });
 }
 /** @param {number} seconds @returns {string} */
 function formatTime(seconds) {
@@ -184,6 +209,7 @@ function renderVideoPreview(asset, hostArg, view, sessionId) {
     ]);
   }
   var id = state.videoId && (!state.videoSrc || state.videoSrc === path) ? state.videoId : null;
+  if (!id) ensureVideoDeferred(host, path);
   var playing = false, muted = Boolean(state.videoMuted), time = 0, duration = 0, rate = Number(state.videoRate) || 1;
   var videoSvc = id ? svcOf(host, "Video") : null;
   if (id) {
@@ -240,30 +266,18 @@ async function startAudio(host, audio, state, path) {
     finally { if (state.audioPath === path) { state.audioPlaying = false; state.audioPath = ""; fire(host); } }
   }
 }
-/** @type {number} */
-var AUDIO_POLL_MS = 250;
-/** @param {any} state @returns {void} */
-function stopAudioPoll(state) {
-  if (!state) return;
-  var timer = state.audioTimer;
-  state.audioTimer = null;
-  if (timer === null || timer === undefined) return;
-  try { clearTimeout(timer); } catch (ignored) { /* already fired */ }
-}
-/** @param {any} host @param {any} state @param {string} path @returns {void} */
-function scheduleAudioPoll(host, state, path) {
-  stopAudioPoll(state);
-  /** @type {any} */
-  var timer = null;
-  try {
-    timer = setTimeout(function () {
-      if (state.audioTimer !== timer) return;
-      state.audioTimer = null;
-      if (!state.audioPlaying || state.audioPath !== path) return;
-      fire(host);
-    }, AUDIO_POLL_MS);
-    state.audioTimer = timer;
-  } catch (ignored) { state.audioTimer = null; }
+/** @param {any} host @param {any} audio @param {any} state @returns {void} */
+function stopAudioPlayback(host, audio, state) {
+  if (host && typeof host.stopAudio === "function") {
+    try { host.stopAudio(); } catch (ignored) { /* already stopped */ }
+    return;
+  }
+  if (state && state.audioTimer !== null && state.audioTimer !== undefined) {
+    try { tasks.cancel(state.audioTimer); } catch (ignored) { /* already fired */ }
+  }
+  if (state) state.audioTimer = null;
+  try { if (audio && typeof audio.Stop === "function") audio.Stop(); } catch (ignored) { /* idle */ }
+  if (state) { state.audioPlaying = false; state.audioPath = ""; state.audioPaused = false; }
 }
 /** @param {any} asset @param {any} hostArg @param {any} [view] @param {string} [sessionId] @returns {any} */
 function renderAudioPreview(asset, hostArg, view, sessionId) {
@@ -284,15 +298,20 @@ function renderAudioPreview(asset, hostArg, view, sessionId) {
     ui.icon("outline-audio", { key: "audio-icon", size: 16 }),
     playing
       ? btn("audio-stop", tr(host, "preview.audioStop", "Stop audio"), { icon: "stop", variant: "danger" }, function () {
-          stopAudioPoll(state);
-          try { if (audio && typeof audio.Stop === "function") audio.Stop(); } catch (ignored) { /* idle */ }
-          state.audioPlaying = false; state.audioPath = ""; state.audioPaused = false; fire(host);
+          stopAudioPlayback(host, audio, state);
+          fire(host);
         })
       : btn("audio-play", tr(host, "preview.audioPlay", "Play audio"), { icon: "eye", variant: "primary" }, async function () { await startAudio(host, audio, state, path); })
   ];
   if (rich && playing) {
     controls.push(btn("audio-pause", state.audioPaused ? tr(host, "preview.resume", "Resume") : tr(host, "preview.pause", "Pause"), { icon: "stop" }, function () {
-      try { if (state.audioPaused && audio && typeof audio.Resume === "function") audio.Resume(); else if (audio && typeof audio.Pause === "function") audio.Pause(); state.audioPaused = !state.audioPaused; } catch (ignored) { /* unavailable */ }
+      if (state.audioPaused) {
+        if (host && typeof host.resumeAudio === "function") host.resumeAudio();
+        else { try { if (audio && typeof audio.Resume === "function") audio.Resume(); } catch (ignored) { /* unavailable */ } state.audioPaused = false; }
+      } else {
+        if (host && typeof host.pauseAudio === "function") host.pauseAudio();
+        else { try { if (audio && typeof audio.Pause === "function") audio.Pause(); } catch (ignored) { /* unavailable */ } state.audioPaused = true; }
+      }
       fire(host);
     }));
   }
@@ -309,10 +328,7 @@ function renderAudioPreview(asset, hostArg, view, sessionId) {
     }));
   }
   if (playing) controls.push(ui.text(tr(host, "preview.audioPlaying", "Playing audio…"), { key: "audio-playing", size: 12 }));
-  var tree = ui.col({ key: "preview-audio-col", gap: 8 }, [ui.row({ key: "audio-controls", gap: 6, wrap: true, align: "center" }, controls.filter(function (node) { return Boolean(node); }))]);
-  if (rich && playing) scheduleAudioPoll(host, state, path);
-  else stopAudioPoll(state);
-  return tree;
+  return ui.col({ key: "preview-audio-col", gap: 8 }, [ui.row({ key: "audio-controls", gap: 6, wrap: true, align: "center" }, controls.filter(function (node) { return Boolean(node); }))]);
 }
 /** @param {any} asset @param {any} hostArg @param {any} [view] @param {string} [sessionId] @returns {any} */
 function renderWebPreview(asset, hostArg, view, sessionId) {
@@ -340,7 +356,8 @@ function renderWebPreview(asset, hostArg, view, sessionId) {
       btn("web-open-local", tr(host, "preview.openLocal", "Open in local app"), { icon: "monitor" }, function () { openLocalApp(host, path); })
     ])
   ];
-  if (state.embedId && typeof ui.embed === "function") {
+  var embedMatchesTarget = Boolean(state.embedId && state.embedUrl && String(state.embedUrl).trim() === String(path || "").trim());
+  if (embedMatchesTarget && typeof ui.embed === "function") {
     children.push(ui.text(tr(host, "preview.embedTitle", "Embedded browser preview"), { key: "embed-title", size: 12, weight: "semibold" }));
     children.push(ui.embed({ key: "preview-embed", embed: state.embedId, w: "full", h: 280, radius: 8 }));
   }

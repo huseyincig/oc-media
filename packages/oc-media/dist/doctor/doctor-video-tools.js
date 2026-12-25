@@ -219,7 +219,13 @@ export async function probeMakeMyClip(deps) {
     let version = found.version?.version;
     if (!version) {
         for (const root of await npmGlobalNodeModulesRoots(deps)) {
-            const text = deps.readText(basePathApi(deps.platform, root).join(root, "@makemyclip", "editor", "package.json"));
+            let text;
+            try {
+                text = deps.readText(basePathApi(deps.platform, root).join(root, "@makemyclip", "editor", "package.json"));
+            }
+            catch {
+                continue;
+            }
             if (!text)
                 continue;
             try {

@@ -215,7 +215,12 @@ export async function probeMakeMyClip(deps: DoctorDeps): Promise<DoctorItem> {
   let version = found.version?.version;
   if (!version) {
     for (const root of await npmGlobalNodeModulesRoots(deps)) {
-      const text = deps.readText(basePathApi(deps.platform, root).join(root, "@makemyclip", "editor", "package.json"));
+      let text: string | undefined;
+      try {
+        text = deps.readText(basePathApi(deps.platform, root).join(root, "@makemyclip", "editor", "package.json"));
+      } catch {
+        continue;
+      }
       if (!text) continue;
       try {
         const parsed = JSON.parse(text) as { version?: unknown };

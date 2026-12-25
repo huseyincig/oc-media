@@ -14,7 +14,7 @@ import { resolveDirectorVariant, roleSummaries } from "./server-state.js";
 import { createToolSurfaceManager } from "./tool-surfaces.js";
 import type { ToolSurfaceManager } from "./tool-surfaces.js";
 import type { ModelInfoLike } from "./variants.js";
-import { listWorkspaceAssets, resolveWorkspacePath } from "./workspace-assets.js";
+import { listWorkspaceAssetsListing, resolveWorkspacePath } from "./workspace-assets.js";
 import type { AssetKind } from "./workspace-assets.js";
 
 type HostContext = Plugin.Context;
@@ -56,6 +56,7 @@ const BRAND_KIT_PATH = "brand/brand-kit.json";
 const BRAND_VOICE_PATH = "brand/brand-voice.md";
 const BRAND_PROFILE_PATH = "brand/profile.md";
 const TOOL_HEALTH_TTL_MS = 300_000;
+const WORKSPACE_SCAN_TTL_MS = 1_500;
 const MCP_LIST_TIMEOUT_MS = 1_500;
 const BRAND_COLOR_PATTERN =
   /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.,%\s/]+\))$/i;
@@ -142,7 +143,7 @@ function brandSummaryFor(workspaceDir: string): BrandSummary {
   try {
     const parsed: unknown = JSON.parse(text);
     if (!isRecord(parsed)) return summary;
-    const name = [parsed.name, parsed.brandName].find(
+    const name = [parsed.client, parsed.name, parsed.brandName].find(
       (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
     );
     if (name !== undefined) summary.brandName = name.trim();
@@ -183,6 +184,26 @@ export function createServerHandlers(options: ServerHandlerOptions) {
   const toolSurfaces = options.toolSurfaces ?? createToolSurfaceManager({ workspaceDir });
   let toolHealthCache: { value: ToolHealthSummary; expiresAt: number } | undefined;
   let toolHealthInFlight: Promise<ToolHealthSummary> | undefined;
+  const projectCache = new Map<string, { value: ReturnType<typeof listWorkspaceProjects>; expiresAt: number }>();
+  const assetCache = new Map<string, {
+    root: string;
+    value: { workspaceRoot: string; assets: Record<string, unknown>[]; totalCount: number };
+    expiresAt: number;
+  }>();
+  const lastAssetProject = new Map<string, string>();
+  const clearAssetCacheFor = (root: string): void => {
+    for (const [key, entry] of assetCache) {
+      if (entry.root === root) assetCache.delete(key);
+    }
+  };
+  const cachedProjects = (root: string, refresh: boolean) => {
+    if (refresh) projectCache.delete(root);
+    const cached = projectCache.get(root);
+    if (!refresh && cached && Date.now() < cached.expiresAt) return cached.value;
+    const value = listWorkspaceProjects(root);
+    projectCache.set(root, { value, expiresAt: Date.now() + WORKSPACE_SCAN_TTL_MS });
+    return value;
+  };
 
   const emitToolSurface = async (data: ToolSurfaceUpdatedEvent): Promise<void> => {
     try {
@@ -237,6 +258,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
 
   const getState = async (input: unknown) => {
     const sessionID = isRecord(input) ? textOf(input.sessionID) : "";
+    const refresh = isRecord(input) && input.refresh === true;
     const toolHealthPromise = getToolHealth();
     const effortMode = await effortState.getEffort(sessionID);
     const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
@@ -264,6 +286,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
           timestamp: preview.requestedAt,
         }));
     const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+    if (refresh) clearAssetCacheFor(sessionWorkspace);
     const brandSummary = brandSummaryFor(sessionWorkspace);
     const toolHealth = await toolHealthPromise;
     let surfaceList: Awaited<ReturnType<ToolSurfaceManager["getCachedSurfaces"]>> = [];
@@ -272,7 +295,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
     } catch {
       surfaceList = [];
     }
-    const projects = listWorkspaceProjects(sessionWorkspace);
+    const projects = cachedProjects(sessionWorkspace, refresh);
     const sharedLibraryDir = resolveSharedLibraryDir(config.global.sharedLibraryDir);
     return {
       effortMode,
@@ -321,6 +344,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
   const listAssets = async (input: unknown) => {
     const record = isRecord(input) ? input : {};
     const sessionID = textOf(record.sessionID);
+    const refresh = record.refresh === true;
     const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
     const rawKind = textOf(record.kind);
     const kind: AssetKind | "other" | undefined = (ASSET_FILTER_VALUES as readonly string[]).includes(rawKind)
@@ -329,10 +353,24 @@ export function createServerHandlers(options: ServerHandlerOptions) {
     const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
       ? Math.max(0, Math.min(100, Math.floor(rawLimit))) : 100;
     const project = typeof record.project === "string" ? record.project : undefined;
-    const assets = listWorkspaceAssets(sessionWorkspace, config.global.assetDirs, kind, limit, project);
-    return {
+    const projectKey = project ?? "";
+    if (lastAssetProject.get(sessionWorkspace) !== projectKey) {
+      clearAssetCacheFor(sessionWorkspace);
+      lastAssetProject.set(sessionWorkspace, projectKey);
+    }
+    if (refresh) {
+      clearAssetCacheFor(sessionWorkspace);
+      projectCache.delete(sessionWorkspace);
+    }
+    const cacheKey = JSON.stringify([sessionWorkspace, kind ?? "", limit, projectKey]);
+    const cached = refresh ? undefined : assetCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return { ...cached.value, assets: cached.value.assets.map((asset) => ({ ...asset })) };
+    }
+    const listing = listWorkspaceAssetsListing(sessionWorkspace, config.global.assetDirs, kind, limit, project);
+    const value = {
       workspaceRoot: sessionWorkspace,
-      assets: assets.map((asset) => ({
+      assets: listing.assets.map((asset) => ({
         path: asset.path,
         absolutePath: asset.absolutePath,
         kind: asset.kind,
@@ -343,7 +381,10 @@ export function createServerHandlers(options: ServerHandlerOptions) {
         ...(asset.directory ? { directory: asset.directory } : {}),
         ...(asset.project ? { project: asset.project } : {}),
       })),
+      totalCount: listing.totalCount,
     };
+    assetCache.set(cacheKey, { root: sessionWorkspace, value, expiresAt: Date.now() + WORKSPACE_SCAN_TTL_MS });
+    return { ...value, assets: value.assets.map((asset) => ({ ...asset })) };
   };
 
   const requestPreview = async (input: unknown) => {

@@ -60,7 +60,7 @@ function imageHandle(host, path) {
   if (!target) return null;
   try { if (host && typeof host.progressiveImage === "function") { var progressive = host.progressiveImage(target); if (progressive !== null && progressive !== undefined) return progressive; } } catch (ignored) { /* fall through */ }
   try { if (host && typeof host.imageFor === "function") { var full = host.imageFor(target); if (full !== null && full !== undefined) return full; } } catch (ignored) { /* fall through */ }
-  try { if (host && typeof host.svc === "function") return mediaCache.imageFor(host.svc, target); } catch (ignored) { /* unavailable */ }
+  try { if (host && typeof host.svc === "function") return mediaCache.imageFor(host.svc, target, "full", helpers.workspaceScopeKey(stateOf(host))); } catch (ignored) { /* unavailable */ }
   return null;
 }
 /** @param {any} value @returns {string} */
@@ -157,8 +157,9 @@ function deferredGuard(host) {
 }
 /** @param {any} host @param {string} sessionId @param {string} path @returns {string} */
 function deferredKey(host, sessionId, path) {
-  var sid = String(sessionId || (host && host.state && host.state.sessionId) || "");
-  return sid + ":" + path;
+  var state = host && host.state ? host.state : {};
+  var sid = String(sessionId || state.sessionId || "");
+  return sid + ":" + helpers.workspaceScopeKey(state) + ":" + path;
 }
 /** @param {any} host @param {string} path @param {boolean} [force] @param {string} [sessionId] @returns {boolean} */
 function scheduleTextLoad(host, path, force, sessionId) {
@@ -212,7 +213,8 @@ function renderTextPreview(asset, hostArg, view, sessionId) {
   var path = helpers.assetPathOf(args.asset);
   var sid = String(args.sessionId || state.sessionId || "");
   var extension = extensionOf(path);
-  var cache = state.textPreviews && typeof state.textPreviews === "object" ? state.textPreviews[path] : undefined;
+  var cacheKey = helpers.workspaceCacheKey(state, path);
+  var cache = state.textPreviews && typeof state.textPreviews === "object" ? state.textPreviews[cacheKey] : undefined;
   var record = typeof cache === "string" ? { status: "loaded", ok: true, text: cache } : (cache && typeof cache === "object" ? cache : null);
   var canLoad = Boolean(host && typeof host.readTextPreview === "function");
   var isEmpty = !record || (record.status !== "loaded" && record.status !== "loading" && record.status !== "error" && record.ok !== true && record.ok !== false);
@@ -225,7 +227,7 @@ function renderTextPreview(asset, hostArg, view, sessionId) {
     return ui.col({ key: "preview-text-col", gap: 8 }, [
       ui.text(record.error ? String(record.error) : tr(host, "status.error", "Something went wrong"), { key: "text-error", size: 12 }),
       btn("text-retry", tr(host, "status.retry", "Retry"), { icon: "refresh", disabled: !canLoad }, function () {
-        try { if (state.textPreviews && typeof state.textPreviews === "object") delete state.textPreviews[path]; } catch (ignored) { /* cache already cleared */ }
+        try { if (state.textPreviews && typeof state.textPreviews === "object") delete state.textPreviews[cacheKey]; } catch (ignored) { /* cache already cleared */ }
         scheduleTextLoad(host, path, true, sid);
         fire(host);
       })

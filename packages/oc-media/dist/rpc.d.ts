@@ -15,6 +15,7 @@ export declare const ASSET_FILTER_VALUES: readonly ["image", "video", "audio", "
 /** Input for the `getState` method. */
 export interface GetStateInput {
     sessionID: string;
+    refresh?: boolean;
 }
 /** Brand kit presence and summary extracted from the workspace. */
 export interface BrandSummary {
@@ -78,11 +79,13 @@ export interface ListAssetsInput {
     kind?: string;
     limit?: number;
     project?: string;
+    refresh?: boolean;
 }
 /** Output for the `listAssets` method. */
 export interface ListAssetsOutput {
     workspaceRoot: string;
     assets: Record<string, unknown>[];
+    totalCount: number;
 }
 /** Input for the `requestPreview` method. */
 export interface RequestPreviewInput {
@@ -327,6 +330,9 @@ export declare const OcMediaRpc: {
                     readonly sessionID: {
                         readonly type: "string";
                         readonly minLength: 1;
+                    };
+                    readonly refresh: {
+                        readonly type: "boolean";
                     };
                 };
                 readonly required: readonly ["sessionID"];
@@ -762,6 +768,9 @@ export declare const OcMediaRpc: {
                     readonly project: {
                         readonly type: "string";
                     };
+                    readonly refresh: {
+                        readonly type: "boolean";
+                    };
                 };
                 readonly additionalProperties: false;
             };
@@ -810,8 +819,11 @@ export declare const OcMediaRpc: {
                             readonly additionalProperties: true;
                         };
                     };
+                    readonly totalCount: {
+                        readonly type: "number";
+                    };
                 };
-                readonly required: readonly ["workspaceRoot", "assets"];
+                readonly required: readonly ["workspaceRoot", "assets", "totalCount"];
                 readonly additionalProperties: false;
             };
         };

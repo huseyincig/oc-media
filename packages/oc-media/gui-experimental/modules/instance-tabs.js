@@ -1,6 +1,7 @@
 "use strict";
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
+var tasks = require("../shell/studio-task.js");
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
 function safeT(host, key, args, fallback) {
   var raw = ""; try { if (host && typeof host.t === "function") raw = String(args === undefined ? host.t(key) : host.t(key, args)); } catch (ignored) { raw = ""; }
@@ -61,6 +62,9 @@ function openInspectInstance(host, target) {
     info.key = "asset:" + info.path;
   }
   var entry = entryFor(info, typeof target === "object" ? target : {}, state); state.inspectTabs[info.key] = entry;
+  if (info.kind === "asset" && info.path && helpers.isPlayableVideoPath(info.path) && typeof host.ensureVideo === "function") {
+    try { host.ensureVideo(info.path); } catch (ignored) { /* video unavailable */ }
+  }
   try { var layout = layoutService(host); if (layout && typeof layout.OpenPanel === "function") layout.OpenPanel("inspect", { instance: info.key, sessionId: String(entry.sessionId || state.sessionId || "") }); } catch (ignored) { /* panel service unavailable */ }
   if (typeof host.fire === "function") { try { host.fire(); } catch (ignored) { /* disposed host */ } }
   return info.key;
@@ -103,6 +107,29 @@ function classifyAsset(host, path) {
 }
 /** @param {string} kind @returns {string} */
 function iconForKind(kind) { return kind === "video" ? "outline-video" : kind === "audio" ? "outline-audio" : kind === "web" ? "globe" : kind === "document" ? "file-document" : "photo"; }
+/** @param {any} host @param {any} state @param {string} path @returns {void} */
+function ensureVideoDeferred(host, state, path) {
+  if (!host || typeof host.ensureVideo !== "function" || !path || !helpers.isPlayableVideoPath(path)) return;
+  if (state.videoId && (!state.videoSrc || state.videoSrc === path)) return;
+  var sid = String(state.sessionId || "");
+  var scope = helpers.workspaceScopeKey(state);
+  var key = sid + "|" + scope + "|" + path;
+  var attempts = host.__inspectVideoEnsure && typeof host.__inspectVideoEnsure === "object" ? host.__inspectVideoEnsure : (host.__inspectVideoEnsure = {});
+  if (attempts[key]) return;
+  attempts[key] = true;
+  tasks.defer(function () {
+    var fresh = host.state || {};
+    if (String(fresh.sessionId || "") !== sid || helpers.workspaceScopeKey(fresh) !== scope) return;
+    if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) return;
+    try {
+      host.ensureVideo(path);
+      if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) {
+        delete attempts[key];
+        if (typeof host.fire === "function") host.fire();
+      }
+    } catch (ignored) { /* allocation failed; keep guard */ }
+  });
+}
 /** @param {any} host @param {any} registry @param {any} callbacks @returns {any} */
 function buildInspectPanelSpec(host, registry, callbacks) {
   var cb = callbacks && typeof callbacks === "object" ? callbacks : {};
@@ -145,6 +172,7 @@ function buildInspectPanelSpec(host, registry, callbacks) {
     var state = host && host.state ? host.state : {}, record = findAsset(state, path) || {};
     var target = plainData(record);
     target.path = path; target.kind = String(record.kind || classifyAsset(host, path)); target.label = String(record.label || helpers.baseName(path));
+    ensureVideoDeferred(host, state, path);
     var preview = null;
     if (registry && typeof registry.previewerFor === "function") { try { preview = renderDef(target, registry.previewerFor(target, host), view, sessionId); } catch (ignored) { preview = null; } }
     if (!preview) preview = ui.col({ key: "inspect-asset-fallback", gap: 6 }, [ui.text(path, { key: "inspect-asset-path", size: 12, mono: true, selectable: true, truncate: true }),
@@ -240,7 +268,8 @@ function buildInspectPanelSpec(host, registry, callbacks) {
         var stored = state.inspectTabs && state.inspectTabs[parsed.key];
         var path = String(stored && typeof stored === "object" && stored.path ? stored.path : parsed.path || "");
         var isText = helpers.isTextPreviewPath(path);
-        if (path && isText && typeof host.readTextPreview === "function" && !(state.textPreviews && state.textPreviews[path])) {
+        var textKey = helpers.workspaceCacheKey(state, path);
+        if (path && isText && typeof host.readTextPreview === "function" && !(state.textPreviews && state.textPreviews[textKey])) {
           try { var loading = host.readTextPreview(path); if (loading && typeof loading.catch === "function") loading.catch(function () { /* recorded by host */ }); } catch (ignored) { /* best-effort */ }
         }
       }

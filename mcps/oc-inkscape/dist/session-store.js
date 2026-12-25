@@ -1,11 +1,12 @@
 /** Workspace-confined document session registry with reversible snapshots and safe saves. */
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync, } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 export { assertPortableOutputSegments, normalizeSegment, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 export const MAX_SNAPSHOTS = 20;
+export const STALE_TEMP_MAX_AGE_MS = 5 * 60_000;
 function validateSessionId(sessionId) {
     if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sessionId))
         throw new Error(`Invalid session id: ${String(sessionId)}`);
@@ -35,7 +36,7 @@ function writeImmutableFileSync(filePath, content) {
     }
     catch { /* best effort on Windows */ }
 }
-function sweepStaleTempFiles(rootDir) {
+function sweepStaleTempFiles(rootDir, nowMs = Date.now()) {
     const stack = [{ dir: rootDir, depth: 0 }];
     while (stack.length > 0) {
         const { dir, depth } = stack.pop();
@@ -53,8 +54,11 @@ function sweepStaleTempFiles(rootDir) {
                     stack.push({ dir: full, depth: depth + 1 });
                 continue;
             }
-            if (entry.isFile() && entry.name.endsWith(".tmp")) {
+            if (entry.isFile() && entry.name.toLowerCase().endsWith(".tmp")) {
                 try {
+                    const info = lstatSync(full);
+                    if (nowMs - info.mtimeMs < STALE_TEMP_MAX_AGE_MS)
+                        continue;
                     unlinkSync(full);
                 }
                 catch { /* best effort stale cleanup */ }

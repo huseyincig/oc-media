@@ -56,7 +56,14 @@ function activityLane(item) {
 function collectQueue(state) {
   /** @type {Record<string, any[]>} */
   var lanes = { running: [], review: [], attention: [], done: [] };
+  /** @type {Record<string, number>} */
+  var workerIds = {};
+  /** @type {Record<string, number>} */
+  var workerLabels = {};
   teamCards.mergeWorkers(state).forEach(function (/** @type {any} */ worker) {
+    workerIds[String(worker.id || "")] = 1;
+    var workerLabel = String(worker.label || "").trim().toLowerCase();
+    if (workerLabel) workerLabels[workerLabel] = 1;
     var lane = workerLane(worker);
     lanes[lane].push({
       key: "worker-" + worker.id, kind: "worker", id: worker.id, workerId: worker.id,
@@ -75,6 +82,10 @@ function collectQueue(state) {
     if (!text) return;
     var kind = String(item.kind || item.type || "info").toLowerCase();
     if (activityTypes.indexOf(kind) < 0) return;
+    var itemWorkerId = String(item.workerId || item.worker || "").trim();
+    var workerActivity = kind === "worker" || kind === "delegation";
+    if (workerActivity && itemWorkerId && workerIds[itemWorkerId]) return;
+    if (workerActivity && (workerIds[String(item.id || "")] || workerLabels[text.toLowerCase()])) return;
     var rawPath = String(item.path || item.assetPath || "");
     var path = rawPath ? projectScope.relativizePath(state || {}, rawPath) : "";
     if (path && state && state.activeProject && String(state.activeProject) !== "all" && !projectScope.pathInScope(state, path)) return;
