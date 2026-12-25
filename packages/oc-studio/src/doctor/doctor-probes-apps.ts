@@ -17,6 +17,7 @@ import {
   probeBinary,
   windowsLocations,
   windowsUninstallCandidates,
+  type BinaryProbe,
 } from "./doctor-probe-helper.js";
 import { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
@@ -330,8 +331,8 @@ async function npmGlobalPrefixCandidates(deps: DoctorDeps): Promise<string[]> {
   }
 }
 
-/** Probes the upstream HyperFrames CLI. */
-export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
+/** Locates a runnable HyperFrames CLI without inspecting its render readiness. */
+export async function findHyperframesBinary(deps: DoctorDeps): Promise<BinaryProbe | undefined> {
   const known: string[] = [];
   if (deps.platform === "win32") {
     const loc = windowsLocations(deps);
@@ -350,11 +351,58 @@ export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
     );
   }
   known.push(...(await npmGlobalPrefixCandidates(deps)));
-  const found = await probeBinary(deps, ["hyperframes"], known, parseHyperframesVersion);
+  return probeBinary(deps, ["hyperframes"], known, parseHyperframesVersion);
+}
+
+/**
+ * Reads Chrome readiness from `hyperframes doctor --json`. Never use `browser path` here: it downloads Chrome.
+ * Upstream reports `ok: true` for a not-yet-downloaded Chrome, so detail and hint are checked too.
+ */
+async function isHyperframesChromeMissing(deps: DoctorDeps, path: string): Promise<boolean> {
+  try {
+    const result = await deps.exec(path, ["doctor", "--json"], {
+      timeoutMs: 8_000,
+      cwd: tmpdir(),
+      env: { ...scrubInstallerEnv(deps.env), HYPERFRAMES_NO_TELEMETRY: "1" },
+      ...(deps.signal ? { signal: deps.signal } : {}),
+    });
+    const report = JSON.parse(result.stdout) as {
+      checks?: Array<{ name?: unknown; ok?: unknown; detail?: unknown; hint?: unknown }>;
+    };
+    const chrome = report.checks?.find((check) => String(check.name).toLowerCase() === "chrome");
+    if (!chrome) return false;
+    return (
+      chrome.ok === false ||
+      /not downloaded|not found|missing/i.test(String(chrome.detail ?? "")) ||
+      /browser\s+ensure/i.test(String(chrome.hint ?? ""))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Probes the upstream HyperFrames CLI and its headless Chrome browser. */
+export async function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem> {
+  const found = await findHyperframesBinary(deps);
   if (!found) {
     return missingItem("hyperframes", "hyperframes", doctorTargetTitle("hyperframes"), "HyperFrames CLI is not installed.", "Install HyperFrames with oc_doctor_apply (requires Node.js >= 22.19).");
   }
   const version = found.version?.version;
+  if (await isHyperframesChromeMissing(deps, found.path)) {
+    return {
+      id: "hyperframes",
+      target: "hyperframes",
+      title: doctorTargetTitle("hyperframes"),
+      status: "warning",
+      fixable: true,
+      path: found.path,
+      ...(version ? { version } : {}),
+      summary: version
+        ? `HyperFrames ${version} is installed, but its headless Chrome browser is not downloaded yet (first render will stall).`
+        : "HyperFrames CLI is installed, but its headless Chrome browser is not downloaded yet.",
+      hint: 'Run oc_doctor_apply with targets: ["hyperframes"] (or run: hyperframes browser ensure).',
+    };
+  }
   return {
     id: "hyperframes",
     target: "hyperframes",

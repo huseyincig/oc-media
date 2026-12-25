@@ -1,3 +1,4 @@
+import { type BinaryProbe } from "./doctor-probe-helper.js";
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
 export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, parseVersionParts, type VersionParts, } from "./doctor-probe-helper.js";
 export { probeEdgeTts, probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
@@ -15,7 +16,9 @@ export declare function probeKrita(deps: DoctorDeps): Promise<DoctorItem>;
 export declare function probeFfmpeg(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes Node.js and requires >= 22.19 for HyperFrames. */
 export declare function probeNode(deps: DoctorDeps): Promise<DoctorItem>;
-/** Probes the upstream HyperFrames CLI. */
+/** Locates a runnable HyperFrames CLI without inspecting its render readiness. */
+export declare function findHyperframesBinary(deps: DoctorDeps): Promise<BinaryProbe | undefined>;
+/** Probes the upstream HyperFrames CLI and its headless Chrome browser. */
 export declare function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem>;
 /** Returns deduplicated OpenCode/agents skill root directories inspected for HyperFrames skills. */
 export declare function hyperframesSkillRoots(deps: DoctorDeps): string[];

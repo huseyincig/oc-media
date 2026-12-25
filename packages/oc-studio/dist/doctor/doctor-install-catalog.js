@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { pathApiFor } from "./doctor-path.js";
 import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
+import { findHyperframesBinary } from "./doctor-probes-apps.js";
 import { REALESRGAN_RELEASE_PAGE_URL, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
 import { planAntvInfographicInstall, planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
 import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
@@ -313,9 +314,20 @@ export async function planInstallTarget(target, deps) {
         return { target, kind: "git", steps: resolvedSteps, manualCommand: manual(steps) };
     }
     if (target === "hyperframes" || target === "hyperframes-skills") {
-        const steps = target === "hyperframes"
-            ? [commandStep("npm", ["install", "-g", "hyperframes@latest"], STEP_TIMEOUT_MS, tmpdir())]
-            : [commandStep("npx", ["--yes", "hyperframes", "skills", "update"], STEP_TIMEOUT_MS, tmpdir())];
+        let steps;
+        if (target === "hyperframes") {
+            const existing = await findHyperframesBinary(deps);
+            const env = { HYPERFRAMES_NO_TELEMETRY: "1" };
+            steps = existing
+                ? [commandStep(existing.path, ["browser", "ensure"], STEP_TIMEOUT_MS, tmpdir(), { env })]
+                : [
+                    commandStep("npm", ["install", "-g", "hyperframes@latest"], STEP_TIMEOUT_MS, tmpdir()),
+                    commandStep("npx", ["--yes", "hyperframes", "browser", "ensure"], STEP_TIMEOUT_MS, tmpdir(), { env }),
+                ];
+        }
+        else {
+            steps = [commandStep("npx", ["--yes", "hyperframes", "skills", "update"], STEP_TIMEOUT_MS, tmpdir())];
+        }
         const resolvedSteps = await resolveWindowsExecutables(deps, steps);
         return { target, kind: "command", steps: resolvedSteps, manualCommand: manual(steps) };
     }

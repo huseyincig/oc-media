@@ -417,6 +417,7 @@ describe("cross-OS package-manager and HyperFrames installs", () => {
           stderr: "npm ERR! code EACCES\nnpm ERR! Error: EACCES: permission denied",
         });
       }
+      if (file === "npx" && args.join(" ") === "--yes hyperframes browser ensure") return execResult(file, args);
       if (args[0] === "--version") {
         if (basename(file).toLowerCase() === "node") {
           return execResult(file, args, { stdout: "v22.19.0" });

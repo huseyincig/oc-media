@@ -125,7 +125,7 @@ describe("installer isolation from the workspace", () => {
   it("installs hyperframes from a neutral cwd", async () => {
     const fx = makeRepoFixture();
     const plan = await planInstallTarget("hyperframes", fx.deps);
-    expect(plan.steps.map((step) => step.cwd)).toEqual([tmpdir()]);
+    expect(plan.steps.map((step) => step.cwd)).toEqual([tmpdir(), tmpdir()]);
   });
 
   it("scrubs the env of catalog install steps", async () => {

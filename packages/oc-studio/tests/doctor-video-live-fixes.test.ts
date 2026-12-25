@@ -3,7 +3,8 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyDoctor } from "../src/doctor/doctor-installers.js";
+import { applyDoctor, planInstallTarget } from "../src/doctor/doctor-installers.js";
+import { probeHyperframes } from "../src/doctor/doctor-probes-apps.js";
 import { planIsolatedPythonToolInstall, rembgVenvDir } from "../src/doctor/doctor-local-tools.js";
 import { extractSafeTarGz } from "../src/doctor/doctor-tar.js";
 import type { DoctorDeps, DoctorExec } from "../src/doctor/doctor-types.js";
@@ -244,6 +245,80 @@ describe("doctor live regression fixes", () => {
       "rembg[cpu,cli]", rembgVenvDir(deps), true,
     );
     expect(fallbackPlan.steps).toHaveLength(2);
+  });
+
+  const chromeMissing = {
+    name: "Chrome",
+    ok: true,
+    detail: "Not downloaded yet: render downloads chrome-headless-shell ... first.",
+    hint: "Run: npx hyperframes browser ensure",
+  };
+  const chromeCached = { name: "Chrome", ok: true, detail: "cache: /home/u/.cache/chrome-headless-shell" };
+
+  function hyperframesFixture(chrome: () => object) {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const cli = join(fx.binDir, "hyperframes");
+    const node = join(fx.binDir, "node");
+    writeFileSync(cli, "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
+    const calls: string[][] = [];
+    const exec: DoctorExec = async (file, args, options) => {
+      if (file === node && args[0] === "--version") return execResult(file, args, { stdout: "v24.0.0" });
+      if (file !== cli) return execFail(file, args);
+      calls.push([...args]);
+      if (args[0] === "--version") return execResult(file, args, { stdout: "0.10.72" });
+      expect(options?.env?.HYPERFRAMES_NO_TELEMETRY).toBe("1");
+      if (args.join(" ") === "doctor --json") {
+        const checks = [
+          chrome(),
+          ...["Memory", "TTS (Kokoro)", "BGM (MusicGen)", "Docker", "whisper-cpp"].map((name) => ({ name, ok: false, detail: "not found" })),
+        ];
+        return execResult(file, args, { stdout: JSON.stringify({ ok: false, renderReady: false, checks }) });
+      }
+      return execResult(file, args);
+    };
+    return { fx, cli, calls, deps: { ...fx.deps, exec } as DoctorDeps };
+  }
+
+  it("warns when HyperFrames Chrome is not downloaded, even though upstream marks the check ok", async () => {
+    const { cli, deps } = hyperframesFixture(() => chromeMissing);
+    expect(await probeHyperframes(deps)).toMatchObject({ status: "warning", fixable: true, path: cli, version: "0.10.72" });
+  });
+
+  it("ignores optional and memory checks when HyperFrames Chrome is cached", async () => {
+    const { calls, deps } = hyperframesFixture(() => chromeCached);
+    expect(await probeHyperframes(deps)).toMatchObject({ status: "ok", fixable: false });
+    expect(calls.some((args) => args[0] === "browser")).toBe(false);
+  });
+
+  it("plans only browser ensure for an existing HyperFrames CLI, otherwise install then ensure", async () => {
+    const { cli, deps } = hyperframesFixture(() => chromeMissing);
+    const env = { HYPERFRAMES_NO_TELEMETRY: "1" };
+    expect((await planInstallTarget("hyperframes", deps)).steps).toMatchObject([
+      { file: cli, args: ["browser", "ensure"], env },
+    ]);
+    const absent = makeRepoFixture({ platform: "linux" });
+    expect((await planInstallTarget("hyperframes", absent.deps)).steps).toMatchObject([
+      { file: "npm", args: ["install", "-g", "hyperframes@latest"] },
+      { file: "npx", args: ["--yes", "hyperframes", "browser", "ensure"], env },
+    ]);
+  });
+
+  it("repairs missing HyperFrames Chrome through applyDoctor", async () => {
+    let cached = false;
+    const { calls, deps } = hyperframesFixture(() => (cached ? chromeCached : chromeMissing));
+    const exec = deps.exec;
+    const result = await applyDoctor({
+      ...deps,
+      exec: async (file, args, options) => {
+        if (args.join(" ") === "browser ensure") cached = true;
+        return exec(file, args, options);
+      },
+    }, { confirm: true, targets: ["hyperframes"] });
+    expect(result.actions).toMatchObject([{ target: "hyperframes", status: "installed" }]);
+    expect(calls).toContainEqual(["browser", "ensure"]);
+    expect(result.after.items.find((item) => item.id === "hyperframes")?.status).toBe("ok");
+    expect(result.diff.fixed).toEqual(["hyperframes"]);
   });
 
   it("probes PySceneDetect via `version` subcommand and MakeMyClip via `--help` + package.json", async () => {
