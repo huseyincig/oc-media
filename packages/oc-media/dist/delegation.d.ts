@@ -1,5 +1,7 @@
 import type { EffortMode, EffortTier, LoadedConfig, OcMediaConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
+import type { WorkerChangeHandler } from "./delegation-workers.js";
+import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 export type { ModelRefParts } from "./delegation-models.js";
 /** Tool name registered by this module and hidden from non-director agents. */
@@ -117,6 +119,8 @@ export interface DelegationEffortStateLike {
     addWorker?(sessionID: string, workerID: string): unknown;
     trackWorker?(sessionID: string, workerID: string): unknown;
     removeWorker?(sessionID: string, workerID: string): unknown;
+    upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
+    removeWorkerDetail?(sessionID: string, workerID: string, patch?: WorkerDetailPatch): unknown;
 }
 /** Options accepted by {@link createBeforeExecuteHook}. */
 export interface BeforeExecuteHookOptions {
@@ -124,6 +128,7 @@ export interface BeforeExecuteHookOptions {
     config: OcMediaConfig | LoadedConfig;
     effortState: DelegationEffortStateLike;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
+    onWorkerChange?: WorkerChangeHandler;
 }
 /** Options accepted by {@link createAfterExecuteHook}. */
 export interface AfterExecuteHookOptions {
@@ -131,6 +136,7 @@ export interface AfterExecuteHookOptions {
     ctx?: DelegationContextLike;
     config?: OcMediaConfig | LoadedConfig;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
+    onWorkerChange?: WorkerChangeHandler;
 }
 type ConfigLike = OcMediaConfig | LoadedConfig;
 /**

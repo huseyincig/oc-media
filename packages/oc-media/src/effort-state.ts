@@ -6,6 +6,7 @@ import type {
   ActivityEntryInput,
   WorkerDetail,
   WorkerDetailInput,
+  WorkerDetailPatch,
 } from "./worker-activity.js";
 
 export type {
@@ -13,6 +14,7 @@ export type {
   ActivityEntryInput,
   WorkerDetail,
   WorkerDetailInput,
+  WorkerDetailPatch,
 } from "./worker-activity.js";
 
 /** Minimal storage surface compatible with the host `ctx.storage` domain. */
@@ -259,14 +261,23 @@ export class EffortStateManager {
   }
 
   /** Removes one worker detail entry and returns the remaining details. */
-  removeWorkerDetail(sessionID: string, workerID: string): WorkerDetail[] {
+  removeWorkerDetail(
+    sessionID: string,
+    workerID: string,
+    patch?: WorkerDetailPatch,
+  ): WorkerDetail[] {
     requireSessionID(sessionID, "removeWorkerDetail");
-    return this.workerActivity.removeDetail(sessionID, workerID);
+    return this.workerActivity.removeDetail(sessionID, workerID, patch);
   }
 
   /** Returns a copy of the tracked worker details for a session. */
   getWorkerDetails(sessionID: string): WorkerDetail[] {
     return this.workerActivity.getDetails(sessionID);
+  }
+
+  /** Returns a copy of bounded recent worker history, newest first. */
+  getWorkerHistory(sessionID: string): WorkerDetail[] {
+    return this.workerActivity.getWorkerHistory(sessionID);
   }
 
   /** Records one bounded activity entry for a session (newest first). */

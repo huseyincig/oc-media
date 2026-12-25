@@ -1,4 +1,5 @@
 import { isEffortTier } from "./config.js";
+import { formatModelRef, parseModelRef } from "./variants.js";
 import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { effectiveTierForDelegate, loadCatalogSafe, readSessionState, resolveDelegatedModelRef, resolveTargetBase, } from "./delegation-models.js";
@@ -37,6 +38,21 @@ function unwrapConfig(config) {
 }
 function directorIdOf(config) {
     return config?.global?.directorId?.trim() ? config.global.directorId.trim() : "creative-director";
+}
+function modelMetadata(resolvedModelRef, base, effort, parentId) {
+    const parsed = resolvedModelRef ? parseModelRef(resolvedModelRef) : undefined;
+    const model = (parsed ? formatModelRef(parsed.providerID, parsed.modelID) : undefined) ??
+        (base ? formatModelRef(base.providerID, base.modelID) : undefined) ??
+        resolvedModelRef;
+    return {
+        ...(model ? { model } : {}),
+        ...(parsed?.variant ? { variant: parsed.variant } : {}),
+        ...(effort ? { effort } : {}),
+        ...(parentId ? { parentId } : {}),
+    };
+}
+function parentIdOf(input) {
+    return stringValue(input.parentID) ?? stringValue(input.parentId);
 }
 /**
  * Registers the fallback `oc_delegate` tool. The tool is excluded from Code
@@ -159,7 +175,10 @@ export function createBeforeExecuteHook(options) {
                 ...(resolvedModelRef ? { model: resolvedModelRef } : {}),
                 ...(childSessionID ? { sessionID: childSessionID } : {}),
             };
-            trackDelegatedWorker(effortState, event, agent, childSessionID);
+            trackDelegatedWorker(effortState, event, agent, childSessionID, {
+                ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
+                ...modelMetadata(resolvedModelRef, base, tier, parentIdOf(input)),
+            });
             return;
         }
         // Direct `subagent` call: only inject when the caller omitted `model`.
@@ -180,7 +199,10 @@ export function createBeforeExecuteHook(options) {
         const resolvedModelRef = resolveDelegatedModelRef(base, catalog, sessionState.explicit, role?.variantsByEffort);
         if (resolvedModelRef)
             input.model = resolvedModelRef;
-        trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID));
+        trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID), {
+            ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
+            ...modelMetadata(resolvedModelRef, base, sessionState.explicit, parentIdOf(input)),
+        });
     };
 }
 /**
@@ -194,7 +216,7 @@ export function createAfterExecuteHook(options) {
             return;
         if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME)
             return;
-        releaseDelegatedWorker(effortState, event);
+        releaseDelegatedWorker(effortState, event, options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : undefined);
     };
 }
 //# sourceMappingURL=delegation.js.map

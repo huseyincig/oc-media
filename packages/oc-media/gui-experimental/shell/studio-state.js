@@ -153,14 +153,25 @@ function normalizeWorkerDetails(rows) {
       task: String(row.task || row.taskSummary || row.description || ""),
       taskSummary: String(row.taskSummary || row.task || row.description || ""),
       model: String(row.model || ""),
+      variant: String(row.variant || row.modelVariant || ""),
       effort: String(row.effortMode || row.effort || ""),
       childSessionId: String(row.childSessionId || row.childSessionID || row.sessionId || ""),
       childSessionID: String(row.childSessionID || row.childSessionId || row.sessionId || ""),
+      endedAt: String(row.endedAt || row.finishedAt || ""),
+      durationMs: typeof row.durationMs === "number" && Number.isFinite(row.durationMs) && row.durationMs >= 0
+        ? Math.round(row.durationMs)
+        : 0,
+      parentId: String(row.parentId || row.parentID || ""),
       updatedAt: String(row.updatedAt || row.startedAt || row.lastActivityAt || ""),
       startedAt: String(row.startedAt || row.updatedAt || row.lastActivityAt || "")
     });
   });
   return result;
+}
+
+/** @param {any} rows @returns {any[]} */
+function normalizeWorkerHistory(rows) {
+  return normalizeWorkerDetails(rows);
 }
 
 /**
@@ -330,6 +341,69 @@ function normalizeToolHealth(value) {
   return rows;
 }
 
+/** @type {Record<string, number>} */
+var TOOL_SURFACE_STATUSES = { running: 1, stopped: 1, available: 1, unavailable: 1 };
+
+/**
+ * Normalize one ToolSurfaceInfo row from the server or a registry shim.
+ * @param {any} row
+ * @returns {any}
+ */
+function normalizeToolSurface(row) {
+  var r = typeof row === "string" ? { id: row } : (row && typeof row === "object" ? row : null);
+  if (!r) return null;
+  var id = String(r.id || r.toolId || r.tool || r.name || "").trim();
+  if (!id) return null;
+  var title = String(r.title || r.label || r.name || id).trim() || id;
+  var url = String(r.url || r.embedUrl || r.href || "").trim();
+  var rawStatus = String(r.status || r.state || "").toLowerCase();
+  if (!TOOL_SURFACE_STATUSES[rawStatus]) {
+    if (r.running === true) rawStatus = "running";
+    else if (rawStatus === "active" || rawStatus === "ready" || rawStatus === "started") rawStatus = "running";
+    else if (rawStatus === "installed" || rawStatus === "idle") rawStatus = "available";
+    else if (rawStatus === "missing" || rawStatus === "error" || rawStatus === "failed") rawStatus = "unavailable";
+    else rawStatus = url ? "available" : "unavailable";
+  }
+  var surface = /** @type {any} */ ({ id: id, title: title, status: rawStatus });
+  if (url) surface.url = url;
+  var projectDir = String(r.projectDir || r.project_dir || r.project || "").trim();
+  if (projectDir) surface.projectDir = projectDir;
+  var rawCapabilities = r.capabilities;
+  if (typeof rawCapabilities === "string") rawCapabilities = [rawCapabilities];
+  if (Array.isArray(rawCapabilities)) {
+    var capabilities = /** @type {string[]} */ ([]);
+    rawCapabilities.forEach(function (/** @type {any} */ capability) {
+      if (typeof capability !== "string") return;
+      var value = capability.trim();
+      if (value && capabilities.indexOf(value) < 0) capabilities.push(value);
+    });
+    surface.capabilities = capabilities;
+  }
+  var detail = String(r.detail || r.message || r.error || "").trim();
+  if (detail) surface.detail = detail;
+  return surface;
+}
+
+/**
+ * Normalize the server tool-surface list, tolerating `{ surfaces }` wrappers.
+ * @param {any} value
+ * @returns {any[]}
+ */
+function normalizeToolSurfaces(value) {
+  var rows = Array.isArray(value) ? value : (value && typeof value === "object" && Array.isArray(value.surfaces) ? value.surfaces : []);
+  /** @type {Record<string, number>} */
+  var seen = {};
+  /** @type {any[]} */
+  var result = [];
+  rows.forEach(function (/** @type {any} */ row) {
+    var surface = normalizeToolSurface(row);
+    if (!surface || seen[surface.id]) return;
+    seen[surface.id] = 1;
+    result.push(surface);
+  });
+  return result;
+}
+
 /**
  * Apply a getState payload onto the shared studio state. Omitted
  * appliedModel/resolvedDirectorVariant values reset instead of keeping a
@@ -351,6 +425,7 @@ function applyServerState(state, data, now, translate) {
   state.customRoles = state.roles.filter(function (/** @type {any} */ r) { return r.custom; });
   state.activeWorkers = helpers.normalizeWorkers(data.activeWorkers);
   state.workerDetails = normalizeWorkerDetails(data.workerDetails);
+  state.workerHistory = normalizeWorkerHistory(data.workerHistory);
   state.activity = normalizeActivity(data.activity);
   state.brandSummary = normalizeBrandSummary(data.brandSummary);
   state.projects = normalizeProjects(data.projects);
@@ -363,7 +438,9 @@ function applyServerState(state, data, now, translate) {
   }
   state.activeProject = activeProject;
   state.toolHealth = normalizeToolHealth(data.toolHealth);
+  state.toolSurfaces = normalizeToolSurfaces(data.toolSurfaces);
   state.recentPreviews = normalizeRecentPreviews(data.recentPreviews);
+  state.stale = false;
   state.refreshedAt = now;
 }
 
@@ -372,8 +449,11 @@ module.exports = {
   normalizeAssetRows: normalizeAssetRows,
   normalizeProjects: normalizeProjects,
   normalizeWorkerDetails: normalizeWorkerDetails,
+  normalizeWorkerHistory: normalizeWorkerHistory,
   normalizeActivity: normalizeActivity,
   normalizeBrandSummary: normalizeBrandSummary,
+  normalizeToolSurface: normalizeToolSurface,
+  normalizeToolSurfaces: normalizeToolSurfaces,
   normalizeToolHealth: normalizeToolHealth,
   applyServerState: applyServerState
 };

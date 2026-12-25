@@ -1,7 +1,13 @@
 import { isEffortTier } from "./config.js";
 import type { EffortMode, EffortTier, LoadedConfig, OcMediaConfig } from "./config.js";
+import { formatModelRef, parseModelRef } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import { releaseDelegatedWorker, trackDelegatedWorker } from "./delegation-workers.js";
+import type {
+  WorkerChangeHandler,
+  WorkerTrackingOptions,
+} from "./delegation-workers.js";
+import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import {
   effectiveTierForDelegate,
@@ -122,6 +128,8 @@ export interface DelegationEffortStateLike {
   addWorker?(sessionID: string, workerID: string): unknown;
   trackWorker?(sessionID: string, workerID: string): unknown;
   removeWorker?(sessionID: string, workerID: string): unknown;
+  upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
+  removeWorkerDetail?(sessionID: string, workerID: string, patch?: WorkerDetailPatch): unknown;
 }
 
 /** Options accepted by {@link createBeforeExecuteHook}. */
@@ -130,6 +138,7 @@ export interface BeforeExecuteHookOptions {
   config: OcMediaConfig | LoadedConfig;
   effortState: DelegationEffortStateLike;
   getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
+  onWorkerChange?: WorkerChangeHandler;
 }
 
 /** Options accepted by {@link createAfterExecuteHook}. */
@@ -138,6 +147,7 @@ export interface AfterExecuteHookOptions {
   ctx?: DelegationContextLike;
   config?: OcMediaConfig | LoadedConfig;
   getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
+  onWorkerChange?: WorkerChangeHandler;
 }
 
 type ConfigLike = OcMediaConfig | LoadedConfig;
@@ -161,6 +171,29 @@ function unwrapConfig(config: ConfigLike | undefined): OcMediaConfig | undefined
 
 function directorIdOf(config: OcMediaConfig | undefined): string {
   return config?.global?.directorId?.trim() ? config.global.directorId.trim() : "creative-director";
+}
+
+function modelMetadata(
+  resolvedModelRef: string | undefined,
+  base: { providerID: string; modelID: string } | undefined,
+  effort: string | undefined,
+  parentId: string | undefined,
+): Pick<WorkerTrackingOptions, "model" | "variant" | "effort" | "parentId"> {
+  const parsed = resolvedModelRef ? parseModelRef(resolvedModelRef) : undefined;
+  const model =
+    (parsed ? formatModelRef(parsed.providerID, parsed.modelID) : undefined) ??
+    (base ? formatModelRef(base.providerID, base.modelID) : undefined) ??
+    resolvedModelRef;
+  return {
+    ...(model ? { model } : {}),
+    ...(parsed?.variant ? { variant: parsed.variant } : {}),
+    ...(effort ? { effort } : {}),
+    ...(parentId ? { parentId } : {}),
+  };
+}
+
+function parentIdOf(input: Record<string, unknown>): string | undefined {
+  return stringValue(input.parentID) ?? stringValue(input.parentId);
 }
 
 /**
@@ -299,7 +332,10 @@ export function createBeforeExecuteHook(
         ...(resolvedModelRef ? { model: resolvedModelRef } : {}),
         ...(childSessionID ? { sessionID: childSessionID } : {}),
       };
-      trackDelegatedWorker(effortState, event, agent, childSessionID);
+      trackDelegatedWorker(effortState, event, agent, childSessionID, {
+        ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
+        ...modelMetadata(resolvedModelRef, base, tier, parentIdOf(input)),
+      });
       return;
     }
 
@@ -321,7 +357,10 @@ export function createBeforeExecuteHook(
       role?.variantsByEffort,
     );
     if (resolvedModelRef) input.model = resolvedModelRef;
-    trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID));
+    trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID), {
+      ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
+      ...modelMetadata(resolvedModelRef, base, sessionState.explicit, parentIdOf(input)),
+    });
   };
 }
 
@@ -336,6 +375,10 @@ export function createAfterExecuteHook(
   return async (event: AfterExecuteEventLike): Promise<void> => {
     if (!event || typeof event !== "object") return;
     if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME) return;
-    releaseDelegatedWorker(effortState, event);
+    releaseDelegatedWorker(
+      effortState,
+      event,
+      options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : undefined,
+    );
   };
 }

@@ -1,4 +1,5 @@
 import { Rpc } from "@opencode/plugin/rpc";
+import { TOOL_SURFACE_RPC_EVENTS, TOOL_SURFACE_RPC_METHODS, toolSurfaceInfoSchema, } from "./rpc-tool-surfaces.js";
 /** Effort modes accepted over RPC. */
 export const EFFORT_MODE_VALUES = ["auto", "low", "balanced", "deep"];
 /** Effort tiers accepted over RPC. */
@@ -83,6 +84,12 @@ const workerDetailSchema = {
         childSessionID: stringSchema,
         startedAt: stringSchema,
         taskSummary: stringSchema,
+        endedAt: stringSchema,
+        durationMs: { type: "number" },
+        model: stringSchema,
+        variant: stringSchema,
+        effort: stringSchema,
+        parentId: stringSchema,
     },
     required: ["id", "roleId", "label", "status"],
     additionalProperties: false,
@@ -91,7 +98,10 @@ const activitySchema = {
     type: "object",
     properties: {
         id: stringSchema,
-        kind: { type: "string", enum: ["delegation", "preview", "export", "effort"] },
+        kind: {
+            type: "string",
+            enum: ["delegation", "preview", "export", "effort", "tool", "qa"],
+        },
         label: stringSchema,
         path: stringSchema,
         roleId: stringSchema,
@@ -173,9 +183,11 @@ export const OcMediaRpc = Rpc.define({
                     activeWorkers: { type: "array", items: stringSchema },
                     recentPreviews: { type: "array", items: recentPreviewSchema },
                     workerDetails: { type: "array", items: workerDetailSchema },
+                    workerHistory: { type: "array", items: workerDetailSchema },
                     activity: { type: "array", items: activitySchema },
                     brandSummary: brandSummarySchema,
                     toolHealth: toolHealthSchema,
+                    toolSurfaces: { type: "array", items: toolSurfaceInfoSchema },
                     projects: { type: "array", items: projectSummarySchema },
                     sharedLibraryDir: stringSchema,
                 },
@@ -257,6 +269,7 @@ export const OcMediaRpc = Rpc.define({
                 additionalProperties: false,
             },
         },
+        ...TOOL_SURFACE_RPC_METHODS,
     },
     events: {
         "state.updated": {
@@ -285,6 +298,7 @@ export const OcMediaRpc = Rpc.define({
                 additionalProperties: true,
             },
         },
+        ...TOOL_SURFACE_RPC_EVENTS,
     },
 });
 /** RPC definition identifier. */

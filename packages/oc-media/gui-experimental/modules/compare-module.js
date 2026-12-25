@@ -4,6 +4,7 @@ var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../media-cache.js");
 var projectScope = require("../shell/project-scope.js");
+var compareCurtain = require("./compare-curtain.js");
 var MIN_PANE_SIZE = 140, MIN_RATIO = 0.15, MAX_RATIO = 0.85;
 
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -245,6 +246,77 @@ function quickPairsRow(host, state) {
     ui.text(safeT(host, "compare.quickPairs", undefined, "Quick pairs"), { key: "compare-pairs-label", size: 12, color: "text-weak" })
   ].concat(pills));
 }
+/** @param {any} host @param {any} state @returns {any[]} */
+function compareModeItems(host, state) {
+  /** @type {any[]} */
+  var items = [
+    { id: "split", label: safeT(host, "compare.mode.split", undefined, "Split") },
+    { id: "curtain", label: safeT(host, "compare.mode.curtain", undefined, "Curtain") }
+  ];
+  var modes = [];
+  try { if (host && host.registry && typeof host.registry.compareModesFor === "function") modes = host.registry.compareModesFor(host) || []; } catch (ignored) { modes = []; }
+  (Array.isArray(modes) ? modes : []).forEach(function (/** @type {any} */ def) {
+    if (!def || !def.id) return;
+    var id = String(def.id);
+    if (id === "split" || id === "curtain" || items.some(function (/** @type {any} */ item) { return item.id === id; })) return;
+    var rawLabel = "";
+    try { rawLabel = typeof def.label === "function" ? def.label(host) : def.label || def.title || def.name || ""; } catch (ignored) { rawLabel = ""; }
+    items.push({ id: id, label: String(rawLabel || id) });
+  });
+  return items;
+}
+/** @param {any} host @param {any} state @param {any[]} options @returns {string} */
+function activeCompareMode(host, state, options) {
+  var raw = typeof state.compareMode === "string" && state.compareMode ? state.compareMode : "split";
+  return options.some(function (/** @type {any} */ item) { return item.id === raw; }) ? raw : "split";
+}
+/** @param {any} host @param {string} message @param {any} err @returns {void} */
+function logHostError(host, message, err) {
+  try { if (host && typeof host.logError === "function") host.logError(message, err); else console.error(message, err); } catch (ignored) { /* best effort */ }
+}
+/** @param {any} host @param {string} type @returns {any} */
+function customModeFallback(host, type) {
+  var isError = type === "error";
+  return ui.col({ key: isError ? "compare-custom-error" : "compare-custom-empty", fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 6 }, [
+    ui.text(isError ? safeT(host, "compare.mode.error", undefined, "This compare mode failed to render.") : safeT(host, "compare.mode.empty", undefined, "This compare mode did not render anything."), {
+      key: isError ? "compare-custom-error-text" : "compare-custom-empty-text", size: 12, color: "text-weak"
+    })
+  ]);
+}
+/** @param {any} view @param {any} host @param {string} sessionId @param {any} layout @param {any} def @param {any} state @returns {any} */
+function renderCustomCompare(view, host, sessionId, layout, def, state) {
+  var props = {
+    sessionId: String(sessionId || state.sessionId || ""), compareA: state.compareA || "", compareB: state.compareB || "",
+    layout: layout, state: state
+  };
+  try {
+    var node = typeof def.render === "function" ? def.render(view, host, props) : null;
+    return node !== undefined && node !== null ? node : customModeFallback(host, "empty");
+  } catch (err) {
+    logHostError(host, "OC-Media Studio: compare mode " + String(def && def.id || "") + " failed", err);
+    return customModeFallback(host, "error");
+  }
+}
+/** @param {any} host @param {any} state @param {any} layout @returns {any} */
+function renderSplitBody(host, state, layout) {
+  if (!state.compareA && !state.compareB) {
+    return ui.text(safeT(host, "compare.empty"), { key: "compare-empty", size: 13, color: "text-weak" });
+  }
+  var width = layoutWidth(layout), minSize = MIN_PANE_SIZE, maxSize = Math.max(160, width - MIN_PANE_SIZE);
+  var ratio = typeof state.compareRatio === "number" && Number.isFinite(state.compareRatio) ? clamp(state.compareRatio, MIN_RATIO, MAX_RATIO) : 0.5;
+  var legacySize = typeof state.compareSplit === "number" && Number.isFinite(state.compareSplit) && state.compareSplit > 0 ? state.compareSplit : 0;
+  var size = clamp(legacySize > 0 ? legacySize : Math.round(ratio * width), minSize, maxSize);
+  /** @type {any} */
+  var splitProps = {
+    key: "compare-split", dir: "horizontal", minSize: minSize, maxSize: maxSize, size: size,
+    onResize: function (/** @type {any} */ event) {
+      if (!event || typeof event.size !== "number" || !Number.isFinite(event.size)) return;
+      state.compareRatio = clamp(event.size / width, MIN_RATIO, MAX_RATIO);
+      state.compareSplit = 0;
+    }
+  };
+  return ui.splitPane(splitProps, [pane(host, "A", state.compareA || ""), pane(host, "B", state.compareB || "")]);
+}
 /**
  * Render the Compare tab for a session.
  * @param {any} view render View (Handler/Memo)
@@ -290,6 +362,8 @@ function renderCompare(view, host, sessionId, layout) {
   }
   var editorA = host.editors && host.editors.compareA, editorB = host.editors && host.editors.compareB;
   var compareA = Boolean(state.compareA), compareB = Boolean(state.compareB);
+  var modeItems = compareModeItems(host, state);
+  var compareMode = activeCompareMode(host, state, modeItems);
   var controlsCard = ui.col({
     key: "compare-controls-card",
     fill: "surface-1",
@@ -301,6 +375,18 @@ function renderCompare(view, host, sessionId, layout) {
     ui.text(safeT(host, "compare.hint", undefined, "Paste a workspace path for each side, then compare."), {
       key: "compare-hint", size: 11, color: "text-weak"
     }),
+    ui.row({ key: "compare-mode-row", gap: 6, align: "center", wrap: true }, [
+      ui.text(safeT(host, "compare.mode.label", undefined, "Compare mode"), { key: "compare-mode-label", size: 11, color: "text-weak" }),
+      ui.segmented({
+        key: "compare-mode", value: compareMode, showLabels: true, items: modeItems,
+        onChange: function (/** @type {any} */ event) {
+          var next = event && event.value ? String(event.value) : "";
+          if (!modeItems.some(function (/** @type {any} */ item) { return item.id === next; })) return;
+          state.compareMode = next;
+          if (typeof host.fire === "function") host.fire();
+        }
+      })
+    ]),
     ui.row({ key: "compare-editors", gap: 6, wrap: true }, [
       ui.field({ key: "compare-field-a", editor: editorA, grow: 1, placeholder: safeT(host, "compare.a") + " — " + safeT(host, "compare.pathPlaceholder"),
         clearable: Boolean(editorA && editorA.Text()),
@@ -345,23 +431,19 @@ function renderCompare(view, host, sessionId, layout) {
   ];
   var pairs = quickPairsRow(host, state);
   if (pairs) children.push(pairs);
-  if (compareA || compareB) {
-    var width = layoutWidth(layout), minSize = MIN_PANE_SIZE, maxSize = Math.max(160, width - MIN_PANE_SIZE);
-    var ratio = typeof state.compareRatio === "number" && Number.isFinite(state.compareRatio) ? clamp(state.compareRatio, MIN_RATIO, MAX_RATIO) : 0.5;
-    var legacySize = typeof state.compareSplit === "number" && Number.isFinite(state.compareSplit) && state.compareSplit > 0 ? state.compareSplit : 0;
-    var size = clamp(legacySize > 0 ? legacySize : Math.round(ratio * width), minSize, maxSize);
-    /** @type {any} */
-    var splitProps = {
-      key: "compare-split", dir: "horizontal", minSize: minSize, maxSize: maxSize, size: size,
-      onResize: function (/** @type {any} */ event) {
-        if (!event || typeof event.size !== "number" || !Number.isFinite(event.size)) return;
-        state.compareRatio = clamp(event.size / width, MIN_RATIO, MAX_RATIO);
-        state.compareSplit = 0;
+  if (compareMode === "curtain") {
+    children.push(compareCurtain.renderCurtainCompare(view, host, sessionId, layout));
+  } else if (compareMode !== "split") {
+    var customDef = null;
+    try {
+      var customModes = host.registry && typeof host.registry.compareModesFor === "function" ? host.registry.compareModesFor(host) || [] : [];
+      for (var index = 0; index < customModes.length; index += 1) {
+        if (customModes[index] && String(customModes[index].id) === compareMode) { customDef = customModes[index]; break; }
       }
-    };
-    children.push(ui.splitPane(splitProps, [pane(host, "A", state.compareA || ""), pane(host, "B", state.compareB || "")]));
+    } catch (err) { logHostError(host, "OC-Media Studio: compareModesFor failed", err); }
+    children.push(customDef ? renderCustomCompare(view, host, sessionId, layout, customDef, state) : renderSplitBody(host, state, layout));
   } else {
-    children.push(ui.text(safeT(host, "compare.empty"), { key: "compare-empty", size: 13, color: "text-weak" }));
+    children.push(renderSplitBody(host, state, layout));
   }
   return ui.col({ key: "compare-root", gap: 10, pad: 12 }, children);
 }

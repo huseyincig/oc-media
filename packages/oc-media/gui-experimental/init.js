@@ -201,15 +201,23 @@ module.exports = plugin.defineWindow(function (ctx) {
     }
   });
 
-  // Agency server RPC events (rpc.oc-media.*) refresh the routed session.
-  host.svc("Server").OnEvent("rpc.oc-media.").Connect(function (/** @type {any} */ event) {
-    var sid =
-      event && event.data && event.data.sessionID ? String(event.data.sessionID) : "";
+  // Agency server RPC events (rpc.oc-media.*) coalesce into one routed refresh.
+  /** @type {any} */
+  var rpcEventConnection = null;
+  var rpcEventRefresh = tasks.debounce(0.15, function () {
+    if (disposed) return;
+    refreshRouted();
+  });
+  rpcEventConnection = host.svc("Server").OnEvent("rpc.oc-media.").Connect(function (/** @type {any} */ event) {
+    var data = event && event.data && typeof event.data === "object" ? event.data : {};
+    var sid = String(data.sessionID || data.sessionId || (event && event.sessionID) || "").trim();
+    // Empty/omitted sessionID is a workspace-wide broadcast (e.g. toolSurface.updated)
+    // and must refresh the active/routed session.
     if (sid) {
       var active = routedSessionId();
-      if (sid !== active && sid !== state.sessionId) return;
+      if (sid !== active && sid !== String(state.sessionId || "")) return;
     }
-    refreshRouted();
+    rpcEventRefresh.trigger();
   });
 
   // Keep the video controls in step with native playback changes.
@@ -252,6 +260,11 @@ module.exports = plugin.defineWindow(function (ctx) {
       try { fileChangedConnection.Disconnect(); } catch (ignored) { /* disconnected */ }
     }
     fileChangedConnection = null;
+    if (rpcEventConnection && typeof rpcEventConnection.Disconnect === "function") {
+      try { rpcEventConnection.Disconnect(); } catch (ignored) { /* disconnected */ }
+    }
+    rpcEventConnection = null;
+    rpcEventRefresh.cancel();
     assetRefresh.cancel();
     if (initialRefreshHandle) {
       tasks.cancel(initialRefreshHandle);

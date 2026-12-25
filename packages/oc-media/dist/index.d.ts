@@ -7,7 +7,12 @@ export type { EffortMode, EffortTier, GlobalConfig, LoadedConfig, OcMediaConfig,
 export { formatModelRef, getAvailableVariantIds, isPersistentVariant, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
 export type { ModelInfoLike, ParsedModelRef } from "./variants.js";
 export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStorageKey } from "./effort-state.js";
-export type { RecentPreview, StorageLike } from "./effort-state.js";
+export type { RecentPreview, StorageLike, WorkerDetail, WorkerDetailInput, WorkerDetailPatch } from "./effort-state.js";
+export { MAX_ACTIVITY_ENTRIES, MAX_WORKER_HISTORY_ENTRIES, WorkerActivityTracker } from "./worker-activity.js";
+export type { ActivityEntry, ActivityEntryInput, ActivityKind } from "./worker-activity.js";
+export { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, createToolSurfaceManager, isLoopbackUrl, normalizeLoopbackUrl, } from "./tool-surfaces.js";
+export type { ToolSurfaceCallOptions, ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceExecResult, ToolSurfaceManager, ToolSurfaceManagerOptions, ToolSurfaceSpawn, } from "./tool-surfaces.js";
+export type { AssetsChangedEvent, LaunchToolSurfaceInput, LaunchToolSurfaceOutput, ListToolSurfacesInput, ListToolSurfacesOutput, ReadToolContextInput, ReadToolContextOutput, StopToolSurfaceInput, StopToolSurfaceOutput, ToolSurfaceId, ToolSurfaceInfo, ToolSurfaceStatus, ToolSurfaceUpdatedEvent, WorkerUpdatedEvent, } from "./rpc-tool-surfaces.js";
 export { humanizeRoleId, loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
 export type { AgentEditorLike, AgentInfoLike, ResolvedPrompts } from "./roles.js";
 export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from "./skills.js";

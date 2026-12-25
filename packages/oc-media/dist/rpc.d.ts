@@ -1,5 +1,7 @@
 import type { WorkspaceProjectSummary } from "./client-workspace.js";
 import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
+import type { ToolSurfaceInfo } from "./rpc-tool-surfaces.js";
+export type { AssetsChangedEvent, LaunchToolSurfaceInput, LaunchToolSurfaceOutput, ListToolSurfacesInput, ListToolSurfacesOutput, ReadToolContextInput, ReadToolContextOutput, StopToolSurfaceInput, StopToolSurfaceOutput, ToolSurfaceId, ToolSurfaceInfo, ToolSurfaceStatus, ToolSurfaceUpdatedEvent, WorkerUpdatedEvent, } from "./rpc-tool-surfaces.js";
 /** Effort modes accepted over RPC. */
 export declare const EFFORT_MODE_VALUES: readonly ["auto", "low", "balanced", "deep"];
 /** Effort tiers accepted over RPC. */
@@ -50,9 +52,11 @@ export interface GetStateOutput {
     activeWorkers: string[];
     recentPreviews: Record<string, unknown>[];
     workerDetails?: WorkerDetail[];
+    workerHistory?: WorkerDetail[];
     activity?: ActivityEntry[];
     brandSummary?: BrandSummary;
     toolHealth?: ToolHealthSummary;
+    toolSurfaces?: ToolSurfaceInfo[];
     projects?: WorkspaceProjectSummary[];
     sharedLibraryDir?: string;
 }
@@ -116,6 +120,206 @@ export interface PreviewRequestedEvent {
 export declare const OcMediaRpc: {
     readonly id: "oc-media";
     readonly methods: {
+        readonly listToolSurfaces: {
+            readonly input: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                        readonly minLength: 1;
+                    };
+                    readonly project: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID"];
+                readonly additionalProperties: false;
+            };
+            readonly output: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly surfaces: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly id: {
+                                    readonly type: "string";
+                                };
+                                readonly title: {
+                                    readonly type: "string";
+                                };
+                                readonly status: {
+                                    readonly type: "string";
+                                    readonly enum: readonly ["running", "stopped", "available", "unavailable"];
+                                };
+                                readonly url: {
+                                    readonly type: "string";
+                                };
+                                readonly projectDir: {
+                                    readonly type: "string";
+                                };
+                                readonly capabilities: {
+                                    readonly type: "array";
+                                    readonly items: {
+                                        readonly type: "string";
+                                    };
+                                };
+                                readonly detail: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly required: readonly ["id", "title", "status"];
+                            readonly additionalProperties: false;
+                        };
+                    };
+                };
+                readonly required: readonly ["surfaces"];
+                readonly additionalProperties: false;
+            };
+        };
+        readonly launchToolSurface: {
+            readonly input: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                        readonly minLength: 1;
+                    };
+                    readonly toolId: {
+                        readonly type: "string";
+                        readonly enum: readonly ["hyperframes", "makemyclip"];
+                    };
+                    readonly project: {
+                        readonly type: "string";
+                    };
+                    readonly path: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID", "toolId"];
+                readonly additionalProperties: false;
+            };
+            readonly output: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly ok: {
+                        readonly type: "boolean";
+                    };
+                    readonly surface: {
+                        readonly type: "object";
+                        readonly properties: {
+                            readonly id: {
+                                readonly type: "string";
+                            };
+                            readonly title: {
+                                readonly type: "string";
+                            };
+                            readonly status: {
+                                readonly type: "string";
+                                readonly enum: readonly ["running", "stopped", "available", "unavailable"];
+                            };
+                            readonly url: {
+                                readonly type: "string";
+                            };
+                            readonly projectDir: {
+                                readonly type: "string";
+                            };
+                            readonly capabilities: {
+                                readonly type: "array";
+                                readonly items: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly detail: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly required: readonly ["id", "title", "status"];
+                        readonly additionalProperties: false;
+                    };
+                    readonly error: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["ok"];
+                readonly additionalProperties: false;
+            };
+        };
+        readonly stopToolSurface: {
+            readonly input: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                        readonly minLength: 1;
+                    };
+                    readonly toolId: {
+                        readonly type: "string";
+                        readonly enum: readonly ["hyperframes", "makemyclip"];
+                    };
+                    readonly project: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID", "toolId"];
+                readonly additionalProperties: false;
+            };
+            readonly output: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly ok: {
+                        readonly type: "boolean";
+                    };
+                    readonly stopped: {
+                        readonly type: "boolean";
+                    };
+                    readonly error: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["ok", "stopped"];
+                readonly additionalProperties: false;
+            };
+        };
+        readonly readToolContext: {
+            readonly input: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                        readonly minLength: 1;
+                    };
+                    readonly toolId: {
+                        readonly type: "string";
+                        readonly enum: readonly ["hyperframes"];
+                    };
+                    readonly project: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID", "toolId"];
+                readonly additionalProperties: false;
+            };
+            readonly output: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly ok: {
+                        readonly type: "boolean";
+                    };
+                    readonly selection: {};
+                    readonly context: {};
+                    readonly summary: {
+                        readonly type: "string";
+                    };
+                    readonly error: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["ok"];
+                readonly additionalProperties: false;
+            };
+        };
         readonly getState: {
             readonly input: {
                 readonly type: "object";
@@ -261,6 +465,73 @@ export declare const OcMediaRpc: {
                                 readonly taskSummary: {
                                     readonly type: "string";
                                 };
+                                readonly endedAt: {
+                                    readonly type: "string";
+                                };
+                                readonly durationMs: {
+                                    readonly type: "number";
+                                };
+                                readonly model: {
+                                    readonly type: "string";
+                                };
+                                readonly variant: {
+                                    readonly type: "string";
+                                };
+                                readonly effort: {
+                                    readonly type: "string";
+                                };
+                                readonly parentId: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly required: readonly ["id", "roleId", "label", "status"];
+                            readonly additionalProperties: false;
+                        };
+                    };
+                    readonly workerHistory: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly id: {
+                                    readonly type: "string";
+                                };
+                                readonly roleId: {
+                                    readonly type: "string";
+                                };
+                                readonly label: {
+                                    readonly type: "string";
+                                };
+                                readonly status: {
+                                    readonly type: "string";
+                                };
+                                readonly childSessionID: {
+                                    readonly type: "string";
+                                };
+                                readonly startedAt: {
+                                    readonly type: "string";
+                                };
+                                readonly taskSummary: {
+                                    readonly type: "string";
+                                };
+                                readonly endedAt: {
+                                    readonly type: "string";
+                                };
+                                readonly durationMs: {
+                                    readonly type: "number";
+                                };
+                                readonly model: {
+                                    readonly type: "string";
+                                };
+                                readonly variant: {
+                                    readonly type: "string";
+                                };
+                                readonly effort: {
+                                    readonly type: "string";
+                                };
+                                readonly parentId: {
+                                    readonly type: "string";
+                                };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
                             readonly additionalProperties: false;
@@ -276,7 +547,7 @@ export declare const OcMediaRpc: {
                                 };
                                 readonly kind: {
                                     readonly type: "string";
-                                    readonly enum: readonly ["delegation", "preview", "export", "effort"];
+                                    readonly enum: readonly ["delegation", "preview", "export", "effort", "tool", "qa"];
                                 };
                                 readonly label: {
                                     readonly type: "string";
@@ -366,6 +637,41 @@ export declare const OcMediaRpc: {
                         };
                         readonly required: readonly ["checkedAt", "configLoaded", "assetDirCount"];
                         readonly additionalProperties: false;
+                    };
+                    readonly toolSurfaces: {
+                        readonly type: "array";
+                        readonly items: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly id: {
+                                    readonly type: "string";
+                                };
+                                readonly title: {
+                                    readonly type: "string";
+                                };
+                                readonly status: {
+                                    readonly type: "string";
+                                    readonly enum: readonly ["running", "stopped", "available", "unavailable"];
+                                };
+                                readonly url: {
+                                    readonly type: "string";
+                                };
+                                readonly projectDir: {
+                                    readonly type: "string";
+                                };
+                                readonly capabilities: {
+                                    readonly type: "array";
+                                    readonly items: {
+                                        readonly type: "string";
+                                    };
+                                };
+                                readonly detail: {
+                                    readonly type: "string";
+                                };
+                            };
+                            readonly required: readonly ["id", "title", "status"];
+                            readonly additionalProperties: false;
+                        };
                     };
                     readonly projects: {
                         readonly type: "array";
@@ -554,6 +860,63 @@ export declare const OcMediaRpc: {
         };
     };
     readonly events: {
+        readonly "worker.updated": {
+            readonly schema: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                    };
+                    readonly workerId: {
+                        readonly type: "string";
+                    };
+                    readonly roleId: {
+                        readonly type: "string";
+                    };
+                    readonly status: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID", "workerId", "roleId", "status"];
+                readonly additionalProperties: true;
+            };
+        };
+        readonly "assets.changed": {
+            readonly schema: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                    };
+                    readonly project: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID"];
+                readonly additionalProperties: true;
+            };
+        };
+        readonly "toolSurface.updated": {
+            readonly schema: {
+                readonly type: "object";
+                readonly properties: {
+                    readonly sessionID: {
+                        readonly type: "string";
+                    };
+                    readonly toolId: {
+                        readonly type: "string";
+                    };
+                    readonly status: {
+                        readonly type: "string";
+                    };
+                    readonly url: {
+                        readonly type: "string";
+                    };
+                };
+                readonly required: readonly ["sessionID", "toolId", "status"];
+                readonly additionalProperties: true;
+            };
+        };
         readonly "state.updated": {
             readonly schema: {
                 readonly type: "object";

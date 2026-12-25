@@ -5,6 +5,9 @@ var helpers = require("../rpc-helpers.js");
 var projectScope = require("../shell/project-scope.js");
 var teamCards = require("./team-cards.js");
 var teamFlow = require("./team-flow-canvas.js");
+var teamTaskgraph = require("./team-taskgraph.js");
+var teamTrajectory = require("./team-trajectory.js");
+var teamQueue = require("./team-queue.js");
 /** @type {string[]} */
 var CANONICAL_ROLE_IDS = ["creative-director", "brand-strategist", "copywriter", "art-director", "motion-designer", "brand-guardian"];
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -258,6 +261,26 @@ function brandSummarySection(host, state) {
  */
 function renderTeam(view, host, sessionId, layout) {
   var state = host.state || {}, config = state.configPaths || {}, none = safeT(host, "team.configNone");
+  var compact = Boolean(layout && layout.isCompact);
+  var teamView = teamCards.teamViewOf(state);
+  /** @type {any[]} */
+  var headerChildren = [
+    ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold", color: "text-strong" }),
+    projectScope.scopeBadge(host, state, "team-project-badge")
+  ];
+  if (state.stale === true) {
+    headerChildren.push(ui.badge({ key: "team-stale-badge", text: safeT(host, "team.toolHealth.stale", undefined, "Stale"), variant: "warning", icon: "warning" }));
+  }
+  var headerRow = ui.row({ key: "team-header", gap: 6, align: "center", wrap: true }, headerChildren);
+  var viewRow = ui.row({ key: "team-view-row", gap: 6, align: "center", wrap: true }, [teamCards.viewSwitcher(host, state)]);
+  if (teamView !== "overview") {
+    var pane = teamView === "graph"
+      ? teamTaskgraph.renderTaskGraph(host, sessionId, layout)
+      : teamView === "timeline"
+        ? teamTrajectory.renderTrajectory(host, sessionId, layout)
+        : teamQueue.renderQueue(host, sessionId, layout);
+    return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [headerRow, viewRow, pane]);
+  }
   var serverRoles = Array.isArray(state.roles) ? state.roles : [];
   /** @type {string[]} */
   var loadedPaths = Array.isArray(config.loaded) ? config.loaded.map(String).filter(Boolean) : typeof config.loaded === "string" && config.loaded ? [config.loaded] : [];
@@ -324,7 +347,7 @@ function renderTeam(view, host, sessionId, layout) {
       }
     }));
   });
-  var count = workers.length, compact = Boolean(layout && layout.isCompact);
+  var count = workers.length;
   var roleCols = layout && layout.isCompact ? 1 : 2;
   /** @type {any[]} */
   var healthParts = [];
@@ -357,10 +380,8 @@ function renderTeam(view, host, sessionId, layout) {
     ])
   ].concat(workerRows.length ? workerRows : [ui.text(safeT(host, "team.noWorkers"), { key: "workers-empty", size: 13, color: "text-weak" })]);
   return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [
-    ui.row({ key: "team-header", gap: 6, align: "center", wrap: true }, [
-      ui.text(safeT(host, "team.title"), { key: "team-heading", size: 15, weight: "semibold", color: "text-strong" }),
-      projectScope.scopeBadge(host, state, "team-project-badge")
-    ]),
+    headerRow,
+    viewRow,
     teamFlow.renderAgencyFlow(host, state, compact),
     healthCard,
     effortSelector(host, sessionId),

@@ -1,6 +1,6 @@
 import type { EffortMode, EffortTier } from "./config.js";
-import type { ActivityEntry, ActivityEntryInput, WorkerDetail, WorkerDetailInput } from "./worker-activity.js";
-export type { ActivityEntry, ActivityEntryInput, WorkerDetail, WorkerDetailInput, } from "./worker-activity.js";
+import type { ActivityEntry, ActivityEntryInput, WorkerDetail, WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
+export type { ActivityEntry, ActivityEntryInput, WorkerDetail, WorkerDetailInput, WorkerDetailPatch, } from "./worker-activity.js";
 /** Minimal storage surface compatible with the host `ctx.storage` domain. */
 export interface StorageLike {
     get(key: string): Promise<unknown>;
@@ -95,9 +95,11 @@ export declare class EffortStateManager {
     /** Creates or updates a worker detail entry for a session. */
     upsertWorkerDetail(sessionID: string, detail: WorkerDetailInput): WorkerDetail[];
     /** Removes one worker detail entry and returns the remaining details. */
-    removeWorkerDetail(sessionID: string, workerID: string): WorkerDetail[];
+    removeWorkerDetail(sessionID: string, workerID: string, patch?: WorkerDetailPatch): WorkerDetail[];
     /** Returns a copy of the tracked worker details for a session. */
     getWorkerDetails(sessionID: string): WorkerDetail[];
+    /** Returns a copy of bounded recent worker history, newest first. */
+    getWorkerHistory(sessionID: string): WorkerDetail[];
     /** Records one bounded activity entry for a session (newest first). */
     recordActivity(sessionID: string, entry: ActivityEntryInput): ActivityEntry[];
     /** Returns a copy of the bounded activity feed, newest first. */

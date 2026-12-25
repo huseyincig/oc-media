@@ -20,8 +20,11 @@ import { watchSessionLifecycle } from "./lifecycle.js";
 import { registerCommands } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
 import { OcMediaRpc } from "./rpc.js";
+import type { ToolSurfaceUpdatedEvent, WorkerUpdatedEvent } from "./rpc-tool-surfaces.js";
 import { createServerHandlers } from "./server-handlers.js";
 import { resolveDirectorVariant } from "./server-state.js";
+import { createToolSurfaceManager } from "./tool-surfaces.js";
+import type { ToolSurfaceManager } from "./tool-surfaces.js";
 import { loadModelCatalog } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import { registerDoctorTools } from "./doctor/doctor-tools.js";
@@ -31,101 +34,67 @@ import type { DoctorCommandContextLike } from "./doctor/doctor-command.js";
 
 export { OcMediaRpc, OcMediaRpcId } from "./rpc.js";
 export {
-  BUILT_IN_ROLES,
-  DEFAULT_ASSET_DIRS,
-  DEFAULT_CONFIG,
-  DEFAULT_ROLES,
-  createDefaultConfig,
-  getGlobalConfigPath,
-  getProjectConfigPath,
-  isEffortMode,
-  isEffortTier,
-  loadConfig,
+  BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, createDefaultConfig,
+  getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig,
 } from "./config.js";
 export {
-  OC_INIT_CLIENT_COMMAND_DESCRIPTION,
-  OC_INIT_CLIENT_COMMAND_NAME,
-  buildInitClientCommandText,
-  initClientWorkspace,
-  listWorkspaceProjects,
-  registerInitClientCommand,
-  resolveSharedLibraryDir,
+  OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText,
+  initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir,
 } from "./client-workspace.js";
 export type {
-  InitClientCommandContextLike,
-  InitClientWorkspaceOptions,
-  InitClientWorkspaceResult,
-  RegisterInitClientCommandOptions,
-  WorkspaceProjectSummary,
+  InitClientCommandContextLike, InitClientWorkspaceOptions, InitClientWorkspaceResult,
+  RegisterInitClientCommandOptions, WorkspaceProjectSummary,
 } from "./client-workspace.js";
 export type {
-  EffortMode,
-  EffortTier,
-  GlobalConfig,
-  LoadedConfig,
-  OcMediaConfig,
-  RoleConfig,
-  RolePermission,
-  RolePermissions,
-  VariantsByEffort,
+  EffortMode, EffortTier, GlobalConfig, LoadedConfig, OcMediaConfig, RoleConfig,
+  RolePermission, RolePermissions, VariantsByEffort,
 } from "./config.js";
 export {
-  formatModelRef,
-  getAvailableVariantIds,
-  isPersistentVariant,
-  loadModelCatalog,
-  parseModelRef,
-  resolveVariantForModel,
+  formatModelRef, getAvailableVariantIds, isPersistentVariant, loadModelCatalog,
+  parseModelRef, resolveVariantForModel,
 } from "./variants.js";
 export type { ModelInfoLike, ParsedModelRef } from "./variants.js";
 export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStorageKey } from "./effort-state.js";
-export type { RecentPreview, StorageLike } from "./effort-state.js";
+export type { RecentPreview, StorageLike, WorkerDetail, WorkerDetailInput, WorkerDetailPatch } from "./effort-state.js";
+export { MAX_ACTIVITY_ENTRIES, MAX_WORKER_HISTORY_ENTRIES, WorkerActivityTracker } from "./worker-activity.js";
+export type { ActivityEntry, ActivityEntryInput, ActivityKind } from "./worker-activity.js";
+export {
+  HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE,
+  MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, createToolSurfaceManager,
+  isLoopbackUrl, normalizeLoopbackUrl,
+} from "./tool-surfaces.js";
+export type {
+  ToolSurfaceCallOptions, ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceExecResult,
+  ToolSurfaceManager, ToolSurfaceManagerOptions, ToolSurfaceSpawn,
+} from "./tool-surfaces.js";
+export type {
+  AssetsChangedEvent, LaunchToolSurfaceInput, LaunchToolSurfaceOutput, ListToolSurfacesInput,
+  ListToolSurfacesOutput, ReadToolContextInput, ReadToolContextOutput, StopToolSurfaceInput,
+  StopToolSurfaceOutput, ToolSurfaceId, ToolSurfaceInfo, ToolSurfaceStatus, ToolSurfaceUpdatedEvent,
+  WorkerUpdatedEvent,
+} from "./rpc-tool-surfaces.js";
 export { humanizeRoleId, loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
 export type { AgentEditorLike, AgentInfoLike, ResolvedPrompts } from "./roles.js";
 export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from "./skills.js";
 export type { BundledSkill, SkillEditorLike, SkillInfoLike } from "./skills.js";
 export {
-  ASSET_EXTENSIONS,
-  MAX_ASSET_LIST_LIMIT,
-  SKIP_DIRS,
-  classifyAssetPath,
-  escapesRelativePath,
-  listWorkspaceAssets,
-  resolveWorkspacePath,
+  ASSET_EXTENSIONS, MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, escapesRelativePath,
+  listWorkspaceAssets, resolveWorkspacePath,
 } from "./workspace-assets.js";
 export type { AssetKind, AssetRole, WorkspaceAsset } from "./workspace-assets.js";
 export {
-  DELEGATE_TOOL_NAME,
-  OC_DELEGATE_INPUT_SCHEMA,
-  SUBAGENT_TOOL_NAME,
-  createAfterExecuteHook,
-  createBeforeExecuteHook,
-  createContextHook,
-  findModelInfo,
-  registerDelegationTool,
-  resolveModelRefParts,
+  DELEGATE_TOOL_NAME, OC_DELEGATE_INPUT_SCHEMA, SUBAGENT_TOOL_NAME, createAfterExecuteHook,
+  createBeforeExecuteHook, createContextHook, findModelInfo, registerDelegationTool, resolveModelRefParts,
 } from "./delegation.js";
 export type {
-  AfterExecuteEventLike,
-  AfterExecuteHook,
-  AfterExecuteHookOptions,
-  BeforeExecuteEventLike,
-  BeforeExecuteHook,
-  BeforeExecuteHookOptions,
-  ContextHook,
-  ContextHookEventLike,
-  DelegationContextLike,
-  OcDelegateInput,
-  ToolEditorLike,
+  AfterExecuteEventLike, AfterExecuteHook, AfterExecuteHookOptions, BeforeExecuteEventLike,
+  BeforeExecuteHook, BeforeExecuteHookOptions, ContextHook, ContextHookEventLike, DelegationContextLike,
+  OcDelegateInput, ToolEditorLike,
 } from "./delegation.js";
 export { OC_EFFORT_COMMANDS, applyEffortMode, registerCommands } from "./commands.js";
 export type {
-  ApplyEffortResult,
-  CommandContextLike,
-  CommandDefinitionLike,
-  CommandEditorLike,
-  OcEffortCommand,
-  RegisterCommandsOptions,
+  ApplyEffortResult, CommandContextLike, CommandDefinitionLike, CommandEditorLike,
+  OcEffortCommand, RegisterCommandsOptions,
 } from "./commands.js";
 export {
   DOCTOR_ALL_TARGETS,
@@ -338,6 +307,7 @@ export default Plugin.define({
     const controller = new AbortController();
     let rpcEmit: RpcEmit | undefined;
     let streamDone: Promise<void> | undefined;
+    let toolSurfaces: ToolSurfaceManager | undefined;
 
     try {
       const workspaceDir = String(ctx.location.directory ?? process.cwd());
@@ -359,6 +329,7 @@ export default Plugin.define({
         remove: async (key: string): Promise<void> => ctx.storage.remove(key),
       };
       const effortState = new EffortStateManager(storageAdapter, config.global.defaultEffort);
+      toolSurfaces = createToolSurfaceManager({ workspaceDir });
       const prompts = loadRolePrompts(config, { workspaceDir, packageRoot });
       const bundledSkills = loadBundledSkills(packageRoot);
       const getModelCatalog = async (): Promise<ModelInfoLike[]> => loadModelCatalog(ctx);
@@ -396,6 +367,18 @@ export default Plugin.define({
           await rpcEmit("preview.requested", data);
         } catch {
           // Preview recording already succeeded; emission is best-effort.
+        }
+      };
+
+      const emitAuxEvent = async (
+        name: string,
+        data: Record<string, unknown>,
+      ): Promise<void> => {
+        if (!rpcEmit) return;
+        try {
+          await rpcEmit(name, data);
+        } catch {
+          // Auxiliary RPC events are best-effort observability only.
         }
       };
 
@@ -443,7 +426,15 @@ export default Plugin.define({
           });
         }),
       );
-      const delegationOptions = { ctx, config, effortState, getModelCatalog };
+      const onWorkerChange = (event: WorkerUpdatedEvent) =>
+        emitAuxEvent("worker.updated", { ...event });
+      const delegationOptions = {
+        ctx,
+        config,
+        effortState,
+        getModelCatalog,
+        onWorkerChange,
+      };
       handles.push(await ctx.session.hook("context", createContextHook(config)));
       handles.push(
         await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)),
@@ -461,6 +452,9 @@ export default Plugin.define({
         workspaceDir,
         emitState,
         emitPreview,
+        toolSurfaces,
+        emitToolSurfaceUpdated: (data: ToolSurfaceUpdatedEvent) =>
+          emitAuxEvent("toolSurface.updated", { ...data }),
       });
 
       const rpcRegistration = await ctx.rpc.register(OcMediaRpc, handlers);
@@ -478,6 +472,7 @@ export default Plugin.define({
     } catch (error) {
       controller.abort();
       if (streamDone) await streamDone.catch(() => undefined);
+      if (toolSurfaces) await toolSurfaces.dispose().catch(() => undefined);
       await disposeReverse(handles);
       throw error;
     }
@@ -485,6 +480,7 @@ export default Plugin.define({
     return async (): Promise<void> => {
       controller.abort();
       if (streamDone) await streamDone.catch(() => undefined);
+      if (toolSurfaces) await toolSurfaces.dispose().catch(() => undefined);
       await disposeReverse(handles);
     };
   },

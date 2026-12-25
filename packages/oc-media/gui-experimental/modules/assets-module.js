@@ -5,6 +5,7 @@
 // clean fallback so legacy fake-UI tests and older hosts keep working.
 
 var ui = require("@opencode/ui");
+var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../media-cache.js");
 var projectScope = require("../shell/project-scope.js");
 var assetsCards = require("./assets-cards.js");
@@ -282,6 +283,44 @@ async function openAssetMenu(host, sessionId, asset, event) {
   if (typeof run === "function") { try { await run.call(action, asset, host); } catch (err) { logError(host, "action.run", err); } }
   return pick;
 }
+/** @param {any} state @returns {any[]} */
+function activeProducers(state) {
+  var details = state && Array.isArray(state.workerDetails) ? state.workerDetails : [];
+  var source = details.length ? details : (state && Array.isArray(state.activeWorkers) ? state.activeWorkers : []);
+  /** @type {any[]} */
+  var out = [];
+  source.forEach(function (/** @type {any} */ row) {
+    if (!row) return;
+    if (typeof row === "string") { out.push({ role: "", label: row, task: "" }); return; }
+    var status = String(row.status || row.state || "active").toLowerCase();
+    if (!/active|running|working|queued/.test(status)) return;
+    out.push({ role: String(row.roleId || row.role || ""), label: String(row.label || row.name || ""), task: String(row.taskSummary || row.task || row.description || "") });
+  });
+  return out;
+}
+/** @param {any} host @param {any} state @param {any} view @returns {any} */
+function producingStrip(host, state, view) {
+  var workers = activeProducers(state);
+  if (!workers.length) return null;
+  var animated = !(view && view.reducedMotion) && typeof ui.shimmer === "function";
+  var rows = workers.map(function (/** @type {any} */ worker, /** @type {number} */ index) {
+    var roleKey = helpers.ROLE_I18N_KEYS[worker.role];
+    var roleLabel = roleKey ? label(host, roleKey, worker.role || worker.label || "Specialist") : (worker.label || worker.role || "Specialist");
+    var task = worker.task || roleLabel;
+    var taskNode = animated
+      ? ui.shimmer(task, { key: "assets-producing-task-" + index, size: 12, truncate: true, grow: 1 })
+      : ui.text(task, { key: "assets-producing-task-" + index, size: 12, truncate: true, grow: 1 });
+    return ui.row({ key: "assets-producing-row-" + index, gap: 6, align: "center" }, [
+      ui.badge({ key: "assets-producing-role-" + index, text: roleLabel, variant: "accent" }), taskNode
+    ]);
+  });
+  return ui.col({ key: "assets-producing-strip", fill: "surface-1", border: "border-weak", radius: 10, pad: 8, gap: 4 }, [
+    ui.row({ key: "assets-producing-head", gap: 6, align: "center" }, [
+      ui.badge({ key: "assets-producing-badge", text: label(host, "assets.producing", "Producing…"), variant: "success", icon: "status-active" })
+    ])
+  ].concat(rows));
+}
+
 /** @param {any} view @param {any} host @param {string} sessionId @param {any} [layout] @returns {any} */
 function renderAssets(view, host, sessionId, layout) {
   var state = host && host.state ? host.state : {};
@@ -295,7 +334,7 @@ function renderAssets(view, host, sessionId, layout) {
   var sidebar = useSidebar ? sidebarInfo(host) : { opened: true, side: /** @type {"start" | "end"} */ ("start") };
   var visible = filterAssets(Array.isArray(state.assets) ? state.assets : [], state, query);
   var defaultView = compact ? "list" : "grid";
-  var viewMode = state.assetView === "grid" || state.assetView === "list" ? state.assetView : defaultView;
+  var viewMode = state.assetView === "cards" || state.assetView === "grid" || state.assetView === "list" ? state.assetView : defaultView;
   var sid = String(sessionId || state.sessionId || ""); var pad = compact ? 8 : 12; var gap = compact ? 8 : 10;
   /** @type {any[]} */
   var rows = [ui.text(label(host, "assets.title", "Workspace assets"), { key: "assets-heading", size: 15, weight: "semibold" })];
@@ -305,6 +344,7 @@ function renderAssets(view, host, sessionId, layout) {
     projectScope.scopeBadge(host, state, "assets-project-scope-badge")
   ]));
   if (state.workspaceRoot) rows.push(ui.text(label(host, "assets.workspaceRoot", "Workspace") + ": " + state.workspaceRoot, { key: "assets-root", size: 11, mono: true, truncate: true, selectable: true }));
+  var producing = producingStrip(host, state, view); if (producing) rows.push(producing);
   var brand = brandCard(host, sid, state); if (brand) rows.push(brand);
   /** @type {any[]} */
   var controls = [];
@@ -320,13 +360,17 @@ function renderAssets(view, host, sessionId, layout) {
     ],
     onChange: function (/** @type {any} */ event) {
       var next = event && event.value ? String(event.value) : "";
-      if (next !== "grid" && next !== "list") return;
+      if (next !== "grid" && next !== "list" && next !== "cards") return;
       state.assetView = next;
       safeFire(host);
     }
   });
   if (compact) viewProps.w = "full";
   controls.push(ui.segmented(viewProps));
+  controls.push(btn("assets-view-cards", label(host, "assets.view.cards", "Cards"), "photo", function () {
+    state.assetView = "cards";
+    safeFire(host);
+  }, { pressed: viewMode === "cards", variant: viewMode === "cards" ? "primary" : "ghost" }));
   rows.push(ui.row({ key: "assets-controls", gap: 6, wrap: true, align: "center" }, controls));
   if (!useSidebar) rows.push(ui.row({ key: "assets-folder-pills", gap: 4, wrap: true, align: "center" }, folderButtons(host, state, true)));
   var kindProps = /** @type {any} */ ({
@@ -372,6 +416,9 @@ function renderAssets(view, host, sessionId, layout) {
   };
   if (!visible.length) {
     rows.push(ui.text(label(host, "assets.empty", "No assets match this filter yet. Deliverables produced by the team appear here."), { key: "assets-empty", size: 13, color: "text-weak" }));
+  } else if (viewMode === "cards") {
+    var cardsVersion = [changedVersion, searchVersion, query, state.assetKind || "", state.assetFolder || "", state.activeProject || "all", state.compareA || "", state.compareB || "", wide ? "w" : "n", compact ? "c" : "r", layout && layout.width ? String(layout.width) : "", sidebar.side, sidebar.opened ? "1" : "0", String(visible.length)].join("|");
+    rows.push(assetsCards.renderAssetCards(host, sid, visible, lay, cardOps, cardsVersion));
   } else if (viewMode === "grid") {
     rows.push(assetsCards.renderAssetGrid(host, sid, visible, lay, cardOps));
   } else if (typeof ui.virtualList === "function") {

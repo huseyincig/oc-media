@@ -12,6 +12,8 @@ var teamTab = require("../team-tab.js");
 var tasks = require("./studio-task.js");
 var projectScope = require("./project-scope.js");
 var chrome = require("./studio-chrome-helpers.js");
+var embedSurface = require("./embed-surface.js");
+var toolsBar = require("../modules/tools-bar.js");
 
 /** @param {any} host @param {string} name @returns {any} */
 function serviceOf(host, name) {
@@ -68,6 +70,7 @@ function releaseStudioMedia(host) {
       state.videoSrc = "";
     }
   }
+  embedSurface.closeAllToolEmbeds(host);
 }
 /** @param {any} host @param {string} name @returns {number | string} */
 function editorVersion(host, name) {
@@ -302,9 +305,11 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     pad: pad
   });
   var projectBar = projectScope.renderProjectBar(host, state, sessionId, directory, layout);
+  var liveToolsBar = toolsBar.renderToolsBar(view, host, sessionId, layout);
   return ui.col(rootProps, [
     header,
     projectBar,
+    liveToolsBar,
     kpiStrip,
     statusNode,
     ui.tabs(tabsProps),
@@ -345,7 +350,8 @@ function renderStudioPanel(view, host, props, registry) {
   function build() {
     return buildStudioPanel(view, host, props, registry, layout, state);
   }
-  if (view && typeof view.Memo === "function") {
+  // Breadboard invariant: never wrap a live `ui.embed` (tool surface or legacy preview) in view.Memo.
+  if (!state.activeToolSurface && !state.embedId && view && typeof view.Memo === "function") {
     var version = String(changedVersion) + "|" + sessionId + "|" + String(state.tab || "") +
       "|" + String(width) + "|" + String(height) + "|" + locale + "|" + String(dark) +
       "|" + String(pane || "") + "|" + String(editorVersion(host, "search")) +
@@ -404,6 +410,7 @@ function buildStudioPanelSpec(host, registry, callbacks) {
   /** @param {any} props @returns {any} */
   function onClose(props) {
     try { releaseStudioMedia(host); } catch (ignored) { /* released */ }
+    try { if (host && typeof host.releaseImages === "function") host.releaseImages(); } catch (ignored) { /* caches released */ }
     try { if (host && typeof host.closeInspect === "function") host.closeInspect(); } catch (ignored) { /* closed */ }
     if (typeof cb.onClose === "function") return cb.onClose(props);
     return undefined;

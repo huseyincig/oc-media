@@ -1,0 +1,362 @@
+"use strict";
+// Pro Creative Review: pure-Rune interactive Before/After Curtain comparison.
+var ui = require("@opencode/ui"), helpers = require("../rpc-helpers.js");
+var mediaCache = require("../media-cache.js");
+var projectScope = require("../shell/project-scope.js");
+
+var BASE_STAGE_H = 320;
+var ZOOM_PRESETS = [
+  { id: "fit", label: "Fit", factor: 1 },
+  { id: "100%", label: "100%", factor: 1.35 },
+  { id: "150%", label: "150%", factor: 1.85 }
+];
+var SAFE_ZONE_PRESETS = ["off", "9:16", "4:5", "1:1", "16:9"];
+var SAFE_ZONE_CACHE_LIMIT = 16;
+/** @type {{ images: any, key: string, handle: any }[]} */
+var safeZoneCache = [];
+
+/** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
+function tr(host, key, args, fallback) {
+  var raw = "";
+  try { if (host && typeof host.t === "function") raw = String(args === undefined ? host.t(key) : host.t(key, args)); } catch (ignored) { raw = ""; }
+  if ((!raw || raw === key) && fallback !== undefined) return String(fallback);
+  return raw || String(fallback !== undefined ? fallback : key);
+}
+/** @param {any} host @returns {void} */
+function fire(host) { try { if (host && typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed */ } }
+/** @param {number} value @param {number} min @param {number} max @returns {number} */
+function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+/** @param {any} layout @returns {number} */
+function layoutWidth(layout) {
+  var w = typeof layout === "number" ? layout : layout && typeof layout === "object" ? layout.width || layout.paneWidth || 0 : 0;
+  return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 440;
+}
+/** @param {any} state @returns {number} */
+function curtainRatio(state) {
+  var raw = state && typeof state.compareCurtainRatio === "number" ? state.compareCurtainRatio
+    : state && typeof state.compareCurtain === "number" ? state.compareCurtain : 0.5;
+  return clamp(Number.isFinite(raw) ? raw : 0.5, 0, 1);
+}
+/** @param {any} host @param {any} state @param {number} ratio @returns {void} */
+function setRatio(host, state, ratio) {
+  var next = clamp(ratio, 0, 1);
+  state.compareCurtainRatio = next; state.compareCurtain = next; fire(host);
+}
+/** @param {any} host @param {string} path @returns {string} */
+function pathKind(host, path) {
+  try { if (host && typeof host.classifyPath === "function") return String(host.classifyPath(path)); } catch (ignored) { /* fallback */ }
+  return helpers.classifyPath(path);
+}
+/** @param {any} host @param {string} path @returns {any} */
+function imageHandle(host, path) {
+  try {
+    if (typeof host.progressiveImage === "function") {
+      var progressive = host.progressiveImage(path);
+      if (progressive !== null && progressive !== undefined) return progressive;
+    }
+    if (typeof host.imageFor === "function") {
+      var image = host.imageFor(path);
+      if (image !== null && image !== undefined) return image;
+    }
+    if (typeof host.svc === "function") return mediaCache.progressiveImage(host.svc, path);
+  } catch (ignored) { /* unavailable image */ }
+  return null;
+}
+/** @param {any} target @returns {any} */
+function resolveImages(target) {
+  if (!target) return null;
+  if (typeof target === "function") {
+    try { return target("Images") || null; } catch (ignored) { return null; }
+  }
+  if (typeof target.FromSvg === "function" || typeof target.Release === "function") return target;
+  if (typeof target.svc === "function") {
+    try { return target.svc("Images") || null; } catch (ignored) { return null; }
+  }
+  return null;
+}
+/** @param {number} value @returns {string} */
+function num(value) { return String(Math.round(value * 100) / 100); }
+
+/**
+ * Build a clean transparent social safe-zone SVG for the given preset and size.
+ * @param {string} preset
+ * @param {number} width
+ * @param {number} height
+ * @returns {string}
+ */
+function buildSafeZoneSvg(preset, width, height) {
+  var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
+  var stroke = "#38bdf8";
+  /** @type {string[]} */
+  var parts = [];
+  /** @param {number} x @param {number} y @param {number} rw @param {number} rh @param {number} opacity @param {string} guide */
+  function rect(x, y, rw, rh, opacity, guide) {
+    parts.push('<rect data-guide="' + guide + '" x="' + num(x) + '" y="' + num(y) + '" width="' + num(rw) + '" height="' + num(rh) + '" fill="' + stroke + '" fill-opacity="' + num(opacity) + '"/>');
+  }
+  /** @param {number} x1 @param {number} y1 @param {number} x2 @param {number} y2 @param {string} guide */
+  function line(x1, y1, x2, y2, guide) {
+    parts.push('<line data-guide="' + guide + '" x1="' + num(x1) + '" y1="' + num(y1) + '" x2="' + num(x2) + '" y2="' + num(y2) + '" stroke="' + stroke + '" stroke-width="1.5" stroke-dasharray="6 5" stroke-opacity="0.95"/>');
+  }
+  if (preset === "9:16") {
+    var top = h * 0.14, cap = h * (1 - 0.25), rail = w * (1 - 0.14);
+    rect(0, 0, w, top, 0.1, "top-14"); rect(0, cap, w, h - cap, 0.14, "caption-25"); rect(rail, 0, w - rail, h, 0.1, "rail-14");
+    line(0, top, w, top, "top-14-line"); line(0, cap, w, cap, "caption-25-line"); line(rail, 0, rail, h, "rail-14-line");
+  } else if (preset === "4:5" || preset === "1:1") {
+    var mx = w * 0.08, my = h * 0.08;
+    rect(mx, my, w - mx * 2, h - my * 2, 0.04, preset === "4:5" ? "margin-4x5" : "margin-1x1");
+    line(mx, my, w - mx, my, "margin-top"); line(mx, h - my, w - mx, h - my, "margin-bottom");
+    line(mx, my, mx, h - my, "margin-left"); line(w - mx, my, w - mx, h - my, "margin-right");
+  } else if (preset === "16:9") {
+    var tx = w * 0.1, ty = h * 0.1;
+    rect(tx, ty, w - tx * 2, h - ty * 2, 0.04, "title-safe-10");
+    line(tx, ty, w - tx, ty, "title-top"); line(tx, h - ty, w - tx, h - ty, "title-bottom");
+    line(tx, ty, tx, h - ty, "title-left"); line(w - tx, ty, w - tx, h - ty, "title-right");
+  }
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" fill="none">' + parts.join("") + "</svg>";
+}
+
+/** @param {any} svc @param {string} preset @param {number} width @param {number} height @returns {any} */
+function findCachedSafeZone(svc, preset, width, height) {
+  if (!preset || preset === "off" || SAFE_ZONE_PRESETS.indexOf(preset) < 0) return null;
+  var images = resolveImages(svc);
+  if (!images) return null;
+  var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
+  var key = preset + "@" + w + "x" + h;
+  for (var i = 0; i < safeZoneCache.length; i += 1) {
+    var entry = safeZoneCache[i];
+    if (entry.images === images && entry.key === key) {
+      safeZoneCache.splice(i, 1); safeZoneCache.push(entry); return entry;
+    }
+  }
+  return null;
+}
+/**
+ * Get or allocate a cached SVG overlay handle; bounded LRU releases evictions.
+ * Call from user interactions/actions, never from synchronous render().
+ * @param {any} svc service getter, host, or Images service
+ * @param {string} preset
+ * @param {number} width
+ * @param {number} height
+ * @returns {any}
+ */
+function getSafeZoneImage(svc, preset, width, height) {
+  if (!preset || preset === "off" || SAFE_ZONE_PRESETS.indexOf(preset) < 0) return null;
+  var cached = findCachedSafeZone(svc, preset, width, height);
+  if (cached) return cached.handle;
+  var images = resolveImages(svc);
+  if (!images || typeof images.FromSvg !== "function") return null;
+  var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
+  var key = preset + "@" + w + "x" + h;
+  var handle = null;
+  try { handle = images.FromSvg(buildSafeZoneSvg(preset, w, h)); } catch (ignored) { handle = null; }
+  if (handle === null || handle === undefined) return null;
+  safeZoneCache.push({ images: images, key: key, handle: handle });
+  while (safeZoneCache.length > SAFE_ZONE_CACHE_LIMIT) {
+    var evicted = safeZoneCache.shift();
+    if (!evicted) break;
+    try { if (evicted.images && typeof evicted.images.Release === "function") evicted.images.Release(evicted.handle); } catch (ignored) { /* already gone */ }
+  }
+  return handle;
+}
+/** Read-only cache lookup used by synchronous render(); never allocates. @param {any} svc @param {string} preset @param {number} width @param {number} height @returns {any} */
+function peekSafeZoneImage(svc, preset, width, height) {
+  var cached = findCachedSafeZone(svc, preset, width, height);
+  return cached ? cached.handle : null;
+}
+
+/**
+ * Release cached safe-zone handles for one Images service (or all when omitted).
+ * @param {any} [svc]
+ * @returns {number} released handle count
+ */
+function releaseSafeZoneCache(svc) {
+  var releaseAll = arguments.length === 0;
+  var images = releaseAll ? null : resolveImages(svc);
+  var released = 0;
+  /** @type {{ images: any, key: string, handle: any }[]} */
+  var remaining = [];
+  safeZoneCache.forEach(function (/** @type {any} */ entry) {
+    if (!releaseAll && entry.images !== images) { remaining.push(entry); return; }
+    released += 1;
+    try { if (entry.images && typeof entry.images.Release === "function") entry.images.Release(entry.handle); } catch (ignored) { /* already gone */ }
+  });
+  safeZoneCache = remaining;
+  return released;
+}
+
+/** @param {any} host @param {string} preset @returns {string} */
+function safeZoneDescribe(host, preset) {
+  if (preset === "9:16") return tr(host, "compare.curtain.zone.9x16", undefined, "9:16 · Top 14% · Caption 25% · Rail 14%");
+  if (preset === "4:5") return tr(host, "compare.curtain.zone.4x5", undefined, "4:5 · 8% safe margin");
+  if (preset === "1:1") return tr(host, "compare.curtain.zone.1x1", undefined, "1:1 · 8% safe margin");
+  if (preset === "16:9") return tr(host, "compare.curtain.zone.16x9", undefined, "16:9 · 10% title-safe box");
+  return tr(host, "compare.curtain.zone.off", undefined, "Off");
+}
+/** @param {any} host @param {string} preset @returns {string[]} */
+function safeZoneLabels(host, preset) {
+  if (preset === "9:16") return [tr(host, "compare.curtain.zone.top", undefined, "Top 14%"), tr(host, "compare.curtain.zone.caption", undefined, "Caption 25%"), tr(host, "compare.curtain.zone.rail", undefined, "Right icon rail 14%")];
+  if (preset === "4:5" || preset === "1:1") return [tr(host, "compare.curtain.zone.margin8", undefined, "8% margin")];
+  if (preset === "16:9") return [tr(host, "compare.curtain.zone.titleSafe", undefined, "Title-safe 10%")];
+  return [];
+}
+/** @param {any} host @param {any} state @param {number} stageW @param {number} stageH @returns {any} */
+function safeZoneOverlay(host, state, stageW, stageH) {
+  var zone = typeof state.compareSafeZone === "string" && SAFE_ZONE_PRESETS.indexOf(state.compareSafeZone) >= 0 ? state.compareSafeZone : "off";
+  if (zone === "off") return null;
+  var handle = peekSafeZoneImage(host, zone, stageW, stageH);
+  /** @type {any[]} */
+  var children = [];
+  if (handle !== null && handle !== undefined) {
+    children.push(ui.image({ key: "compare-curtain-safe-image", image: handle, label: safeZoneDescribe(host, zone), w: stageW, h: stageH, fit: "fill", pin: { left: 0, top: 0 } }));
+  }
+  safeZoneLabels(host, zone).forEach(function (/** @type {string} */ text, /** @type {number} */ index) {
+    children.push(ui.badge({ key: "compare-curtain-safe-label-" + index, text: text, variant: "accent", pin: { left: 8, top: 8 + index * 22 } }));
+  });
+  children.push(ui.badge({ key: "compare-curtain-safe-badge", text: zone, variant: "subtle", pin: { right: 12, top: 8 } }));
+  return ui.box({ key: "compare-curtain-safe-overlay", w: stageW, h: stageH, pin: { left: 0, top: 0 }, clip: true }, children);
+}
+/** @param {any} host @param {any} state @returns {any} */
+function fallbackCard(host, state) {
+  var a = state.compareA ? projectScope.relativizePath(state, String(state.compareA)) : "";
+  var b = state.compareB ? projectScope.relativizePath(state, String(state.compareB)) : "";
+  /** @type {any[]} */
+  var rows = [
+    ui.row({ key: "compare-curtain-fallback-head", gap: 6, align: "center" }, [
+      ui.icon("split", { key: "compare-curtain-fallback-icon", size: 16 }),
+      ui.text(tr(host, "compare.curtain.fallbackTitle", undefined, "Curtain needs two images"), { key: "compare-curtain-fallback-title", size: 13, weight: "semibold", color: "text-strong" })
+    ]),
+    ui.text(tr(host, "compare.curtain.fallbackBody", undefined, "Curtain (before/after) comparison works with two image files. Switch back to Split to compare videos, audio or other files."), { key: "compare-curtain-fallback-body", size: 12, color: "text-weak" })
+  ];
+  if (a) rows.push(ui.text("A: " + a, { key: "compare-curtain-fallback-a", size: 11, mono: true, truncate: true, selectable: true }));
+  if (b) rows.push(ui.text("B: " + b, { key: "compare-curtain-fallback-b", size: 11, mono: true, truncate: true, selectable: true }));
+  rows.push(ui.row({ key: "compare-curtain-fallback-actions", gap: 6, wrap: true }, [
+    ui.button({ key: "compare-curtain-switch-split", text: tr(host, "compare.curtain.switchSplit", undefined, "Switch to Split"), icon: "split", size: "small", variant: "ghost",
+      onPress: function () { state.compareMode = "split"; fire(host); } })
+  ]));
+  return ui.col({ key: "compare-curtain-fallback", fill: "surface-1", border: "border-weak", radius: 10, pad: 12, gap: 8 }, rows);
+}
+
+/**
+ * Render the Curtain (Before/After) comparison surface.
+ * @param {any} view render View
+ * @param {any} host studio host
+ * @param {string} sessionId routed session id
+ * @param {any} [layout] layout props ({ width })
+ * @returns {any}
+ */
+function renderCurtainCompare(view, host, sessionId, layout) {
+  var h = host || {}, state = h.state || {};
+  var pathA = state.compareA ? projectScope.relativizePath(state, String(state.compareA)) : "";
+  var pathB = state.compareB ? projectScope.relativizePath(state, String(state.compareB)) : "";
+  if (!pathA || !pathB || pathKind(h, pathA) !== "image" || pathKind(h, pathB) !== "image") return fallbackCard(h, state);
+  var ratio = curtainRatio(state), stageW = layoutWidth(layout), stageH = BASE_STAGE_H;
+  var beforeW = Math.round(stageW * ratio);
+  var zoom = typeof state.compareZoom === "string" && ZOOM_PRESETS.some(function (/** @type {any} */ e) { return e.id === state.compareZoom; }) ? state.compareZoom : "fit";
+  var factor = ZOOM_PRESETS.filter(function (/** @type {any} */ e) { return e.id === zoom; })[0].factor;
+  var imageH = Math.round(stageH * factor);
+  var handleA = imageHandle(h, pathA), handleB = imageHandle(h, pathB);
+  var afterLayer = handleB !== null && handleB !== undefined
+    ? ui.image({ key: "compare-curtain-after-image", image: handleB, label: pathB, fit: "contain", w: stageW, h: imageH, radius: 8 })
+    : ui.col({ key: "compare-curtain-after-placeholder", w: stageW, h: stageH, align: "center", justify: "center" }, [
+        ui.text(pathB, { key: "compare-curtain-after-placeholder-text", size: 12, mono: true, color: "text-weak", truncate: true })
+      ]);
+  var beforeLayer = handleA !== null && handleA !== undefined
+    ? ui.image({ key: "compare-curtain-before-image", image: handleA, label: pathA, fit: "contain", w: stageW, h: imageH, radius: 8 })
+    : ui.col({ key: "compare-curtain-before-placeholder", w: stageW, h: stageH, align: "center", justify: "center" }, [
+        ui.text(pathA, { key: "compare-curtain-before-placeholder-text", size: 12, mono: true, color: "text-weak", truncate: true })
+      ]);
+  var stage = ui.frame({
+    key: "compare-curtain-stage", w: stageW, h: stageH, fill: "surface-2", border: "border-weak", radius: 10, clip: true,
+    cursor: "ew-resize", align: "center", justify: "center", role: "group",
+    label: tr(h, "compare.curtain.dragHint", undefined, "Before / After comparison"),
+    onDrag: function (/** @type {any} */ event) {
+      if (!event || event.cancelled) return;
+      var next = null;
+      if (typeof event.fx === "number" && Number.isFinite(event.fx)) next = event.fx;
+      else if (typeof event.nx === "number" && Number.isFinite(event.nx)) next = event.nx;
+      else if (typeof event.x === "number" && typeof event.width === "number" && event.width > 0) next = event.x / event.width;
+      if (next === null || !Number.isFinite(next)) return;
+      setRatio(h, state, next);
+    }
+  }, [
+    afterLayer,
+    ui.box({ key: "compare-curtain-before-clip", clip: true, w: beforeW, h: stageH, pin: { left: 0, top: 0 }, align: "start", justify: "center" }, [beforeLayer]),
+    safeZoneOverlay(h, state, stageW, stageH),
+    ui.box({ key: "compare-curtain-divider", w: 1, h: stageH, fill: "accent", pin: { left: beforeW, top: 0 } }),
+    ui.box({ key: "compare-curtain-handle", w: 16, h: 36, pin: { left: Math.max(0, beforeW - 8), top: Math.round(stageH / 2) - 18 },
+      fill: "surface-1", border: "accent", radius: 8, cursor: "ew-resize", role: "button", label: tr(h, "compare.curtain.handle", undefined, "Drag to compare"), align: "center", justify: "center"
+    }, [ui.icon("split", { key: "compare-curtain-handle-icon", size: 12 })]),
+    ui.badge({ key: "compare-curtain-badge-before", text: tr(h, "compare.curtain.beforeBadge", undefined, "Before") + " · A", variant: "accent", pin: { left: 8, bottom: 8 } }),
+    ui.badge({ key: "compare-curtain-badge-after", text: tr(h, "compare.curtain.afterBadge", undefined, "After") + " · B", variant: "success", pin: { right: 8, bottom: 8 } })
+  ]);
+  var slider = typeof ui.slider === "function"
+    ? ui.slider({
+        key: "compare-curtain-slider", value: Math.round(ratio * 100), min: 0, max: 100, step: 1, showValue: true,
+        label: tr(h, "compare.curtain.position", undefined, "Curtain position"),
+        onChange: function (/** @type {any} */ event) {
+          var value = event && typeof event.numberValue === "number" ? event.numberValue : event && event.value !== undefined ? Number(event.value) : NaN;
+          if (!Number.isFinite(value)) return;
+          setRatio(h, state, value / 100);
+        }
+      })
+    : ui.row({ key: "compare-curtain-slider-fallback", gap: 4, wrap: true, align: "center" }, []);
+  var presetButtons = [
+    { key: "compare-curtain-preset-before", pct: 0, labelKey: "compare.curtain.before", fallback: "Before 0%" },
+    { key: "compare-curtain-preset-split", pct: 50, labelKey: "compare.curtain.split", fallback: "Split 50%" },
+    { key: "compare-curtain-preset-after", pct: 100, labelKey: "compare.curtain.after", fallback: "After 100%" }
+  ].map(function (/** @type {any} */ entry) {
+    var active = Math.abs(ratio * 100 - entry.pct) < 0.5;
+    return ui.button({ key: entry.key, text: tr(h, entry.labelKey, undefined, entry.fallback), size: "small", variant: active ? "primary" : "ghost", pressed: active,
+      onPress: function () { setRatio(h, state, entry.pct / 100); } });
+  });
+  var zone = typeof state.compareSafeZone === "string" && SAFE_ZONE_PRESETS.indexOf(state.compareSafeZone) >= 0 ? state.compareSafeZone : "off";
+  var zoomControl = ui.segmented({
+    key: "compare-curtain-zoom", value: zoom, showLabels: true,
+    items: ZOOM_PRESETS.map(function (/** @type {any} */ e) { return { id: e.id, label: e.id === "fit" ? tr(h, "compare.curtain.zoom.fit", undefined, "Fit") : e.label }; }),
+    onChange: function (/** @type {any} */ event) {
+      var next = event && event.value ? String(event.value) : "";
+      if (!ZOOM_PRESETS.some(function (/** @type {any} */ e) { return e.id === next; })) return;
+      state.compareZoom = next;
+      var activeZone = typeof state.compareSafeZone === "string" && SAFE_ZONE_PRESETS.indexOf(state.compareSafeZone) >= 0 ? state.compareSafeZone : "off";
+      if (activeZone !== "off") getSafeZoneImage(h, activeZone, stageW, stageH);
+      fire(h);
+    }
+  });
+  var safeControl = ui.segmented({
+    key: "compare-curtain-safe-zone", value: zone, showLabels: true,
+    items: SAFE_ZONE_PRESETS.map(function (/** @type {string} */ id) { return { id: id, label: id === "off" ? tr(h, "compare.curtain.zone.off", undefined, "Off") : id }; }),
+    onChange: function (/** @type {any} */ event) {
+      var next = event && event.value ? String(event.value) : "off";
+      if (SAFE_ZONE_PRESETS.indexOf(next) < 0) return;
+      state.compareSafeZone = next;
+      if (next === "off") releaseSafeZoneCache(h);
+      else getSafeZoneImage(h, next, stageW, stageH);
+      fire(h);
+    }
+  });
+  return ui.col({ key: "compare-curtain-root", fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 8 }, [
+    ui.row({ key: "compare-curtain-header", gap: 6, align: "center", wrap: true }, [
+      ui.text(tr(h, "compare.title", undefined, "Split comparison") + " · " + tr(h, "compare.mode.curtain", undefined, "Curtain"), { key: "compare-curtain-heading", size: 13, weight: "semibold", color: "text-strong" }),
+      ui.badge({ key: "compare-curtain-value-badge", text: Math.round(ratio * 100) + "%", variant: "subtle" })
+    ]),
+    stage,
+    ui.col({ key: "compare-curtain-controls", gap: 6 }, [
+      ui.row({ key: "compare-curtain-slider-row", gap: 8, align: "center", wrap: true }, [slider]),
+      ui.row({ key: "compare-curtain-presets", gap: 4, wrap: true, align: "center" }, presetButtons),
+      ui.row({ key: "compare-curtain-zoom-row", gap: 6, align: "center", wrap: true }, [
+        ui.text(tr(h, "compare.curtain.zoomLabel", undefined, "Zoom"), { key: "compare-curtain-zoom-label", size: 11, color: "text-weak" }),
+        zoomControl
+      ]),
+      ui.row({ key: "compare-curtain-safe-row", gap: 6, align: "center", wrap: true }, [
+        ui.text(tr(h, "compare.curtain.safeZoneLabel", undefined, "Safe zones"), { key: "compare-curtain-safe-label", size: 11, color: "text-weak" }),
+        safeControl
+      ]),
+      zone !== "off" ? ui.text(safeZoneDescribe(h, zone), { key: "compare-curtain-safe-description", size: 11, color: "text-weak", truncate: true }) : null
+    ])
+  ]);
+}
+
+module.exports = {
+  BASE_STAGE_H: BASE_STAGE_H, ZOOM_PRESETS: ZOOM_PRESETS, SAFE_ZONE_PRESETS: SAFE_ZONE_PRESETS, SAFE_ZONE_CACHE_LIMIT: SAFE_ZONE_CACHE_LIMIT,
+  buildSafeZoneSvg: buildSafeZoneSvg, getSafeZoneImage: getSafeZoneImage, peekSafeZoneImage: peekSafeZoneImage, releaseSafeZoneCache: releaseSafeZoneCache, renderCurtainCompare: renderCurtainCompare
+};

@@ -1,28 +1,13 @@
 "use strict";
 // Studio extension registry and clean oc-media.studio.v1 contract facade.
-// Five ordered slots are owned here; external callbacks are always isolated.
+// Seven ordered slots are owned here; external callbacks are always isolated.
+var redact = require("./studio-registry-redact.js");
 var CONTRACT_V1 = "oc-media.studio.v1";
 var CONTRACT_FALLBACK = "oc-media.studio";
+var clonePlain = redact.clonePlain;
+var redactSnapshot = redact.redactSnapshot;
 /** @type {Record<string, number>} */
-var RESERVED_IDS = { preview: 1, compare: 1, assets: 1, team: 1, image: 1, video: 1, audio: 1, web: 1, master: 1, text: 1 };
-/** @param {any} value @param {Map<any, any>} [seen] @returns {any} */
-function clonePlain(value, seen) {
-  if (value === null || typeof value !== "object") return value;
-  var map = seen || new Map();
-  if (map.has(value)) return map.get(value);
-  if (Array.isArray(value)) {
-    var list = /** @type {any[]} */ ([]);
-    map.set(value, list);
-    value.forEach(function (item) { list.push(clonePlain(item, map)); });
-    return list;
-  }
-  var out = /** @type {any} */ ({});
-  map.set(value, out);
-  Object.keys(value).forEach(function (key) {
-    if (typeof value[key] !== "function") out[key] = clonePlain(value[key], map);
-  });
-  return out;
-}
+var RESERVED_IDS = { preview: 1, compare: 1, assets: 1, team: 1, image: 1, video: 1, audio: 1, web: 1, master: 1, text: 1, hyperframes: 1, makemyclip: 1 };
 /** @param {any} host @param {string} message @param {any} error */
 function logToHost(host, message, error) {
   try {
@@ -42,35 +27,6 @@ function safeCall(host, name, args, fallback) {
 function promiseCall(host, name, args, fallback) {
   if (!host || typeof host[name] !== "function") return Promise.resolve(fallback);
   try { return Promise.resolve(host[name].apply(host, args)); } catch (ignored) { return Promise.resolve(fallback); }
-}
-/** @param {any} value @param {Set<any>} seen @returns {void} */
-function stripAbsolutePaths(value, seen) {
-  if (!value || typeof value !== "object" || seen.has(value)) return;
-  seen.add(value);
-  if (Array.isArray(value)) {
-    value.forEach(function (item) { stripAbsolutePaths(item, seen); });
-    return;
-  }
-  if (Object.prototype.hasOwnProperty.call(value, "absolutePath")) delete value.absolutePath;
-  Object.keys(value).forEach(function (key) { stripAbsolutePaths(value[key], seen); });
-}
-/** @param {any} state @returns {any} */
-function redactSnapshot(state) {
-  var out = clonePlain(state);
-  if (!out || typeof out !== "object") return out;
-  delete out.textPreviews; delete out.configPaths; delete out.workspaceRoot; delete out.sessionDirectory; delete out.sharedLibraryDir;
-  if (Array.isArray(out.workerDetails)) {
-    out.workerDetails = out.workerDetails.map(function (/** @type {any} */ worker) {
-      if (!worker || typeof worker !== "object") return worker;
-      delete worker.taskSummary;
-      delete worker.task;
-      return worker;
-    });
-  }
-  if (Array.isArray(out.assets)) {
-    out.assets.forEach(function (/** @type {any} */ asset) { stripAbsolutePaths(asset, new Set()); });
-  }
-  return out;
 }
 /** @param {any} host @param {any} id @returns {boolean} */
 function isKnownSubagent(host, id) {
@@ -201,7 +157,8 @@ function createStudioRegistry(onChange) {
   var listener = typeof onChange === "function" ? onChange : null;
   var sequenceRef = { value: 0 };
   var slots = /** @type {Record<string, any[]>} */ ({
-    tabs: [], previewers: [], assetActions: [], inspectors: [], statusProviders: []
+    tabs: [], previewers: [], assetActions: [], inspectors: [], statusProviders: [],
+    toolSurfaces: [], compareModes: []
   });
   /** @param {any} ctx @param {string} label @param {any} err */
   function logError(ctx, label, err) { logToHost(ctx, "OC-Media Studio: " + label + " callback failed", err); }
@@ -249,6 +206,53 @@ function createStudioRegistry(onChange) {
   function registerInspector(def) { return registerWith("registerInspector", "inspectors", def, ["render", "renderInspector"], ["matches", "when"], "render"); }
   /** @param {any} def @returns {any} */
   function registerStatusProvider(def) { return registerWith("registerStatusProvider", "statusProviders", def, ["provide", "get"], ["when"], "provide"); }
+  /** @param {any} def @returns {any} */
+  function registerToolSurface(def) {
+    var method = "registerToolSurface";
+    if (!def || typeof def !== "object") throw new TypeError(method + ": definition object is required");
+    var id = validId(def, method);
+    assertOptionalFunctions(def, method, ["launch", "stop", "readContext", "when"]);
+    if (def.url !== undefined && def.url !== null && (typeof def.url !== "string" || !def.url.trim())) {
+      throw new TypeError(method + ": url must be a non-empty string");
+    }
+    var hasUrl = typeof def.url === "string" && def.url.trim().length > 0;
+    if (typeof def.launch !== "function" && !hasUrl) throw new TypeError(method + ": launch or url is required");
+    var entry = /** @type {any} */ ({});
+    Object.keys(def).forEach(function (key) { entry[key] = def[key]; });
+    entry.id = id;
+    if (hasUrl) entry.url = def.url.trim();
+    return makeHandle(slots, "toolSurfaces", entry, sequenceRef, notify);
+  }
+  /** @param {any} def @returns {any} */
+  function registerCompareMode(def) { return registerWith("registerCompareMode", "compareModes", def, ["render"], ["when"], "render"); }
+  /** @param {any} ctx @returns {any[]} */
+  function toolSurfacesFor(ctx) {
+    var result = /** @type {any[]} */ ([]);
+    sortedRecords(slots.toolSurfaces).forEach(function (record) {
+      var def = record.def;
+      if (typeof def.when === "function") {
+        var allowed = false;
+        try { allowed = Boolean(def.when(ctx)); } catch (err) { logError(ctx, "toolSurface.when", err); }
+        if (!allowed) return;
+      }
+      result.push(def);
+    });
+    return result;
+  }
+  /** @param {any} ctx @returns {any[]} */
+  function compareModesFor(ctx) {
+    var result = /** @type {any[]} */ ([]);
+    sortedRecords(slots.compareModes).forEach(function (record) {
+      var def = record.def;
+      if (typeof def.when === "function") {
+        var allowed = false;
+        try { allowed = Boolean(def.when(ctx)); } catch (err) { logError(ctx, "compareMode.when", err); }
+        if (!allowed) return;
+      }
+      result.push(def);
+    });
+    return result;
+  }
   /** @param {any} ctx @returns {any[]} */
   function tabsSorted(ctx) {
     var result = /** @type {any[]} */ ([]);
@@ -332,13 +336,17 @@ function createStudioRegistry(onChange) {
     registerAssetAction: registerAssetAction,
     registerInspector: registerInspector,
     registerStatusProvider: registerStatusProvider,
+    registerToolSurface: registerToolSurface,
+    registerCompareMode: registerCompareMode,
     tabsSorted: tabsSorted,
     previewerFor: previewerFor,
     actionsFor: actionsFor,
     inspectorsFor: inspectorsFor,
-    statusStrip: statusStrip
+    statusStrip: statusStrip,
+    toolSurfacesFor: toolSurfacesFor,
+    compareModesFor: compareModesFor
   });
-  ["tabs", "previewers", "assetActions", "inspectors", "statusProviders"].forEach(function (name) {
+  ["tabs", "previewers", "assetActions", "inspectors", "statusProviders", "toolSurfaces", "compareModes"].forEach(function (name) {
     Object.defineProperty(api, name, {
       enumerable: true,
       get: function () { return slots[name].map(function (record) { return record.def; }); }
@@ -371,6 +379,18 @@ function wrapDefinition(kind, def, ctx) {
       };
     }
     ["when", "badge", "onSelect", "label", "title"].forEach(function (key) {
+      if (typeof def[key] === "function") copy[key] = wrapCtx(def[key]);
+    });
+  } else if (kind === "toolSurface") {
+    ["when", "launch", "stop", "readContext"].forEach(function (key) {
+      if (typeof def[key] === "function") copy[key] = wrapCtx(def[key]);
+    });
+  } else if (kind === "compareMode") {
+    if (typeof def.render === "function") {
+      /** @param {any} view @param {any} _ctx @param {any} props @returns {any} */
+      copy.render = function (view, _ctx, props) { return def.render.call(null, view, ctx, props); };
+    }
+    ["when", "label"].forEach(function (key) {
       if (typeof def[key] === "function") copy[key] = wrapCtx(def[key]);
     });
   } else {
@@ -408,6 +428,8 @@ function createPublicContract(host, registry) {
     registerAssetAction: register("registerAssetAction", "assetAction"),
     registerInspector: register("registerInspector", "inspector"),
     registerStatusProvider: register("registerStatusProvider", "statusProvider"),
+    registerToolSurface: register("registerToolSurface", "toolSurface"),
+    registerCompareMode: register("registerCompareMode", "compareMode"),
     /** @param {any} asset @param {any} options @returns {Promise<any>} */
     openAsset: function (asset, options) { return ctx.openAsset(asset, options); },
     /** @param {any} target @returns {any} */

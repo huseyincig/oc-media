@@ -254,8 +254,23 @@ describe("compiled dist artifacts", () => {
     const rpcModule = (await import(pathToFileURL(distRpcPath).href)) as Record<string, unknown>;
     const rpc = rpcModule.OcMediaRpc as { id: string; methods: object; events: object };
     expect(rpc.id).toBe("oc-media");
-    expect(Object.keys(rpc.methods).sort()).toEqual(["getState", "listAssets", "requestPreview", "setEffort"]);
-    expect(Object.keys(rpc.events).sort()).toEqual(["preview.requested", "state.updated"]);
+    expect(Object.keys(rpc.methods).sort()).toEqual([
+      "getState",
+      "launchToolSurface",
+      "listAssets",
+      "listToolSurfaces",
+      "readToolContext",
+      "requestPreview",
+      "setEffort",
+      "stopToolSurface",
+    ]);
+    expect(Object.keys(rpc.events).sort()).toEqual([
+      "assets.changed",
+      "preview.requested",
+      "state.updated",
+      "toolSurface.updated",
+      "worker.updated",
+    ]);
   });
 
   it("exercises Plugin.define setup against a mock host and disposes in reverse order", async () => {

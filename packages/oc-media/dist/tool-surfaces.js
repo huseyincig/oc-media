@@ -1,0 +1,498 @@
+import { statSync as fsStatSync, existsSync as fsExistsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { scrubSecretEnv } from "./doctor/doctor-proc.js";
+import { resolveWorkspacePath } from "./path-containment.js";
+import { binaryExtraDirs, clipChildAlive as isAlive, defaultExec, defaultFind, defaultSpawn, terminateChild, waitForClipUrl, } from "./tool-surfaces-clip.js";
+import { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, TOOL_SURFACE_LIST_TIMEOUT_MS, isLoopbackUrl, isRecord, nonEmpty, normalizeLoopbackUrl, parseJsonOutput, parsePreviewItems, selectedUrlFromOutput, withToolTimeout, } from "./rpc-tool-surfaces.js";
+export { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, TOOL_SURFACE_LIST_TIMEOUT_MS, isLoopbackUrl, normalizeLoopbackUrl, } from "./rpc-tool-surfaces.js";
+function errorMessage(error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    return raw.split(/\r?\n/)[0]?.slice(0, 240) || "Tool surface operation failed.";
+}
+function hyperframesSurface(status, fields = {}) {
+    return { id: "hyperframes", title: HYPERFRAMES_TITLE, status, capabilities: [...HYPERFRAMES_CAPABILITIES], ...fields };
+}
+function makemyclipSurface(status, fields = {}) {
+    return { id: "makemyclip", title: MAKEMYCLIP_TITLE, status, capabilities: [...MAKEMYCLIP_CAPABILITIES], ...fields };
+}
+function cloneSurface(surface) {
+    return { ...surface, ...(surface.capabilities ? { capabilities: [...surface.capabilities] } : {}) };
+}
+/** Creates the injectable HyperFrames + MakeMyClip surface manager. */
+export function createToolSurfaceManager(options = {}) {
+    const exec = options.exec ?? defaultExec;
+    const spawn = options.spawn ?? defaultSpawn;
+    const exists = options.existsSync ?? fsExistsSync;
+    const find = options.findOnPath ?? defaultFind;
+    const env = options.env ?? process.env;
+    const launchTimeoutMs = options.launchTimeoutMs ?? TOOL_SURFACE_LAUNCH_TIMEOUT_MS;
+    const commandTimeoutMs = options.commandTimeoutMs ?? TOOL_SURFACE_LIST_TIMEOUT_MS;
+    const killGraceMs = options.killGraceMs ?? 500;
+    const snapshots = new Map();
+    let snapshotGen = 0;
+    const managedClips = new Map();
+    const pendingClips = new Map();
+    const pendingHyperframes = new Map();
+    const terminateLaunch = (holder) => {
+        if (!holder.child)
+            return Promise.resolve();
+        holder.termination ??= terminateChild(holder.child, killGraceMs);
+        return holder.termination;
+    };
+    let disposed = false;
+    const notify = (event) => {
+        try {
+            const result = options.onSurfaceChange?.(event);
+            if (result && typeof result.then === "function")
+                void result.catch(() => undefined);
+        }
+        catch {
+            // Observability only.
+        }
+    };
+    const resolveWorkspace = (raw) => nonEmpty(raw) ?? nonEmpty(options.workspaceDir) ?? process.cwd();
+    const workspaceKey = (workspace) => {
+        const resolved = resolveWorkspacePath(workspace, ".") ?? workspace;
+        return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+    };
+    const targetKey = (targetDir) => process.platform === "win32" ? targetDir.toLowerCase() : targetDir;
+    const resolveTargetDir = (workspace, target) => {
+        const root = resolveWorkspacePath(workspace, ".");
+        if (!root)
+            return { error: "Workspace directory is invalid." };
+        const rawPath = nonEmpty(target.path);
+        if (rawPath) {
+            const resolved = resolveWorkspacePath(root, rawPath);
+            if (!resolved)
+                return { error: "Path is outside the workspace." };
+            try {
+                if (!fsStatSync(resolved).isDirectory()) {
+                    const parent = resolveWorkspacePath(root, dirname(resolved));
+                    return parent ? { dir: parent } : { error: "Path is outside the workspace." };
+                }
+            }
+            catch {
+                // Non-existent paths remain directory targets.
+            }
+            return { dir: resolved };
+        }
+        const rawProject = nonEmpty(target.project);
+        if (rawProject) {
+            if (rawProject === "all" || rawProject === "__brand__" || rawProject === ".")
+                return { dir: root };
+            if (rawProject === ".." || /[\0/\\]/.test(rawProject))
+                return { error: "Project path is outside the workspace." };
+            const resolved = resolveWorkspacePath(root, `projects/${rawProject}`);
+            return resolved ? { dir: resolved } : { error: "Project path is outside the workspace." };
+        }
+        return { dir: root };
+    };
+    const normalizeCall = (first, second) => {
+        if (typeof first === "string")
+            return { sessionID: first, ...(typeof second === "string" ? { project: second } : isRecord(second) ? second : {}) };
+        if (!isRecord(first))
+            return {};
+        const merged = { ...first, ...(isRecord(second) ? second : {}) };
+        const result = {};
+        for (const key of ["sessionID", "workspaceDir", "project", "path", "toolId"]) {
+            if (typeof merged[key] === "string")
+                result[key] = merged[key];
+        }
+        return result;
+    };
+    const runExec = async (command, args, workspace, timeoutMs = commandTimeoutMs) => {
+        try {
+            return (await withToolTimeout(exec(command.file, [...command.prefix, ...args], { timeoutMs, env, cwd: workspace }), timeoutMs)) ?? { ok: false, error: "Tool command returned no result." };
+        }
+        catch (error) {
+            return { ok: false, error: errorMessage(error), stdout: "", stderr: "" };
+        }
+    };
+    const resultOk = (result) => result.ok === true || result.status === 0;
+    const resultError = (result) => nonEmpty(result.error) ?? nonEmpty(result.stderr) ?? (result.timedOut ? "Tool command timed out." : "Tool command failed.");
+    const detectHyperframes = async (workspace) => {
+        if (nonEmpty(options.hyperframesBinary))
+            return { file: options.hyperframesBinary.trim(), prefix: [] };
+        const findOptions = { env, existsSync: exists, extraDirs: binaryExtraDirs() };
+        const direct = await Promise.resolve().then(() => find("hyperframes", findOptions)).catch(() => undefined);
+        if (direct)
+            return { file: direct, prefix: [] };
+        const npx = await Promise.resolve().then(() => find("npx", findOptions)).catch(() => undefined);
+        if (!npx)
+            return undefined;
+        const local = exists(join(workspace, "node_modules", ".bin", "hyperframes")) ||
+            exists(join(workspace, "node_modules", "hyperframes")) ||
+            exists(join(workspace, "node_modules", "hyperframes", "package.json"));
+        return local ? { file: npx, prefix: ["--no-install", "hyperframes"] } : undefined;
+    };
+    const detectClip = async (workspace) => {
+        if (nonEmpty(options.clipBinary))
+            return { file: options.clipBinary.trim(), prefix: [] };
+        const found = await Promise.resolve().then(() => find("clip", { env, existsSync: exists, extraDirs: binaryExtraDirs() })).catch(() => undefined);
+        return found ? { file: found, prefix: [] } : undefined;
+    };
+    const mergeSnapshot = (workspace, surface) => {
+        snapshotGen += 1;
+        const key = workspaceKey(workspace);
+        const next = (snapshots.get(key) ?? []).filter((entry) => entry.id !== surface.id);
+        next.push(cloneSurface(surface));
+        next.sort((left, right) => left.id.localeCompare(right.id));
+        snapshots.set(key, next);
+    };
+    const recordSnapshot = (workspace, surfaces) => {
+        snapshotGen += 1;
+        snapshots.set(workspaceKey(workspace), surfaces.map(cloneSurface));
+    };
+    const launchClip = async (workspace, targetDir, sessionID) => {
+        const key = targetKey(targetDir);
+        const existing = managedClips.get(key);
+        if (existing && !existing.exited && isAlive(existing.child)) {
+            return { ok: true, surface: makemyclipSurface("running", { url: existing.url, projectDir: existing.targetDir }) };
+        }
+        if (existing)
+            managedClips.delete(key);
+        const pending = pendingClips.get(key);
+        if (pending)
+            return pending.promise;
+        const aliveCount = [...managedClips.values()].filter((entry) => !entry.exited && isAlive(entry.child)).length + pendingClips.size;
+        if (aliveCount >= MAX_MANAGED_CLIP_PROCESSES) {
+            return { ok: false, error: `Maximum of ${MAX_MANAGED_CLIP_PROCESSES} managed tool processes reached.` };
+        }
+        const launching = {
+            key, cancelled: false, controller: new AbortController(),
+            promise: Promise.resolve({ ok: false, error: "MakeMyClip UI was cancelled." }),
+        };
+        const task = (async () => {
+            const clip = await detectClip(workspace);
+            if (launching.cancelled || disposed) {
+                return { ok: false, error: launching.cancelReason ?? "MakeMyClip UI was cancelled." };
+            }
+            if (!clip)
+                return { ok: false, error: "MakeMyClip Editor CLI is not installed." };
+            let child;
+            try {
+                child = spawn(clip.file, [...clip.prefix, "ui"], {
+                    env: { ...scrubSecretEnv(env), MAKEMYCLIP_WORKSPACE: targetDir },
+                    cwd: targetDir,
+                    stdio: ["ignore", "pipe", "ignore"],
+                    shell: false,
+                    windowsHide: true,
+                });
+            }
+            catch (error) {
+                return { ok: false, error: errorMessage(error) };
+            }
+            launching.child = child;
+            if (launching.cancelled || disposed) {
+                launching.cancelReason ??= "MakeMyClip UI was cancelled.";
+                await terminateLaunch(launching);
+                return { ok: false, error: launching.cancelReason };
+            }
+            const result = await waitForClipUrl(child, launchTimeoutMs, launching.controller.signal, launching.cancelReason);
+            if (!result.url || disposed || launching.cancelled) {
+                await terminateLaunch(launching);
+                return { ok: false, error: launching.cancelReason ?? result.error ?? "MakeMyClip UI was cancelled." };
+            }
+            const entry = { sessionID, targetDir, child, url: result.url, exited: false };
+            managedClips.set(key, entry);
+            const onStop = () => {
+                entry.exited = true;
+                if (managedClips.get(key) === entry)
+                    managedClips.delete(key);
+                mergeSnapshot(workspace, makemyclipSurface("stopped", { projectDir: targetDir }));
+                notify({ sessionID: "", toolId: "makemyclip", status: "stopped" });
+            };
+            child.on("exit", onStop);
+            child.on("error", onStop);
+            const surface = makemyclipSurface("running", { url: result.url, projectDir: targetDir });
+            mergeSnapshot(workspace, surface);
+            notify({ sessionID, toolId: "makemyclip", status: "running", url: result.url });
+            return { ok: true, surface };
+        })();
+        launching.promise = task;
+        pendingClips.set(key, launching);
+        try {
+            return await task;
+        }
+        finally {
+            if (pendingClips.get(key) === launching)
+                pendingClips.delete(key);
+        }
+    };
+    const cancelPendingClip = async (key, reason) => {
+        const pending = pendingClips.get(key);
+        if (!pending)
+            return false;
+        pendingClips.delete(key);
+        pending.cancelled = true;
+        pending.cancelReason ??= reason;
+        try {
+            pending.controller.abort();
+        }
+        catch { /* no-op */ }
+        if (pending.child)
+            await terminateLaunch(pending);
+        return true;
+    };
+    const list = async (first, second) => {
+        const call = normalizeCall(first, second);
+        const workspace = resolveWorkspace(call.workspaceDir);
+        const listGen = snapshotGen;
+        const targetDir = resolveTargetDir(workspace, call).dir;
+        const [hyperframes, clip] = await Promise.all([detectHyperframes(workspace), detectClip(workspace)]);
+        let hyperframesInfo;
+        if (!hyperframes) {
+            hyperframesInfo = hyperframesSurface("unavailable", { detail: "HyperFrames CLI is not installed." });
+        }
+        else {
+            const run = await runExec(hyperframes, ["preview", "--list", "--json"], workspace, commandTimeoutMs);
+            const items = resultOk(run) ? parsePreviewItems(run.stdout ?? "") : [];
+            const chosen = (targetDir ? items.find((item) => item.dir && targetKey(item.dir) === targetKey(targetDir)) : undefined)
+                ?? items.find((item) => item.url);
+            hyperframesInfo = chosen?.url
+                ? hyperframesSurface("running", {
+                    url: chosen.url,
+                    ...(targetDir ? { projectDir: targetDir } : chosen.dir ? { projectDir: chosen.dir } : {}),
+                })
+                : hyperframesSurface("available", { ...(targetDir ? { projectDir: targetDir } : {}) });
+        }
+        const clipEntry = targetDir ? managedClips.get(targetKey(targetDir)) : undefined;
+        let clipInfo;
+        if (clipEntry && !clipEntry.exited && isAlive(clipEntry.child)) {
+            clipInfo = makemyclipSurface("running", { url: clipEntry.url, projectDir: clipEntry.targetDir });
+        }
+        else if (!clip) {
+            clipInfo = makemyclipSurface("unavailable", { detail: "MakeMyClip Editor CLI is not installed." });
+        }
+        else {
+            clipInfo = makemyclipSurface("available", { ...(targetDir ? { projectDir: targetDir } : {}) });
+        }
+        const surfaces = [hyperframesInfo, clipInfo];
+        if (snapshotGen === listGen)
+            recordSnapshot(workspace, surfaces);
+        return surfaces;
+    };
+    const launch = async (first, second, third) => {
+        const call = isRecord(first)
+            ? normalizeCall(first, second)
+            : normalizeCall(first, {
+                ...(typeof second === "string" ? { toolId: second } : {}),
+                ...(isRecord(third) ? third : typeof third === "string" ? { project: third } : {}),
+            });
+        const toolId = nonEmpty(call.toolId);
+        if (toolId !== "hyperframes" && toolId !== "makemyclip") {
+            return { ok: false, error: `Unsupported tool surface: ${toolId ?? "(empty)"}.` };
+        }
+        const workspace = resolveWorkspace(call.workspaceDir);
+        const target = resolveTargetDir(workspace, call);
+        if (!target.dir)
+            return { ok: false, error: target.error ?? "Invalid project directory." };
+        const targetDir = target.dir;
+        if (toolId === "makemyclip")
+            return launchClip(workspace, targetDir, call.sessionID ?? "");
+        const key = targetKey(targetDir);
+        const pending = pendingHyperframes.get(key);
+        if (pending)
+            return pending;
+        const task = (async () => {
+            const detected = await detectHyperframes(workspace);
+            if (!detected)
+                return { ok: false, error: "HyperFrames CLI is not installed." };
+            const run = await runExec(detected, ["preview", "--background", "--no-open", "--json", targetDir], workspace, commandTimeoutMs);
+            if (!resultOk(run))
+                return { ok: false, error: resultError(run) };
+            const parsed = selectedUrlFromOutput(run.stdout ?? "", run.stderr ?? "");
+            if (!parsed.url)
+                return { ok: false, error: parsed.error ?? "No loopback preview URL was reported." };
+            const surface = hyperframesSurface("running", { url: parsed.url, projectDir: targetDir });
+            mergeSnapshot(workspace, surface);
+            notify({ sessionID: call.sessionID ?? "", toolId: "hyperframes", status: "running", url: parsed.url });
+            return { ok: true, surface };
+        })();
+        pendingHyperframes.set(key, task);
+        try {
+            return await task;
+        }
+        finally {
+            if (pendingHyperframes.get(key) === task)
+                pendingHyperframes.delete(key);
+        }
+    };
+    const stop = async (first, second, third) => {
+        const call = isRecord(first)
+            ? normalizeCall(first, second)
+            : normalizeCall(first, {
+                ...(typeof second === "string" ? { toolId: second } : {}),
+                ...(isRecord(third) ? third : typeof third === "string" ? { project: third } : {}),
+            });
+        const toolId = nonEmpty(call.toolId);
+        if (toolId !== "hyperframes" && toolId !== "makemyclip") {
+            return { ok: false, stopped: false, error: `Unsupported tool surface: ${toolId ?? "(empty)"}.` };
+        }
+        const workspace = resolveWorkspace(call.workspaceDir);
+        const target = resolveTargetDir(workspace, call);
+        if (!target.dir)
+            return { ok: false, stopped: false, error: target.error ?? "Invalid project directory." };
+        if (toolId === "makemyclip") {
+            const key = targetKey(target.dir);
+            const pendingCancelled = await cancelPendingClip(key, "MakeMyClip UI was cancelled.");
+            const entry = managedClips.get(key);
+            if (!pendingCancelled && !entry)
+                return { ok: true, stopped: false };
+            if (entry) {
+                entry.exited = true;
+                managedClips.delete(key);
+                await terminateLaunch(entry);
+            }
+            mergeSnapshot(workspace, makemyclipSurface("stopped", { projectDir: target.dir }));
+            notify({ sessionID: call.sessionID ?? "", toolId: "makemyclip", status: "stopped" });
+            return { ok: true, stopped: true };
+        }
+        const detected = await detectHyperframes(workspace);
+        if (!detected)
+            return { ok: false, stopped: false, error: "HyperFrames CLI is not installed." };
+        const run = await runExec(detected, ["preview", "--stop", target.dir], workspace, commandTimeoutMs);
+        if (!resultOk(run))
+            return { ok: false, stopped: false, error: resultError(run) };
+        mergeSnapshot(workspace, hyperframesSurface("stopped", { projectDir: target.dir }));
+        notify({ sessionID: call.sessionID ?? "", toolId: "hyperframes", status: "stopped" });
+        return { ok: true, stopped: true };
+    };
+    const summarizeValue = (value, limit = 120) => {
+        if (value === null)
+            return "null";
+        if (typeof value === "string")
+            return value.trim().slice(0, limit);
+        if (typeof value === "number" || typeof value === "boolean")
+            return String(value);
+        if (Array.isArray(value)) {
+            if (value.length === 0)
+                return "empty";
+            const first = value[0];
+            const label = isRecord(first) && typeof first.label === "string"
+                ? first.label
+                : isRecord(first) && typeof first.name === "string" ? first.name : undefined;
+            return label ? `${value.length} item(s), first: ${label}` : `${value.length} item(s)`;
+        }
+        if (!isRecord(value))
+            return String(value);
+        const keys = ["label", "name", "title", "text", "selector", "id", "project", "composition", "file", "path", "width", "height", "fps", "duration"];
+        const parts = [];
+        for (const key of keys) {
+            const entry = value[key];
+            if (typeof entry === "string" || typeof entry === "number" || typeof entry === "boolean") {
+                parts.push(`${key}=${String(entry).slice(0, 40)}`);
+            }
+            if (parts.length >= 4)
+                break;
+        }
+        if (parts.length > 0)
+            return parts.join(", ");
+        const keysList = Object.keys(value);
+        return keysList.length > 0 ? `keys: ${keysList.slice(0, 6).join(", ")}` : "object";
+    };
+    const buildSummary = (selection, context) => {
+        const parts = [];
+        if (selection !== undefined)
+            parts.push(`Selection: ${summarizeValue(selection)}`);
+        if (context !== undefined)
+            parts.push(`Context: ${summarizeValue(context)}`);
+        return parts.join(" | ").slice(0, 280) || "No HyperFrames selection or context available.";
+    };
+    const readContext = async (first, second, third) => {
+        const call = typeof first === "string" && second === "hyperframes"
+            ? normalizeCall(first, { toolId: "hyperframes", ...(isRecord(third) ? third : {}) })
+            : normalizeCall(first, second);
+        if (call.toolId && call.toolId !== "hyperframes")
+            return { ok: false, error: "Only HyperFrames supports context reading." };
+        const workspace = resolveWorkspace(call.workspaceDir);
+        const target = resolveTargetDir(workspace, call);
+        if (!target.dir)
+            return { ok: false, error: target.error ?? "Invalid project directory." };
+        const detected = await detectHyperframes(workspace);
+        if (!detected)
+            return { ok: false, error: "HyperFrames CLI is not installed." };
+        const [selectionRun, contextRun] = await Promise.all([
+            runExec(detected, ["preview", "--selection", "--json", target.dir], workspace, commandTimeoutMs),
+            runExec(detected, ["preview", "--context", "--json", target.dir], workspace, commandTimeoutMs),
+        ]);
+        const selectionOk = resultOk(selectionRun);
+        const contextOkResult = resultOk(contextRun);
+        if (!selectionOk && !contextOkResult)
+            return { ok: false, error: resultError(selectionRun) };
+        const parseValue = (run) => {
+            const parsed = parseJsonOutput(run.stdout ?? "");
+            if (parsed !== undefined)
+                return parsed;
+            const text = (run.stdout ?? "").trim();
+            return text.length > 0 ? text : undefined;
+        };
+        const selection = selectionOk ? parseValue(selectionRun) : undefined;
+        const context = contextOkResult ? parseValue(contextRun) : undefined;
+        if (selection === undefined && context === undefined) {
+            return { ok: false, error: resultError(selectionOk ? contextRun : selectionRun) };
+        }
+        return {
+            ok: true,
+            ...(selection !== undefined ? { selection } : {}),
+            ...(context !== undefined ? { context } : {}),
+            summary: buildSummary(selection, context),
+        };
+    };
+    const getCachedSurfaces = async (first, second) => {
+        const call = normalizeCall(first, second);
+        const workspace = resolveWorkspace(call.workspaceDir);
+        const targetDir = resolveTargetDir(workspace, call).dir;
+        const cached = new Map((snapshots.get(workspaceKey(workspace)) ?? []).map((surface) => [surface.id, cloneSurface(surface)]));
+        const project = targetDir ? { projectDir: targetDir } : {};
+        const [hyperframesInfo, clipInfo] = await Promise.all([
+            cached.get("hyperframes") ?? detectHyperframes(workspace).then((present) => present ? hyperframesSurface("available", project) : hyperframesSurface("unavailable", { detail: "HyperFrames CLI is not installed." })),
+            cached.get("makemyclip") ?? detectClip(workspace).then((present) => present ? makemyclipSurface("available", project) : makemyclipSurface("unavailable", { detail: "MakeMyClip Editor CLI is not installed." })),
+        ]);
+        const byId = new Map([
+            ["hyperframes", hyperframesInfo],
+            ["makemyclip", clipInfo],
+        ]);
+        for (const [id, surface] of cached)
+            byId.set(id, surface);
+        let live;
+        const requested = targetDir ? managedClips.get(targetKey(targetDir)) : undefined;
+        if (requested && !requested.exited && isAlive(requested.child))
+            live = requested;
+        if (!live) {
+            for (const entry of managedClips.values()) {
+                if (!entry.exited && isAlive(entry.child))
+                    live = entry;
+            }
+        }
+        if (live)
+            byId.set("makemyclip", makemyclipSurface("running", { url: live.url, projectDir: live.targetDir }));
+        return [...byId.values()].map(cloneSurface);
+    };
+    const dispose = async () => {
+        disposed = true;
+        const entries = [...managedClips.values()];
+        const pending = [...pendingClips.values()];
+        managedClips.clear();
+        pendingClips.clear();
+        const tasks = entries.map((entry) => {
+            entry.exited = true;
+            return terminateLaunch(entry);
+        });
+        for (const launch of pending) {
+            launch.cancelled = true;
+            launch.cancelReason ??= "MakeMyClip UI was cancelled.";
+            try {
+                launch.controller.abort();
+            }
+            catch { /* no-op */ }
+            if (launch.child) {
+                tasks.push(terminateLaunch(launch));
+                tasks.push(launch.promise);
+            }
+        }
+        await Promise.allSettled(tasks);
+    };
+    return { list, launch, stop, readContext, getCachedSurfaces, dispose, isLoopbackUrl };
+}
+//# sourceMappingURL=tool-surfaces.js.map

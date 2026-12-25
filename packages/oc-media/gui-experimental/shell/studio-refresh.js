@@ -117,6 +117,11 @@ function createRefreshController(deps) {
         return await rpc.getState(sid);
       } catch (err) {
         if (disposed || signalAborted() || gen !== generation || state.sessionId !== sid) throw err;
+        if (state.refreshedAt > 0) {
+          // Keep the last valid snapshot visible and mark it stale promptly.
+          state.stale = true;
+          throw err;
+        }
         if (!rpcErrors.isRetryableError(err) || retries >= RETRY_DELAYS.length) throw err;
         var ok = await waitRetry(RETRY_DELAYS[retries], sid, gen);
         retries += 1;
@@ -145,9 +150,13 @@ function createRefreshController(deps) {
           if (data && typeof data === "object") {
             stateHelpers.applyServerState(state, data, svc("System").Now(), t);
           }
+          state.stale = false;
           await refreshAssets(sid);
         } catch (err) {
-          if (!disposed && !signalAborted() && state.sessionId === sid) state.error = errorText(err, t);
+          if (!disposed && !signalAborted() && state.sessionId === sid) {
+            state.error = errorText(err, t);
+            state.stale = true;
+          }
         } finally {
           if (!disposed && !signalAborted() && state.sessionId === sid) {
             state.loading = false;
@@ -282,9 +291,11 @@ function createRefreshController(deps) {
           });
           if (otherQuery) merged = merged.slice(0, 100);
           state.assets = stateHelpers.normalizeAssetRows(merged, roots);
+          // Assets-only refresh must not clear state.stale; only full getState success does.
         } catch (err) {
           if (!disposed && !signalAborted() && state.sessionId === sid && seq === assetsRequested) {
             state.error = errorText(err, t);
+            state.stale = true;
           }
         } finally {
           if (!disposed && !signalAborted() && state.sessionId === sid && seq === assetsRequested) {

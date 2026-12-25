@@ -9,6 +9,8 @@ var mediaActionsModule = require("./media-actions.js");
 var mediaCache = require("./media-cache.js");
 var refreshModule = require("./studio-refresh.js");
 var registryModule = require("./studio-registry.js");
+var embedSurfaceModule = require("./embed-surface.js");
+var toolSurfaces = require("./studio-registry-redact.js");
 var tasks = require("./studio-task.js");
 var EFFORT_MODES = helpers.EFFORT_MODES;
 var classifyPath = helpers.classifyPath;
@@ -103,6 +105,7 @@ function createHost(ctx) {
   /** Release every memoized preview, compare and thumbnail image handle. */
   function releaseImages() {
     mediaCache.releaseAll(svc);
+    try { require("../modules/compare-curtain.js").releaseSafeZoneCache(svc); } catch (ignored) { /* headless host or already freed */ }
   }
 
   /** @param {string} path @returns {any} */
@@ -141,6 +144,7 @@ function createHost(ctx) {
     }
     releaseClipboardImage();
     releaseImages();
+    embedSurfaceModule.closeAllToolEmbeds(host);
   }
 
   /** Reset every per-session field so stale data never leaks between sessions. */
@@ -158,7 +162,13 @@ function createHost(ctx) {
     state.customRoles = [];
     state.activeWorkers = [];
     state.workerDetails = [];
+    state.workerHistory = [];
     state.activity = [];
+    state.toolSurfaces = [];
+    state.activeToolSurface = "";
+    state.toolEmbeds = {};
+    state.toolSurfaceBusy = {};
+    state.stale = false;
     state.brandSummary = null;
     state.projects = [];
     state.activeProject = "all";
@@ -453,6 +463,12 @@ function createHost(ctx) {
     pickReferenceFile: media.pickReferenceFile,
     openLocalApp: media.openLocalApp,
     revealInExplorer: media.revealInExplorer,
+    launchToolSurface: function (/** @type {string} */ toolId, /** @type {any} */ options) { return toolSurfaces.launchToolSurface(host, toolId, options); },
+    stopToolSurface: function (/** @type {string} */ toolId) { return toolSurfaces.stopToolSurface(host, toolId); },
+    openToolSurface: function (/** @type {string} */ toolId, /** @type {any} */ options) { return toolSurfaces.openToolSurface(host, toolId, options); },
+    closeToolSurface: function (/** @type {string} */ toolId) { return toolSurfaces.closeToolSurface(host, toolId); },
+    readToolSurfaceContext: function (/** @type {string} */ toolId) { return toolSurfaces.readToolSurfaceContext(host, toolId); },
+    popToolSurfaceToBrowser: function (/** @type {string} */ toolId) { return toolSurfaces.popToolSurfaceToBrowser(host, toolId); },
     classifyPath: classifyPath,
     dispose: function () {
       if (contractHandle) {

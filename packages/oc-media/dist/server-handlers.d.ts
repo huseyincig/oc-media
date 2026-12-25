@@ -1,7 +1,8 @@
 import type { Plugin } from "@opencode/plugin";
 import type { LoadedConfig, OcMediaConfig } from "./config.js";
 import type { EffortStateManager } from "./effort-state.js";
-import type { BrandSummary, ToolHealthSummary } from "./rpc.js";
+import type { BrandSummary, ToolHealthSummary, ToolSurfaceUpdatedEvent } from "./rpc.js";
+import type { ToolSurfaceManager } from "./tool-surfaces.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { AssetKind } from "./workspace-assets.js";
 type HostContext = Plugin.Context;
@@ -14,6 +15,8 @@ export interface ServerHandlerOptions {
     workspaceDir: string;
     emitState: (sessionID: string) => Promise<void>;
     emitPreview: (data: Record<string, unknown>) => Promise<void>;
+    toolSurfaces?: ToolSurfaceManager;
+    emitToolSurfaceUpdated?: (data: ToolSurfaceUpdatedEvent) => Promise<void>;
 }
 /**
  * Builds the RPC handler surface for the oc-media contract. Handlers are
@@ -44,6 +47,7 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
             label: string;
             status: string;
         }[];
+        workerHistory: import("./worker-activity.js").WorkerDetail[];
         activity: import("./worker-activity.js").ActivityEntry[] | {
             id: string;
             kind: "preview";
@@ -54,6 +58,7 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
         }[];
         brandSummary: BrandSummary;
         toolHealth: ToolHealthSummary;
+        toolSurfaces: import("./rpc-tool-surfaces.js").ToolSurfaceInfo[];
         projects: import("./client-workspace.js").WorkspaceProjectSummary[];
         sharedLibraryDir?: string | undefined;
     }>;
@@ -87,6 +92,12 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
         normalizedPath: string;
         compareWithPath?: string | undefined;
     }>;
+    listToolSurfaces: (input: unknown) => Promise<{
+        surfaces: import("./rpc-tool-surfaces.js").ToolSurfaceInfo[];
+    }>;
+    launchToolSurface: (input: unknown) => Promise<import("./rpc-tool-surfaces.js").LaunchToolSurfaceOutput>;
+    stopToolSurface: (input: unknown) => Promise<import("./rpc-tool-surfaces.js").StopToolSurfaceOutput>;
+    readToolContext: (input: unknown) => Promise<import("./rpc-tool-surfaces.js").ReadToolContextOutput>;
 };
 export {};
 //# sourceMappingURL=server-handlers.d.ts.map

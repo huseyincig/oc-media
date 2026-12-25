@@ -70,12 +70,25 @@ function schemaOf(value: unknown): SchemaLike {
 }
 
 describe("OcMediaRpc contract", () => {
-  it("defines the oc-media contract with four methods and two events", () => {
+  it("defines the oc-media contract with eight methods and five events", () => {
     expect(OcMediaRpc.id).toBe("oc-media");
     expect(Object.keys(OcMediaRpc.methods).sort()).toEqual([
-      "getState", "listAssets", "requestPreview", "setEffort",
+      "getState",
+      "launchToolSurface",
+      "listAssets",
+      "listToolSurfaces",
+      "readToolContext",
+      "requestPreview",
+      "setEffort",
+      "stopToolSurface",
     ]);
-    expect(Object.keys(OcMediaRpc.events).sort()).toEqual(["preview.requested", "state.updated"]);
+    expect(Object.keys(OcMediaRpc.events).sort()).toEqual([
+      "assets.changed",
+      "preview.requested",
+      "state.updated",
+      "toolSurface.updated",
+      "worker.updated",
+    ]);
   });
 
   it("declares object schemas with the documented required fields", () => {

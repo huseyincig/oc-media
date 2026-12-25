@@ -50,6 +50,7 @@ function cardButton(key, icon, name, onPress, pressed) {
   var props = {
     key: key,
     icon: icon,
+    text: name,
     label: name,
     help: name,
     size: "small",
@@ -102,6 +103,29 @@ function cardTitle(asset) {
   return String((asset && (asset.label || asset.title)) || String(path).split(/[\\/]/).pop() || path);
 }
 
+/** @param {string} kind @returns {string} */
+function assetIcon(kind) {
+  return kind === "image" || kind === "master"
+    ? "photo"
+    : kind === "video"
+      ? "outline-video"
+      : kind === "audio"
+        ? "outline-audio"
+        : kind === "web"
+          ? "globe"
+          : kind === "document"
+            ? "file-document"
+            : "folder";
+}
+/** @param {any} asset @returns {number} */
+function clampedAspect(asset) {
+  var dims = asset && asset.dimensions && typeof asset.dimensions === "object" ? asset.dimensions : {};
+  var w = Number((asset && (asset.width || asset.pixelWidth)) || dims.width || 0);
+  var h = Number((asset && (asset.height || asset.pixelHeight)) || dims.height || 0);
+  if (!(w > 0 && h > 0)) return 1;
+  return Math.max(0.45, Math.min(1.5, w / h));
+}
+
 /** @param {any} host @param {any} asset @param {any} ops @returns {any} */
 function cardThumbnail(host, asset, ops) {
   var path = ops.assetPath(asset);
@@ -122,17 +146,7 @@ function cardThumbnail(host, asset, ops) {
     });
   }
   var kind = String((asset && asset.kind) || "");
-  var icon = kind === "image" || kind === "master"
-    ? "photo"
-    : kind === "video"
-      ? "outline-video"
-      : kind === "audio"
-        ? "outline-audio"
-        : kind === "web"
-          ? "globe"
-          : kind === "document"
-            ? "file-document"
-            : "folder";
+  var icon = assetIcon(kind);
   var ext = ops.extensionOf(path);
   var tag = ext ? ext.toUpperCase() : String(kind || "file").slice(0, 4).toUpperCase();
   return ui.col({
@@ -146,6 +160,31 @@ function cardThumbnail(host, asset, ops) {
     gap: 4
   }, [
     ui.icon(icon, { key: "asset-card-icon", size: 22 }),
+    ui.badge({ key: "asset-card-ext", text: tag, variant: "subtle", mono: true })
+  ]);
+}
+
+/** @param {any} host @param {any} asset @param {any} ops @returns {any} */
+function visualThumbnail(host, asset, ops) {
+  var path = ops.assetPath(asset), role = ops.roleOf(asset), isMaster = role === "master";
+  var companion = ops.companionPathOf(asset);
+  var source = isMaster ? (companion ? ops.relativize(host && host.state, companion) : "") : (ops.isImage(asset) ? path : "");
+  var handle = source ? ops.thumbHandle(host, source) : null;
+  var kind = String((asset && asset.kind) || "");
+  var aspect = clampedAspect(asset);
+  /** @type {any} */
+  var frameProps = {
+    fill: "surface-2", border: "border-weak", radius: 8, h: 148, aspect: aspect, minW: 0, shrink: true, clip: true, align: "center", justify: "center", gap: 4
+  };
+  if (handle) {
+    return ui.box(Object.assign({ key: "asset-visual-frame" }, frameProps), [
+      ui.image({ key: "asset-card-image", image: handle, label: cardTitle(asset), fit: "contain", w: "full", h: 148, radius: 6 })
+    ]);
+  }
+  var ext = ops.extensionOf(path);
+  var tag = ext ? ext.toUpperCase() : String(kind || "file").slice(0, 4).toUpperCase();
+  return ui.col(Object.assign({ key: "asset-card-thumb-fallback" }, frameProps), [
+    ui.icon(assetIcon(kind), { key: "asset-card-icon", size: 28 }),
     ui.badge({ key: "asset-card-ext", text: tag, variant: "subtle", mono: true })
   ]);
 }
@@ -337,6 +376,63 @@ function renderAssetRow(host, sessionId, asset, ops) {
   }, [drag]);
 }
 
+/** Render one rich visual card for the Nyx-style Cards gallery. @param {any} host @param {string} sessionId @param {any} asset @param {any} ops @returns {any} */
+function renderAssetVisualCard(host, sessionId, asset, ops) {
+  var state = host && host.state ? host.state : {};
+  var path = ops.assetPath(asset), title = cardTitle(asset), role = ops.roleOf(asset);
+  var badges = cardBadges(host, state, asset, ops);
+  var actions = [
+    cardButton("asset-preview", "eye", label(host, "assets.preview", "Preview"), async function () { await ops.requestOpen(host, sessionId, path, "studio"); }),
+    cardButton("asset-compare-a", "split", label(host, "assets.compareA", "Compare A"), function () { ops.setCompare(host, state, "A", asset); }, state.compareA === path),
+    cardButton("asset-compare-b", "split", label(host, "assets.compareB", "Compare B"), function () { ops.setCompare(host, state, "B", asset); }, state.compareB === path),
+    cardButton("asset-pin", "sidebar", label(host, "assets.pin", "Pin"), function () { ops.pinAsset(host, asset); }, undefined)
+  ];
+  /** @type {any[]} */
+  var children = [
+    visualThumbnail(host, asset, ops),
+    ui.text(title, { key: "asset-label", size: 13, weight: "medium", color: "text-strong", truncate: true, help: path }),
+    ui.text(path || title, { key: "asset-card-path", size: 11, mono: true, color: "text-weak", truncate: true, selectable: true })
+  ];
+  if (badges.length) children.push(ui.row({ key: "asset-card-meta", gap: 4, align: "center", wrap: true }, badges));
+  var companion = ops.companionPathOf(asset);
+  if (companion) {
+    var companionRole = role === "master" ? label(host, "assets.role.export", "Export") : label(host, "assets.role.master", "Master");
+    children.push(ops.btn("asset-companion", companionRole + ": " + String(companion).split(/[\\/]/).pop(), "link", async function () {
+      await ops.requestOpen(host, sessionId, companion, "studio");
+    }, { help: companion, label: label(host, "assets.openCompanion", "Open companion") + ": " + companion }));
+  }
+  children.push(ui.row({ key: "asset-card-actions", gap: 2, align: "center", wrap: true }, actions));
+  var card = ui.col({
+    key: "asset-card-" + path, fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 6,
+    minW: 0, shrink: true, hover: "surface-hover", clip: true, role: "group",
+    label: title + (role ? " (" + role + ")" : "")
+  }, children);
+  return ui.frame({
+    key: "asset-card-ctx-" + path, gap: 0,
+    onContextMenu: function (/** @type {any} */ event) { return ops.openAssetMenu(host, sessionId, asset, event); }
+  }, [ui.dragItem({ key: "asset-card-drag-" + path, group: ops.ASSET_GROUP, data: path, label: title }, [card])]);
+}
+/** Render the Cards gallery: responsive 2/1 columns, or a virtual list past 12 rows. @param {any} host @param {string} sessionId @param {any[]} assets @param {any} layout @param {any} ops @param {string} [versionToken] @returns {any} */
+function renderAssetCards(host, sessionId, assets, layout, ops, versionToken) {
+  var list = Array.isArray(assets) ? assets : [];
+  var width = layout && typeof layout.width === "number" ? layout.width : 0;
+  var compact = Boolean(layout && layout.isCompact);
+  var cols = compact ? 1 : (width >= 860 ? 2 : 1);
+  if (list.length > 12 && typeof ui.virtualList === "function") {
+    var version = [String(list.length), cols, String(versionToken || "")].join("|");
+    return ui.col({ key: "assets-cards-wrap", gap: 8 }, [ui.virtualList({
+      key: "assets-cards-vlist", count: list.length, estimatedRowHeight: 320, scrollY: false, gap: 8, version: version,
+      rowKey: function (/** @type {number} */ index) { return ops.assetPath(list[index]) || "asset-card-" + index; },
+      renderRow: function (/** @type {number} */ index) { return list[index] ? renderAssetVisualCard(host, sessionId, list[index], ops) : ui.text("", { key: "asset-card-empty-" + index }); }
+    })]);
+  }
+  return ui.col({ key: "assets-cards-wrap", gap: 8 }, [
+    ui.box({ key: "assets-cards-grid", cols: cols, gap: 8, minW: 0 }, list.map(function (/** @type {any} */ asset) {
+      return renderAssetVisualCard(host, sessionId, asset, ops);
+    }))
+  ]);
+}
+
 /**
  * Render the bounded responsive Assets card grid and its show-all/list footer.
  * @param {any} host
@@ -389,6 +485,8 @@ module.exports = {
   isValidHexColor: isValidHexColor,
   swatchChips: swatchChips,
   renderAssetCard: renderAssetCard,
+  renderAssetVisualCard: renderAssetVisualCard,
+  renderAssetCards: renderAssetCards,
   renderAssetRow: renderAssetRow,
   renderAssetGrid: renderAssetGrid
 };

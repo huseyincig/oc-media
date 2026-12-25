@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, openSync, readSync, statSync, } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { applyEffortMode } from "./commands.js";
 import { listWorkspaceProjects, resolveSharedLibraryDir } from "./client-workspace.js";
 import { isEffortMode } from "./config.js";
@@ -6,12 +6,16 @@ import { normalizeMcpEntries } from "./doctor/doctor-probes-env.js";
 import { ASSET_FILTER_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
 import { isHttpUrl, resolveSessionWorkspaceRoot } from "./session-workspace.js";
 import { resolveDirectorVariant, roleSummaries } from "./server-state.js";
+import { createToolSurfaceManager } from "./tool-surfaces.js";
 import { listWorkspaceAssets, resolveWorkspacePath } from "./workspace-assets.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function textOf(value) {
     return typeof value === "string" ? value : "";
+}
+function errorText(error) {
+    return error instanceof Error ? error.message : String(error);
 }
 function previewFileError(filePath) {
     try {
@@ -69,9 +73,7 @@ function readCappedText(filePath, maxBytes) {
             try {
                 closeSync(fd);
             }
-            catch {
-                // Best-effort close only.
-            }
+            catch { /* Best-effort close only. */ }
         }
     }
 }
@@ -80,8 +82,7 @@ function collectBrandColors(value, output, seen, depth = 0) {
         return;
     if (typeof value === "string") {
         const candidate = value.trim();
-        if (candidate.length > 0 &&
-            candidate.length <= 40 &&
+        if (candidate.length > 0 && candidate.length <= 40 &&
             (BRAND_COLOR_PATTERN.test(candidate) || NAMED_COLORS.has(candidate.toLowerCase())) &&
             !seen.has(candidate)) {
             seen.add(candidate);
@@ -166,8 +167,17 @@ function withTimeout(promise, ms) {
 export function createServerHandlers(options) {
     const { ctx, config, loaded, effortState, getModelCatalog, workspaceDir, emitState } = options;
     const commandCtx = ctx;
+    const toolSurfaces = options.toolSurfaces ?? createToolSurfaceManager({ workspaceDir });
     let toolHealthCache;
     let toolHealthInFlight;
+    const emitToolSurface = async (data) => {
+        try {
+            await options.emitToolSurfaceUpdated?.(data);
+        }
+        catch {
+            // Tool-surface emission is observability only and must not fail RPC calls.
+        }
+    };
     const computeToolHealth = async () => {
         let mcpServers;
         const mcpDomain = ctx.mcp;
@@ -182,12 +192,8 @@ export function createServerHandlers(options) {
         }
         const configLoaded = Array.isArray(loaded.configPaths?.loaded)
             ? loaded.configPaths.loaded.length
-            : Array.isArray(loaded.loadedPaths)
-                ? loaded.loadedPaths.length
-                : 0;
-        const assetDirCount = Array.isArray(config.global?.assetDirs)
-            ? config.global.assetDirs.length
-            : 0;
+            : Array.isArray(loaded.loadedPaths) ? loaded.loadedPaths.length : 0;
+        const assetDirCount = Array.isArray(config.global?.assetDirs) ? config.global.assetDirs.length : 0;
         return {
             checkedAt: new Date().toISOString(),
             configLoaded,
@@ -196,9 +202,8 @@ export function createServerHandlers(options) {
         };
     };
     const getToolHealth = async () => {
-        if (toolHealthCache && Date.now() < toolHealthCache.expiresAt) {
+        if (toolHealthCache && Date.now() < toolHealthCache.expiresAt)
             return toolHealthCache.value;
-        }
         if (toolHealthInFlight)
             return toolHealthInFlight;
         const previous = toolHealthCache?.value;
@@ -211,12 +216,7 @@ export function createServerHandlers(options) {
             catch {
                 if (previous)
                     return { ...previous, stale: true };
-                return {
-                    checkedAt: new Date().toISOString(),
-                    stale: true,
-                    configLoaded: 0,
-                    assetDirCount: 0,
-                };
+                return { checkedAt: new Date().toISOString(), stale: true, configLoaded: 0, assetDirCount: 0 };
             }
             finally {
                 toolHealthInFlight = undefined;
@@ -233,17 +233,16 @@ export function createServerHandlers(options) {
         const activeWorkers = effortState.getActiveWorkers(sessionID);
         const recentPreviews = effortState.getRecentPreviews(sessionID);
         const storedDetails = typeof effortState.getWorkerDetails === "function"
-            ? effortState.getWorkerDetails(sessionID)
-            : [];
+            ? effortState.getWorkerDetails(sessionID) : [];
         const storedActivity = typeof effortState.getActivity === "function"
-            ? effortState.getActivity(sessionID)
-            : [];
+            ? effortState.getActivity(sessionID) : [];
+        const workerHistory = typeof effortState.getWorkerHistory === "function"
+            ? effortState.getWorkerHistory(sessionID) : [];
         const workerDetails = storedDetails.length > 0
             ? storedDetails
-            : activeWorkers.map((id) => {
-                const roleId = id.split(":")[0] || id;
-                return { id, roleId, label: roleId, status: "running" };
-            });
+            : activeWorkers.map((id) => ({
+                id, roleId: id.split(":")[0] || id, label: id.split(":")[0] || id, status: "running",
+            }));
         const activity = storedActivity.length > 0
             ? storedActivity
             : recentPreviews.map((preview, index) => ({
@@ -257,6 +256,13 @@ export function createServerHandlers(options) {
         const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
         const brandSummary = brandSummaryFor(sessionWorkspace);
         const toolHealth = await toolHealthPromise;
+        let surfaceList = [];
+        try {
+            surfaceList = await toolSurfaces.getCachedSurfaces({ sessionID, workspaceDir: sessionWorkspace });
+        }
+        catch {
+            surfaceList = [];
+        }
         const projects = listWorkspaceProjects(sessionWorkspace);
         const sharedLibraryDir = resolveSharedLibraryDir(config.global.sharedLibraryDir);
         return {
@@ -277,9 +283,11 @@ export function createServerHandlers(options) {
                 requestedAt: preview.requestedAt,
             })),
             workerDetails,
+            workerHistory,
             activity,
             brandSummary,
             toolHealth,
+            toolSurfaces: surfaceList,
             projects,
             ...(sharedLibraryDir !== undefined ? { sharedLibraryDir } : {}),
         };
@@ -288,9 +296,8 @@ export function createServerHandlers(options) {
         const record = isRecord(input) ? input : {};
         const sessionID = textOf(record.sessionID);
         const rawMode = textOf(record.mode);
-        if (!isEffortMode(rawMode)) {
+        if (!isEffortMode(rawMode))
             throw new TypeError(`Invalid effort mode: ${rawMode || "(empty)"}`);
-        }
         const result = await applyEffortMode({ ctx: commandCtx, config, effortState, getModelCatalog }, sessionID, rawMode);
         await emitState(sessionID);
         const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
@@ -307,12 +314,10 @@ export function createServerHandlers(options) {
         const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
         const rawKind = textOf(record.kind);
         const kind = ASSET_FILTER_VALUES.includes(rawKind)
-            ? rawKind
-            : undefined;
+            ? rawKind : undefined;
         const rawLimit = record.limit;
         const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
-            ? Math.max(0, Math.min(100, Math.floor(rawLimit)))
-            : 100;
+            ? Math.max(0, Math.min(100, Math.floor(rawLimit))) : 100;
         const project = typeof record.project === "string" ? record.project : undefined;
         const assets = listWorkspaceAssets(sessionWorkspace, config.global.assetDirs, kind, limit, project);
         return {
@@ -335,27 +340,14 @@ export function createServerHandlers(options) {
         const sessionID = textOf(record.sessionID);
         const rawPath = textOf(record.path);
         const rawMode = textOf(record.mode);
-        const mode = PREVIEW_MODE_VALUES.includes(rawMode)
-            ? rawMode
-            : undefined;
-        if (!mode) {
-            return {
-                ok: false,
-                normalizedPath: rawPath,
-                error: "Unsupported preview mode.",
-            };
-        }
+        const mode = PREVIEW_MODE_VALUES.includes(rawMode) ? rawMode : undefined;
+        if (!mode)
+            return { ok: false, normalizedPath: rawPath, error: "Unsupported preview mode." };
         const rawCompare = typeof record.compareWith === "string" ? record.compareWith : undefined;
         const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
-        const normalizedPath = isHttpUrl(rawPath)
-            ? rawPath
-            : resolveWorkspacePath(sessionWorkspace, rawPath);
+        const normalizedPath = isHttpUrl(rawPath) ? rawPath : resolveWorkspacePath(sessionWorkspace, rawPath);
         if (normalizedPath === undefined) {
-            return {
-                ok: false,
-                normalizedPath: rawPath,
-                error: "Path is outside the workspace.",
-            };
+            return { ok: false, normalizedPath: rawPath, error: "Path is outside the workspace." };
         }
         if (!isHttpUrl(normalizedPath)) {
             const error = previewFileError(normalizedPath);
@@ -364,25 +356,14 @@ export function createServerHandlers(options) {
         }
         let compareWithPath;
         if (rawCompare !== undefined && rawCompare.trim().length > 0) {
-            compareWithPath = isHttpUrl(rawCompare)
-                ? rawCompare
-                : resolveWorkspacePath(sessionWorkspace, rawCompare);
+            compareWithPath = isHttpUrl(rawCompare) ? rawCompare : resolveWorkspacePath(sessionWorkspace, rawCompare);
             if (compareWithPath === undefined) {
-                return {
-                    ok: false,
-                    normalizedPath,
-                    error: "compareWith path is outside the workspace.",
-                };
+                return { ok: false, normalizedPath, error: "compareWith path is outside the workspace." };
             }
             if (!isHttpUrl(compareWithPath)) {
                 const error = previewFileError(compareWithPath);
-                if (error) {
-                    return {
-                        ok: false,
-                        normalizedPath,
-                        error: `compareWith: ${error}`,
-                    };
-                }
+                if (error)
+                    return { ok: false, normalizedPath, error: `compareWith: ${error}` };
             }
         }
         effortState.addRecentPreview(sessionID, {
@@ -401,12 +382,110 @@ export function createServerHandlers(options) {
         catch {
             // Preview recording already succeeded; emission is best-effort.
         }
-        return {
-            ok: true,
-            normalizedPath,
-            ...(compareWithPath ? { compareWithPath } : {}),
-        };
+        return { ok: true, normalizedPath, ...(compareWithPath ? { compareWithPath } : {}) };
     };
-    return { getState, setEffort, listAssets, requestPreview };
+    const listToolSurfaces = async (input) => {
+        const record = isRecord(input) ? input : {};
+        const sessionID = textOf(record.sessionID);
+        const project = typeof record.project === "string" ? record.project : undefined;
+        const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+        try {
+            const surfaces = await toolSurfaces.list({
+                sessionID,
+                workspaceDir: sessionWorkspace,
+                ...(project !== undefined ? { project } : {}),
+            });
+            return { surfaces };
+        }
+        catch {
+            return { surfaces: [] };
+        }
+    };
+    const launchToolSurface = async (input) => {
+        const record = isRecord(input) ? input : {};
+        const sessionID = textOf(record.sessionID);
+        const toolId = textOf(record.toolId);
+        const project = typeof record.project === "string" ? record.project : undefined;
+        const path = typeof record.path === "string" ? record.path : undefined;
+        if (toolId !== "hyperframes" && toolId !== "makemyclip") {
+            return { ok: false, error: `Unsupported tool surface: ${toolId || "(empty)"}.` };
+        }
+        const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+        try {
+            const result = await toolSurfaces.launch({
+                sessionID,
+                toolId,
+                workspaceDir: sessionWorkspace,
+                ...(project !== undefined ? { project } : {}),
+                ...(path !== undefined ? { path } : {}),
+            });
+            if (result.surface) {
+                await emitToolSurface({
+                    sessionID,
+                    toolId: result.surface.id,
+                    status: result.surface.status,
+                    ...(result.surface.url ? { url: result.surface.url } : {}),
+                });
+            }
+            return result;
+        }
+        catch (error) {
+            return { ok: false, error: errorText(error) };
+        }
+    };
+    const stopToolSurface = async (input) => {
+        const record = isRecord(input) ? input : {};
+        const sessionID = textOf(record.sessionID);
+        const toolId = textOf(record.toolId);
+        const project = typeof record.project === "string" ? record.project : undefined;
+        if (toolId !== "hyperframes" && toolId !== "makemyclip") {
+            return { ok: false, stopped: false, error: `Unsupported tool surface: ${toolId || "(empty)"}.` };
+        }
+        const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+        try {
+            const result = await toolSurfaces.stop({
+                sessionID,
+                toolId,
+                workspaceDir: sessionWorkspace,
+                ...(project !== undefined ? { project } : {}),
+            });
+            if (result.stopped)
+                await emitToolSurface({ sessionID, toolId, status: "stopped" });
+            return result;
+        }
+        catch (error) {
+            return { ok: false, stopped: false, error: errorText(error) };
+        }
+    };
+    const readToolContext = async (input) => {
+        const record = isRecord(input) ? input : {};
+        const sessionID = textOf(record.sessionID);
+        const toolId = textOf(record.toolId);
+        const project = typeof record.project === "string" ? record.project : undefined;
+        if (toolId !== "hyperframes")
+            return { ok: false, error: "Only HyperFrames supports context reading." };
+        const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+        try {
+            return await toolSurfaces.readContext({
+                sessionID,
+                toolId: "hyperframes",
+                workspaceDir: sessionWorkspace,
+                ...(project !== undefined ? { project } : {}),
+            });
+        }
+        catch (error) {
+            return { ok: false, error: errorText(error) };
+        }
+    };
+    return {
+        getState,
+        setEffort,
+        listAssets,
+        requestPreview,
+        listToolSurfaces,
+        launchToolSurface,
+        stopToolSurface,
+        readToolContext,
+    };
 }
 //# sourceMappingURL=server-handlers.js.map

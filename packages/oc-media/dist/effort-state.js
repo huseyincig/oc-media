@@ -205,13 +205,17 @@ export class EffortStateManager {
         return this.workerActivity.upsertDetail(sessionID, detail);
     }
     /** Removes one worker detail entry and returns the remaining details. */
-    removeWorkerDetail(sessionID, workerID) {
+    removeWorkerDetail(sessionID, workerID, patch) {
         requireSessionID(sessionID, "removeWorkerDetail");
-        return this.workerActivity.removeDetail(sessionID, workerID);
+        return this.workerActivity.removeDetail(sessionID, workerID, patch);
     }
     /** Returns a copy of the tracked worker details for a session. */
     getWorkerDetails(sessionID) {
         return this.workerActivity.getDetails(sessionID);
+    }
+    /** Returns a copy of bounded recent worker history, newest first. */
+    getWorkerHistory(sessionID) {
+        return this.workerActivity.getWorkerHistory(sessionID);
     }
     /** Records one bounded activity entry for a session (newest first). */
     recordActivity(sessionID, entry) {

@@ -25,11 +25,29 @@ function safeCall(action) {
     if (!action)
         return;
     try {
-        action();
+        const result = action();
+        if (result && typeof result.then === "function") {
+            void result.catch(() => undefined);
+        }
     }
     catch {
         // Worker tracking is observability only; it must never fail the call.
     }
+}
+function normalizeTrackingOptions(value) {
+    if (typeof value === "function")
+        return { onWorkerChange: value };
+    return value && typeof value === "object" ? value : {};
+}
+function normalizeReleaseOptions(value) {
+    if (typeof value === "function")
+        return { onWorkerChange: value };
+    return value && typeof value === "object" ? value : {};
+}
+function notifyWorker(sessionID, workerId, roleId, status, callback) {
+    if (typeof callback !== "function")
+        return;
+    safeCall(() => callback({ sessionID, workerId, roleId, status }));
 }
 function taskSummaryOf(input) {
     if (typeof input !== "object" || input === null || Array.isArray(input))
@@ -51,10 +69,12 @@ export function createWorkerKey(agent, _childSessionID, callID) {
     return `${agent}:${unique}`;
 }
 /** Records an active delegated worker and remembers its call for `execute.after`. */
-export function trackDelegatedWorker(effortState, event, agent, childSessionID) {
+export function trackDelegatedWorker(effortState, event, agent, childSessionID, optionsOrCallback) {
     const sessionID = typeof event.sessionID === "string" ? event.sessionID : "";
     if (sessionID.length === 0)
         return undefined;
+    const tracking = normalizeTrackingOptions(optionsOrCallback);
+    const onWorkerChange = tracking.onWorkerChange ?? event.onWorkerChange;
     const callID = callIDOf(event);
     const workerKey = createWorkerKey(agent, childSessionID, callID);
     const state = effortState;
@@ -103,6 +123,10 @@ export function trackDelegatedWorker(effortState, event, agent, childSessionID) 
             ...(childSessionID ? { childSessionID } : {}),
             startedAt,
             ...(taskSummary ? { taskSummary } : {}),
+            ...(tracking.model ? { model: tracking.model } : {}),
+            ...(tracking.variant ? { variant: tracking.variant } : {}),
+            ...(tracking.effort ? { effort: tracking.effort } : {}),
+            ...(tracking.parentId ? { parentId: tracking.parentId } : {}),
         })
         : undefined);
     safeCall(typeof state.recordActivity === "function"
@@ -114,6 +138,7 @@ export function trackDelegatedWorker(effortState, event, agent, childSessionID) 
             timestamp: startedAt,
         })
         : undefined);
+    notifyWorker(sessionID, workerKey, agent, "running", onWorkerChange);
     return workerKey;
 }
 function removeEntry(list, entry) {
@@ -122,10 +147,12 @@ function removeEntry(list, entry) {
         list.splice(index, 1);
 }
 /** Removes the tracked worker for a completed or failed delegated call. */
-export function releaseDelegatedWorker(effortState, event) {
+export function releaseDelegatedWorker(effortState, event, optionsOrCallback) {
     const sessionID = typeof event.sessionID === "string" ? event.sessionID : "";
     if (sessionID.length === 0)
         return undefined;
+    const releaseOptions = normalizeReleaseOptions(optionsOrCallback);
+    const onWorkerChange = releaseOptions.onWorkerChange ?? event.onWorkerChange;
     const tracker = trackers.get(effortState);
     if (!tracker)
         return undefined;
@@ -154,22 +181,35 @@ export function releaseDelegatedWorker(effortState, event) {
             tracker.bySession.delete(sessionID);
     }
     const state = effortState;
+    const failed = event.status === "error" || event.status === "failed";
+    const status = releaseOptions.status ?? (failed ? "failed" : "completed");
+    const endedAt = releaseOptions.endedAt ?? new Date().toISOString();
+    const startedMs = Date.parse(entry.startedAt);
+    const endedMs = Date.parse(endedAt);
+    const durationMs = releaseOptions.durationMs ??
+        (Number.isFinite(startedMs) && Number.isFinite(endedMs)
+            ? Math.max(0, Math.round(endedMs - startedMs))
+            : 0);
     safeCall(typeof state.removeWorker === "function"
         ? () => state.removeWorker(entry.sessionID, entry.workerKey)
         : undefined);
     safeCall(typeof state.removeWorkerDetail === "function"
-        ? () => state.removeWorkerDetail(entry.sessionID, entry.workerKey)
+        ? () => state.removeWorkerDetail(entry.sessionID, entry.workerKey, {
+            status,
+            endedAt,
+            durationMs,
+        })
         : undefined);
-    const failed = event.status === "error";
     safeCall(typeof state.recordActivity === "function"
         ? () => state.recordActivity(entry.sessionID, {
             kind: "delegation",
             label: `${failed ? "Delegation failed" : "Delegation completed"}: ${entry.agent}`,
             roleId: entry.agent,
             status: failed ? "failed" : "completed",
-            timestamp: new Date().toISOString(),
+            timestamp: endedAt,
         })
         : undefined);
+    notifyWorker(entry.sessionID, entry.workerKey, entry.agent, status, onWorkerChange);
     return entry.workerKey;
 }
 //# sourceMappingURL=delegation-workers.js.map

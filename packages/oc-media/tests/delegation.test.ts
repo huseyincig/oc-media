@@ -477,9 +477,13 @@ describe("plugin setup and dispose lifecycle", () => {
     expect(host.rpcId).toBe("oc-media");
     expect(Object.keys(host.rpcHandlers ?? {}).sort()).toEqual([
       "getState",
+      "launchToolSurface",
       "listAssets",
+      "listToolSurfaces",
+      "readToolContext",
       "requestPreview",
       "setEffort",
+      "stopToolSurface",
     ]);
 
     if (typeof cleanup !== "function") throw new Error("setup must return a cleanup function");

@@ -12,6 +12,7 @@ import { registerCommands } from "./commands.js";
 import { OcMediaRpc } from "./rpc.js";
 import { createServerHandlers } from "./server-handlers.js";
 import { resolveDirectorVariant } from "./server-state.js";
+import { createToolSurfaceManager } from "./tool-surfaces.js";
 import { loadModelCatalog } from "./variants.js";
 import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
@@ -20,6 +21,8 @@ export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, crea
 export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
 export { formatModelRef, getAvailableVariantIds, isPersistentVariant, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
 export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStorageKey } from "./effort-state.js";
+export { MAX_ACTIVITY_ENTRIES, MAX_WORKER_HISTORY_ENTRIES, WorkerActivityTracker } from "./worker-activity.js";
+export { HYPERFRAMES_CAPABILITIES, HYPERFRAMES_TITLE, MAKEMYCLIP_CAPABILITIES, MAKEMYCLIP_TITLE, MAX_MANAGED_CLIP_PROCESSES, TOOL_SURFACE_LAUNCH_TIMEOUT_MS, createToolSurfaceManager, isLoopbackUrl, normalizeLoopbackUrl, } from "./tool-surfaces.js";
 export { humanizeRoleId, loadRolePrompts, registerRoles, toAgentPermissions } from "./roles.js";
 export { loadBundledSkills, parseSkillFrontmatter, registerBundledSkills } from "./skills.js";
 export { ASSET_EXTENSIONS, MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, escapesRelativePath, listWorkspaceAssets, resolveWorkspacePath, } from "./workspace-assets.js";
@@ -69,6 +72,7 @@ export default Plugin.define({
         const controller = new AbortController();
         let rpcEmit;
         let streamDone;
+        let toolSurfaces;
         try {
             const workspaceDir = String(ctx.location.directory ?? process.cwd());
             const packageRoot = packageRootOf();
@@ -89,6 +93,7 @@ export default Plugin.define({
                 remove: async (key) => ctx.storage.remove(key),
             };
             const effortState = new EffortStateManager(storageAdapter, config.global.defaultEffort);
+            toolSurfaces = createToolSurfaceManager({ workspaceDir });
             const prompts = loadRolePrompts(config, { workspaceDir, packageRoot });
             const bundledSkills = loadBundledSkills(packageRoot);
             const getModelCatalog = async () => loadModelCatalog(ctx);
@@ -119,6 +124,16 @@ export default Plugin.define({
                 }
                 catch {
                     // Preview recording already succeeded; emission is best-effort.
+                }
+            };
+            const emitAuxEvent = async (name, data) => {
+                if (!rpcEmit)
+                    return;
+                try {
+                    await rpcEmit(name, data);
+                }
+                catch {
+                    // Auxiliary RPC events are best-effort observability only.
                 }
             };
             handles.push(await ctx.agent.transform((editor) => {
@@ -157,7 +172,14 @@ export default Plugin.define({
                     workspaceDir,
                 });
             }));
-            const delegationOptions = { ctx, config, effortState, getModelCatalog };
+            const onWorkerChange = (event) => emitAuxEvent("worker.updated", { ...event });
+            const delegationOptions = {
+                ctx,
+                config,
+                effortState,
+                getModelCatalog,
+                onWorkerChange,
+            };
             handles.push(await ctx.session.hook("context", createContextHook(config)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)));
             handles.push(await ctx.tool.hook("execute.after", createAfterExecuteHook(delegationOptions)));
@@ -170,6 +192,8 @@ export default Plugin.define({
                 workspaceDir,
                 emitState,
                 emitPreview,
+                toolSurfaces,
+                emitToolSurfaceUpdated: (data) => emitAuxEvent("toolSurface.updated", { ...data }),
             });
             const rpcRegistration = await ctx.rpc.register(OcMediaRpc, handlers);
             handles.push(rpcRegistration);
@@ -187,6 +211,8 @@ export default Plugin.define({
             controller.abort();
             if (streamDone)
                 await streamDone.catch(() => undefined);
+            if (toolSurfaces)
+                await toolSurfaces.dispose().catch(() => undefined);
             await disposeReverse(handles);
             throw error;
         }
@@ -194,6 +220,8 @@ export default Plugin.define({
             controller.abort();
             if (streamDone)
                 await streamDone.catch(() => undefined);
+            if (toolSurfaces)
+                await toolSurfaces.dispose().catch(() => undefined);
             await disposeReverse(handles);
         };
     },
