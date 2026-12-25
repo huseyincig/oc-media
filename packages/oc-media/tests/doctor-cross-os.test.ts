@@ -151,6 +151,23 @@ describe("cross-OS application probes", () => {
     expect(captured[0]?.QT_QPA_PLATFORM).toBe("offscreen");
     expect(captured[0]).toMatchObject({ LANG: "C", LC_ALL: "C", LANGUAGE: "en" });
 
+    // Even when Desktop sets DISPLAY/WAYLAND_DISPLAY, --version probing must stay offscreen on Linux.
+    const desktopCaptured: NodeJS.ProcessEnv[] = [];
+    const desktopDeps = {
+      ...linuxProbeDeps([kritaPath], async (file, args, options) => {
+        if (file === kritaPath && args[0] === "--version") {
+          if (options?.env) desktopCaptured.push(options.env);
+          return execResult(file, args, { stdout: "krita 6.0.1" });
+        }
+        return execFail(file, args);
+      }),
+      env: { PATH: "/usr/bin", DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" },
+    };
+    const desktopOk = await probeKrita(desktopDeps);
+    expect(desktopOk.status).toBe("ok");
+    expect(desktopOk.version).toBe("6.0.1");
+    expect(desktopCaptured[0]?.QT_QPA_PLATFORM).toBe("offscreen");
+
     const failedDeps = linuxProbeDeps([kritaPath], async (file, args) => {
       if (file === kritaPath && args[0] === "--version") {
         return execResult(file, args, {

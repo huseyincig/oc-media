@@ -169,11 +169,7 @@ export interface ProbeBinaryOptions {
 
 function probeEnv(deps: DoctorDeps): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...deps.env, LANG: "C", LC_ALL: "C", LANGUAGE: "en" };
-  if (
-    deps.platform === "linux" &&
-    !getEnvValue(deps.env, "DISPLAY")?.trim() &&
-    !getEnvValue(deps.env, "WAYLAND_DISPLAY")?.trim()
-  ) {
+  if (deps.platform === "linux" && !getEnvValue(deps.env, "QT_QPA_PLATFORM")?.trim()) {
     env.QT_QPA_PLATFORM = "offscreen";
   }
   return env;

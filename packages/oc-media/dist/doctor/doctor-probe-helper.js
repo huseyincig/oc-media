@@ -130,9 +130,7 @@ export async function windowsUninstallCandidates(deps, pattern, exeNames) {
 }
 function probeEnv(deps) {
     const env = { ...deps.env, LANG: "C", LC_ALL: "C", LANGUAGE: "en" };
-    if (deps.platform === "linux" &&
-        !getEnvValue(deps.env, "DISPLAY")?.trim() &&
-        !getEnvValue(deps.env, "WAYLAND_DISPLAY")?.trim()) {
+    if (deps.platform === "linux" && !getEnvValue(deps.env, "QT_QPA_PLATFORM")?.trim()) {
         env.QT_QPA_PLATFORM = "offscreen";
     }
     return env;

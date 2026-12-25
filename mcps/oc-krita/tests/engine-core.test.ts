@@ -176,7 +176,7 @@ describe("krita-discovery", () => {
       probe: (_command, _args, options) => { probeEnvs.push(options.env); return result; },
     });
     expect(await probeWithEnv({ DISPLAY: ":99" }, { status: 0, stdout: "krita 5.2.9\n", stderr: "" })).toMatchObject({ version: "5.2.9" });
-    expect(probeEnvs[0].QT_QPA_PLATFORM).toBeUndefined();
+    expect(probeEnvs[0].QT_QPA_PLATFORM).toBe("offscreen");
     expect(await probeWithEnv({ QT_QPA_PLATFORM: "xcb" }, { status: 0, stdout: "krita 5.2.9\n", stderr: "" })).toMatchObject({ version: "5.2.9" });
     expect(probeEnvs[1].QT_QPA_PLATFORM).toBe("xcb");
     expect(await probeWithEnv({}, { status: 1, stdout: "", stderr: "krita 5.2.9\nFrom 6.5.0, xcb-cursor0 is needed" })).toBeNull();

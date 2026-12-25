@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { applyHeadlessLinuxQtEnv, buildKritaEnv } from "./krita-runner.js";
+import { buildKritaEnv } from "./krita-runner.js";
 import { getEnv, isAbsoluteFor, resolveKritaRcPathCandidates, resolveKritaResourcePaths, resolveHome, safeExists, sanitizeEnvCandidate, stripQuotes, } from "./krita-paths.js";
 export { resolveKritaRcPathCandidates, resolveKritaResourcePaths } from "./krita-paths.js";
 const MAX_PROBE_OUTPUT_BYTES = 1024 * 1024;
@@ -38,7 +38,11 @@ export function parseKritaVersion(output) {
     return null;
 }
 function sanitizeProbeEnv(platform, env) {
-    return applyHeadlessLinuxQtEnv(platform, buildKritaEnv(platform, env));
+    const base = buildKritaEnv(platform, env);
+    if (platform === "linux" && !base.QT_QPA_PLATFORM?.trim()) {
+        return { ...base, QT_QPA_PLATFORM: "offscreen" };
+    }
+    return base;
 }
 function defaultProbe(command, args, options) {
     return new Promise((resolve) => {
