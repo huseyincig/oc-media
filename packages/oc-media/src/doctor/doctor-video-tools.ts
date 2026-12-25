@@ -120,9 +120,10 @@ export async function probeScenedetect(deps: DoctorDeps): Promise<DoctorItem> {
     );
   }
   const override = getEnvValue(deps.env, "SCENEDETECT_BIN")?.trim();
-  const found = await probeBinary(deps, ["scenedetect"], known, parseVersionParts, {
-    preferredPaths: [...(override ? [override] : []), venvBinary],
-  });
+  const preferredPaths = [...(override ? [override] : []), venvBinary];
+  const found =
+    (await probeBinary(deps, ["scenedetect"], known, parseVersionParts, { preferredPaths, versionArgs: ["version"] })) ??
+    (await probeBinary(deps, ["scenedetect"], known, parseVersionParts, { preferredPaths }));
   const title = doctorTargetTitle("scenedetect");
   if (!found) {
     return missingItem("scenedetect", "scenedetect", title, "PySceneDetect (scenedetect-headless) is not installed.", "Install PySceneDetect in an isolated environment with oc_doctor_apply.");
@@ -203,12 +204,25 @@ export async function probeMakeMyClip(deps: DoctorDeps): Promise<DoctorItem> {
     };
   }
   const known = [...clipKnownPaths(deps), ...(await npmGlobalPrefixClipCandidates(deps))];
-  const names = deps.platform === "win32" ? ["clip.cmd", "clip"] : ["clip"];
-  const found = await probeBinary(deps, names, known, parseVersionParts);
+  const names = deps.platform === "win32" ? ["clip.cmd"] : ["clip"];
+  const helpFound = await probeBinary(deps, names, known, parseVersionParts, { versionArgs: ["--help"] });
+  const found =
+    (helpFound && /makemyclip/i.test(helpFound.raw) ? helpFound : undefined) ??
+    (await probeBinary(deps, names, known, parseVersionParts));
   if (!found) {
     return missingItem("makemyclip", "makemyclip", title, "MakeMyClip Editor CLI is not installed.", "Install MakeMyClip Editor CLI with oc_doctor_apply (requires Node.js >= 24).");
   }
-  const version = found.version?.version;
+  let version = found.version?.version;
+  if (!version) {
+    for (const root of await npmGlobalNodeModulesRoots(deps)) {
+      const text = deps.readText(basePathApi(deps.platform, root).join(root, "@makemyclip", "editor", "package.json"));
+      if (!text) continue;
+      try {
+        const parsed = JSON.parse(text) as { version?: unknown };
+        if (typeof parsed.version === "string" && parsed.version.trim()) { version = parsed.version.trim(); break; }
+      } catch { /* ignore invalid package.json */ }
+    }
+  }
   return {
     id: "makemyclip", target: "makemyclip", title, status: "ok", fixable: false,
     summary: version ? `MakeMyClip Editor ${version} is installed.` : "MakeMyClip Editor CLI is installed.",
@@ -274,7 +288,7 @@ export async function probeWhisperCpp(deps: DoctorDeps): Promise<DoctorItem> {
     if (!candidate || seen.has(key)) continue;
     seen.add(key);
     if (!exists(deps, candidate)) continue;
-    for (const flag of ["--help", "-h"]) {
+    for (const flag of ["--version", "--help", "-h"]) {
       let result: DoctorExecResult;
       try {
         result = await deps.exec(candidate, [flag], {

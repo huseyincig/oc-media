@@ -12,7 +12,8 @@ import {
   planMakeMyClipSkillsInstall,
 } from "../src/doctor/doctor-video-install.js";
 import {
-  findBundledMakeMyClipSkillsDir, managedNpmPrefixDir, probeMakeMyClip, probeMakeMyClipSkills, whisperInstallDir,
+  findBundledMakeMyClipSkillsDir, managedNpmPrefixDir, probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect,
+  whisperInstallDir,
 } from "../src/doctor/doctor-video-tools.js";
 import {
   buildTestTarGz, cleanupTempDirs, execFail, execResult, makeRepoFixture, makeTempDir,
@@ -243,5 +244,31 @@ describe("doctor live regression fixes", () => {
       "rembg[cpu,cli]", rembgVenvDir(deps), true,
     );
     expect(fallbackPlan.steps).toHaveLength(2);
+  });
+
+  it("probes PySceneDetect via `version` subcommand and MakeMyClip via `--help` + package.json", async () => {
+    const fx = makeRepoFixture({ platform: "linux" });
+    const sc = join(fx.binDir, "scenedetect");
+    const node = join(fx.binDir, "node");
+    const managed = managedNpmPrefixDir(fx.deps);
+    const clip = join(managed, "bin", "clip");
+    const pkgJson = join(managed, "lib", "node_modules", "@makemyclip", "editor", "package.json");
+    mkdirSync(dirname(clip), { recursive: true });
+    mkdirSync(dirname(pkgJson), { recursive: true });
+    writeFileSync(sc, "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(node, "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(clip, "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(pkgJson, JSON.stringify({ name: "@makemyclip/editor", version: "0.7.7" }));
+    const deps: DoctorDeps = {
+      ...fx.deps,
+      exec: (async (file, args) => {
+        if (file === sc && args[0] === "version") return execResult(file, args, { stdout: "[PySceneDetect] PySceneDetect 0.7.4" });
+        if (file === node && args[0] === "--version") return execResult(file, args, { stdout: "v26.13.1" });
+        if (file === clip && args[0] === "--help") return execResult(file, args, { stdout: "clip — MakeMyClip Editor\n" });
+        return execFail(file, args);
+      }) as DoctorExec,
+    };
+    expect(await probeScenedetect(deps)).toMatchObject({ status: "ok", version: "0.7.4", path: sc });
+    expect(await probeMakeMyClip(deps)).toMatchObject({ status: "ok", version: "0.7.7", path: clip });
   });
 });
