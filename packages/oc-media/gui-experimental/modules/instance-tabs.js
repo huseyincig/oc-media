@@ -196,7 +196,7 @@ function buildInspectPanelSpec(host, registry, callbacks) {
       ui.button({ key: "inspect-reveal", text: safeT(host, "preview.reveal", undefined, "Reveal"), icon: "folder", size: "small", variant: "ghost",
         onPress: function () { if (typeof host.revealInExplorer === "function") host.revealInExplorer(path); else { try { host.svc("System").Reveal(path); } catch (ignored) { /* reveal unavailable */ } } } })
     ]));
-    return ui.col({ key: "inspect-asset", gap: 10, pad: 10 }, children);
+    return ui.col({ key: "inspect-asset", w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 10, pad: 10 }, children);
   }
   /** @param {any} worker @param {string} id @returns {any} */
   function workerCard(worker, id) {
@@ -226,7 +226,7 @@ function buildInspectPanelSpec(host, registry, callbacks) {
     children.push(ui.col({ key: "inspect-worker-activity", gap: 4 }, rows.length ? rows : [ui.text("No related activity", { key: "inspect-worker-activity-empty", size: 12 })]));
     if (child) children.push(ui.button({ key: "inspect-worker-subagent", text: "Open Subagent", icon: "branch", size: "small", variant: "ghost",
       onPress: function () { if (typeof host.openSubagentSession === "function") { host.openSubagentSession(child); return; } try { var tabs = typeof host.svc === "function" ? host.svc("Tabs") : null; if (tabs && typeof tabs.Open === "function") tabs.Open({ sessionId: child, focus: true }); } catch (ignored) { /* Tabs unavailable */ } } }));
-    return ui.col({ key: "inspect-worker", gap: 8, pad: 10 }, children);
+    return ui.col({ key: "inspect-worker", w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 8, pad: 10 }, children);
   }
   /** @param {any} view @param {any} props @returns {any} */
   function render(view, props) {
@@ -248,7 +248,7 @@ function buildInspectPanelSpec(host, registry, callbacks) {
       var width = props && typeof props.width === "number" ? props.width : 440;
       var layout = { width: width, height: props && typeof props.height === "number" ? props.height : 0, isWide: width >= 560, isCompact: width < 380, sessionId: sessionId };
       var node = tab.render(view, host, sessionId, layout);
-      if (node !== null && node !== undefined) return ui.col({ key: "inspect-tab-" + extId, gap: 0 }, [node]);
+      if (node !== null && node !== undefined) return ui.col({ key: "inspect-tab-" + extId, w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 0 }, [node]);
     } catch (ignored) { /* fall through */ }
     return ui.text(safeT(host, "inspect.tabError", undefined, "This inspection tab failed to render."), { key: "inspect-tab-error", size: 12 });
   }

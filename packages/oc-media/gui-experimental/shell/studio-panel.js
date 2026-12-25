@@ -240,13 +240,13 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
   var directory = layout.directory;
   var pad = layout.isCompact ? 6 : (layout.isWide ? 12 : 8);
   if (!sessionId) {
-    return ui.col({ key: "studio-no-session", gap: 8, pad: layout.isCompact ? 8 : 12 }, [
+    return ui.col({ key: "studio-no-session", w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 8, pad: layout.isCompact ? 8 : 12 }, [
       ui.text(safeT(host, "studio.title"), { key: "studio-no-session-title", size: 15, weight: "semibold" }),
       ui.text(safeT(host, "status.noSession"), { key: "studio-no-session-text", size: 13 })
     ]);
   }
   if (state.sessionId !== sessionId) {
-    return ui.col({ key: "studio-pending", gap: 8, pad: layout.isCompact ? 8 : 12 }, [
+    return ui.col({ key: "studio-pending", w: "full", h: "full", minH: 0, minW: 0, scrollY: true, gap: 8, pad: layout.isCompact ? 8 : 12 }, [
       ui.text(safeT(host, "studio.title"), { key: "studio-pending-title", size: 15, weight: "semibold" }),
       ui.row({ key: "studio-pending-row", gap: 8, align: "center" }, [
         ui.loader({ key: "studio-pending-spinner" }),
@@ -332,6 +332,11 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
   if (layout.isCompact) tabsProps.w = "full";
   var rootProps = /** @type {any} */ ({
     key: "studio-root",
+    w: "full",
+    h: "full",
+    minH: 0,
+    minW: 0,
+    scrollY: true,
     gap: layout.isCompact ? 8 : (layout.isWide ? 12 : 10),
     pad: pad
   });
@@ -344,7 +349,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     kpiStrip,
     statusNode,
     ui.tabs(tabsProps),
-    ui.col({ key: "studio-body", gap: 0 }, body)
+    ui.col({ key: "studio-body", w: "full", minW: 0, gap: 0 }, body)
   ]);
 }
 

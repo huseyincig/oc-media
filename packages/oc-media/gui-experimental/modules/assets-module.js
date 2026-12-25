@@ -448,7 +448,7 @@ function renderAssets(view, host, sessionId, layout) {
   /** @type {any[]} */
   var sidebarChildren = [ui.text(label(host, "assets.folders", "Folders"), { key: "assets-folders-title", size: 11, weight: "semibold" })];
   folderButtons(host, state, false).forEach(function (/** @type {any} */ node) { sidebarChildren.push(node); });
-  var sidebarCol = ui.col({ key: "assets-sidebar-col", gap: 4, pad: 8, grow: 1 }, sidebarChildren);
+  var sidebarCol = ui.col({ key: "assets-sidebar-col", gap: 4, pad: 8, grow: 1, minH: 0, scrollY: true }, sidebarChildren);
   var maxWidth = Math.min(240, Math.max(170, Math.floor(panelWidth * 0.25)));
   var sidebarNode = ui.panelSidebar({ id: SIDEBAR_ID, maxWidth: maxWidth }, [sidebarCol]);
   return ui.row({ key: "assets-root-row", gap: 8, align: "start", grow: 1, w: "full" }, sidebar.side === "end" ? [mainCol, sidebarNode] : [sidebarNode, mainCol]);
