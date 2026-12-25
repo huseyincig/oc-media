@@ -10,6 +10,7 @@ except Exception:
 
 BRIDGE_VERSION = "1.0.0"
 _ACTIVE = {"doc": None}
+_OWNED_DOCS = []
 FILTER_IDS = {"levels": "levels", "curves": "curves", "hsv_adjustment": "hsvadjustment", "color_balance": "colorbalance", "gaussian_blur": "gaussian blur", "unsharp_mask": "unsharp", "sharpen": "sharpen", "desaturate": "desaturate", "invert": "invert", "convert_color_space": "colorspaceconversion"}
 MAX_CANVAS_DIMENSION = 16384
 MAX_CANVAS_PIXELS = 64000000
@@ -97,15 +98,19 @@ def _find_doc(docs, requested):
     return None
 def _active_document(args=None):
     args = args or {}; app = _krita(); requested = _arg(args, "document", "documentName"); docs = list(_call(app, "documents", default=[]) or [])
+    owned = [doc for doc in _OWNED_DOCS if doc is not None]
     if requested:
-        found = _find_doc(docs, requested)
+        found = _find_doc(owned, requested) or _find_doc(docs, requested)
         if found is not None: return _remember(found)
         raise OpError("Document not found: " + str(requested), "DOCUMENT_NOT_FOUND")
-    doc = _call(app, "activeDocument") or _ACTIVE.get("doc") or (docs[0] if docs else None)
+    doc = _ACTIVE.get("doc") or _call(app, "activeDocument") or (owned[-1] if owned else None) or (docs[0] if docs else None)
     if doc is None: raise OpError("No active Krita document.", "NO_DOCUMENT")
     return _remember(doc)
-def _remember(doc):
-    if doc is not None: _ACTIVE["doc"] = doc
+def _remember(doc, own=False):
+    if doc is not None:
+        _ACTIVE["doc"] = doc
+        if own and not any(existing is doc for existing in _OWNED_DOCS):
+            _OWNED_DOCS.append(doc)
     return doc
 def _info_object(props=None):
     try:
@@ -381,7 +386,7 @@ def _op_doc_create(args, allowed_root=None):
     if width <= 0 or height <= 0 or width > MAX_CANVAS_DIMENSION or height > MAX_CANVAS_DIMENSION or width * height > MAX_CANVAS_PIXELS: raise OpError("Canvas dimensions must be 1..%d per side and <= %d total pixels." % (MAX_CANVAS_DIMENSION, MAX_CANVAS_PIXELS), "INVALID_ARGUMENT")
     doc = _krita().createDocument(width, height, name, model, depth, profile, float(dpi))
     if doc is None: raise OpError("Krita could not create the document.", "DOCUMENT_CREATE_FAILED")
-    _remember(doc); _refresh(doc)
+    _remember(doc, own=True); _refresh(doc)
     if _bool_arg(_arg(args, "semanticLayers", "semantic_layers"), True): _create_semantic_layers(doc)
     fps = _arg(args, "fps", "frameRate", "playbackSpeed")
     if fps is not None:
@@ -393,7 +398,7 @@ def _op_doc_open(args, allowed_root=None):
     path = resolve_confined_path(str(_arg(args, "path", "filePath", "file", default="")), allowed_root); doc = _krita().openDocument(path) if os.path.isfile(path) else None
     if not os.path.isfile(path): raise OpError("File not found: " + path, "FILE_NOT_FOUND")
     if doc is None: raise OpError("Krita could not open the document: " + path, "DOCUMENT_OPEN_FAILED")
-    _remember(doc); _refresh(doc); info = _doc_info(doc); info["path"] = path; return info
+    _remember(doc, own=True); _refresh(doc); info = _doc_info(doc); info["path"] = path; return info
 def _op_doc_inspect(args, allowed_root=None): return _doc_info(_active_document(args))
 def _op_doc_save(args, allowed_root=None):
     path = resolve_confined_path(str(_arg(args, "path", "filePath", "outputPath", default="")), allowed_root); doc = _active_document(args); parent = os.path.dirname(path)
