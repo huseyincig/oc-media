@@ -113,7 +113,9 @@ function flowNode(host, key, label, icon, status, worker) {
     fill: nodeFill(status),
     border: nodeBorder(status),
     radius: 7,
-    w: "full"
+    w: "full",
+    minW: 0,
+    clip: true
   };
   if (worker && host && typeof host.openInspect === "function") {
     props.focusable = true;
@@ -129,7 +131,7 @@ function flowNode(host, key, label, icon, status, worker) {
   return ui.row(props, [
     ui.box({ key: key + "-dot", w: 6, h: 6, radius: 3, fill: dotFill }),
     ui.icon(icon, { key: key + "-icon", size: 12 }),
-    ui.text(label, { key: key + "-text", size: 11, weight: active ? "semibold" : "medium", color: "text-strong", truncate: true, grow: 1 })
+    teamCards.clippedText(key + "-text", label, { size: 11, weight: active ? "semibold" : "medium", color: "text-strong", help: label })
   ]);
 }
 
@@ -181,7 +183,7 @@ function renderAgencyFlow(host, state, compact) {
   var directorLabel = tr(host, "team.graph.director", "Director");
   var qaLabel = tr(host, "team.graph.qa", "Brand QA");
 
-  var specialistCol = ui.col({ key: "team-flow-specialists", gap: 6, grow: 1, shrink: true, minW: compact ? 0 : 190, w: compact ? "full" : undefined }, SPECIALISTS.map(function (/** @type {any} */ spec) {
+  var specialistCol = ui.col({ key: "team-flow-specialists", gap: 6, grow: 1, shrink: true, minW: compact ? 0 : 190, w: compact ? "full" : undefined, clip: true }, SPECIALISTS.map(function (/** @type {any} */ spec) {
     var info = statuses[spec.id] || { status: "idle", worker: null };
     return flowNode(host, "team-flow-" + spec.id, tr(host, spec.key, spec.short), spec.icon, info.status, info.worker);
   }));
@@ -203,13 +205,13 @@ function renderAgencyFlow(host, state, compact) {
       return ui.col({ key: key, w: "full", align: "center", gap: 0 }, [arrow]);
     }
     diagramChildren = [
-      ui.col({ key: "team-flow-director-col", gap: 4, w: "full", minW: 0 }, [
+      ui.col({ key: "team-flow-director-col", gap: 4, w: "full", minW: 0, clip: true }, [
         flowNode(host, "team-flow-director", directorLabel, "brain", directorStatus, null)
       ]),
       compactConnector("team-flow-connector-1", hasActive ? "active" : hasError ? "error" : hasDone ? "done" : "idle"),
       specialistCol,
       compactConnector("team-flow-connector-2", qaInfo.status),
-      ui.col({ key: "team-flow-qa-col", gap: 4, w: "full", minW: 0 }, [
+      ui.col({ key: "team-flow-qa-col", gap: 4, w: "full", minW: 0, clip: true }, [
         flowNode(host, "team-flow-qa", qaLabel, "check", qaInfo.status, qaInfo.worker)
       ])
     ];
@@ -223,13 +225,13 @@ function renderAgencyFlow(host, state, compact) {
       shapes: wireShapesRight, label: tr(host, "team.graph.wiresOut", "Specialists to Brand QA connections")
     }) : null;
     diagramChildren = [
-      ui.col({ key: "team-flow-director-col", w: 140, minW: 140, gap: 4, justify: "center" }, [
+      ui.col({ key: "team-flow-director-col", w: 140, minW: 140, gap: 4, justify: "center", clip: true }, [
         flowNode(host, "team-flow-director", directorLabel, "brain", directorStatus, null)
       ]),
       leftCanvas,
       specialistCol,
       rightCanvas,
-      ui.col({ key: "team-flow-qa-col", w: 140, minW: 140, gap: 4, justify: "center" }, [
+      ui.col({ key: "team-flow-qa-col", w: 140, minW: 140, gap: 4, justify: "center", clip: true }, [
         flowNode(host, "team-flow-qa", qaLabel, "check", qaInfo.status, qaInfo.worker)
       ])
     ];
@@ -240,7 +242,7 @@ function renderAgencyFlow(host, state, compact) {
     : ui.row({ key: "team-flow-diagram", gap: 6, align: "center", w: "full", minW: 0 }, diagramChildren);
 
   return teamCards.card("team-flow-card", [
-    ui.row({ key: "team-flow-head", gap: 6, align: "center", wrap: true }, [
+    ui.row({ key: "team-flow-head", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, [
       ui.icon("sparkles", { key: "team-flow-icon", size: 14 }),
       ui.text(tr(host, "team.flowTitle", "Agency pipeline"), { key: "team-flow-title", size: 13, weight: "semibold", color: "text-strong" }),
       ui.text(tr(host, "team.flowSubtitle", "Director → Specialists → QA"), { key: "team-flow-subtitle", size: 11, color: "text-weak" })

@@ -341,7 +341,7 @@ function fallbackCard(host, state) {
     ui.button({ key: "compare-curtain-switch-split", text: tr(host, "compare.curtain.switchSplit", undefined, "Switch to Split"), icon: "split", size: "small", variant: "ghost",
       onPress: function () { state.compareMode = "split"; fire(host); } })
   ]));
-  return ui.col({ key: "compare-curtain-fallback", fill: "surface-1", border: "border-weak", radius: 10, pad: 12, gap: 8 }, rows);
+  return ui.col({ key: "compare-curtain-fallback", fill: "surface-1", border: "border-weak", radius: 10, pad: 12, gap: 8, w: "full", minW: 0, clip: true }, rows);
 }
 
 /**
@@ -445,13 +445,13 @@ function renderCurtainCompare(view, host, sessionId, layout) {
       fire(h);
     }
   });
-  return ui.col({ key: "compare-curtain-root", fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 8 }, [
+  return ui.col({ key: "compare-curtain-root", fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 8, w: "full", minW: 0, clip: true }, [
     ui.row({ key: "compare-curtain-header", gap: 6, align: "center", wrap: true }, [
       ui.text(tr(h, "compare.title", undefined, "Split comparison") + " · " + tr(h, "compare.mode.curtain", undefined, "Curtain"), { key: "compare-curtain-heading", size: 13, weight: "semibold", color: "text-strong" }),
       ui.badge({ key: "compare-curtain-value-badge", text: Math.round(ratio * 100) + "%", variant: "subtle" })
     ]),
     stage,
-    ui.col({ key: "compare-curtain-controls", gap: 6 }, [
+    ui.col({ key: "compare-curtain-controls", gap: 6, w: "full", minW: 0 }, [
       ui.row({ key: "compare-curtain-slider-row", gap: 8, align: "center", wrap: true }, [slider]),
       ui.row({ key: "compare-curtain-presets", gap: 4, wrap: true, align: "center" }, presetButtons),
       ui.row({ key: "compare-curtain-zoom-row", gap: 6, align: "center", wrap: true }, [

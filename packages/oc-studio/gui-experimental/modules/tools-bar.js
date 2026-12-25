@@ -241,16 +241,16 @@ function renderSurfaceRow(host, state, surface, activeId, layout) {
     }));
   }
   var body = /** @type {any[]} */ ([
-    ui.row({ key: "tool-row-head-" + id, gap: 6, align: "center", minW: 0 }, children)
+    ui.row({ key: "tool-row-head-" + id, gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, children)
   ]);
   var note = status !== "running" ? detailNote(host, surface, notLaunchable) : "";
-  if (note) body.push(ui.text(note, { key: "tool-detail-" + id, size: 11, color: "text-weak" }));
+  if (note) body.push(ui.text(note, { key: "tool-detail-" + id, size: 11, color: "text-weak", w: "full", minW: 0 }));
   body.push(ui.row({ key: "tool-row-actions-" + id, gap: 6, align: "center", wrap: true, minW: 0 }, actions));
   return ui.col({
     key: "tool-row-" + id,
     opacity: rowOpacity(status),
     fill: activeId === id ? "surface-selected" : "surface-2",
-    border: "border-weak", radius: 8, pad: 8, gap: 6
+    border: "border-weak", radius: 8, pad: 8, gap: 6, w: "full", minW: 0, clip: true
   }, body);
 }
 
@@ -273,14 +273,10 @@ function renderToolsBar(view, host, sessionId, layout) {
   var layoutObj = layout && typeof layout === "object" ? layout : {};
   var activeId = String(state.activeToolSurface || "");
   var activeSurface = null;
-  var hasRunning = false;
   for (var i = 0; i < surfaces.length; i += 1) {
     if (surfaces[i].id === activeId) activeSurface = surfaces[i];
-    if (String(surfaces[i].status || "") === "running") hasRunning = true;
   }
-  var expanded = state.toolsBarOpen === false
-    ? false
-    : (state.toolsBarOpen === true ? true : (Boolean(activeId) || hasRunning));
+  var expanded = state.toolsBarOpen !== false;
   if (!expanded) {
     var strip = /** @type {any[]} */ ([
       ui.icon("extensions", { key: "studio-tools-icon", size: 13, color: "text-weak" }),
@@ -300,7 +296,7 @@ function renderToolsBar(view, host, sessionId, layout) {
     strip.push(toggleButton(host, state, false));
     return ui.row({
       key: "studio-tools-bar", fill: "surface-1", border: "border-weak", radius: 10,
-      pad: layoutObj.isCompact ? 5 : 6, gap: 6, align: "center", wrap: true, minW: 0
+      pad: layoutObj.isCompact ? 5 : 6, gap: 6, align: "center", wrap: true, w: "full", minW: 0
     }, strip);
   }
   var header = /** @type {any[]} */ ([
@@ -316,9 +312,11 @@ function renderToolsBar(view, host, sessionId, layout) {
       text: safeT(host, "tools.staleBadge", "Stale"), variant: "warning"
     }));
   }
-  header.push(toggleButton(host, state, true));
   var children = /** @type {any[]} */ ([
-    ui.row({ key: "studio-tools-head", gap: 6, align: "center", wrap: true }, header)
+    ui.row({ key: "studio-tools-head", justify: "between", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, [
+      ui.row({ key: "studio-tools-head-title", gap: 6, align: "center", wrap: true, shrink: true, minW: 0 }, header),
+      toggleButton(host, state, true)
+    ])
   ]);
   surfaces.forEach(function (/** @type {any} */ surface) {
     children.push(renderSurfaceRow(host, state, surface, activeId, layoutObj));
@@ -330,7 +328,7 @@ function renderToolsBar(view, host, sessionId, layout) {
   return ui.col({
     key: "studio-tools-bar",
     fill: "surface-1", border: "border-weak", radius: 10,
-    pad: layoutObj.isCompact ? 6 : 8, gap: 6
+    pad: layoutObj.isCompact ? 6 : 8, gap: 6, w: "full", minW: 0, clip: true
   }, children);
 }
 

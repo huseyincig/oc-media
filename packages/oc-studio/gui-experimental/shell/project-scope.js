@@ -34,7 +34,8 @@ function scopeBadge(host, state, key) {
   var icon = scope === "all" ? "folder" : (scope === "__brand__" ? "brain" : "workspace");
   return ui.badge({
     key: key || "project-scope-badge",
-    text: text,
+    text: text.length > 24 ? text.slice(0, 23) + "…" : text,
+    help: text,
     variant: scope === "all" ? "subtle" : "accent",
     icon: icon
   });
@@ -187,7 +188,7 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
       }
     }
   });
-  if (layout && layout.isCompact) props.w = "full";
+  if (layout && (layout.isCompact || layout.width < 460)) props.w = "full";
   /** @type {any[]} */
   var headChildren = [
     ui.text(tr(host, "projects.scope", "Project scope"), { key: "studio-project-scope-label", size: 11, weight: "semibold", color: "text-weak" }),
@@ -222,9 +223,12 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
     fill: "surface-1",
     border: "border-weak",
     radius: 10,
-    pad: 8
+    pad: 8,
+    w: "full",
+    minW: 0,
+    clip: true
   }, [
-    ui.row({ key: "studio-project-scope-head", gap: 6, align: "center", wrap: true }, headChildren),
+    ui.row({ key: "studio-project-scope-head", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, headChildren),
     ui.tabs(props)
   ]);
 }

@@ -91,7 +91,7 @@ function paneMedia(host, slot, path) {
         ]);
       }
     }
-    return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-master-empty-" + slot, size: 12, color: "text-weak" });
+    return ui.text(safeT(host, "preview.unsupported") + " " + shortName(helpers.baseName(path)), { key: "compare-master-empty-" + slot, size: 12, color: "text-weak", help: path });
   }
   var kind = pathKind(host, path);
   if (kind === "image") {
@@ -115,7 +115,7 @@ function paneMedia(host, slot, path) {
         } })
       : null
   ]);
-  return ui.text(safeT(host, "preview.unsupported") + " " + path, { key: "compare-other-" + slot, size: 12, color: "text-weak" });
+  return ui.text(safeT(host, "preview.unsupported") + " " + shortName(helpers.baseName(path)), { key: "compare-other-" + slot, size: 12, color: "text-weak", help: path });
 }
 /** @param {any} host @param {any} state @param {string} slot @param {string} path @returns {any} */
 function metadataStrip(host, state, slot, path) {
@@ -165,7 +165,8 @@ function pane(host, slot, rawPath) {
     grow: 1,
     fill: "surface-1",
     border: "border-weak",
-    radius: 10
+    radius: 10,
+    w: "full", minW: 0, clip: true
   }, children);
 }
 /** @param {string} path @returns {{ dir: string, stem: string }} */
@@ -389,7 +390,8 @@ function renderCompare(view, host, sessionId, layout) {
     border: "border-weak",
     radius: 10,
     pad: 10,
-    gap: 8
+    gap: 8,
+    w: "full", minW: 0, clip: true
   }, [
     ui.text(safeT(host, "compare.hint", undefined, "Paste a workspace path for each side, then compare."), {
       key: "compare-hint", size: 11, color: "text-weak"
@@ -407,10 +409,10 @@ function renderCompare(view, host, sessionId, layout) {
       })
     ]),
     ui.row({ key: "compare-editors", gap: 6, wrap: true }, [
-      ui.field({ key: "compare-field-a", editor: editorA, grow: 1, placeholder: safeT(host, "compare.a") + " — " + safeT(host, "compare.pathPlaceholder"),
+      ui.field({ key: "compare-field-a", editor: editorA, grow: 1, shrink: true, minW: 0, placeholder: safeT(host, "compare.a") + " — " + safeT(host, "compare.pathPlaceholder"),
         clearable: Boolean(editorA && editorA.Text()),
         onSubmit: async function (event) { await submitComparePath("A", (event && event.text) || (editorA ? editorA.Text() : "")); } }),
-      ui.field({ key: "compare-field-b", editor: editorB, grow: 1, placeholder: safeT(host, "compare.b") + " — " + safeT(host, "compare.pathPlaceholder"),
+      ui.field({ key: "compare-field-b", editor: editorB, grow: 1, shrink: true, minW: 0, placeholder: safeT(host, "compare.b") + " — " + safeT(host, "compare.pathPlaceholder"),
         clearable: Boolean(editorB && editorB.Text()),
         onSubmit: async function (event) { await submitComparePath("B", (event && event.text) || (editorB ? editorB.Text() : "")); } })
     ]),
@@ -464,7 +466,7 @@ function renderCompare(view, host, sessionId, layout) {
   } else {
     children.push(renderSplitBody(host, state, layout));
   }
-  return ui.col({ key: "compare-root", gap: 10, pad: 12 }, children);
+  return ui.col({ key: "compare-root", gap: 10, pad: 12, w: "full", minW: 0, clip: true }, children);
 }
 /** @param {any} registry @param {any} host @returns {any} */
 function registerCompareModule(registry, host) {

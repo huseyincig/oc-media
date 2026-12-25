@@ -182,7 +182,8 @@ function markerBadges(host, state, asset, ops) {
   if (projectId) {
     badges.push(ui.badge({
       key: "asset-project-badge",
-      text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
+      text: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId.length > 22 ? projectId.slice(0, 21) + "…" : projectId,
+      help: projectId === "__brand__" ? label(host, "projects.brandShared", "Brand & Shared") : projectId,
       variant: "subtle",
       icon: projectId === "__brand__" ? "brain" : "workspace"
     }));
@@ -286,7 +287,7 @@ function renderAssetRow(host, sessionId, asset, ops) {
   /** @type {any[]} */
   var rowChildren = [
     ops.thumbnailNode(host, asset),
-    ui.col({ key: "asset-meta", gap: 2, grow: 1 }, [
+    ui.col({ key: "asset-meta", gap: 2, grow: 1, shrink: true, minW: 0, clip: true }, [
       ui.text(text, { key: "asset-label", size: 13, weight: "medium", truncate: true }),
       ui.text(path, { key: "asset-path", size: 11, mono: true, truncate: true })
     ]),
@@ -297,7 +298,9 @@ function renderAssetRow(host, sessionId, asset, ops) {
     var companionRole = role === "master"
       ? label(host, "assets.role.export", "Export")
       : label(host, "assets.role.master", "Master");
-    rowChildren.push(ops.btn("asset-companion", companionRole + ": " + String(companion).split(/[\\/]/).pop(), "link", async function () {
+    var compBase = String(companion).split(/[\\/]/).pop() || String(companion);
+    if (compBase.length > 24) compBase = compBase.slice(0, 23) + "…";
+    rowChildren.push(ops.btn("asset-companion", companionRole + ": " + compBase, "link", async function () {
       await ops.requestOpen(host, sessionId, companion, "studio");
     }, {
       help: companion,
@@ -332,7 +335,10 @@ function renderAssetRow(host, sessionId, asset, ops) {
     border: "border-weak",
     radius: 8,
     pad: 8,
-    hover: "surface-hover"
+    hover: "surface-hover",
+    w: "full",
+    minW: 0,
+    clip: true
   }, rowChildren.concat(actions));
   var drag = ui.dragItem({ key: "asset-drag-" + path, group: ops.ASSET_GROUP, data: path, label: text }, [row]);
   return ui.frame({
@@ -367,7 +373,9 @@ function renderAssetVisualCard(host, sessionId, asset, ops) {
   var companion = ops.companionPathOf(asset);
   if (companion) {
     var companionRole = role === "master" ? label(host, "assets.role.export", "Export") : label(host, "assets.role.master", "Master");
-    children.push(ops.btn("asset-companion", companionRole + ": " + String(companion).split(/[\\/]/).pop(), "link", async function () {
+    var cardCompBase = String(companion).split(/[\\/]/).pop() || String(companion);
+    if (cardCompBase.length > 24) cardCompBase = cardCompBase.slice(0, 23) + "…";
+    children.push(ops.btn("asset-companion", companionRole + ": " + cardCompBase, "link", async function () {
       await ops.requestOpen(host, sessionId, companion, "studio");
     }, { help: companion, label: label(host, "assets.openCompanion", "Open companion") + ": " + companion }));
   }

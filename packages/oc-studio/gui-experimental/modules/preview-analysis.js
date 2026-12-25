@@ -174,11 +174,12 @@ function section(host, sessionId, entry, summary) {
   var children = [ui.row({ key: "preview-analysis-head-" + id, gap: 4, wrap: true, align: "center" }, head)];
   summary.lines.forEach(function (/** @type {string} */ line, /** @type {number} */ index) { children.push(ui.text(line, { key: "preview-analysis-line-" + id + "-" + index, size: 11, selectable: true })); });
   if (summary.more) children.push(ui.text(tr(host, "preview.analysis.more", "+" + summary.more + " more", { count: summary.more }), { key: "preview-analysis-more-" + id, size: 11, color: "text-weak" }));
-  children.push(ui.row({ key: "preview-analysis-source-" + id, gap: 4 }, [ui.button({
-    key: "preview-analysis-open-" + id, text: helpers.baseName(entry.path), help: entry.path, icon: "file-document", size: "small", variant: "ghost",
+  var name = helpers.baseName(entry.path);
+  children.push(ui.row({ key: "preview-analysis-source-" + id, gap: 4, wrap: true, minW: 0 }, [ui.button({
+    key: "preview-analysis-open-" + id, text: name.length > 28 ? name.slice(0, 27) + "…" : name, help: entry.path, icon: "file-document", size: "small", variant: "ghost",
     onPress: async function () { if (typeof host.requestOpen === "function") await host.requestOpen({ sessionId: sessionId, path: entry.path, mode: "studio" }); }
   })]));
-  return ui.col({ key: "preview-analysis-" + id, gap: 4 }, children);
+  return ui.col({ key: "preview-analysis-" + id, gap: 4, w: "full", minW: 0, clip: true }, children);
 }
 /** @param {any} host @param {string} sessionId @param {string} path workspace-relative preview path, or "" @returns {any} */
 function renderAnalysis(host, sessionId, path) {
@@ -198,6 +199,6 @@ function renderAnalysis(host, sessionId, path) {
       if (summary) { sections.push(section(host, sessionId, matches[i], summary)); return; }
     }
   });
-  return sections.length ? ui.col({ key: "preview-analysis", gap: 8, pad: 8, border: "border-weak", radius: 8 }, sections) : null;
+  return sections.length ? ui.col({ key: "preview-analysis", gap: 8, pad: 8, border: "border-weak", radius: 8, w: "full", minW: 0, clip: true }, sections) : null;
 }
 module.exports = { renderAnalysis: renderAnalysis };

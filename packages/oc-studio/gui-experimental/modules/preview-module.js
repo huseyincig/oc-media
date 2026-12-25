@@ -24,6 +24,8 @@ function btn(key, text, extra, onPress) {
 }
 /** @param {any} host @param {string} label @param {any} err @returns {void} */
 function logError(host, label, err) { try { if (host && typeof host.logError === "function") host.logError("OC-Studio preview: " + label, err); } catch (ignored) { /* best-effort */ } }
+/** Button labels cannot truncate, so long filenames are capped; callers keep the full path in help. @param {string} name @returns {string} */
+function capName(name) { return name.length > 28 ? name.slice(0, 27) + "…" : name; }
 /** A malformed report must never break Preview. @param {any} host @param {string} sessionId @param {string} path @returns {any} */
 function safeAnalysis(host, sessionId, path) {
   try { return analysisModule.renderAnalysis(host, sessionId, path); } catch (err) { logError(host, "analysis", err); return null; }
@@ -93,8 +95,8 @@ function fallbackCard(host, sessionId, asset) {
   var kind = asset && asset.kind ? String(asset.kind) : helpers.classifyPath(path);
   var isDoc = kind === "document" || kind === "master";
   var title = isDoc ? tr(host, "preview.documentCard", "Document") : tr(host, "preview.unsupported", "This file type opens in the local app or browser.");
-  return ui.col({ key: "preview-file-card", gap: 8 }, [
-    ui.row({ key: "preview-file-head", gap: 8, align: "center" }, [
+  return ui.col({ key: "preview-file-card", gap: 8, w: "full", minW: 0 }, [
+    ui.row({ key: "preview-file-head", gap: 8, align: "center", wrap: true, w: "full", minW: 0 }, [
       ui.icon(isDoc ? "file-document" : "globe", { key: "preview-file-icon", size: 18 }),
       ui.text(title, { key: "preview-file-title", size: 13, weight: "semibold" })
     ]),
@@ -184,7 +186,7 @@ function projectFocusNode(host, state, sessionId, path, outOfScope) {
       var latestName = String((latest && latest.label) || helpers.baseName(latestPath));
       children.push(ui.col({ key: "preview-quick-open-col", gap: 4 }, [
         ui.text(tr(host, "preview.quickOpenHint", "Quick open in {{project}}", { project: scopeText }), { key: "preview-quick-hint", size: 12 }),
-        btn("preview-quick-open", tr(host, "preview.quickOpenLatest", "Open latest: {{name}}", { name: latestName }), { icon: "eye", variant: "primary", help: latestPath }, async function () {
+        btn("preview-quick-open", tr(host, "preview.quickOpenLatest", "Open latest: {{name}}", { name: capName(latestName) }), { icon: "eye", variant: "primary", help: latestPath }, async function () {
           await requestProjectOpen(host, sessionId, latestPath, "studio");
         })
       ]));
@@ -195,7 +197,7 @@ function projectFocusNode(host, state, sessionId, path, outOfScope) {
   if (recent.length) {
     var buttons = recent.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
       var mode = entry.mode === "compare" ? "compare" : "studio";
-      return btn("preview-recent-" + index, helpers.baseName(entry.path), { icon: "eye", help: entry.path }, async function () {
+      return btn("preview-recent-" + index, capName(helpers.baseName(entry.path)), { icon: "eye", help: entry.path }, async function () {
         await requestProjectOpen(host, sessionId, entry.path, mode, entry.compareWith);
       });
     });
@@ -258,7 +260,7 @@ function renderPreview(view, host, sessionId, layout) {
     hasActivePreview
       ? btn("preview-back", tr(h, "preview.back", "Back to list"), { icon: "arrow-left", variant: "ghost" }, function () { clearPreview(h); })
       : null,
-    ui.text(tr(h, "preview.title", "Deliverable preview"), { key: "preview-heading", size: 13, weight: "semibold", grow: 1, truncate: true }),
+    ui.text(tr(h, "preview.title", "Deliverable preview"), { key: "preview-heading", size: 13, weight: "semibold", grow: 1, shrink: true, minW: 0, truncate: true }),
     siblingIdx >= 0 && siblings.length > 1
       ? ui.row({ key: "preview-nav-group", gap: 4, align: "center" }, [
           btn("preview-prev", tr(h, "preview.prev", "Previous"), { icon: "chevron-left", disabled: siblingIdx <= 0 }, async function () {
@@ -273,7 +275,7 @@ function renderPreview(view, host, sessionId, layout) {
     projectScope.scopeBadge(h, state, "preview-project-badge"),
     outOfScope ? ui.badge({ key: "preview-out-of-scope-badge", text: tr(h, "preview.outOfScope", "Preview is from another project"), variant: "warning", icon: "warning" }) : null
   ];
-  var header = ui.row({ key: "preview-header", gap: 6, align: "center", wrap: true }, headerItems);
+  var header = ui.row({ key: "preview-header", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, headerItems);
   var focusNode = projectFocusNode(h, state, sid, path, outOfScope);
   var registry = registryFor(h);
   var compact = Boolean(layout && (layout.isCompact || (typeof layout.width === "number" && layout.width < 380)));
@@ -313,7 +315,7 @@ function renderPreview(view, host, sessionId, layout) {
   var pathChildren = [];
   if (editor) {
     pathChildren.push(ui.field({
-      key: "preview-path-field", editor: editor, grow: 1, placeholder: tr(h, "preview.pathPlaceholder", "Workspace path, e.g. out/key-visual.png"), icon: "folder", clearable: Boolean(typed),
+      key: "preview-path-field", editor: editor, grow: 1, shrink: true, minW: 0, placeholder: tr(h, "preview.pathPlaceholder", "Workspace path, e.g. out/key-visual.png"), icon: "folder", clearable: Boolean(typed),
       onSubmit: async function (/** @type {any} */ event) {
         var text = (event && event.text) || (typeof editor.Text === "function" ? editor.Text() : "");
         var target = projectScope.relativizePath(state, String(text || ""));
@@ -326,16 +328,19 @@ function renderPreview(view, host, sessionId, layout) {
     var target = projectScope.relativizePath(state, text);
     if (target && h && typeof h.requestOpen === "function") { try { await h.requestOpen({ sessionId: sid, path: target, mode: "studio" }); } catch (err) { logError(h, "open path", err); } }
   }));
-  var quickPicks = !path && !hasClipboard ? quickPicksModule.renderQuickPickGallery(h, sid, state) : null;
+  var quickPicks = !path && !hasClipboard ? quickPicksModule.renderQuickPickGallery(h, sid, state, layout) : null;
   var stageCard = ui.col({
     key: "preview-stage",
     fill: "surface-1",
     border: "border-weak",
     radius: 10,
     pad: 10,
-    gap: 8
+    gap: 8,
+    w: "full",
+    minW: 0,
+    clip: true
   }, body.concat(actionRow(h, sid)));
-  var pathRow = ui.row({ key: "preview-path-row", gap: 6 }, pathChildren);
+  var pathRow = ui.row({ key: "preview-path-row", gap: 6, wrap: true, w: "full", minW: 0 }, pathChildren);
   var importRow = ui.row({ key: "preview-import-row", gap: 6, wrap: true }, [
     btn("preview-pick", tr(h, "preview.pickFile", "Pick reference file"), { icon: "plus" }, async function () { try { if (h && typeof h.pickReferenceFile === "function") await h.pickReferenceFile(sid); } catch (err) { logError(h, "pick file", err); } }),
     btn("preview-paste", tr(h, "preview.pasteImage", "Paste clipboard image"), { icon: "copy" }, async function () { try { if (h && typeof h.pasteClipboardImage === "function") await h.pasteClipboardImage(sid); } catch (err) { logError(h, "paste image", err); } })
@@ -364,7 +369,7 @@ function renderPreview(view, host, sessionId, layout) {
     if (quickPicks) contentChildren.push(quickPicks);
     contentChildren.push(stageDropZone, dropHint);
   }
-  var content = ui.col({ key: "preview-content", gap: 10, pad: compact ? 8 : 12 }, contentChildren);
+  var content = ui.col({ key: "preview-content", gap: 10, pad: compact ? 8 : 12, w: "full", minW: 0, clip: true }, contentChildren);
   return ui.frame({
     key: "preview-frame", gap: 0,
     onFileDrop: async function (/** @type {any} */ event) {

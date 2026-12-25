@@ -615,10 +615,18 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(duplicate && duplicate.props.key).toBe("studio-tools-bar");
   });
 
-  it("collapses Live Editors to a one-line status strip and auto-expands for running tools or active embeds", () => {
+  it("expands Live Editors by default and collapses to a one-line status strip on request", () => {
     const env = makeToolHost(), { host, load } = env;
     host.state.toolSurfaces = [{ ...HF_SURFACE, status: "available" }, { ...CLIP_SURFACE }];
     const barMod = load("modules/tools-bar.js");
+    expect(host.state.toolsBarOpen).toBeUndefined();
+    const initial = barMod.renderToolsBar({}, host, "s1", { width: 320 });
+    expect(byKey(initial, "studio-tools-bar").props).toMatchObject({ w: "full", minW: 0, clip: true });
+    expect(byKey(initial, "tool-row-hyperframes").props).toMatchObject({ w: "full", minW: 0, clip: true });
+    expect(byKey(initial, "tool-row-head-hyperframes").props).toMatchObject({ wrap: true, w: "full", minW: 0 });
+    expect(byKey(initial, "studio-tools-head").props).toMatchObject({ justify: "between", wrap: true, minW: 0 });
+    byKey(initial, "tools-bar-toggle").props.onPress();
+    expect(host.state.toolsBarOpen).toBe(false);
     const collapsed = barMod.renderToolsBar({}, host, "s1", { width: 620 });
     const strip = byKey(collapsed, "studio-tools-bar");
     expect(strip.kind).toBe("row");
@@ -640,15 +648,6 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(byKey(expanded, "tools-bar-toggle").props.text).toBe("Collapse");
     host.state.toolsBarOpen = false;
     expect(byKey(barMod.renderToolsBar({}, host, "s1", {}), "tool-open-hyperframes")).toBeUndefined();
-    host.state.toolsBarOpen = undefined;
-    host.state.toolSurfaces = [{ ...HF_SURFACE, status: "running" }, { ...CLIP_SURFACE }];
-    const autoRunning = barMod.renderToolsBar({}, host, "s1", {});
-    expect(byKey(autoRunning, "tool-open-hyperframes")).toBeTruthy();
-    expect(byKey(autoRunning, "tools-bar-toggle").props.text).toBe("Collapse");
-    host.state.toolSurfaces = [{ ...HF_SURFACE, status: "available" }, { ...CLIP_SURFACE }];
-    host.state.activeToolSurface = "makemyclip";
-    const autoEmbed = barMod.renderToolsBar({}, host, "s1", {});
-    expect(byKey(autoEmbed, "tool-open-makemyclip")).toBeTruthy();
   });
 
   it("only expands the bar when a busy tool's collapsed pill is pressed", async () => {

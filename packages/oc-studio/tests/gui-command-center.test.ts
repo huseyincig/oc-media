@@ -703,13 +703,15 @@ describe("OC-Studio Agency Command Center — Team view switching", () => {
   it("keeps the default Overview view and all preserved Team sections intact", () => {
     const env = makeHost(teamState());
     const team = env.load("modules/team-module.js");
+    env.host.state.brandSummary = { hasProfile: true, profilePath: "brand/profile.md" };
+    env.host.state.teamSections = { roles: true };
     const tree = team.renderTeam({}, env.host, "s1", { width: 640, height: 500 });
     const switcher = findKey(tree, "team-view-switcher");
     expect(switcher.kind).toBe("segmented");
     expect(switcher.props.value).toBe("overview");
     expect(switcher.props.items.map((item: any) => item.id)).toEqual(["overview", "graph", "timeline", "queue"]);
     expect(switcher.props.items.map((item: any) => item.label)).toEqual(["Overview", "Graph", "Timeline", "Queue"]);
-    for (const key of ["team-effort-col", "team-health-card", "team-workers-col", "team-activity-col", "team-roles-col", "team-roles-grid", "worker-label-0", "worker-inspect-0", "worker-subagent-0", "team-activity-list", "team-tool-health-mcp", "team-flow-card"]) {
+    for (const key of ["team-effort-col", "team-health-card", "team-workers-col", "team-activity-col", "team-roles-col", "team-roles-grid", "worker-label-0", "worker-inspect-0", "worker-subagent-0", "team-activity-list", "team-kpi-strip", "team-mcp-card", "team-mcp-grid", "team-tool-health-mcp", "team-flow-card"]) {
       expect(findKey(tree, key)).toBeTruthy();
     }
     expect(findKey(tree, "team-stale-badge")).toBeUndefined();

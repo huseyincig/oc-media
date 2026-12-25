@@ -210,9 +210,11 @@ function brandCard(host, sessionId, state) {
     ui.icon("folder", { key: "brand-kit-icon", size: 16 }),
     ui.text(label(host, "assets.brandKit", "Brand Kit"), { key: "brand-kit-title", size: 13, weight: "semibold", color: "text-strong" })
   ];
-  if (summary.brandName) head.push(ui.text(String(summary.brandName), { key: "brand-name", size: 12, weight: "medium", color: "text-weak", truncate: true }));
+  if (summary.brandName) head.push(ui.box({ key: "brand-name-box", grow: 1, shrink: true, minW: 0, clip: true }, [
+    ui.text(String(summary.brandName), { key: "brand-name", size: 12, weight: "medium", color: "text-weak", truncate: true, help: String(summary.brandName) })
+  ]));
   /** @type {any[]} */
-  var children = [ui.row({ key: "brand-kit-head", gap: 6, align: "center", wrap: true }, head)];
+  var children = [ui.row({ key: "brand-kit-head", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, head)];
   var chips = assetsCards.swatchChips(host, summary);
   if (chips) children.push(chips);
   /** @type {any[]} */
@@ -229,7 +231,8 @@ function brandCard(host, sessionId, state) {
     border: "border-weak",
     radius: 10,
     pad: 10,
-    gap: 6
+    gap: 6,
+    clip: true
   }, children);
 }
 /** @param {any} host @param {any} state @param {boolean} compact @returns {any[]} */
@@ -307,11 +310,12 @@ function producingStrip(host, state, view) {
     var taskNode = animated
       ? ui.shimmer(task, { key: "assets-producing-task-" + index, size: 12, truncate: true, grow: 1 })
       : ui.text(task, { key: "assets-producing-task-" + index, size: 12, truncate: true, grow: 1 });
-    return ui.row({ key: "assets-producing-row-" + index, gap: 6, align: "center" }, [
-      ui.badge({ key: "assets-producing-role-" + index, text: roleLabel, variant: "accent" }), taskNode
+    return ui.row({ key: "assets-producing-row-" + index, gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, [
+      ui.badge({ key: "assets-producing-role-" + index, text: roleLabel.length > 24 ? roleLabel.slice(0, 23) + "…" : roleLabel, help: roleLabel, variant: "accent" }),
+      ui.box({ key: "assets-producing-task-box-" + index, grow: 1, shrink: true, minW: 0, clip: true }, [taskNode])
     ]);
   });
-  return ui.col({ key: "assets-producing-strip", w: "full", minW: 0, fill: "surface-1", border: "border-weak", radius: 10, pad: 8, gap: 4 }, [
+  return ui.col({ key: "assets-producing-strip", w: "full", minW: 0, fill: "surface-1", border: "border-weak", radius: 10, pad: 8, gap: 4, clip: true }, [
     ui.row({ key: "assets-producing-head", gap: 6, align: "center" }, [
       ui.badge({ key: "assets-producing-badge", text: label(host, "assets.producing", "Producing…"), variant: "success", icon: "status-active" })
     ])
@@ -366,7 +370,7 @@ function renderAssets(view, host, sessionId, layout) {
   rows.push(ui.row({ key: "assets-controls", w: "full", minW: 0, gap: 6, wrap: true, align: "center" }, controls));
   rows.push(ui.row({ key: "assets-folder-pills", w: "full", minW: 0, gap: 4, wrap: true, align: "center" }, folderButtons(host, state, true)));
   var kindProps = /** @type {any} */ ({
-    key: "assets-filter", w: "full", value: state.assetKind || "all", showLabels: !compact,
+    key: "assets-filter", w: "full", value: state.assetKind || "all", showLabels: !compact && !(typeof lay.width === "number" && lay.width < 430),
     items: [
       { id: "all", label: label(host, "assets.filter.all", "All"), icon: "folder" },
       { id: "image", label: label(host, "assets.filter.image", "Images"), icon: "photo" },

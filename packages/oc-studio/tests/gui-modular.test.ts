@@ -334,7 +334,9 @@ describe("OC-Studio modular Assets, Previewers, Compare and Team", () => {
     const feed = findNode(tree, (node: any) => node.kind === "virtualList" && node.props.key === "team-activity-list"); expect(feed.props.count).toBe(2);
     const first = feed.props.renderRow(0);
     await findNode(first, (node: any) => node.props.key === "activity-0").props.onPress(); expect(opens).toEqual([{ sessionId: "s1", path: "assets/hero.png", mode: "studio" }]);
-    expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-mcp").props.text).toContain("oc-studio");
+    expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-mcp").props).toMatchObject({ text: "1 connected", help: "oc-studio" });
+    expect(findNode(tree, (node: any) => node.props.key === "team-mcp-name-1").props.text).toBe("oc-bad");
+    expect(findNode(tree, (node: any) => node.props.key === "team-mcp-status-1").props).toMatchObject({ text: "Error", variant: "danger" });
     expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-config").props.text).toBe("Config: 2 loaded");
     expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-stale").props.text).toBe("Stale");
     team.registerTeamModule(host.registry, host);
@@ -595,13 +597,14 @@ describe("OC-Studio active project scope and 3-layer workspace UX", () => {
   });
   it("shows brand/profile.md status and sharedLibraryDir in Team", () => {
     const env = makeHost(), { host } = env, team = env.load("modules/team-module.js"), view = {};
-    Object.assign(host.state, { sessionId: "s1", brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" }, sharedLibraryDir: "/shared/lib" });
+    Object.assign(host.state, { sessionId: "s1", brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" }, sharedLibraryDir: "/shared/lib", teamSections: { environment: true } });
     const tree = team.renderTeam(view, host, "s1");
-    expect(findNode(tree, (n: any) => n.props.key === "team-brand-profile-status").props).toMatchObject({ text: "brand/profile.md ready", variant: "success" });
+    expect(findNode(tree, (n: any) => n.props.key === "team-brand-profile-status").props).toMatchObject({ text: "Ready", variant: "success" });
+    expect(findNode(tree, (n: any) => n.props.key === "team-brand-profile-path").props).toMatchObject({ text: "brand/profile.md", truncate: true });
     expect(findNode(tree, (n: any) => n.props.key === "team-config-shared-library-value").props.text).toBe("/shared/lib");
     host.state.brandSummary = { hasProfile: false, profilePath: "brand/profile.md" }; host.state.sharedLibraryDir = "";
     const missing = team.renderTeam(view, host, "s1");
-    expect(findNode(missing, (n: any) => n.props.key === "team-brand-profile-status").props.text).toBe("brand/profile.md not found");
+    expect(findNode(missing, (n: any) => n.props.key === "team-brand-profile-status").props.text).toBe("Missing");
     expect(findNode(missing, (n: any) => n.props.key === "team-config-shared-library-value")).toBeUndefined();
   });
 });

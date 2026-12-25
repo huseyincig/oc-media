@@ -138,6 +138,9 @@ function quickPickCard(host, sessionId, item, index, state) {
     radius: 8,
     pad: 6,
     gap: 4,
+    w: "full",
+    minW: 0,
+    clip: true,
     hover: "surface-hover",
     role: "button",
     label: tr(host, "preview.quickOpenLatest", "Open latest: {{name}}", { name: name }),
@@ -157,7 +160,9 @@ function quickPickCard(host, sessionId, item, index, state) {
     }
   }, [
     thumb,
-    ui.text(name, { key: "preview-quick-pick-name-" + index, size: 11, weight: "medium", color: "text-strong", truncate: true })
+    ui.box({ key: "preview-quick-pick-name-box-" + index, w: "full", minW: 0, clip: true }, [
+      ui.text(name, { key: "preview-quick-pick-name-" + index, size: 11, weight: "medium", color: "text-strong", truncate: true })
+    ])
   ]);
 }
 
@@ -165,19 +170,21 @@ function quickPickCard(host, sessionId, item, index, state) {
  * @param {any} host
  * @param {string} sessionId
  * @param {any} state
+ * @param {any} [layout]
  * @returns {any}
  */
-function renderQuickPickGallery(host, sessionId, state) {
+function renderQuickPickGallery(host, sessionId, state, layout) {
   var picks = latestQuickAssets(state, 4);
   if (!picks.length) return null;
-  return ui.col({ key: "preview-quick-picks-section", gap: 6 }, [
-    ui.row({ key: "preview-quick-picks-head", gap: 6, align: "center" }, [
+  var cols = layout && (layout.isCompact || layout.width < 380) ? 1 : 2;
+  return ui.col({ key: "preview-quick-picks-section", gap: 6, w: "full", minW: 0 }, [
+    ui.row({ key: "preview-quick-picks-head", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, [
       ui.icon("sparkles", { key: "preview-quick-picks-icon", size: 14 }),
       ui.text(tr(host, "preview.latestDeliverables", "Latest deliverables"), {
         key: "preview-quick-picks-title", size: 12, weight: "semibold", color: "text-strong"
       })
     ]),
-    ui.box({ key: "preview-quick-picks", cols: 2, gap: 6 }, picks.map(function (/** @type {any} */ item, /** @type {number} */ index) {
+    ui.box({ key: "preview-quick-picks", cols: cols, gap: 6, w: "full", minW: 0 }, picks.map(function (/** @type {any} */ item, /** @type {number} */ index) {
       return quickPickCard(host, sessionId, item, index, state);
     }))
   ]);

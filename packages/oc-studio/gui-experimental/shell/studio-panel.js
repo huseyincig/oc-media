@@ -240,7 +240,7 @@ function statusStripNode(registry, ctx, host) {
     }));
   });
   if (!children.length) return null;
-  return ui.row({ key: "studio-status-strip", gap: 4, align: "center", wrap: true }, children);
+  return ui.row({ key: "studio-status-strip", gap: 4, align: "center", wrap: true, w: "full", minW: 0 }, children);
 }
 /** @param {string} key @param {number | "full"} viewportH @param {number} pad @param {any[]} children @returns {any} */
 function scrolledShell(key, viewportH, pad, children) {
@@ -346,7 +346,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
       }
     }
   });
-  if (layout.isCompact) tabsProps.w = "full";
+  if (layout.isCompact || layout.width < 460) tabsProps.w = "full";
   var chromeGap = layout.isCompact ? 6 : 8;
   var rootProps = /** @type {any} */ ({
     key: "studio-root", w: "full", h: viewportH, grow: 1, minH: 0, minW: 0, fill: "bg-base", gap: 0

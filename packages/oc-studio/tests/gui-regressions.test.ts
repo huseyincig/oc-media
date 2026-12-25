@@ -145,9 +145,10 @@ describe("GUI rpc routing, state normalization and studio host regressions", () 
     const calls: any[] = [], state = loadGui("rpc-helpers.js", {}, cache).createInitialState(); state.sessionId = "s1";
     state.recentPreviews = [{ path: "assets/a.png", mode: "compare", compareWith: "assets/b.png" }, { path: "assets/c.png", mode: "studio" }];
     const host = { state, t: (key: string) => key, requestOpen: async (request: any) => { calls.push(request); return { ok: true }; } };
+    state.teamSections = { recent: true };
     const tree = teamTab.renderTeam({}, host, "s1");
-    await findNode(tree, (node) => node.kind === "button" && node.props.key === "recent-0").props.onPress();
-    await findNode(tree, (node) => node.kind === "button" && node.props.key === "recent-1").props.onPress();
+    await findNode(tree, (node) => node.props.key === "recent-0").props.onPress();
+    await findNode(tree, (node) => node.props.key === "recent-1").props.onPress();
     expect(calls).toEqual([{ sessionId: "s1", path: "assets/a.png", mode: "compare", compareWith: "assets/b.png" }, { sessionId: "s1", path: "assets/c.png", mode: "studio" }]);
   });
 });
@@ -459,9 +460,10 @@ describe("GUI absolute-path, scope sanitization and mixed-version regressions", 
     expect(findNode(ctree, (n: any) => n.props.key === "compare-meta-role-A").props.text).toBe("export"); expect(findNode(ctree, (n: any) => n.props.key === "compare-pair-1")).toBeUndefined();
     findNode(ctree, (n: any) => n.kind === "button" && n.props.key === "compare-pair-0").props.onPress();
     expect([state.compareA, state.compareB]).toEqual(["projects/" + p1 + "/designs/good.xcf", "projects/" + p1 + "/exports/hero.png"]);
+    state.teamSections = { recent: true };
     const team = loadGui("modules/team-module.js", { "@opencode/ui": ui }, cache), ttree = team.renderTeam({}, host, "s1");
-    expect(findNode(ttree, (n: any) => n.props.key === "recent-0").props.text).toBe("projects/" + p1 + "/exports/hero.png");
-    expect(findNode(ttree, (n: any) => n.props.key === "recent-1").props.text).toBe("projects/" + p1 + "/exports/latest.png"); expect(findNode(ttree, (n: any) => n.props.key === "recent-2")).toBeUndefined();
+    expect(findNode(ttree, (n: any) => n.props.key === "recent-0").props.help).toBe("projects/" + p1 + "/exports/hero.png");
+    expect(findNode(ttree, (n: any) => n.props.key === "recent-1").props.help).toBe("projects/" + p1 + "/exports/latest.png"); expect(findNode(ttree, (n: any) => n.props.key === "recent-2")).toBeUndefined();
     await findNode(ttree, (n: any) => n.props.key === "recent-0").props.onPress();
     expect(opens[1]).toMatchObject({ path: "projects/" + p1 + "/exports/hero.png", mode: "compare" });
     expect(opens[1].compareWith).toBeUndefined();

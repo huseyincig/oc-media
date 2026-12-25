@@ -1,5 +1,5 @@
 "use strict";
-// Team module: roles, structured workers, production activity, tool health, effort and config.
+// Team module: Overview workspace (KPIs, pipeline, workers, activity, roles) and view routing.
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var projectScope = require("../shell/project-scope.js");
@@ -8,17 +8,15 @@ var teamFlow = require("./team-flow-canvas.js");
 var teamTaskgraph = require("./team-taskgraph.js");
 var teamTrajectory = require("./team-trajectory.js");
 var teamQueue = require("./team-queue.js");
+var teamEnvironment = require("./team-environment.js");
 /** @type {string[]} */
 var CANONICAL_ROLE_IDS = ["creative-director", "brand-strategist", "copywriter", "art-director", "motion-designer", "brand-guardian"];
+var STACKED = { grow: 0, w: "full" };
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
 function safeT(host, key, args, fallback) {
   var raw = ""; try { if (host && typeof host.t === "function") raw = String(args === undefined ? host.t(key) : host.t(key, args)); } catch (ignored) { raw = ""; }
   if ((!raw || raw === key) && fallback !== undefined) return String(fallback);
   return raw || String(fallback !== undefined ? fallback : key);
-}
-/** @param {any} host @param {string} text @param {boolean} [mono] @param {string} [key] @returns {any} */
-function configRow(host, text, mono, key) {
-  return ui.text(text, { key: key || "team-config-value", size: 12, mono: Boolean(mono), selectable: true, truncate: true });
 }
 /** @param {any} host @param {any} role @param {number} index @returns {any} */
 function roleRow(host, role, index) {
@@ -28,36 +26,33 @@ function roleRow(host, role, index) {
   if (custom) trailing.push(ui.badge({ key: "role-custom-badge-" + index, text: safeT(host, "team.customRoles"), variant: "accent" }));
   if (role.disabled) trailing.push(ui.badge({ key: "role-disabled-badge-" + index, text: safeT(host, "team.disabled"), variant: "subtle" }));
   return ui.row({
-    key: "role-row-" + index,
-    gap: 8,
-    align: "center",
-    wrap: true,
-    fill: "surface-2",
-    border: "border-weak",
-    radius: 8,
-    pad: 8
+    key: "role-row-" + index, gap: 8, align: "center", wrap: true, w: "full", minW: 0, clip: true,
+    fill: "surface-2", border: "border-weak", radius: 8, pad: 8
   }, [
     ui.icon(custom ? "sparkles" : "brain", { key: "role-icon-" + index, size: 16 }),
-    ui.text(label, { key: "role-label-" + index, size: 13, weight: "medium", color: "text-strong", grow: 1, truncate: true }),
-    id && id !== label ? ui.text(id, { key: "role-id-" + index, size: 11, mono: true, color: "text-weak", truncate: true }) : null,
-    trailing.length ? ui.row({ key: "role-badges-" + index, gap: 4 }, trailing) : null
+    teamCards.clippedText("role-label-" + index, label, { size: 13, weight: "medium", color: "text-strong", help: label }),
+    id && id !== label ? teamCards.clippedText("role-id-" + index, id, { size: 11, mono: true, color: "text-weak", help: id }) : null,
+    trailing.length ? ui.row({ key: "role-badges-" + index, gap: 4, wrap: true, minW: 0 }, trailing) : null
   ]);
 }
-/** @param {any} host @param {string} sessionId @returns {any} */
-function effortSelector(host, sessionId) {
+/** @param {any} host @param {string} sessionId @param {any} [layout] @returns {any} */
+function effortSelector(host, sessionId, layout) {
   var state = host.state || {};
+  /** @type {any} */
+  var props = {
+    key: "team-effort", value: state.effortMode, showLabels: true,
+    items: helpers.EFFORT_MODES.map(function (/** @type {string} */ mode) { return { id: mode, label: safeT(host, "effort." + mode) }; }),
+    onChange: async function (/** @type {any} */ event) {
+      var mode = event && event.value ? String(event.value) : "";
+      if (mode && typeof host.setEffortMode === "function") await host.setEffortMode(sessionId, mode);
+    }
+  };
+  if (layout && (layout.isCompact || layout.width < 440)) props.w = "full";
   return teamCards.card("team-effort-col", [
     ui.text(safeT(host, "effort.label"), { key: "team-effort-label", size: 13, weight: "semibold", color: "text-strong" }),
-    ui.segmented({
-      key: "team-effort", value: state.effortMode, showLabels: true,
-      items: helpers.EFFORT_MODES.map(function (/** @type {string} */ mode) { return { id: mode, label: safeT(host, "effort." + mode) }; }),
-      onChange: async function (/** @type {any} */ event) {
-        var mode = event && event.value ? String(event.value) : "";
-        if (mode && typeof host.setEffortMode === "function") await host.setEffortMode(sessionId, mode);
-      }
-    }),
+    ui.segmented(props),
     state.appliedModel
-      ? ui.text(state.appliedModel, { key: "team-effort-model", size: 12, mono: true, truncate: true, color: "text-weak" })
+      ? teamCards.clippedText("team-effort-model", state.appliedModel, { size: 11, mono: true, color: "text-weak", help: state.appliedModel }, STACKED)
       : null
   ]);
 }
@@ -108,18 +103,30 @@ function workerRow(host, worker, index) {
   if (child) actions.push(ui.button({ key: "worker-subagent-" + index, text: safeT(host, "team.trajectory.openSubagent", undefined, "Open Subagent"), icon: "branch", size: "small", variant: "ghost",
     onPress: function () { openSubagent(host, child); } }));
   /** @type {any[]} */
-  var children = [ui.row({ key: "worker-head-" + index, gap: 6, align: "center", wrap: true }, [
+  var children = [ui.row({ key: "worker-head-" + index, gap: 6, align: "center", w: "full", minW: 0 }, [
     ui.icon(statusVariant(status) === "success" ? "status-active" : "status", { key: "worker-icon-" + index, size: 16 }),
-    ui.text(label, { key: "worker-label-" + index, size: 13, weight: "medium", grow: 1, truncate: true, color: "text-strong" }),
-    role ? ui.badge({ key: "worker-role-" + index, text: role, variant: "accent" }) : null,
-    ui.badge({ key: "worker-status-" + index, text: status, variant: statusVariant(status) })
+    teamCards.clippedText("worker-label-" + index, label, { size: 13, weight: "medium", color: "text-strong", help: label }),
+    ui.badge({ key: "worker-status-" + index, text: teamCards.capText(status, 18), help: status, variant: statusVariant(status) })
   ])];
-  if (task) children.push(ui.text(task, { key: "worker-task-" + index, size: 12, truncate: true }));
+  if (role) children.push(ui.row({ key: "worker-meta-" + index, gap: 4, wrap: true, w: "full", minW: 0 }, [
+    ui.badge({ key: "worker-role-" + index, text: teamCards.capText(role, 28), help: role, variant: "accent" })
+  ]));
+  if (task) children.push(teamCards.clippedText("worker-task-" + index, task, { size: 12, help: task }, STACKED));
   var telemetry = teamCards.workerTelemetryRow(host, item, index);
   if (telemetry) children.push(telemetry);
-  if (started) children.push(ui.text(safeT(host, "team.started", undefined, "Started") + ": " + started, { key: "worker-started-" + index, size: 11, mono: true, truncate: true, selectable: true }));
-  children.push(ui.row({ key: "worker-actions-" + index, gap: 4, wrap: true }, actions));
+  if (started) children.push(teamCards.clippedText("worker-started-" + index, safeT(host, "team.started", undefined, "Started") + ": " + started,
+    { size: 11, mono: true, color: "text-weak", selectable: true }, STACKED));
+  children.push(ui.row({ key: "worker-actions-" + index, gap: 4, wrap: true, w: "full", minW: 0 }, actions));
   return teamCards.miniCard("worker-" + index, children, { gap: 4 });
+}
+/** @param {string} raw @returns {string} */
+function shortTime(raw) {
+  var parsed = teamCards.parseTimestamp(raw);
+  if (!Number.isFinite(parsed)) return teamCards.capText(raw, 16);
+  var date = new Date(parsed);
+  /** @param {number} value @returns {string} */
+  function two(value) { return (value < 10 ? "0" : "") + value; }
+  return two(date.getMonth() + 1) + "-" + two(date.getDate()) + " " + two(date.getHours()) + ":" + two(date.getMinutes());
 }
 /** @param {any} host @param {string} sessionId @param {any} entry @param {number} index @returns {any} */
 function activityRow(host, sessionId, entry, index) {
@@ -130,20 +137,26 @@ function activityRow(host, sessionId, entry, index) {
   var path = rawPath ? projectScope.relativizePath(host && host.state ? host.state : {}, rawPath) : "";
   var timestamp = String(item.timestamp || item.time || item.at || item.createdAt || "");
   var icon = kind === "delegation" ? "brain" : kind === "export" ? "download" : kind === "effort" ? "sliders" : kind === "preview" ? "eye" : "clock";
-  var body = path
-    ? ui.button({ key: "activity-" + index, text: text, label: safeT(host, "team.openActivityPreview", undefined, "Open in Stage Preview") + ": " + path,
-      icon: icon, size: "small", variant: "ghost",
-      onPress: async function () { if (typeof host.requestOpen === "function") await host.requestOpen({ sessionId: sessionId, path: path, mode: "studio" }); } })
-    : ui.row({ key: "activity-" + index, gap: 6, align: "center" }, [ui.icon(icon, { key: "activity-icon-" + index, size: 14 }),
-      ui.text(text, { key: "activity-text-" + index, size: 12, grow: 1, truncate: true })]);
   /** @type {any[]} */
-  var meta = [ui.badge({
-    key: "activity-kind-" + index, text: kind, icon: icon,
-    variant: kind === "export" ? "success" : kind === "preview" ? "subtle" : kind === "delegation" || kind === "effort" ? "accent" : "subtle"
-  })];
-  if (path) meta.push(ui.text(path, { key: "activity-path-" + index, size: 11, mono: true, truncate: true, selectable: true }));
-  if (timestamp) meta.push(ui.text(timestamp, { key: "activity-time-" + index, size: 10, mono: true, truncate: true }));
-  return ui.col({ key: "activity-row-" + index, gap: 3 }, [body, ui.row({ key: "activity-meta-" + index, gap: 4, align: "center", wrap: true }, meta)]);
+  var top = [
+    ui.icon(icon, { key: "activity-icon-" + index, size: 14 }),
+    teamCards.clippedText("activity-text-" + index, text, { size: 12, weight: "medium", color: "text-strong", help: text }),
+    ui.badge({
+      key: "activity-kind-" + index, text: teamCards.capText(kind, 14),
+      variant: kind === "export" ? "success" : kind === "delegation" || kind === "effort" ? "accent" : "subtle"
+    })
+  ];
+  if (path) top.push(ui.button({
+    key: "activity-" + index, text: safeT(host, "team.open", undefined, "Open"), icon: "eye", size: "small", variant: "ghost",
+    label: safeT(host, "team.openActivityPreview", undefined, "Open in Stage Preview") + ": " + path,
+    onPress: async function () { if (typeof host.requestOpen === "function") await host.requestOpen({ sessionId: sessionId, path: path, mode: "studio" }); }
+  }));
+  var children = [ui.row({ key: "activity-top-" + index, gap: 6, align: "center", w: "full", minW: 0 }, top)];
+  if (path || timestamp) children.push(ui.row({ key: "activity-meta-" + index, gap: 6, align: "center", w: "full", minW: 0 }, [
+    path ? teamCards.clippedText("activity-path-" + index, path, { size: 11, mono: true, color: "text-weak", selectable: true, help: path }) : null,
+    timestamp ? ui.text(shortTime(timestamp), { key: "activity-time-" + index, size: 10, mono: true, color: "text-weak", noWrap: true, shrink: false, help: timestamp }) : null
+  ]));
+  return ui.col({ key: "activity-row-" + index, w: "full", minW: 0, clip: true, fill: "surface-2", radius: 8, pad: 6, gap: 4 }, children);
 }
 /** @param {any} host @param {string} sessionId @param {any} state @returns {any} */
 function activityFeed(host, sessionId, state) {
@@ -156,7 +169,7 @@ function activityFeed(host, sessionId, state) {
     return projectScope.pathInScope(state, rawPath);
   });
   /** @type {any[]} */
-  var children = [ui.row({ key: "team-activity-head", gap: 8, align: "center" }, [
+  var children = [ui.row({ key: "team-activity-head", gap: 8, align: "center", wrap: true, w: "full", minW: 0 }, [
     ui.text(safeT(host, "team.activity", undefined, "Production activity"), { key: "team-activity-label", size: 13, weight: "semibold", color: "text-strong" }),
     ui.badge({ key: "team-activity-count", text: String(activity.length), variant: "subtle" })
   ])];
@@ -166,94 +179,15 @@ function activityFeed(host, sessionId, state) {
     var version = String(activity.length) + "|" + String(state.refreshedAt || 0) + "|" + activity.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
       return entry && (entry.id || entry.timestamp || entry.label || entry.text) || index;
     }).join("~");
-    children.push(ui.virtualList({ key: "team-activity-list", count: activity.length, estimatedRowHeight: 52, version: version, scrollY: false, gap: 4,
+    children.push(ui.virtualList({ key: "team-activity-list", w: "full", minW: 0, count: activity.length, estimatedRowHeight: 64, version: version, scrollY: false, gap: 4,
       rowKey: function (/** @type {number} */ index) { var entry = activity[index]; return entry && entry.id ? String(entry.id) : "activity-" + index; },
       renderRow: function (/** @type {number} */ index) { return activityRow(host, sessionId, activity[index], index); } }));
   } else {
-    children.push(ui.col({ key: "team-activity-list", gap: 4 }, activity.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
+    children.push(ui.col({ key: "team-activity-list", w: "full", minW: 0, gap: 4 }, activity.map(function (/** @type {any} */ entry, /** @type {number} */ index) {
       return activityRow(host, sessionId, entry, index);
     })));
   }
   return teamCards.card("team-activity-col", children);
-}
-/** @param {string} status @returns {boolean} */
-function isConnectedStatus(status) {
-  var value = String(status || "").toLowerCase();
-  return !value || /^(connected|ready|ok|active|online|running|healthy)$/.test(value);
-}
-/** @param {any} state @returns {{ mcpNames: string[], stale: boolean, configLoaded: number, present: boolean }} */
-function toolHealthSnapshot(state) {
-  var raw = state ? state.toolHealth : null;
-  /** @type {string[]} */
-  var mcpNames = [];
-  var stale = false, configLoaded = null;
-  var present = raw !== null && raw !== undefined && !(Array.isArray(raw) && raw.length === 0);
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    stale = Boolean(raw.stale);
-    if (typeof raw.configLoaded === "number" && Number.isFinite(raw.configLoaded)) configLoaded = raw.configLoaded;
-    (Array.isArray(raw.mcpServers) ? raw.mcpServers : []).forEach(function (/** @type {any} */ server) {
-      if (typeof server === "string") { if (server) mcpNames.push(server); return; }
-      var name = server && typeof server === "object" ? String(server.name || server.id || "").trim() : "";
-      if (name && isConnectedStatus(server.status)) mcpNames.push(name);
-    });
-  } else if (Array.isArray(raw)) {
-    raw.forEach(function (/** @type {any} */ row) {
-      var name = row && typeof row === "object" ? String(row.name || row.id || row.label || "").trim() : "";
-      if (name && /^oc-/i.test(name) && isConnectedStatus(row.status)) mcpNames.push(name);
-    });
-  }
-  if (configLoaded === null) {
-    var paths = state && state.configPaths ? state.configPaths : {};
-    var loaded = Array.isArray(paths.loaded) ? paths.loaded : (typeof paths.loaded === "string" && paths.loaded ? [paths.loaded] : []);
-    configLoaded = loaded.filter(Boolean).length;
-  }
-  return { mcpNames: mcpNames, stale: stale, configLoaded: configLoaded, present: present };
-}
-/** @param {any} host @param {any} state @returns {any} */
-function toolHealthStrip(host, state) {
-  var snap = toolHealthSnapshot(state);
-  if (!snap.present && !snap.mcpNames.length && !(snap.configLoaded > 0)) return null;
-  /** @type {any[]} */
-  var badges = [];
-  var names = snap.mcpNames.join(", ");
-  if (names) badges.push(ui.badge({ key: "team-tool-health-mcp", variant: "success", icon: "mcp",
-    text: safeT(host, "team.toolHealth.mcp", { count: snap.mcpNames.length, names: names }, "MCP: " + snap.mcpNames.length + " connected (" + names + ")") }));
-  else if (snap.present) badges.push(ui.badge({ key: "team-tool-health-mcp", variant: "subtle", icon: "mcp", text: safeT(host, "team.toolHealth.mcpNone", undefined, "MCP: none connected") }));
-  badges.push(ui.badge({ key: "team-tool-health-config", variant: "subtle",
-    text: safeT(host, "team.toolHealth.config", { count: snap.configLoaded }, "Config: " + snap.configLoaded + " loaded") }));
-  if (snap.stale) badges.push(ui.badge({ key: "team-tool-health-stale", variant: "warning", icon: "warning", text: safeT(host, "team.toolHealth.stale", undefined, "Stale") }));
-  return ui.col({ key: "team-tool-health-col", gap: 4 }, [
-    ui.text(safeT(host, "team.toolHealth", undefined, "Tool & MCP health"), { key: "team-tool-health-label", size: 12, weight: "semibold" }),
-    ui.row({ key: "team-tool-health-strip", gap: 4, wrap: true, align: "center" }, badges)
-  ]);
-}
-/** @param {any} host @param {any} state @returns {any} */
-function brandSummarySection(host, state) {
-  var summary = state && state.brandSummary;
-  if (!summary || typeof summary !== "object") return null;
-  var profilePath = String(summary.profilePath || "brand/profile.md");
-  var hasProfile = Boolean(summary.hasProfile) || (summary.hasProfile === undefined && Boolean(summary.profilePath));
-  /** @type {any[]} */
-  var meta = [];
-  if (summary.brandName) meta.push(ui.badge({ key: "team-brand-name-badge", text: String(summary.brandName), variant: "accent" }));
-  return ui.col({ key: "team-brand-kit-col", gap: 4 }, [
-    ui.row({ key: "team-brand-kit-head", gap: 6, align: "center", wrap: true }, [
-      ui.icon("folder", { key: "team-brand-kit-icon", size: 16 }),
-      ui.text(safeT(host, "assets.brandKit", undefined, "Brand Kit"), { key: "team-brand-kit-heading", size: 13, weight: "semibold" })
-    ].concat(meta)),
-    ui.row({ key: "team-brand-profile-row", gap: 6, align: "center", wrap: true }, [
-      ui.text(safeT(host, "team.brandProfile", undefined, "Brand profile") + ":", { key: "team-brand-profile-label", size: 12 }),
-      ui.badge({
-        key: "team-brand-profile-status",
-        text: hasProfile
-          ? safeT(host, "team.brandProfileReady", { path: profilePath }, profilePath + " ready")
-          : safeT(host, "team.brandProfileMissing", { path: profilePath }, profilePath + " not found"),
-        variant: hasProfile ? "success" : "subtle",
-        icon: "file-document",
-        mono: true
-      })
-    ])
-  ]);
 }
 /**
  * Render the Team tab for a session.
@@ -264,7 +198,7 @@ function brandSummarySection(host, state) {
  * @returns {any}
  */
 function renderTeam(view, host, sessionId, layout) {
-  var state = host.state || {}, config = state.configPaths || {}, none = safeT(host, "team.configNone");
+  var state = host.state || {};
   var compact = Boolean(layout && layout.isCompact);
   var teamView = teamCards.teamViewOf(state);
   /** @type {any[]} */
@@ -275,19 +209,17 @@ function renderTeam(view, host, sessionId, layout) {
   if (state.stale === true) {
     headerChildren.push(ui.badge({ key: "team-stale-badge", text: safeT(host, "team.toolHealth.stale", undefined, "Stale"), variant: "warning", icon: "warning" }));
   }
-  var headerRow = ui.row({ key: "team-header", gap: 6, align: "center", wrap: true }, headerChildren);
-  var viewRow = ui.row({ key: "team-view-row", gap: 6, align: "center", wrap: true }, [teamCards.viewSwitcher(host, state)]);
+  var headerRow = ui.row({ key: "team-header", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, headerChildren);
+  var viewRow = ui.row({ key: "team-view-row", gap: 6, align: "center", wrap: true, w: "full", minW: 0 }, [teamCards.viewSwitcher(host, state, layout)]);
   if (teamView !== "overview") {
     var pane = teamView === "graph"
       ? teamTaskgraph.renderTaskGraph(host, sessionId, layout)
       : teamView === "timeline"
         ? teamTrajectory.renderTrajectory(host, sessionId, layout)
         : teamQueue.renderQueue(host, sessionId, layout);
-    return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [headerRow, viewRow, pane]);
+    return ui.col({ key: "team-root", w: "full", minW: 0, gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [headerRow, viewRow, pane]);
   }
   var serverRoles = Array.isArray(state.roles) ? state.roles : [];
-  /** @type {string[]} */
-  var loadedPaths = Array.isArray(config.loaded) ? config.loaded.map(String).filter(Boolean) : typeof config.loaded === "string" && config.loaded ? [config.loaded] : [];
   /** @type {any[]} */
   var roleRows = [];
   /** @type {any[]} */
@@ -295,7 +227,7 @@ function renderTeam(view, host, sessionId, layout) {
   var rolesUnavailable = !serverRoles.length && Boolean(state.error);
   if (rolesUnavailable) {
     roleRows.push(teamCards.card("team-offline-card", [
-      ui.row({ key: "team-offline-head", gap: 8, align: "center" }, [
+      ui.row({ key: "team-offline-head", gap: 8, align: "center", wrap: true }, [
         ui.icon("warning", { key: "team-offline-icon", size: 16 }),
         ui.text(safeT(host, "team.offlineTitle"), { key: "team-offline-title", size: 13, weight: "semibold", color: "text-strong" })
       ]),
@@ -309,18 +241,14 @@ function renderTeam(view, host, sessionId, layout) {
   } else if (!serverRoles.length) {
     CANONICAL_ROLE_IDS.forEach(function (/** @type {string} */ id, /** @type {number} */ index) {
       var key = helpers.ROLE_I18N_KEYS[id];
+      var label = key ? safeT(host, key) : id;
       roleRows.push(ui.row({
-        key: "role-fallback-" + id,
-        gap: 8,
-        align: "center",
-        fill: "surface-2",
-        border: "border-weak",
-        radius: 8,
-        pad: 8
+        key: "role-fallback-" + id, gap: 8, align: "center", w: "full", minW: 0, clip: true,
+        fill: "surface-2", border: "border-weak", radius: 8, pad: 8
       }, [
         ui.icon("brain", { key: "role-icon-fallback-" + index, size: 16 }),
-        ui.text(key ? safeT(host, key) : id, { key: "role-label-fallback-" + index, size: 13, weight: "medium", color: "text-strong", grow: 1, truncate: true }),
-        ui.text(id, { key: "role-id-fallback-" + index, size: 11, mono: true, color: "text-weak", truncate: true })
+        teamCards.clippedText("role-label-fallback-" + index, label, { size: 13, weight: "medium", color: "text-strong", help: label }),
+        teamCards.clippedText("role-id-fallback-" + index, id, { size: 11, mono: true, color: "text-weak", help: id })
       ]));
     });
   } else {
@@ -330,51 +258,25 @@ function renderTeam(view, host, sessionId, layout) {
   }
   var workers = workerEntries(state);
   var workerRows = workers.map(function (/** @type {any} */ worker, /** @type {number} */ index) { return workerRow(host, worker, index); });
-  /** @type {any[]} */
-  var recentRows = [];
-  var activeProject = projectScope.normalizeScope(state.activeProject);
-  (Array.isArray(state.recentPreviews) ? state.recentPreviews : []).forEach(function (/** @type {any} */ entry) {
-    if (recentRows.length >= 8) return;
-    var item = typeof entry === "string" ? { path: entry } : (entry || {});
-    var path = projectScope.relativizePath(state, String(item.path || ""));
-    if (!path) return;
-    if (activeProject !== "all" && !projectScope.pathInScope(state, path)) return;
-    var mode = item.mode ? String(item.mode) : "studio", compareWith = "";
-    if (item.compareWith) {
-      var candidate = projectScope.relativizePath(state, String(item.compareWith));
-      if (candidate && (activeProject === "all" || projectScope.pathInScope(state, candidate))) compareWith = candidate;
-    }
-    recentRows.push(ui.button({
-      key: "recent-" + recentRows.length, text: path, icon: "eye", size: "small", variant: "ghost", label: safeT(host, "team.recentPreviews") + ": " + path,
-      onPress: async function () {
-        await host.requestOpen({ sessionId: sessionId, path: path, mode: mode, ...(compareWith ? { compareWith: compareWith } : {}) });
-      }
-    }));
-  });
   var count = workers.length;
-  var roleCols = layout && layout.isCompact ? 1 : 2;
-  /** @type {any[]} */
-  var healthParts = [];
-  var brandNode = brandSummarySection(host, state);
-  if (brandNode) healthParts.push(brandNode);
-  var healthNode = toolHealthStrip(host, state);
-  if (healthNode) healthParts.push(healthNode);
-  var healthCard = healthParts.length ? teamCards.card("team-health-card", healthParts) : null;
-  /** @type {any[]} */
-  var roleChildren = [
-    ui.text(safeT(host, "team.roles"), { key: "team-roles-heading", size: 13, weight: "semibold", color: "text-strong" })
-  ];
-  if (rolesUnavailable) {
-    roleRows.forEach(function (/** @type {any} */ node) { roleChildren.push(node); });
-  } else if (roleRows.length) {
-    roleChildren.push(teamCards.grid("team-roles-grid", roleCols, roleRows));
-  }
-  if (customRows.length) {
-    roleChildren.push(ui.text(safeT(host, "team.customRoles"), { key: "team-custom-heading", size: 13, weight: "semibold", color: "text-strong", pt: 6 }));
-    roleChildren.push(teamCards.grid("team-custom-grid", roleCols, customRows));
-  }
+  var roleCols = layout && (layout.isCompact || layout.width < 480) ? 1 : 2;
+  var rolesSection = teamCards.disclosureCard(host, state, {
+    key: "team-roles-col", sectionId: "roles", icon: "brain", title: safeT(host, "team.roles"),
+    badgeText: rolesUnavailable ? "" : String(roleRows.length + customRows.length), defaultOpen: rolesUnavailable,
+    renderBody: function () {
+      /** @type {any[]} */
+      var body = [];
+      if (rolesUnavailable) body = roleRows.slice();
+      else if (roleRows.length) body.push(teamCards.grid("team-roles-grid", roleCols, roleRows));
+      if (customRows.length) {
+        body.push(ui.text(safeT(host, "team.customRoles"), { key: "team-custom-heading", size: 13, weight: "semibold", color: "text-strong", pt: 6 }));
+        body.push(teamCards.grid("team-custom-grid", roleCols, customRows));
+      }
+      return body;
+    }
+  });
   var workersChildren = [
-    ui.row({ key: "team-workers-head", gap: 8, align: "center", wrap: true }, [
+    ui.row({ key: "team-workers-head", gap: 8, align: "center", wrap: true, w: "full", minW: 0 }, [
       ui.text(safeT(host, "team.activeWorkers"), { key: "team-workers-label", size: 13, weight: "semibold", color: "text-strong" }),
       ui.badge({ key: "team-workers-count", text: safeT(host, "worker.active", { count: count }), variant: count ? "success" : "subtle" }),
       ui.button({
@@ -383,48 +285,21 @@ function renderTeam(view, host, sessionId, layout) {
       })
     ])
   ].concat(workerRows.length ? workerRows : [ui.text(safeT(host, "team.noWorkers"), { key: "workers-empty", size: 13, color: "text-weak" })]);
-  return ui.col({ key: "team-root", gap: compact ? 10 : 14, pad: compact ? 8 : 12 }, [
+  // Without a measured width only the stacked diagram is certain not to overflow.
+  var flowCompact = !layout || compact || layout.width < 660;
+  return ui.col({ key: "team-root", w: "full", minW: 0, gap: compact ? 8 : 10, pad: compact ? 8 : 12 }, [
     headerRow,
     viewRow,
-    teamFlow.renderAgencyFlow(host, state, compact || Boolean(layout && typeof layout.width === "number" && layout.width < 660)),
-    healthCard,
-    effortSelector(host, sessionId),
-    teamCards.card("team-director-col", [
-      ui.row({ key: "team-director-row", gap: 8, align: "center" }, [
-        ui.icon("brain", { key: "team-director-icon", size: 16 }),
-        ui.text(safeT(host, "team.director"), { key: "team-director-label", size: 13, weight: "semibold", color: "text-strong" })
-      ]),
-      ui.text(safeT(host, "team.directorVariant") + ": " + (state.resolvedDirectorVariant || none), { key: "team-director-variant", size: 12, selectable: true, color: "text-weak" }),
-      ui.text(safeT(host, "team.directorId") + ": " + (state.directorId || none), { key: "team-director-id-text", size: 12, mono: true, selectable: true, truncate: true, color: "text-weak" })
-    ]),
-    teamCards.card("team-config-col", [
-      ui.text(safeT(host, "team.configTitle", undefined, "Configuration"), { key: "team-config-heading", size: 13, weight: "semibold", color: "text-strong" }),
-      ui.row({ key: "team-config-global-row", gap: 6 }, [
-        ui.text(safeT(host, "team.configGlobal") + ":", { key: "team-config-global-label", size: 12, color: "text-weak" }),
-        configRow(host, config.global || none, true, "team-config-global-value")
-      ]),
-      ui.row({ key: "team-config-project-row", gap: 6 }, [
-        ui.text(safeT(host, "team.configProject") + ":", { key: "team-config-project-label", size: 12, color: "text-weak" }),
-        configRow(host, config.project || none, true, "team-config-project-value")
-      ]),
-      ui.col({ key: "team-config-loaded-row", gap: 3 }, [
-        ui.text(safeT(host, "team.configLoaded") + ":", { key: "team-config-loaded-label", size: 12, color: "text-weak" }),
-        loadedPaths.length ? ui.col({ key: "team-config-loaded-list", gap: 2 }, loadedPaths.map(function (/** @type {string} */ path, /** @type {number} */ index) {
-          return configRow(host, path, true, "team-config-loaded-path-" + index);
-        })) : configRow(host, none, true, "team-config-loaded-none")
-      ]),
-      String(state.sharedLibraryDir || "").trim() ? ui.row({ key: "team-config-shared-library-row", gap: 6 }, [
-        ui.text(safeT(host, "team.sharedLibraryDir", undefined, "Shared library") + ":", { key: "team-config-shared-library-label", size: 12, color: "text-weak" }),
-        configRow(host, String(state.sharedLibraryDir).trim(), true, "team-config-shared-library-value")
-      ]) : null
-    ]),
+    teamEnvironment.kpiStrip(host, state, count),
+    teamFlow.renderAgencyFlow(host, state, flowCompact),
     teamCards.card("team-workers-col", workersChildren),
+    effortSelector(host, sessionId, layout),
+    teamEnvironment.mcpCard(host, state, layout),
+    teamEnvironment.brandCard(host, state),
     activityFeed(host, sessionId, state),
-    teamCards.card("team-roles-col", roleChildren),
-    recentRows.length ? teamCards.card("team-recent-col", [
-      ui.text(safeT(host, "team.recentPreviews"), { key: "team-recent-heading", size: 13, weight: "semibold", color: "text-strong" }),
-      ui.row({ key: "team-recent-row", gap: 6, wrap: true }, recentRows)
-    ]) : null,
+    rolesSection,
+    teamEnvironment.environmentSection(host, state),
+    teamEnvironment.recentSection(host, sessionId, state),
     state.error && !rolesUnavailable ? ui.text(state.error, { key: "team-error", size: 12, color: "text-weak" }) : null
   ]);
 }
@@ -455,8 +330,8 @@ function registerTeamModule(registry, host) {
         var items = [];
         var count = workerCount(state);
         if (count > 0) items.push({ id: "team-workers", text: safeT(target, "worker.active", { count: count }), variant: "success" });
-        var health = toolHealthSnapshot(state);
-        if (health.mcpNames.length) items.push({ id: "team-mcp", text: "MCP: " + health.mcpNames.length, variant: "success" });
+        var health = teamEnvironment.toolHealthSnapshot(state);
+        if (health.connected.length) items.push({ id: "team-mcp", text: "MCP: " + health.connected.length, variant: "success" });
         if (health.stale) items.push({ id: "team-stale", text: safeT(target, "team.toolHealth.stale", undefined, "Stale"), variant: "warning" });
         return items;
       }

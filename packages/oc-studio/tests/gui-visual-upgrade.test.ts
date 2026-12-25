@@ -368,7 +368,8 @@ describe("OC-Studio visual upgrade", () => {
       activeWorkers: [{ id: "w1", label: "Director" }],
       brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" },
       toolHealth: [{ id: "mcp-1", label: "MCP One", status: "ok", detail: "ready" }],
-      activity: [{ id: "a1", kind: "info", text: "Rendered hero" }]
+      activity: [{ id: "a1", kind: "info", text: "Rendered hero" }],
+      teamSections: { roles: true }
     });
     const compare = env.load("modules/compare-module.js").renderCompare({}, host, "s1", { width: 640, height: 500 });
     expect(findNode(compare, (n) => n.props.key === "compare-controls-card").props).toMatchObject({

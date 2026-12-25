@@ -21,7 +21,10 @@ function card(key, children, extra) {
     border: "border-weak",
     radius: 10,
     pad: 10,
-    gap: 8
+    gap: 8,
+    w: "full",
+    minW: 0,
+    clip: true
   };
   if (extra && typeof extra === "object") {
     Object.keys(extra).forEach(function (/** @type {string} */ name) { props[name] = extra[name]; });
@@ -42,7 +45,10 @@ function miniCard(key, children, extra) {
     fill: "surface-2",
     border: "border-weak",
     radius: 8,
-    pad: 8
+    pad: 8,
+    w: "full",
+    minW: 0,
+    clip: true
   };
   if (extra && typeof extra === "object") {
     Object.keys(extra).forEach(function (/** @type {string} */ name) { props[name] = extra[name]; });
@@ -57,7 +63,7 @@ function miniCard(key, children, extra) {
  * @returns {any}
  */
 function grid(key, cols, children) {
-  return ui.box({ key: key, cols: cols, gap: 6 }, children);
+  return ui.box({ key: key, cols: cols, gap: 6, w: "full", minW: 0 }, children);
 }
 
 /**
@@ -84,6 +90,55 @@ function tr(host, key, fallback, args) {
 /** @param {any} host @returns {void} */
 function safeFire(host) {
   try { if (host && typeof host.fire === "function") host.fire(); } catch (ignored) { /* disposed host */ }
+}
+
+/**
+ * Rune overflow rule: a truncating text always sits in its own shrinkable,
+ * clipped box, never directly inside a row.
+ * @param {string} key @param {string} text @param {any} [textProps] @param {any} [boxProps] @returns {any}
+ */
+function clippedText(key, text, textProps, boxProps) {
+  return ui.box(Object.assign({ key: key + "-box", grow: 1, shrink: true, minW: 0, clip: true }, boxProps), [
+    ui.text(text, Object.assign({ key: key, truncate: true }, textProps))
+  ]);
+}
+
+/** @param {any} text @param {number} max @returns {string} */
+function capText(text, max) {
+  var value = String(text || "");
+  return value.length > max ? value.slice(0, max - 1) + "…" : value;
+}
+
+/**
+ * Collapsible card. The body is only built while open; the choice is kept in
+ * state.teamSections.
+ * @param {any} host
+ * @param {any} state
+ * @param {{ key: string, sectionId: string, icon: string, title: string, badgeText?: string, badgeVariant?: "accent" | "success" | "warning" | "subtle", defaultOpen?: boolean, renderBody: () => any[] }} opts
+ * @returns {any}
+ */
+function disclosureCard(host, state, opts) {
+  var chosen = state.teamSections ? state.teamSections[opts.sectionId] : undefined;
+  var open = typeof chosen === "boolean" ? chosen : Boolean(opts.defaultOpen);
+  var key = opts.key;
+  var head = ui.row({
+    key: key + "-head", role: "button", focusable: true, cursor: "pointer", hover: "surface-hover", radius: 6,
+    justify: "between", align: "center", gap: 6, w: "full", minW: 0, label: opts.title,
+    onPress: function () {
+      var next = Object.assign({}, state.teamSections);
+      next[opts.sectionId] = !open;
+      state.teamSections = next;
+      safeFire(host);
+    }
+  }, [
+    ui.row({ key: key + "-head-main", gap: 6, align: "center", grow: 1, shrink: true, minW: 0 }, [
+      ui.icon(open ? "chevron-down" : "chevron-right", { key: key + "-chevron", size: 14, color: "text-weak" }),
+      ui.icon(opts.icon, { key: key + "-icon", size: 14 }),
+      clippedText(key + "-title", opts.title, { size: 13, weight: "semibold", color: "text-strong" })
+    ]),
+    opts.badgeText ? ui.badge({ key: key + "-badge", text: opts.badgeText, variant: opts.badgeVariant || "subtle" }) : null
+  ]);
+  return card(key, [head].concat(open ? opts.renderBody() : []));
 }
 
 /**
@@ -239,10 +294,11 @@ function workerTelemetryRow(host, worker, index) {
   if (t.reasoningChars > 0) parts.push(tr(host, "team.worker.chars", "{{count}} chars", { count: formatCharCount(t.reasoningChars) }));
   if (t.outputChars > 0) parts.push(tr(host, "team.worker.output", "{{count}} output", { count: formatCharCount(t.outputChars) }));
   if (parts.length) {
-    rows.push(ui.badge({
-      key: "worker-live-" + index, text: parts.join(" · "),
+    var live = parts.join(" · ");
+    rows.push(ui.box({ key: "worker-live-box-" + index, shrink: true, minW: 0, clip: true }, [ui.badge({
+      key: "worker-live-" + index, text: capText(live, 56), help: live,
       variant: t.signal === "interrupted" ? "danger" : t.signal ? "warning" : "subtle"
-    }));
+    })]));
   }
   if (t.signal) {
     var label = t.signal === "interrupted"
@@ -257,15 +313,14 @@ function workerTelemetryRow(host, worker, index) {
   }
   if (t.stallReason) {
     var reason = t.stallReason.length > 120 ? t.stallReason.slice(0, 119).trim() + "…" : t.stallReason;
-    rows.push(ui.text(reason, { key: "worker-stall-reason-" + index, size: 11, truncate: true, color: "text-weak", selectable: true }));
+    rows.push(clippedText("worker-stall-reason-" + index, reason, { size: 11, color: "text-weak", selectable: true, help: t.stallReason }, { w: "full", grow: 0 }));
   }
   if (t.lastEventAt) {
-    rows.push(ui.text(tr(host, "team.worker.lastEvent", "last event {{time}}", { time: t.lastEventAt }), {
-      key: "worker-last-event-" + index, size: 10, mono: true, truncate: true, color: "text-weak", selectable: true
-    }));
+    rows.push(clippedText("worker-last-event-" + index, tr(host, "team.worker.lastEvent", "last event {{time}}", { time: t.lastEventAt }),
+      { size: 10, mono: true, color: "text-weak", selectable: true }, { w: "full", grow: 0 }));
   }
   if (!rows.length) return null;
-  return ui.row({ key: "worker-telemetry-" + index, gap: 4, align: "center", wrap: true }, rows);
+  return ui.row({ key: "worker-telemetry-" + index, gap: 4, align: "center", wrap: true, w: "full", minW: 0 }, rows);
 }
 
 /**
@@ -382,11 +437,9 @@ function teamViewOf(state) {
 
 /**
  * Segmented Overview | Graph | Timeline | Queue switcher stored on state.teamView.
- * @param {any} host
- * @param {any} state
- * @returns {any}
+ * @param {any} host @param {any} state @param {any} [layout] @returns {any}
  */
-function viewSwitcher(host, state) {
+function viewSwitcher(host, state, layout) {
   /** @type {any} */
   var props = {
     key: "team-view-switcher",
@@ -405,6 +458,11 @@ function viewSwitcher(host, state) {
       safeFire(host);
     }
   };
+  if (layout && (layout.isCompact || layout.width < 440)) {
+    props.w = "full";
+    // Four labels only fit a narrow sidebar without their icons.
+    props.items.forEach(function (/** @type {any} */ item) { delete item.icon; });
+  }
   return ui.segmented(props);
 }
 
@@ -412,6 +470,9 @@ module.exports = {
   card: card,
   miniCard: miniCard,
   grid: grid,
+  clippedText: clippedText,
+  capText: capText,
+  disclosureCard: disclosureCard,
   tr: tr,
   safeFire: safeFire,
   clampNumber: clampNumber,

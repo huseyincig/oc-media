@@ -123,17 +123,19 @@ function buildStudioHeader(host, state, layout) {
     })
   ];
   if (brandName) {
-    titleRowChildren.push(ui.badge({ key: "studio-brand-badge", text: brandName, variant: "accent" }));
+    titleRowChildren.push(ui.badge({ key: "studio-brand-badge", text: brandName.length > 22 ? brandName.slice(0, 21) + "…" : brandName, help: brandName, variant: "accent" }));
   }
   var headerProps = /** @type {any} */ ({
     key: "studio-header",
     gap: lay.isCompact ? 4 : 6,
     align: "center",
-    wrap: true
+    wrap: true,
+    w: "full",
+    minW: 0
   });
   var headChildren = [
     ui.col({ key: "studio-header-col", gap: 2, grow: 1, shrink: true, minW: 0 }, [
-      ui.row({ key: "studio-title-row", gap: 6, align: "center", wrap: true }, titleRowChildren)
+      ui.row({ key: "studio-title-row", gap: 6, align: "center", wrap: true, minW: 0 }, titleRowChildren)
     ]),
     ui.row({ key: "studio-header-actions", gap: 6, align: "center", wrap: true }, [
       ui.badge({
@@ -172,7 +174,10 @@ function buildStudioHeader(host, state, layout) {
     border: "border-weak",
     radius: 10,
     pad: 8,
-    gap: 4
+    gap: 4,
+    w: "full",
+    minW: 0,
+    clip: true
   }, cardChildren);
 }
 
