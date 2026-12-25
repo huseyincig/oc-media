@@ -1,5 +1,5 @@
 import { statSync as fsStatSync, existsSync as fsExistsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve as resolveNativePath } from "node:path";
 import { scrubSecretEnv } from "./doctor/doctor-proc.js";
 import { resolveWorkspacePath } from "./path-containment.js";
 import { binaryExtraDirs, clipChildAlive as isAlive, defaultExec, defaultFind, defaultSpawn, terminateChild, waitForClipUrl, } from "./tool-surfaces-clip.js";
@@ -68,24 +68,24 @@ export function createToolSurfaceManager(options = {}) {
             try {
                 if (!fsStatSync(resolved).isDirectory()) {
                     const parent = resolveWorkspacePath(root, dirname(resolved));
-                    return parent ? { dir: parent } : { error: "Path is outside the workspace." };
+                    return parent ? { dir: resolveNativePath(parent) } : { error: "Path is outside the workspace." };
                 }
             }
             catch {
                 // Non-existent paths remain directory targets.
             }
-            return { dir: resolved };
+            return { dir: resolveNativePath(resolved) };
         }
         const rawProject = nonEmpty(target.project);
         if (rawProject) {
             if (rawProject === "all" || rawProject === "__brand__" || rawProject === ".")
-                return { dir: root };
+                return { dir: resolveNativePath(root) };
             if (rawProject === ".." || /[\0/\\]/.test(rawProject))
                 return { error: "Project path is outside the workspace." };
             const resolved = resolveWorkspacePath(root, `projects/${rawProject}`);
-            return resolved ? { dir: resolved } : { error: "Project path is outside the workspace." };
+            return resolved ? { dir: resolveNativePath(resolved) } : { error: "Project path is outside the workspace." };
         }
-        return { dir: root };
+        return { dir: resolveNativePath(root) };
     };
     const normalizeCall = (first, second) => {
         if (typeof first === "string")
