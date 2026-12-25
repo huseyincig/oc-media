@@ -365,8 +365,10 @@ function renderStudioPanel(view, host, props, registry) {
   var state = host && host.state ? host.state : {};
   var changed = host && host.changed ? host.changed : null;
   var changedVersion = changed && typeof changed.Version === "function" ? changed.Version() : 0;
-  var sessionId = props && props.sessionId ? String(props.sessionId) : "";
-  var directory = props && props.directory ? String(props.directory) : "";
+  var rawSessionId = props && props.sessionId ? String(props.sessionId) : "";
+  var agency = rawSessionId ? chrome.resolveAgencySession(host && host.svc, rawSessionId) : null;
+  var sessionId = agency && agency.id ? agency.id : rawSessionId;
+  var directory = (props && props.directory ? String(props.directory) : "") || (agency && agency.directory ? agency.directory : "");
   var width = props && typeof props.width === "number" && Number.isFinite(props.width) ? props.width : 440;
   var height = props && typeof props.height === "number" && Number.isFinite(props.height) ? props.height : 0;
   var pane = props && props.pane !== undefined && props.pane !== null ? props.pane : undefined;

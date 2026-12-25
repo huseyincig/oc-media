@@ -31,14 +31,17 @@ function registerChrome(ctx, host, callbacks) {
           return routed && routed.id ? String(routed.id) : "";
         } catch (ignored) { return ""; }
       };
-  /** @returns {any} routed session summary or null */
+  /** @returns {any} routed agency session summary (resolved up parentId for subagents) or null */
   function routedSession() {
     try {
-      if (typeof cb.routedSession === "function") return cb.routedSession() || null;
-      if (typeof cb.routedSessionId === "function") {
+      var raw = null;
+      if (typeof cb.routedSession === "function") raw = cb.routedSession() || null;
+      else if (typeof cb.routedSessionId === "function") {
         var id = cb.routedSessionId();
-        return id ? { id: String(id) } : null;
+        raw = id ? { id: String(id) } : null;
       }
+      if (!raw) return null;
+      return chromeHelpers.resolveAgencySession(host && host.svc, raw) || raw;
     } catch (ignored) { /* draft route */ }
     return null;
   }

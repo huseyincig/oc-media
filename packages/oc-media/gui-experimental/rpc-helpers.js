@@ -303,7 +303,9 @@ function resolveRpcOptions(svc, state, sessionID) {
       if (sid && typeof sessions.Get === "function") session = sessions.Get(sid);
       if (!session && typeof sessions.Routed === "function") {
         var routed = sessions.Routed();
-        if (routed && (!sid || String(routed.id || "") === sid)) session = routed;
+        var routedId = routed && routed.id ? String(routed.id) : "";
+        var routedParent = routed && (routed.parentId || routed.parentID) ? String(routed.parentId || routed.parentID) : "";
+        if (routed && (!sid || routedId === sid || routedParent === sid)) session = routed;
       }
     }
   } catch (ignored) { /* cached session metadata */ }

@@ -8,6 +8,7 @@ var plugin = require("@opencode/plugin");
 var studioHost = require("./studio-host.js");
 var studioPanel = require("./studio-panel.js");
 var initChrome = require("./shell/init-chrome.js");
+var chromeHelpers = require("./shell/studio-chrome-helpers.js");
 var previewModule = require("./modules/preview-module.js");
 var compareModule = require("./modules/compare-module.js");
 var assetsModule = require("./modules/assets-module.js");
@@ -20,14 +21,22 @@ module.exports = plugin.defineWindow(function (ctx) {
   var state = host.state;
   var disposed = false;
 
-  /** @returns {any} routed session summary, or null on a draft/home route */
+  /** @returns {any} routed session summary (resolved to root campaign session for subagents), or null on a draft/home route */
   function routedSession() {
-    try { return host.svc("Sessions").Routed() || null; } catch (ignored) { return null; }
+    try {
+      var raw = host.svc("Sessions").Routed() || null;
+      if (!raw) return null;
+      return chromeHelpers.resolveAgencySession(host.svc, raw) || raw;
+    } catch (ignored) { return null; }
   }
-  /** @returns {string} routed session id, or "" on a draft/home route */
+  /** @returns {string} routed root session id, or "" on a draft/home route */
   function routedSessionId() {
     var routed = routedSession();
     return routed && routed.id ? String(routed.id) : "";
+  }
+  /** @param {any} sessionOrId @returns {any} */
+  function resolveSession(sessionOrId) {
+    return chromeHelpers.resolveAgencySession(host.svc, sessionOrId);
   }
   /** Refresh server state for the routed session, off the UI thread. */
   function refreshRouted() {
@@ -46,9 +55,10 @@ module.exports = plugin.defineWindow(function (ctx) {
    */
   function openStudio(sessionId, directory) {
     var routed = routedSession();
-    var id = sessionId || (routed && routed.id ? String(routed.id) : "");
-    var dir = directory || (routed && routed.directory ? String(routed.directory) : "");
-    var srv = routed && routed.serverId ? String(routed.serverId) : "";
+    var resolved = sessionId ? resolveSession(sessionId) : null;
+    var id = (resolved && resolved.id) || sessionId || (routed && routed.id ? String(routed.id) : "");
+    var dir = directory || (resolved && resolved.directory) || (routed && routed.directory ? String(routed.directory) : "");
+    var srv = (resolved && resolved.serverId) || (routed && routed.serverId ? String(routed.serverId) : "");
     if (id) {
       host.ensureSession(id, dir, srv);
       tasks.spawn(function () {
@@ -142,10 +152,13 @@ module.exports = plugin.defineWindow(function (ctx) {
   /** @param {any} [props] */
   function onFocusRefresh(props) {
     var routed = routedSession();
-    var sessionId = props && props.sessionId ? String(props.sessionId) : routedSessionId();
+    var resolved = props && props.sessionId ? resolveSession(props.sessionId) : null;
+    var sessionId = (resolved && resolved.id) || (props && props.sessionId ? String(props.sessionId) : routedSessionId());
     var directory = (props && props.directory ? String(props.directory) : "") ||
+      (resolved && resolved.directory ? resolved.directory : "") ||
       (routed && routed.directory ? String(routed.directory) : "");
-    var serverId = routed && routed.serverId ? String(routed.serverId) : "";
+    var serverId = (resolved && resolved.serverId ? resolved.serverId : "") ||
+      (routed && routed.serverId ? String(routed.serverId) : "");
     if (!sessionId) return;
     host.ensureSession(sessionId, directory, serverId);
     tasks.spawn(function () { return host.refresh(sessionId, directory, serverId); });
@@ -190,11 +203,13 @@ module.exports = plugin.defineWindow(function (ctx) {
     toggleStudio: toggleStudio
   });
 
-  // Session switch: drop per-session media handles, then reload state.
+  // Session switch: preserve parent campaign state when inspecting a subagent session;
+  // only drop per-session media handles when switching to a different root session.
   host.svc("Sessions").RoutedChanged.Connect(function (/** @type {any} */ session) {
-    var sessionId = session && session.id ? String(session.id) : "";
-    var directory = session && session.directory ? String(session.directory) : "";
-    var serverId = session && session.serverId ? String(session.serverId) : "";
+    var resolved = session ? resolveSession(session) : null;
+    var sessionId = (resolved && resolved.id) || (session && session.id ? String(session.id) : "");
+    var directory = (resolved && resolved.directory) || (session && session.directory ? String(session.directory) : "");
+    var serverId = (resolved && resolved.serverId) || (session && session.serverId ? String(session.serverId) : "");
     if (sessionId) {
       host.ensureSession(sessionId, directory, serverId);
       if (chrome && typeof chrome.refresh === "function") chrome.refresh();
@@ -237,8 +252,10 @@ module.exports = plugin.defineWindow(function (ctx) {
     // Empty/omitted sessionID is a workspace-wide broadcast (e.g. toolSurface.updated)
     // and must refresh the active/routed session.
     if (sid) {
+      var eventResolved = resolveSession(sid);
+      var eventRoot = (eventResolved && eventResolved.id) || sid;
       var active = routedSessionId();
-      if (sid !== active && sid !== String(state.sessionId || "")) return;
+      if (eventRoot !== active && sid !== active && eventRoot !== String(state.sessionId || "") && sid !== String(state.sessionId || "")) return;
     }
     rpcEventRefresh.trigger();
   });

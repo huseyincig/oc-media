@@ -9,7 +9,7 @@ import { normalizeMcpEntries } from "./doctor/doctor-probes-env.js";
 import type { EffortStateManager } from "./effort-state.js";
 import { ASSET_FILTER_VALUES, PREVIEW_MODE_VALUES } from "./rpc.js";
 import type { BrandSummary, ToolHealthSummary, ToolSurfaceUpdatedEvent } from "./rpc.js";
-import { isHttpUrl, resolveSessionWorkspaceRoot } from "./session-workspace.js";
+import { isHttpUrl, resolveRootSessionId, resolveSessionWorkspaceRoot } from "./session-workspace.js";
 import { resolveDirectorVariant, roleSummaries } from "./server-state.js";
 import { createToolSurfaceManager } from "./tool-surfaces.js";
 import type { ToolSurfaceManager } from "./tool-surfaces.js";
@@ -257,7 +257,8 @@ export function createServerHandlers(options: ServerHandlerOptions) {
   };
 
   const getState = async (input: unknown) => {
-    const sessionID = isRecord(input) ? textOf(input.sessionID) : "";
+    const rawSessionID = isRecord(input) ? textOf(input.sessionID) : "";
+    const sessionID = await resolveRootSessionId(ctx, rawSessionID);
     const refresh = isRecord(input) && input.refresh === true;
     const toolHealthPromise = getToolHealth();
     const effortMode = await effortState.getEffort(sessionID);
@@ -285,7 +286,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
           ...(preview.mode ? { status: preview.mode } : {}),
           timestamp: preview.requestedAt,
         }));
-    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, rawSessionID || sessionID, workspaceDir);
     if (refresh) clearAssetCacheFor(sessionWorkspace);
     const brandSummary = brandSummaryFor(sessionWorkspace);
     const toolHealth = await toolHealthPromise;
@@ -327,7 +328,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
 
   const setEffort = async (input: unknown) => {
     const record = isRecord(input) ? input : {};
-    const sessionID = textOf(record.sessionID);
+    const sessionID = await resolveRootSessionId(ctx, textOf(record.sessionID));
     const rawMode = textOf(record.mode);
     if (!isEffortMode(rawMode)) throw new TypeError(`Invalid effort mode: ${rawMode || "(empty)"}`);
     const result = await applyEffortMode({ ctx: commandCtx, config, effortState, getModelCatalog }, sessionID, rawMode);
@@ -389,13 +390,14 @@ export function createServerHandlers(options: ServerHandlerOptions) {
 
   const requestPreview = async (input: unknown) => {
     const record = isRecord(input) ? input : {};
-    const sessionID = textOf(record.sessionID);
+    const rawSessionID = textOf(record.sessionID);
+    const sessionID = await resolveRootSessionId(ctx, rawSessionID);
     const rawPath = textOf(record.path);
     const rawMode = textOf(record.mode);
     const mode = (PREVIEW_MODE_VALUES as readonly string[]).includes(rawMode) ? rawMode : undefined;
     if (!mode) return { ok: false, normalizedPath: rawPath, error: "Unsupported preview mode." };
     const rawCompare = typeof record.compareWith === "string" ? record.compareWith : undefined;
-    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, sessionID, workspaceDir);
+    const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, rawSessionID || sessionID, workspaceDir);
     const normalizedPath = isHttpUrl(rawPath) ? rawPath : resolveWorkspacePath(sessionWorkspace, rawPath);
     if (normalizedPath === undefined) {
       return { ok: false, normalizedPath: rawPath, error: "Path is outside the workspace." };

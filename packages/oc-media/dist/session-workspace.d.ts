@@ -12,9 +12,14 @@ export interface SessionWorkspaceContextLike {
 /** Returns true when the value is an http:// or https:// URL. */
 export declare function isHttpUrl(value: string): boolean;
 /**
- * Resolves the workspace root for a session from its `location.directory`.
- * Falls back to the plugin-level location directory when the session lookup
- * fails, the session has no location, or no session ID is supplied.
+ * Resolves a child/subagent session ID up its `parentID`/`parentId` chain to
+ * the root campaign session ID so subagent views share the parent's agency state.
+ */
+export declare function resolveRootSessionId(ctx: SessionWorkspaceContextLike, sessionID: string): Promise<string>;
+/**
+ * Resolves the workspace root for a session from its `location.directory`,
+ * walking up parent sessions if a child session omits location metadata.
+ * Falls back to the plugin-level location directory when unavailable.
  */
 export declare function resolveSessionWorkspaceRoot(ctx: SessionWorkspaceContextLike, sessionID: string, fallback: string): Promise<string>;
 //# sourceMappingURL=session-workspace.d.ts.map

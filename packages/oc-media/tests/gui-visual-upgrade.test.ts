@@ -457,4 +457,43 @@ describe("OC-Media Studio visual upgrade", () => {
     expect(en["sidebar.ready"]).not.toBe(tr["sidebar.ready"]);
     expect(en["kpi.assets"]).not.toBe(tr["kpi.assets"]);
   });
+
+  it("preserves parent campaign Studio panel and sidebar content while viewing a subagent session", () => {
+    const sessionsById: Record<string, any> = {
+      "ses-root": { id: "ses-root", directory: "/ws", serverId: "local" },
+      "ses-child": { id: "ses-child", parentId: "ses-root", directory: "/ws", serverId: "local" }
+    };
+    const env = makeHost({
+      Sessions: {
+        Get: (id: string) => sessionsById[id] || null,
+        Routed: () => sessionsById["ses-child"]
+      }
+    });
+    const { host } = env;
+    Object.assign(host.state, {
+      sessionId: "ses-root", sessionDirectory: "/ws", sessionServer: "local",
+      effortMode: "deep", activeProject: "all",
+      brandSummary: { brandName: "Acme" },
+      assets: [{ path: "exports/hero.png", kind: "image" }],
+      activeWorkers: [{ id: "w1", label: "Art Director" }]
+    });
+    const panel = env.load("studio-panel.js");
+    const tree = panel.renderStudioPanel({}, host, { sessionId: "ses-child", directory: "/ws", width: 620, height: 500, locale: "en" }, host.registry);
+    expect(findNode(tree, (n) => n.props.key === "studio-pending")).toBeUndefined();
+    expect(findNode(tree, (n) => n.props.key === "studio-root")).toBeTruthy();
+    expect(findNode(tree, (n) => n.props.key === "studio-brand-badge").props.text).toBe("Acme");
+
+    const chromeEnv = makeChromeEnv({
+      sessionId: "ses-root", effortMode: "deep",
+      brandSummary: { brandName: "Acme" },
+      assets: [{ path: "exports/hero.png" }],
+      activeWorkers: ["w1"]
+    });
+    chromeEnv.routed.value = { id: "ses-child", parentId: "ses-root", directory: "/ws", serverId: "local" };
+    const nav = chromeEnv.slots.find((slot) => slot.id === "studio-nav");
+    const navTree = nav.render({}, { server: "sidecar", directory: "/ws" });
+    expect(findNode(navTree, (n) => n.props.key === "studio-nav-open").props.disabled).toBe(false);
+    expect(findNode(navTree, (n) => n.props.key === "studio-nav-subtitle").props.text).toBe("Acme · 1 assets");
+    expect(findNode(navTree, (n) => n.props.key === "studio-nav-workers")).toBeTruthy();
+  });
 });

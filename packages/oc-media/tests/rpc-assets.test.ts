@@ -457,6 +457,48 @@ describe("state enrichment and worker activity", () => {
     const freshState = await handlers.getState({ sessionID: "s1", refresh: true });
     expect((freshState.projects as Array<{ id: string }>).map((project) => project.id)).toContain("2026-01-02-fresh");
   });
+
+  it("resolves subagent child sessions up parentID so getState and setEffort share parent campaign state", async () => {
+    const workspace = makeTempDir("oc-media-subagent-");
+    mkdirSync(join(workspace, "exports"), { recursive: true });
+    writeFile(join(workspace, "exports", "poster.png"));
+    const sessions: Record<string, Record<string, unknown>> = {
+      "ses-root": { id: "ses-root", location: { directory: workspace } },
+      "ses-child": { id: "ses-child", parentID: "ses-root" },
+    };
+    const effortState = new EffortStateManager();
+    await effortState.setEffort("ses-root", "deep");
+    effortState.addWorker("ses-root", "art-director:1");
+    effortState.addRecentPreview("ses-root", "exports/poster.png");
+    const emitted: string[] = [];
+    const config = createDefaultConfig();
+    const handlers = createServerHandlers({
+      ctx: {
+        session: {
+          get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID],
+        },
+      } as never,
+      config,
+      loaded: {
+        config,
+        configPaths: { global: "/tmp/global.json", loaded: [] },
+        loadedPaths: [],
+        warnings: [],
+      } as never,
+      effortState,
+      getModelCatalog: async () => [],
+      workspaceDir: workspace,
+      emitState: async (sid) => { emitted.push(sid); },
+      emitPreview: async () => undefined,
+    });
+    const childState = await handlers.getState({ sessionID: "ses-child" });
+    expect(childState.effortMode).toBe("deep");
+    expect(childState.activeWorkers).toEqual(["art-director:1"]);
+    expect(childState.recentPreviews).toHaveLength(1);
+    await handlers.setEffort({ sessionID: "ses-child", mode: "balanced" });
+    expect(await effortState.getEffort("ses-root")).toBe("balanced");
+    expect(emitted).toEqual(["ses-root"]);
+  });
 });
 
 describe("EffortStateManager", () => {
