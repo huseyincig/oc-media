@@ -37,6 +37,8 @@ export interface ProbeBinaryOptions {
     supported?: (version: VersionParts) => boolean;
     /** Version flags passed to the candidate binary (defaults to ["--version"]). */
     versionArgs?: readonly string[];
+    /** Timeout in milliseconds for the version command (defaults to 8000). */
+    timeoutMs?: number;
 }
 export declare function probeBinary(deps: DoctorDeps, names: string[], knownPaths: string[], parser: (output: string) => VersionParts | undefined, options?: ProbeBinaryOptions): Promise<BinaryProbe | undefined>;
 export declare function missingItem(id: DoctorItem["id"], target: DoctorItem["target"], title: string, summary: string, hint: string, fixable?: boolean): DoctorItem;

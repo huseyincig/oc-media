@@ -187,7 +187,7 @@ export async function probeRembg(deps: DoctorDeps): Promise<DoctorItem> {
   }
   const override = getEnvValue(deps.env, "REMBG_BIN")?.trim();
   const preferredPaths = [...(override ? [override] : []), venvBinary];
-  const found = await probeBinary(deps, ["rembg"], known, parseVersionParts, { preferredPaths });
+  const found = await probeBinary(deps, ["rembg"], known, parseVersionParts, { preferredPaths, timeoutMs: 20_000 });
   if (!found) {
     return missingItem("rembg", "rembg", doctorTargetTitle("rembg"), "rembg is not installed.", "Install rembg in an isolated environment with oc_doctor_apply.");
   }

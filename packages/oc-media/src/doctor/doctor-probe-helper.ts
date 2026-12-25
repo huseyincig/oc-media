@@ -165,6 +165,8 @@ export interface ProbeBinaryOptions {
   supported?: (version: VersionParts) => boolean;
   /** Version flags passed to the candidate binary (defaults to ["--version"]). */
   versionArgs?: readonly string[];
+  /** Timeout in milliseconds for the version command (defaults to 8000). */
+  timeoutMs?: number;
 }
 
 function probeEnv(deps: DoctorDeps): NodeJS.ProcessEnv {
@@ -217,7 +219,7 @@ export async function probeBinary(
     let result: DoctorExecResult;
     try {
       result = await deps.exec(candidate, options.versionArgs ? [...options.versionArgs] : ["--version"], {
-        timeoutMs: 8_000,
+        timeoutMs: options.timeoutMs ?? 8_000,
         env: execEnv,
         ...(deps.signal ? { signal: deps.signal } : {}),
       });

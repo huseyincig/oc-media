@@ -176,7 +176,7 @@ export async function probeBinary(deps, names, knownPaths, parser, options = {})
         let result;
         try {
             result = await deps.exec(candidate, options.versionArgs ? [...options.versionArgs] : ["--version"], {
-                timeoutMs: 8_000,
+                timeoutMs: options.timeoutMs ?? 8_000,
                 env: execEnv,
                 ...(deps.signal ? { signal: deps.signal } : {}),
             });
