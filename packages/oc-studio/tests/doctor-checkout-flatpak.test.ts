@@ -52,7 +52,9 @@ describe("monorepo checkout detection", () => {
     expect(mcpsRootOf(packageRoot, existsSync)).toBe(join(packageRoot, "mcps"));
     const patched = JSON.parse(patchOpenCodeConfigText("{}", { packageRoot }).content);
     expect(patched.plugins).toEqual(["oc-studio"]);
-    expect(patched.mcp.servers["oc-gimp"].command[1]).toBe(join(packageRoot, "mcps", "oc-gimp", "dist", "index.js"));
+    expect(patched.mcp.servers["oc-gimp"].command[1]).toBe(
+      join(packageRoot, "mcps", "oc-gimp", "dist", "index.js").replace(/\\/g, "/"),
+    );
   });
 
   it("never runs repo-update commands for an npm install inside a git project", async () => {
@@ -96,17 +98,19 @@ describe("stale managed config repair", () => {
       } },
     });
     const servers = JSON.parse(patchOpenCodeConfigText(input, { packageRoot: fx.packageRoot }).content).mcp.servers;
-    expect(servers["oc-gimp"].command[1]).toBe(join(fx.root, "mcps", "oc-gimp", "dist", "index.js"));
+    expect(servers["oc-gimp"].command[1]).toBe(
+      join(fx.root, "mcps", "oc-gimp", "dist", "index.js").replace(/\\/g, "/"),
+    );
     expect(servers["oc-krita"].command).toEqual(custom);
     expect(servers["oc-pixabay"].command).toEqual(["node", "./relative.js"]);
   });
 
   it("repoints existing managed commands and skill paths, keeping comments and user entries", () => {
     const fx = makeRepoFixture();
-    const old = join(makeTempDir("oc-old-"), "oc-media", "mcps");
+    const old = join(makeTempDir("oc-old-"), "oc-media", "mcps").replace(/\\/g, "/");
     mkdirSync(join(old, "oc-gimp", "dist"), { recursive: true });
     writeFileSync(join(old, "oc-gimp", "dist", "index.js"), "");
-    const current = (server: string): string => join(fx.root, "mcps", server, "skills");
+    const current = (server: string): string => join(fx.root, "mcps", server, "skills").replace(/\\/g, "/");
     const input = `{
   "skills": [
     // mine
@@ -126,7 +130,7 @@ describe("stale managed config repair", () => {
     expect(parsed.skills).toContain("/home/me/skills");
     expect(parsed.skills).toContain(current("oc-gimp"));
     expect(parsed.mcp.servers["oc-gimp"].command).toEqual([
-      "node", join(fx.root, "mcps", "oc-gimp", "dist", "index.js"), "--flag",
+      "node", join(fx.root, "mcps", "oc-gimp", "dist", "index.js").replace(/\\/g, "/"), "--flag",
     ]);
     expect(patchOpenCodeConfigText(content, { packageRoot: fx.packageRoot }).changed).toBe(false);
   });

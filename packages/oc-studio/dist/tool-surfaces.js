@@ -118,6 +118,7 @@ export function createToolSurfaceManager(options = {}) {
     const snapshots = new Map();
     const hyperframesProbeAt = new Map();
     let snapshotGen = 0;
+    const toolGen = { hyperframes: 0, makemyclip: 0 };
     const managedClips = new Map();
     const pendingClips = new Map();
     const pendingHyperframes = new Map();
@@ -270,6 +271,7 @@ export function createToolSurfaceManager(options = {}) {
     };
     const mergeSnapshot = (workspace, surface) => {
         snapshotGen += 1;
+        toolGen[surface.id] = (toolGen[surface.id] ?? 0) + 1;
         const key = workspaceKey(workspace);
         const next = (snapshots.get(key) ?? []).filter((entry) => entry.id !== surface.id);
         next.push(cloneSurface(surface));
@@ -278,6 +280,8 @@ export function createToolSurfaceManager(options = {}) {
     };
     const recordSnapshot = (workspace, surfaces) => {
         snapshotGen += 1;
+        for (const surface of surfaces)
+            toolGen[surface.id] = (toolGen[surface.id] ?? 0) + 1;
         snapshots.set(workspaceKey(workspace), surfaces.map(cloneSurface));
     };
     const launchClip = async (workspace, targetDir, sessionID) => {
@@ -628,10 +632,10 @@ export function createToolSurfaceManager(options = {}) {
             // A preview launched through the workspace CLI cannot be re-probed passively.
             if (!present)
                 return existing?.status === "running" ? existing : unprobedHyperframes(workspace, project);
-            const probeGen = snapshotGen;
-            const run = await runExec(present, ["preview", "--list", "--json"], workspace, commandTimeoutMs);
+            const probeGen = toolGen.hyperframes ?? 0;
+            const run = await runExec(present, ["preview", "--list", "--json"], workspace, Math.min(commandTimeoutMs, 4_000));
             hyperframesProbeAt.set(wsKey, Date.now());
-            if (snapshotGen !== probeGen) {
+            if ((toolGen.hyperframes ?? 0) !== probeGen) {
                 const newer = (snapshots.get(wsKey) ?? []).find((entry) => entry.id === "hyperframes");
                 if (newer)
                     return cloneSurface(newer);
@@ -649,7 +653,10 @@ export function createToolSurfaceManager(options = {}) {
                 mergeSnapshot(workspace, available);
                 return available;
             }
-            return existing && existing.status === "stopped" ? existing : hyperframesSurface("available", project);
+            const surface = existing && existing.status === "stopped" ? existing : hyperframesSurface("available", project);
+            if ((toolGen.hyperframes ?? 0) === probeGen)
+                mergeSnapshot(workspace, surface);
+            return surface;
         };
         const resolveClip = async () => {
             const live = liveClipFor(targetDir);
@@ -660,9 +667,13 @@ export function createToolSurfaceManager(options = {}) {
             if (existing && existing.status !== "running" &&
                 (!existing.projectDir || (targetDir && targetKeyMatch(existing.projectDir, targetDir))))
                 return existing;
-            return (await detectClip(workspace))
+            const clipGen = toolGen.makemyclip ?? 0;
+            const surface = (await detectClip(workspace))
                 ? makemyclipSurface("available", project)
                 : makemyclipSurface("unavailable", { detail: "MakeMyClip Editor CLI is not installed." });
+            if ((toolGen.makemyclip ?? 0) === clipGen)
+                mergeSnapshot(workspace, surface);
+            return surface;
         };
         const surfaces = await Promise.all([resolveHyperframes(), resolveClip()]);
         return surfaces.map(cloneSurface);

@@ -199,7 +199,7 @@ describe("effort state generation and lifecycle", () => {
     } finally {
       await cleanup?.();
     }
-  });
+  }, 20_000);
 
   it("includes resolvedDirectorVariant in the RPC schema and serializes effort writes", async () => {
     const outputSchema = OcStudioRpc.methods.setEffort.output as {

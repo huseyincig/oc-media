@@ -1,7 +1,7 @@
 /** Cross-OS user-level font installation (zero admin/sudo) and local font discovery. */
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync, } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync, } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, posix, relative, win32 } from "node:path";
 import { promisify } from "node:util";
@@ -12,6 +12,36 @@ const execFileAsync = promisify(execFile);
 const FONT_EXTS = new Set([".ttf", ".otf", ".ttc"]);
 const MAX_TTC_FACES = 64;
 const MAX_SCAN_FILES = 1500;
+const MAX_FONT_PARSE_CACHE = 2_000;
+const fontParseCache = new Map();
+function readParsedFontFaces(filePath) {
+    let stat;
+    try {
+        stat = statSync(filePath);
+    }
+    catch {
+        return [];
+    }
+    const cached = fontParseCache.get(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+        return cached.faces;
+    }
+    let buf;
+    try {
+        buf = readFileSync(filePath);
+    }
+    catch {
+        return [];
+    }
+    const faces = inspectFontFaces(buf);
+    if (fontParseCache.size >= MAX_FONT_PARSE_CACHE) {
+        const oldest = fontParseCache.keys().next().value;
+        if (oldest !== undefined)
+            fontParseCache.delete(oldest);
+    }
+    fontParseCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, faces });
+    return faces;
+}
 function getEnv(env, key) {
     if (env[key])
         return env[key];
@@ -135,15 +165,8 @@ export function listLocalFonts(options = {}) {
             if (seenPaths.has(key))
                 continue;
             seenPaths.add(key);
-            let buf;
-            try {
-                buf = readFileSync(filePath);
-            }
-            catch {
-                continue;
-            }
             const collection = extname(filePath).toLowerCase() === ".ttc";
-            for (const parsed of inspectFontFaces(buf)) {
+            for (const parsed of readParsedFontFaces(filePath)) {
                 if (!parsed.valid || parsed.format === "unknown")
                     continue;
                 const family = parsed.family ?? basename(filePath, extname(filePath));

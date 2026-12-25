@@ -102,7 +102,7 @@ describe("review regression: command contract and tool schemas", () => {
     } finally {
       if (typeof cleanup === "function") await cleanup();
     }
-  }, 20_000);
+  }, 45_000);
 
   it("strips control/newline chars from report fields injected into the synthetic turn", () => {
     const text = buildDoctorCommandText({

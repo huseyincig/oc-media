@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync,
-  unlinkSync, writeFileSync,
+  statSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, isAbsolute, join, posix, relative, win32 } from "node:path";
@@ -19,6 +19,40 @@ const execFileAsync = promisify(execFile);
 const FONT_EXTS = new Set([".ttf", ".otf", ".ttc"]);
 const MAX_TTC_FACES = 64;
 const MAX_SCAN_FILES = 1500;
+const MAX_FONT_PARSE_CACHE = 2_000;
+
+interface CachedFontFaces {
+  mtimeMs: number;
+  size: number;
+  faces: ReturnType<typeof inspectFontFaces>;
+}
+const fontParseCache = new Map<string, CachedFontFaces>();
+
+function readParsedFontFaces(filePath: string): ReturnType<typeof inspectFontFaces> {
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(filePath);
+  } catch {
+    return [];
+  }
+  const cached = fontParseCache.get(filePath);
+  if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+    return cached.faces;
+  }
+  let buf: Buffer;
+  try {
+    buf = readFileSync(filePath);
+  } catch {
+    return [];
+  }
+  const faces = inspectFontFaces(buf);
+  if (fontParseCache.size >= MAX_FONT_PARSE_CACHE) {
+    const oldest = fontParseCache.keys().next().value;
+    if (oldest !== undefined) fontParseCache.delete(oldest);
+  }
+  fontParseCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, faces });
+  return faces;
+}
 
 export interface LocalFontRecord {
   family: string;
@@ -197,10 +231,8 @@ export function listLocalFonts(options: FontEnvOptions & { query?: string; check
       const key = platform === "win32" ? filePath.toLowerCase() : filePath;
       if (seenPaths.has(key)) continue;
       seenPaths.add(key);
-      let buf: Buffer;
-      try { buf = readFileSync(filePath); } catch { continue; }
       const collection = extname(filePath).toLowerCase() === ".ttc";
-      for (const parsed of inspectFontFaces(buf)) {
+      for (const parsed of readParsedFontFaces(filePath)) {
       if (!parsed.valid || parsed.format === "unknown") continue;
       const family = parsed.family ?? basename(filePath, extname(filePath));
       const fullName = parsed.fullName ?? "";

@@ -118,6 +118,41 @@ describe("HyperFrames scoping and probe safety", () => {
     expect(calls).toEqual([]);
   });
 
+  it("caches idle available/unavailable snapshots across consecutive getCachedSurfaces calls", async () => {
+    const workspace = makeTempDir();
+    let hyperframesProbes = 0;
+    let clipProbes = 0;
+    const manager = createToolSurfaceManager({
+      workspaceDir: workspace,
+      platform: "win32",
+      exec: async (file, args) => {
+        if (file.includes("hyperframes") && args.includes("--list")) {
+          hyperframesProbes += 1;
+          return okResult("[]");
+        }
+        if (file.includes("clip") && args.includes("--help")) {
+          clipProbes += 1;
+          return okResult("MakeMyClip Editor CLI");
+        }
+        return okResult("");
+      },
+      findOnPath: async (command) => {
+        if (command === "hyperframes") return "C:\\tools\\hyperframes.cmd";
+        if (command === "clip.cmd") return "C:\\tools\\clip.cmd";
+        return undefined;
+      },
+      existsSync: () => false,
+      env: { PATH: "C:\\tools" },
+    });
+    const first = await manager.getCachedSurfaces({ sessionID: "s1", workspaceDir: workspace });
+    const second = await manager.getCachedSurfaces({ sessionID: "s1", workspaceDir: workspace });
+    expect(first.find((s) => s.id === "hyperframes")?.status).toBe("available");
+    expect(first.find((s) => s.id === "makemyclip")?.status).toBe("available");
+    expect(second).toEqual(first);
+    expect(hyperframesProbes).toBe(1);
+    expect(clipProbes).toBe(1);
+  });
+
   it("stops only the requested project and stops managed previews on dispose", async () => {
     const workspace = makeTempDir();
     const stopped: string[] = [];

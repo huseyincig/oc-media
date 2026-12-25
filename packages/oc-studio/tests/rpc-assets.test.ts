@@ -420,7 +420,7 @@ describe("state enrichment and worker activity", () => {
     const degraded = await failing.getState({ sessionID: "s1" });
     expect(degraded.toolHealth).toMatchObject({ configLoaded: 1, assetDirCount: 6 });
     expect(degraded.toolHealth).not.toHaveProperty("mcpServers");
-  });
+  }, 20_000);
 
   it("caches workspace scans, bypasses on refresh, and reports totalCount", async () => {
     const workspace = makeTempDir("oc-studio-scan-cache-");

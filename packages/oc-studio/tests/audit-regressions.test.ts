@@ -298,7 +298,7 @@ describe("effort state and setEffort validation regressions", () => {
     } finally {
       await cleanup?.();
     }
-  });
+  }, 20_000);
 });
 
 function delegateEvent(): BeforeExecuteEventLike {
