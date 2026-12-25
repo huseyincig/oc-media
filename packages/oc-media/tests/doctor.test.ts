@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { registerDoctorCommand } from "../src/doctor/doctor-command.js";
+import { applyDoctor } from "../src/doctor/doctor-installers.js";
 import { installKritaBridge, probeKritaBridge, resolveKritaBridgePaths, setPluginEnabledInRc } from "../src/doctor/doctor-krita-bridge.js";
 import { buildWindowsShimInvocation, findOnPath, runCapture, scrubSecretEnv } from "../src/doctor/doctor-proc.js";
 import {
@@ -501,6 +502,80 @@ describe("OpenCode status, tools, and /oc-doctor", () => {
     await expect(applyTool.execute({ confirm: true, targets: [] })).rejects.toThrow(/invalid-targets/);
     await expect(applyTool.execute({ confirm: true, targets: ["nope"] })).rejects.toThrow(/invalid-targets/);
     await expect(applyTool.execute({ confirm: true, targets: ["ffmpeg"], scope: "bogus" })).rejects.toThrow(/invalid-scope/);
+  });
+
+  it("reloads agents after oc-media-models fixes role models and flags restart when reload is unavailable", async () => {
+    const makeModelsFixture = (reloadAgent?: () => Promise<void>) => {
+      const fx = makeRepoFixture({
+        listModels: async () => [
+          {
+            providerID: "openai",
+            id: "gpt-test",
+            modelID: "gpt-test",
+            variants: [{ id: "low" }, { id: "medium" }],
+          },
+        ],
+        ...(reloadAgent ? { reloadAgent } : {}),
+      });
+      mkdirSync(join(fx.packageRoot, "examples"), { recursive: true });
+      writeFileSync(
+        join(fx.packageRoot, "examples", "oc-media.opencode-go.json"),
+        `${JSON.stringify(
+          {
+            roles: {
+              copywriter: {
+                model: "openai/gpt-test",
+                defaultEffort: "balanced",
+                variantsByEffort: { balanced: "medium" },
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+        "utf8",
+      );
+      return fx;
+    };
+
+    let reloads = 0;
+    const reloaded = makeModelsFixture(async () => {
+      reloads += 1;
+    });
+    const result = await applyDoctor(reloaded.deps, {
+      confirm: true,
+      targets: ["oc-media-models"],
+      scope: "project",
+    });
+    expect(result.actions[0]).toMatchObject({ target: "oc-media-models", status: "fixed" });
+    expect(reloads).toBe(1);
+    expect(result.actions[0]?.restartRequired).toBeUndefined();
+
+    const missingReload = makeModelsFixture();
+    const missingResult = await applyDoctor(missingReload.deps, {
+      confirm: true,
+      targets: ["oc-media-models"],
+      scope: "project",
+    });
+    expect(missingResult.actions[0]).toMatchObject({
+      target: "oc-media-models",
+      status: "fixed",
+      restartRequired: true,
+    });
+
+    const throwing = makeModelsFixture(async () => {
+      throw new Error("reload failed");
+    });
+    const throwingResult = await applyDoctor(throwing.deps, {
+      confirm: true,
+      targets: ["oc-media-models"],
+      scope: "project",
+    });
+    expect(throwingResult.actions[0]).toMatchObject({
+      target: "oc-media-models",
+      status: "fixed",
+      restartRequired: true,
+    });
   });
 
   it("injects a synthetic turn for /oc-doctor and falls back to session.prompt", async () => {

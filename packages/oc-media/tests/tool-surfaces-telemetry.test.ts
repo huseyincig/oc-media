@@ -287,7 +287,12 @@ describe("MakeMyClip managed surface", () => {
     const children: FakeChild[] = [];
     const manager = createToolSurfaceManager({
       workspaceDir: workspace,
-      findOnPath: async (command) => (command === "clip" ? "/usr/bin/clip" : undefined),
+      exec: async (_file, args) => (
+        args.includes("--help")
+          ? okResult("MakeMyClip Editor CLI")
+          : { ok: false, status: 1, stdout: "", stderr: "unexpected clip args" }
+      ),
+      findOnPath: async (command) => (command === "clip" || command === "clip.cmd" ? "/usr/bin/clip" : undefined),
       existsSync: () => false,
       spawn: (file, args, options) => {
         spawns.push({ file, args, env: options.env, shell: options.shell });
@@ -340,7 +345,12 @@ describe("MakeMyClip managed surface", () => {
     const children: FakeChild[] = [];
     const manager = createToolSurfaceManager({
       workspaceDir: workspace,
-      findOnPath: async (command) => (command === "clip" ? "/usr/bin/clip" : undefined),
+      exec: async (_file, args) => (
+        args.includes("--help")
+          ? okResult("MakeMyClip Editor CLI")
+          : { ok: false, status: 1, stdout: "", stderr: "unexpected clip args" }
+      ),
+      findOnPath: async (command) => (command === "clip" || command === "clip.cmd" ? "/usr/bin/clip" : undefined),
       existsSync: () => false,
       spawn: () => {
         const child = new FakeChild();
@@ -366,7 +376,12 @@ describe("MakeMyClip managed surface", () => {
     const manager = createToolSurfaceManager({
       workspaceDir: workspace,
       env: { PATH: "/usr/bin", OPENAI_API_KEY: "sk-secret", SESSION_TOKEN: "secret", SAFE_FLAG: "ok" },
-      findOnPath: async (command) => (command === "clip" ? "/usr/bin/clip" : undefined),
+      exec: async (_file, args) => (
+        args.includes("--help")
+          ? okResult("MakeMyClip Editor CLI")
+          : { ok: false, status: 1, stdout: "", stderr: "unexpected clip args" }
+      ),
+      findOnPath: async (command) => (command === "clip" || command === "clip.cmd" ? "/usr/bin/clip" : undefined),
       existsSync: () => false,
       spawn: (_file, _args, options) => {
         spawns.push({ env: options.env, stdio: options.stdio });
@@ -399,7 +414,12 @@ describe("MakeMyClip managed surface", () => {
     const children: FakeChild[] = [];
     const manager = createToolSurfaceManager({
       workspaceDir: workspace,
-      findOnPath: async (command) => (command === "clip" ? "/usr/bin/clip" : undefined),
+      exec: async (_file, args) => (
+        args.includes("--help")
+          ? okResult("MakeMyClip Editor CLI")
+          : { ok: false, status: 1, stdout: "", stderr: "unexpected clip args" }
+      ),
+      findOnPath: async (command) => (command === "clip" || command === "clip.cmd" ? "/usr/bin/clip" : undefined),
       existsSync: () => false,
       spawn: () => {
         const child = new FakeChild();
@@ -424,7 +444,12 @@ describe("MakeMyClip managed surface", () => {
     const manager = createToolSurfaceManager({
       workspaceDir: workspace,
       killGraceMs: 15,
-      findOnPath: async (command) => (command === "clip" ? "/usr/bin/clip" : undefined),
+      exec: async (_file, args) => (
+        args.includes("--help")
+          ? okResult("MakeMyClip Editor CLI")
+          : { ok: false, status: 1, stdout: "", stderr: "unexpected clip args" }
+      ),
+      findOnPath: async (command) => (command === "clip" || command === "clip.cmd" ? "/usr/bin/clip" : undefined),
       existsSync: () => false,
       spawn: () => {
         const child = new StubbornChild();
@@ -448,10 +473,14 @@ describe("MakeMyClip managed surface", () => {
     const children: FakeChild[] = [];
     const manager = createToolSurfaceManager({
       workspaceDir: workspace,
-      exec: async () => okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" })),
+      exec: async (_file, args) => (
+        args.includes("--help")
+          ? okResult("MakeMyClip Editor CLI")
+          : okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }))
+      ),
       findOnPath: async (command) => {
         if (command === "hyperframes") return "/usr/bin/hyperframes";
-        if (command === "clip") return "/usr/bin/clip";
+        if (command === "clip" || command === "clip.cmd") return "/usr/bin/clip";
         return undefined;
       },
       existsSync: () => false,

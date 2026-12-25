@@ -256,13 +256,28 @@ function planFailureAction(target, outcome, planManualCommand) {
         : ` Manual command: ${manualCommand}`;
     return failedAction(target, `Installer failed: ${failureDetail(result)}.${manual}`, errorCode, [command.file, ...command.args], result.status);
 }
+async function applyModelsWithReload(deps, scope) {
+    const action = await applyOcMediaModels(deps, scope);
+    if (action.status !== "fixed")
+        return action;
+    if (typeof deps.reloadAgent !== "function") {
+        return { ...action, restartRequired: true };
+    }
+    try {
+        await deps.reloadAgent();
+        return action;
+    }
+    catch {
+        return { ...action, restartRequired: true };
+    }
+}
 async function applyInstallTarget(deps, target, before, scope, signal, executedOnce) {
     if (target === "repo-update")
         return applyRepoUpdate(deps, signal);
     if (target === "opencode-config")
         return applyOpencodeConfig(deps, scope);
     if (target === "oc-media-models")
-        return applyOcMediaModels(deps, scope);
+        return applyModelsWithReload(deps, scope);
     if (target === "krita-bridge")
         return applyKritaBridge(deps, before);
     if (target === "realesrgan")

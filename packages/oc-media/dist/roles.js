@@ -165,19 +165,26 @@ function roleMode(role) {
 /**
  * Registers enabled agency roles through the agent editor.
  *
- * Roles that already exist in the editor are skipped so user configuration
- * always wins. New roles are created via `editor.update`, receive their
- * prompt through `instructions` (`selected`/`unselected`, never `system`),
- * an optional parsed model reference, and permissions only when the user
- * explicitly configured a non-empty `role.permissions` value. Returns the
- * ids that were registered.
+ * Roles that already exist in the editor and are not tracked in
+ * `options.ownedRoleIds` are skipped so user configuration always wins. New
+ * roles are created via `editor.update` and recorded in `ownedRoleIds` when
+ * provided. Owned roles are updated in place on subsequent transform replays
+ * (for example after `ctx.agent.reload()`) so configuration changes such as
+ * role model updates take effect immediately. Roles receive their prompt
+ * through `instructions` (`selected`/`unselected`, never `system`), an
+ * optional parsed model reference, and permissions only when the user
+ * explicitly configured a non-empty `role.permissions` value. Returns the ids
+ * that were registered or updated.
  */
-export function registerRoles(editor, configInput, resolvedPrompts) {
+export function registerRoles(editor, configInput, resolvedPrompts, options) {
     const config = unwrapConfig(configInput);
+    const ownedRoleIds = options?.ownedRoleIds;
     const registered = [];
     for (const [roleId, role] of enabledRoles(config)) {
-        if (editor.get(roleId) !== undefined)
+        const existing = editor.get(roleId);
+        if (existing !== undefined && !ownedRoleIds?.has(roleId))
             continue;
+        const updatingExisting = existing !== undefined;
         const name = displayName(roleId, role);
         const prompt = lookupPrompt(resolvedPrompts, roleId, role);
         const permissions = toAgentPermissions(role.permissions);
@@ -203,13 +210,26 @@ export function registerRoles(editor, configInput, resolvedPrompts) {
                     ...(parsedModel.variant ? { variant: parsedModel.variant } : {}),
                 };
             }
+            else if (updatingExisting) {
+                delete agent.model;
+            }
             if (permissions !== undefined) {
                 agent.permissions = permissions;
             }
             // Deliberately never touch `agent.system`: role prompts are delivered
             // through `instructions` so the host default prompt stays intact.
         });
+        if (!updatingExisting)
+            ownedRoleIds?.add(roleId);
         registered.push(roleId);
+    }
+    const directorId = config.global?.directorId?.trim() || "creative-director";
+    const directorRole = config.roles?.[directorId];
+    if (typeof editor.default === "function" &&
+        directorRole !== undefined &&
+        directorRole.disabled !== true &&
+        editor.get(directorId) !== undefined) {
+        editor.default(directorId);
     }
     return registered;
 }

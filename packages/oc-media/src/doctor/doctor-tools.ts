@@ -152,6 +152,9 @@ export interface DoctorToolHostContextLike {
   skill?: {
     reload?: () => Promise<void> | void;
   };
+  agent?: {
+    reload?: () => Promise<void>;
+  };
 }
 export interface RegisterDoctorToolsOptions {
   workspaceDir: string;
@@ -279,6 +282,9 @@ export function registerDoctorTools(
       : {}),
     ...(host?.skill && typeof host.skill.reload === "function"
       ? { reloadSkill: () => host.skill!.reload!() }
+      : {}),
+    ...(host?.agent && typeof host.agent.reload === "function"
+      ? { reloadAgent: () => host.agent!.reload!() }
       : {}),
     ...(options.deps ?? {}),
   };

@@ -308,6 +308,20 @@ function planFailureAction(
   );
 }
 
+async function applyModelsWithReload(deps: DoctorDeps, scope: DoctorScope): Promise<DoctorApplyAction> {
+  const action = await applyOcMediaModels(deps, scope);
+  if (action.status !== "fixed") return action;
+  if (typeof deps.reloadAgent !== "function") {
+    return { ...action, restartRequired: true };
+  }
+  try {
+    await deps.reloadAgent();
+    return action;
+  } catch {
+    return { ...action, restartRequired: true };
+  }
+}
+
 async function applyInstallTarget(
   deps: DoctorDeps,
   target: DoctorTargetId,
@@ -318,7 +332,7 @@ async function applyInstallTarget(
 ): Promise<DoctorApplyAction> {
   if (target === "repo-update") return applyRepoUpdate(deps, signal);
   if (target === "opencode-config") return applyOpencodeConfig(deps, scope);
-  if (target === "oc-media-models") return applyOcMediaModels(deps, scope);
+  if (target === "oc-media-models") return applyModelsWithReload(deps, scope);
   if (target === "krita-bridge") return applyKritaBridge(deps, before);
   if (target === "realesrgan") return applyRealesrganInstall(deps, signal);
   if (target === "edge-tts") return installEdgeTts(deps, signal);

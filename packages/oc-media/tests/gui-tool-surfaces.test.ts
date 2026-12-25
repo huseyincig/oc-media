@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const guiDir = join(dirname(fileURLToPath(import.meta.url)), "..", "gui-experimental");
 
@@ -718,6 +718,62 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(host.state.activeToolSurface).toBe("hyperframes");
     expect(calls.embedsCreate).toEqual([]);
     expect(env.load("modules/tools-bar.js").renderToolsBar({}, host, "s1", {})).toBeTruthy();
+  });
+});
+
+describe("tool Browser Tab fallback and error reporting", () => {
+  it("falls back to System.OpenExternal when Browser.OpenAsync times out or the engine failed", async () => {
+    vi.useFakeTimers();
+    try {
+      const mod = loadGui("shell/studio-registry-redact.js", { "@opencode/ui": makeUi() });
+      const external: string[] = [];
+      let prepares = 0, blockedOpen = 0;
+      const makeHost = (browser: any) => ({
+        state: { sessionId: "s1" },
+        svc: (name: string) => name === "Browser" ? browser
+          : name === "System" ? { OpenExternal: (url: string) => { external.push(url); return true; } } : null
+      });
+      const timedOutHost = makeHost({
+        Available: () => true,
+        Engine: () => ({ state: "starting" }),
+        Prepare: () => { prepares += 1; },
+        OpenAsync: () => new Promise(() => undefined)
+      });
+      const pending = mod.openToolInBrowserTab(timedOutHost, HF_SURFACE);
+      await vi.advanceTimersByTimeAsync(3400);
+      expect(external).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await pending).toBe(true);
+      expect(prepares).toBe(1);
+      expect(external).toEqual([HF_SURFACE.url]);
+
+      const failedHost = makeHost({
+        Available: () => true,
+        Engine: () => ({ state: "failed" }),
+        Prepare: () => { prepares += 1; },
+        OpenAsync: () => { blockedOpen += 1; return Promise.resolve({ Id: "tab" }); }
+      });
+      expect(await mod.openToolInBrowserTab(failedHost, HF_SURFACE)).toBe(true);
+      expect(blockedOpen).toBe(0);
+      expect(prepares).toBe(1);
+      expect(external).toEqual([HF_SURFACE.url, HF_SURFACE.url]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports launch failures on the Studio error state when popping a surface", async () => {
+    const mod = loadGui("shell/studio-registry-redact.js", { "@opencode/ui": makeUi() });
+    const toasts: any[] = [];
+    const host: any = {
+      state: { sessionId: "s1", toolSurfaces: [{ id: "hyperframes", title: "HyperFrames Studio", status: "available" }] },
+      rpc: { launchToolSurface: async () => ({ ok: false, error: "No HyperFrames composition in workspace yet" }) },
+      toastError: (title: string, body: string) => { toasts.push([title, body]); },
+      svc: () => null
+    };
+    expect(await mod.popToolSurfaceToBrowser(host, "hyperframes")).toBe(false);
+    expect(host.__lastToolSurfaceError).toBe("No HyperFrames composition in workspace yet");
+    expect(toasts).toEqual([["Could not open HyperFrames Studio in a browser tab", "No HyperFrames composition in workspace yet"]]);
   });
 });
 

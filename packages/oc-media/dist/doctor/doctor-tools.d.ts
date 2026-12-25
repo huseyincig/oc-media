@@ -402,6 +402,9 @@ export interface DoctorToolHostContextLike {
     skill?: {
         reload?: () => Promise<void> | void;
     };
+    agent?: {
+        reload?: () => Promise<void>;
+    };
 }
 export interface RegisterDoctorToolsOptions {
     workspaceDir: string;

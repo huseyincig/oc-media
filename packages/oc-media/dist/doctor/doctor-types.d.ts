@@ -94,6 +94,7 @@ export interface DoctorDeps {
     listModels?: () => Promise<unknown> | unknown;
     reloadMcp?: () => Promise<void> | void;
     reloadSkill?: () => Promise<void> | void;
+    reloadAgent?: () => Promise<void>;
 }
 /** Creates complete doctor dependencies, merging explicit test overrides over host defaults. */
 export declare function createDoctorDeps(overrides?: Partial<DoctorDeps>): DoctorDeps;

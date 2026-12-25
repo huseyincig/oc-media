@@ -1,8 +1,6 @@
 "use strict";
-// Shared Studio snapshot redaction + tool-surface collection, selection
-// context and host action orchestration (launch/stop/open/browser).
-var stateHelpers = require("./studio-state.js");
-var rpcHelpers = require("./rpc-helpers.js");
+// Shared Studio snapshot redaction + tool-surface collection, selection context and host action orchestration.
+var stateHelpers = require("./studio-state.js"), rpcHelpers = require("./rpc-helpers.js");
 function embedSurface() { return require("./embed-surface.js"); }
 /** @param {any} value @param {Map<any, any>} [seen] @returns {any} */
 function clonePlain(value, seen) {
@@ -10,8 +8,7 @@ function clonePlain(value, seen) {
   var map = seen || new Map(); if (map.has(value)) return map.get(value);
   if (Array.isArray(value)) {
     var list = /** @type {any[]} */ ([]); map.set(value, list);
-    value.forEach(function (item) { list.push(clonePlain(item, map)); });
-    return list;
+    value.forEach(function (item) { list.push(clonePlain(item, map)); }); return list;
   }
   var out = /** @type {any} */ ({}); map.set(value, out);
   Object.keys(value).forEach(function (key) { if (typeof value[key] !== "function") out[key] = clonePlain(value[key], map); });
@@ -32,15 +29,10 @@ function redactSnapshot(state) {
   delete out.textPreviews; delete out.configPaths; delete out.workspaceRoot; delete out.sessionDirectory; delete out.sharedLibraryDir;
   ["workerDetails", "workerHistory"].forEach(function (key) {
     if (!Array.isArray(out[key])) return;
-    out[key] = out[key].map(function (/** @type {any} */ worker) {
-      if (worker && typeof worker === "object") { delete worker.taskSummary; delete worker.task; }
-      return worker;
-    });
+    out[key] = out[key].map(function (/** @type {any} */ worker) { if (worker && typeof worker === "object") { delete worker.taskSummary; delete worker.task; } return worker; });
   });
   if (Array.isArray(out.assets)) out.assets.forEach(function (/** @type {any} */ asset) { stripAbsolutePaths(asset, new Set()); });
-  if (Array.isArray(out.toolSurfaces)) out.toolSurfaces.forEach(function (/** @type {any} */ surface) {
-    if (surface && typeof surface === "object") { delete surface.projectDir; delete surface.url; }
-  });
+  if (Array.isArray(out.toolSurfaces)) out.toolSurfaces.forEach(function (/** @type {any} */ surface) { if (surface && typeof surface === "object") { delete surface.projectDir; delete surface.url; } });
   return out;
 }
 /** @param {any} host @param {string} key @param {string} fallback @param {any} [args] @returns {string} */
@@ -50,20 +42,15 @@ function safeT(host, key, fallback, args) {
   if (value && value !== key) return value;
   value = String(fallback !== undefined ? fallback : key);
   if (!args || typeof args !== "object") return value;
-  return value.replace(/\{\{(\w+)\}\}/g, function (/** @type {string} */ match, /** @type {string} */ name) {
-    return Object.prototype.hasOwnProperty.call(args, name) ? String(args[name]) : match;
-  });
+  return value.replace(/\{\{(\w+)\}\}/g, function (/** @type {string} */ match, /** @type {string} */ name) { return Object.prototype.hasOwnProperty.call(args, name) ? String(args[name]) : match; });
 }
 /** @param {any} host @returns {any} */
 function stateOf(host) {
   if (!host || typeof host !== "object") return {};
-  if (!host.state || typeof host.state !== "object") host.state = {};
-  return host.state;
+  if (!host.state || typeof host.state !== "object") host.state = {}; return host.state;
 }
 /** @param {any} host @param {string} name @returns {any} */
-function svcOf(host, name) {
-  try { return host && typeof host.svc === "function" ? host.svc(name) : null; } catch (ignored) { return null; }
-}
+function svcOf(host, name) { try { return host && typeof host.svc === "function" ? host.svc(name) : null; } catch (ignored) { return null; } }
 /** @param {any} err @param {any} host @returns {string} */
 function errText(err, host) {
   var translate = function (/** @type {string} */ key) { return safeT(host, key, key); };
@@ -74,8 +61,7 @@ function showToast(host, level, title, body) {
   try {
     if (level === "error" && host && typeof host.toastError === "function") return host.toastError(title, body);
     if (level !== "error" && host && typeof host.toastInfo === "function") return host.toastInfo(title, body);
-    var toast = svcOf(host, "Toast");
-    if (!toast) return;
+    var toast = svcOf(host, "Toast"); if (!toast) return;
     if (level === "error" && typeof toast.Error === "function") toast.Error(title, body);
     else if (level !== "error" && typeof toast.Info === "function") toast.Info(title, body);
   } catch (ignored) { /* toast best-effort */ }
@@ -90,9 +76,7 @@ function defaultSurfaceTitle(host, id) {
 /** @param {any} host @returns {any[]} */
 function registryDefs(host) {
   try {
-    if (host && host.registry && typeof host.registry.toolSurfacesFor === "function") {
-      var list = host.registry.toolSurfacesFor(host); return Array.isArray(list) ? list : [];
-    }
+    if (host && host.registry && typeof host.registry.toolSurfacesFor === "function") { var list = host.registry.toolSurfacesFor(host); return Array.isArray(list) ? list : []; }
   } catch (ignored) { /* registry optional */ }
   return [];
 }
@@ -224,16 +208,36 @@ function applyToolContext(host, surfaceId, result) {
   return false;
 }
 
+var BROWSER_OPEN_TIMEOUT_MS = 3500;
+/** @param {any} promise @param {number} ms @returns {Promise<any>} */
+function raceTimeout(promise, ms) {
+  /** @type {any} */ var timer = null;
+  var timeout = new Promise(function (resolve) { timer = setTimeout(function () { resolve(null); }, ms); });
+  return Promise.race([Promise.resolve(promise), timeout]).then(
+    function (value) { clearTimeout(timer); return value; },
+    function () { clearTimeout(timer); return null; }
+  );
+}
+/** @param {any} host @param {string} title @param {string} message @returns {string} */
+function reportSurfaceError(host, title, message) {
+  var text = String(message || "").trim() || safeT(host, "tools.launchFailed", "Could not launch {{tool}}", { tool: title });
+  if (host && typeof host === "object") host.__lastToolSurfaceError = text;
+  showToast(host, "error", safeT(host, "tools.browserFailed", "Could not open {{tool}} in a browser tab", { tool: title }), text);
+  return text;
+}
 /** @param {any} host @param {any} surface @returns {Promise<boolean>} */
 async function openToolInBrowserTab(host, surface) {
   var url = surface && String(surface.url || surface.embedUrl || "").trim();
   if (!host || !surface || !embedSurface().isAllowedToolUrl(url || "")) return false;
-  var browser = svcOf(host, "Browser");
-  if (browser && typeof browser.OpenAsync === "function" && (typeof browser.Available !== "function" || browser.Available())) {
+  var browser = svcOf(host, "Browser"), engine = null;
+  if (browser && typeof browser.Engine === "function") { try { engine = browser.Engine(); } catch (ignored) { engine = null; } }
+  var engineFailed = Boolean(engine && String(engine.state || "") === "failed");
+  if (!engineFailed && browser && typeof browser.OpenAsync === "function" && (typeof browser.Available !== "function" || browser.Available())) {
+    if (typeof browser.Prepare === "function") { try { browser.Prepare(); } catch (ignored) { /* prewarm best-effort */ } }
     var sid = "";
     try { var s = svcOf(host, "Sessions"), r = s && typeof s.Routed === "function" ? s.Routed() : null; sid = r && r.id ? String(r.id) : ""; } catch (ignored) { sid = ""; }
     sid = sid || String(stateOf(host).sessionId || "");
-    try { var tab = await browser.OpenAsync(sid ? { url: url, sessionId: sid } : { url: url }); if (tab !== null && tab !== false) return true; } catch (ignored) { /* fallback */ }
+    try { var tab = await raceTimeout(browser.OpenAsync(sid ? { url: url, sessionId: sid } : { url: url }), BROWSER_OPEN_TIMEOUT_MS); if (tab) return true; } catch (ignored) { /* fallback */ }
   }
   var sys = svcOf(host, "System");
   if (sys && typeof sys.OpenExternal === "function") { try { sys.OpenExternal(url); return true; } catch (ignored) { /* unavailable */ } }
@@ -266,9 +270,8 @@ async function withBusy(host, id, work, extra) {
 }
 /** @param {any} host @param {string} toolId @param {any} [options] @returns {Promise<any>} */
 async function launchToolSurface(host, toolId, options) {
-  var id = String(toolId || "").trim(), state = stateOf(host), rpc = host && host.rpc;
+  var id = String(toolId || "").trim(), state = stateOf(host), rpc = host && host.rpc, sid = String(state.sessionId || "");
   if (!id) return { ok: false, error: safeT(host, "tools.launchFailed", "Could not launch {{tool}}", { tool: id }) };
-  var sid = String(state.sessionId || "");
   if (!sid) return { ok: false, error: "No active session." };
   var def = findRegistryDef(host, id);
   if (def && typeof def.launch === "function" && !serverManagedTool(host, id)) {
@@ -362,10 +365,10 @@ async function sendToolSelection(host, surfaceId) {
 /** @param {any} host @param {string} toolId @returns {Promise<boolean>} */
 async function popToolSurfaceToBrowser(host, toolId) {
   var id = String(toolId || "").trim();
-  if (!id) return false;
+  if (!id) { reportSurfaceError(host, id, safeT(host, "tools.unknown", "Unknown tool surface: {{tool}}", { tool: id })); return false; }
   if (host && typeof host === "object") host.__lastToolSurfaceError = "";
-  var surface = findToolSurface(host, id);
-  var def = findRegistryDef(host, id);
+  var surface = findToolSurface(host, id), def = findRegistryDef(host, id);
+  var title = def && typeof def.title === "string" && def.title.trim() ? def.title.trim() : ((surface && surface.title) || defaultSurfaceTitle(host, id) || id);
   if (!embedSurface().isAllowedToolUrl(String((surface && surface.url) || ""))) {
     if (def && typeof def.launch === "function") {
       try {
@@ -376,18 +379,17 @@ async function popToolSurfaceToBrowser(host, toolId) {
         }
       } catch (ignored) { /* fall back to server launch */ }
     }
-    if (!surface) {
-      var title = def && typeof def.title === "string" && def.title.trim() ? def.title.trim() : (defaultSurfaceTitle(host, id) || id);
-      surface = { id: id, title: title, status: "available", url: def && typeof def.url === "string" ? def.url : "" };
-    }
+    if (!surface) surface = { id: id, title: title, status: "available", url: def && typeof def.url === "string" ? def.url : "" };
     if (!embedSurface().isAllowedToolUrl(String(surface.url || "")) && host && host.rpc && typeof host.rpc.launchToolSurface === "function") {
       var launched = await launchToolSurface(host, id, {});
       if (launched && launched.ok && launched.surface) surface = launched.surface;
-      else if (launched && launched.error && host && typeof host === "object") host.__lastToolSurfaceError = String(launched.error);
+      else { reportSurfaceError(host, title, launched && launched.error ? String(launched.error) : ""); return false; }
     }
   }
-  if (!surface || !embedSurface().isAllowedToolUrl(String(surface.url || ""))) return false;
-  return openToolInBrowserTab(host, surface);
+  if (!surface || !embedSurface().isAllowedToolUrl(String(surface.url || ""))) { reportSurfaceError(host, title, ""); return false; }
+  var opened = await openToolInBrowserTab(host, surface);
+  if (!opened) reportSurfaceError(host, title, "");
+  return opened;
 }
 
 /** @param {any} value @returns {{ url: string, surface?: any }} */
@@ -401,8 +403,7 @@ function resolveLaunchOutcome(value) {
 
 /** @param {any} host @param {string} toolId @param {any} [options] @returns {Promise<any>} */
 async function openToolSurface(host, toolId, options) {
-  var id = String(toolId || "").trim();
-  var state = stateOf(host), sid = String(state.sessionId || "");
+  var id = String(toolId || "").trim(), state = stateOf(host), sid = String(state.sessionId || "");
   if (!id) return { ok: false, error: safeT(host, "tools.unknown", "Unknown tool surface: {{tool}}", { tool: id }) };
   if (!sid) return { ok: false, error: "No active session." };
   var opts = options && typeof options === "object" ? options : {};

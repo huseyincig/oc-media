@@ -38,9 +38,14 @@ afterEach(() => {
 class MockAgentEditor implements AgentEditorLike {
   readonly agents = new Map<string, AgentInfoLike>();
   readonly updates: string[] = [];
+  readonly defaults: (string | undefined)[] = [];
 
   get(id: string): AgentInfoLike | undefined {
     return this.agents.get(id);
+  }
+
+  default(id: string | undefined): void {
+    this.defaults.push(id);
   }
 
   update(id: string, update: (agent: AgentInfoLike) => void): void {
@@ -418,6 +423,51 @@ describe("registerRoles", () => {
     expect(editor.agents.get("creative-director")?.description).toBe("user defined");
   });
 
+  it("updates owned roles on replay while still skipping pre-existing user roles", () => {
+    const config = createDefaultConfig();
+    config.roles.copywriter!.model = "openai/gpt-first";
+    const editor = new MockAgentEditor();
+    editor.agents.set("creative-director", {
+      id: "creative-director",
+      name: "My Director",
+      mode: "subagent",
+      description: "user defined",
+      instructions: "user prompt",
+      model: { providerID: "user", id: "custom" },
+    });
+    const ownedRoleIds = new Set<string>();
+    const first = registerRoles(editor, config, {}, { ownedRoleIds });
+    expect(first).not.toContain("creative-director");
+    expect(first).toContain("copywriter");
+    expect(ownedRoleIds.has("copywriter")).toBe(true);
+    expect(ownedRoleIds.has("creative-director")).toBe(false);
+    expect(editor.agents.get("copywriter")?.model).toEqual({
+      providerID: "openai",
+      id: "gpt-first",
+    });
+
+    const replayConfig = createDefaultConfig();
+    replayConfig.roles.copywriter!.name = "Copy Lead";
+    replayConfig.roles.copywriter!.model = "anthropic/claude-test#high";
+    const replay = registerRoles(editor, replayConfig, {}, { ownedRoleIds });
+    expect(replay).toContain("copywriter");
+    expect(replay).not.toContain("creative-director");
+    expect(editor.agents.get("copywriter")).toMatchObject({
+      name: "Copy Lead",
+      model: { providerID: "anthropic", id: "claude-test", variant: "high" },
+    });
+    expect(editor.updates).not.toContain("creative-director");
+    expect(editor.agents.get("creative-director")).toMatchObject({
+      name: "My Director",
+      description: "user defined",
+      model: { providerID: "user", id: "custom" },
+    });
+
+    replayConfig.roles.copywriter!.model = "";
+    registerRoles(editor, replayConfig, {}, { ownedRoleIds });
+    expect(editor.agents.get("copywriter")?.model).toBeUndefined();
+  });
+
   it("adds no deny rules by default", () => {
     const config = createDefaultConfig();
     const editor = new MockAgentEditor();
@@ -425,6 +475,21 @@ describe("registerRoles", () => {
     for (const agent of editor.agents.values()) {
       expect((agent.permissions ?? []).some((rule) => rule.effect === "deny")).toBe(false);
     }
+  });
+
+  it("sets the configured director as host default agent only when enabled", () => {
+    const config = createDefaultConfig();
+    config.global.directorId = "art-director";
+    const editor = new MockAgentEditor();
+    registerRoles(editor, config, {});
+    expect(editor.defaults).toEqual(["art-director"]);
+
+    const disabledConfig = createDefaultConfig();
+    disabledConfig.global.directorId = "art-director";
+    disabledConfig.roles["art-director"]!.disabled = true;
+    const disabledEditor = new MockAgentEditor();
+    registerRoles(disabledEditor, disabledConfig, {});
+    expect(disabledEditor.defaults).toEqual([]);
   });
 });
 

@@ -168,6 +168,7 @@ export interface DoctorDeps {
   listModels?: () => Promise<unknown> | unknown;
   reloadMcp?: () => Promise<void> | void;
   reloadSkill?: () => Promise<void> | void;
+  reloadAgent?: () => Promise<void>;
 }
 
 function defaultHome(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
@@ -235,6 +236,7 @@ export function createDoctorDeps(overrides: Partial<DoctorDeps> = {}): DoctorDep
     ...(overrides.listModels ? { listModels: overrides.listModels } : {}),
     ...(overrides.reloadMcp ? { reloadMcp: overrides.reloadMcp } : {}),
     ...(overrides.reloadSkill ? { reloadSkill: overrides.reloadSkill } : {}),
+    ...(overrides.reloadAgent ? { reloadAgent: overrides.reloadAgent } : {}),
   };
 }
 

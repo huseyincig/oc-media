@@ -217,6 +217,9 @@ export function registerDoctorTools(editor, options) {
         ...(host?.skill && typeof host.skill.reload === "function"
             ? { reloadSkill: () => host.skill.reload() }
             : {}),
+        ...(host?.agent && typeof host.agent.reload === "function"
+            ? { reloadAgent: () => host.agent.reload() }
+            : {}),
         ...(options.deps ?? {}),
     };
     const baseDeps = createDoctorDeps(baseOverrides);

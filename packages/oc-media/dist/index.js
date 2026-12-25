@@ -78,6 +78,7 @@ export default Plugin.define({
     id: "oc-media",
     async setup(ctx) {
         const handles = [];
+        const ownedRoleIds = new Set();
         const controller = new AbortController();
         let rpcEmit;
         let streamDone;
@@ -104,7 +105,6 @@ export default Plugin.define({
             };
             const effortState = new EffortStateManager(storageAdapter, config.global.defaultEffort);
             toolSurfaces = createToolSurfaceManager({ workspaceDir });
-            const prompts = loadRolePrompts(config, { workspaceDir, packageRoot });
             const bundledSkills = loadBundledSkills(packageRoot);
             const getModelCatalog = async () => loadModelCatalog(ctx);
             const commandCtx = ctx;
@@ -147,9 +147,20 @@ export default Plugin.define({
                 }
             };
             handles.push(await ctx.agent.transform((editor) => {
+                // Re-read config and prompts on every replay so role model updates
+                // from oc-media.json (including oc_doctor_apply) apply immediately
+                // after ctx.agent.reload() without restarting the host.
+                const freshConfig = loadConfig({
+                    workspaceDir,
+                    packageRoot,
+                    pluginOptions: ctx.options,
+                }).config;
+                const freshPrompts = loadRolePrompts(freshConfig, { workspaceDir, packageRoot });
                 // The host editor uses branded ids; the structural editor type from
                 // roles.ts is the injection seam used for those branded strings.
-                registerRoles(editor, config, prompts);
+                registerRoles(editor, freshConfig, freshPrompts, {
+                    ownedRoleIds,
+                });
             }));
             handles.push(await ctx.skill.transform((editor) => {
                 registerBundledSkills(editor, bundledSkills);
