@@ -55,7 +55,10 @@ export async function probeYtDlp(deps: DoctorDeps): Promise<DoctorItem> {
     known.push("/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp", "/usr/bin/yt-dlp", api.join(deps.homeDir, ".local", "bin", "yt-dlp"));
   }
   const override = getEnvValue(deps.env, "YTDLP_BIN")?.trim();
-  const found = await probeBinary(deps, ["yt-dlp"], known, parseYtDlpVersion, { preferredPaths: override ? [override] : [] });
+  const found = await probeBinary(deps, ["yt-dlp"], known, parseYtDlpVersion, {
+    preferredPaths: override ? [override] : [],
+    timeoutMs: 20_000,
+  });
   if (!found) {
     return missingItem("yt-dlp", "yt-dlp", doctorTargetTitle("yt-dlp"), "yt-dlp is not installed.", "Install yt-dlp with oc_doctor_apply.");
   }

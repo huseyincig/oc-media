@@ -125,18 +125,23 @@ describe("local tool probes", () => {
     });
 
     const binary = "/usr/bin/yt-dlp";
+    let observedTimeoutMs: number | undefined;
     const found = await probeYtDlp(
       fakeDeps("linux", {
         files: [binary],
-        exec: async (file, args) =>
-          file === binary && args[0] === "--version"
-            ? execResult(file, args, { stdout: "2026.03.17\n" })
-            : execFail(file, args),
+        exec: async (file, args, options) => {
+          if (file === binary && args[0] === "--version") {
+            observedTimeoutMs = options?.timeoutMs;
+            return execResult(file, args, { stdout: "2026.03.17\n" });
+          }
+          return execFail(file, args);
+        },
       }),
     );
     expect(found.status).toBe("ok");
     expect(found.path).toBe(binary);
     expect(found.version).toBe("2026.3.17");
+    expect(observedTimeoutMs).toBe(20_000);
 
     const override = "C:\\Tools\\yt-dlp.exe";
     const overridden = await probeYtDlp(
