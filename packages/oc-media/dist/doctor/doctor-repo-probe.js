@@ -24,16 +24,59 @@ function collectFiles(deps, root) {
 }
 function packageNeedsRebuild(deps, packageRoot) {
     const api = pathApiFor(deps.platform, packageRoot);
-    const distIndex = api.join(packageRoot, "dist", "index.js");
-    const distMtime = deps.mtimeMs(distIndex);
-    if (distMtime === undefined)
+    const distRoot = api.join(packageRoot, "dist");
+    const distIndex = api.join(distRoot, "index.js");
+    const distIndexMtime = deps.mtimeMs(distIndex);
+    if (distIndexMtime === undefined)
         return true;
+    const distFiles = collectFiles(deps, distRoot).filter((file) => file.endsWith(".js"));
+    const newestDist = distFiles.reduce((max, file) => {
+        const mtime = deps.mtimeMs(file);
+        return mtime !== undefined && mtime > max ? mtime : max;
+    }, distIndexMtime);
     const srcRoot = api.join(packageRoot, "src");
-    const newest = collectFiles(deps, srcRoot).reduce((max, file) => {
+    const newestSrc = collectFiles(deps, srcRoot).reduce((max, file) => {
         const mtime = deps.mtimeMs(file);
         return mtime !== undefined && mtime > max ? mtime : max;
     }, 0);
-    return newest > distMtime;
+    return newestSrc > newestDist;
+}
+async function gitLatestCommitSeconds(deps, repoRoot, relPath) {
+    try {
+        const res = await deps.exec("git", ["log", "-1", "--format=%ct", "--", relPath], {
+            cwd: repoRoot,
+            timeoutMs: 4_000,
+            env: deps.env,
+            ...(deps.signal ? { signal: deps.signal } : {}),
+        });
+        if (!res.ok)
+            return undefined;
+        const sec = Number.parseInt(res.stdout.trim(), 10);
+        return Number.isFinite(sec) ? sec : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+async function filterGitCheckoutSkew(deps, repoRoot, candidates) {
+    const api = pathApiFor(deps.platform, repoRoot);
+    const trulyStale = [];
+    for (const label of candidates) {
+        const distIndex = api.join(repoRoot, label, "dist", "index.js");
+        if (deps.mtimeMs(distIndex) === undefined) {
+            trulyStale.push(label);
+            continue;
+        }
+        const [srcSec, distSec] = await Promise.all([
+            gitLatestCommitSeconds(deps, repoRoot, `${label}/src`),
+            gitLatestCommitSeconds(deps, repoRoot, `${label}/dist`),
+        ]);
+        if (srcSec !== undefined && distSec !== undefined && srcSec <= distSec) {
+            continue;
+        }
+        trulyStale.push(label);
+    }
+    return trulyStale;
 }
 function safeExists(deps, candidatePath) {
     try {
@@ -146,7 +189,7 @@ export async function probeRepoUpdate(deps) {
     catch {
         statusKnown = false;
     }
-    const stalePackages = staleWorkspacePackages(deps, deps.packageRoot);
+    const rawStalePackages = staleWorkspacePackages(deps, deps.packageRoot);
     if (!statusKnown) {
         return {
             ...base,
@@ -163,6 +206,9 @@ export async function probeRepoUpdate(deps) {
             hint: "Commit or stash changes before applying repo-update.",
         };
     }
+    const stalePackages = rawStalePackages.length > 0
+        ? await filterGitCheckoutSkew(deps, repoRoot, rawStalePackages)
+        : [];
     if (stalePackages.length > 0) {
         return {
             ...base,

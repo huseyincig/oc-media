@@ -110,8 +110,8 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
       const session = runtime.store.createSession({ title });
       const data = await callBridgeChecked(runtime, client, "doc_create", { name: session.workingPath, width, height, dpi, colorModel, colorDepth, colorProfile, ...(fps !== undefined ? { fps } : {}), preset: presetKey ?? "custom", semanticLayers }, context?.signal);
       await callBridgeChecked(runtime, client, "doc_save", { document: session.workingPath, path: session.workingPath }, context?.signal);
-      const content = readFileSync(session.workingPath);
-      const updated = content.length > 0 ? runtime.store.writeWorkingCopy(session.id, content, { snapshot: false }) : runtime.store.getSession(session.id);
+      const savedBytes = existsSync(session.workingPath) ? statSync(session.workingPath).size : 0;
+      const updated = savedBytes > 0 ? runtime.store.touchSession(session.id) : runtime.store.getSession(session.id);
       return jsonResult({ ok: true, docId: session.id, title, width, height, dpi, colorModel, colorDepth, colorProfile, ...(fps !== undefined ? { fps } : {}), preset: presetKey ?? "custom", semanticLayers, ...(spec ? { safeMarginPx: spec.safeMarginPx, ...(spec.storySafeZone ? { storySafeZone: spec.storySafeZone } : {}) } : {}), workingPath: updated.workingPath, originalPath: updated.originalPath, inspect: data, ...(Array.isArray(data.layers) ? { layers: data.layers } : {}), ...(typeof data.layerCount === "number" ? { layerCount: data.layerCount } : {}) });
     } };
 
@@ -134,7 +134,7 @@ export function createDocTools(runtime: OcKritaRuntime): ToolDefinition[] {
         let openTarget = session.workingPath;
         if (ext !== ".kra") { stagedPath = path.join(session.sessionDir, `source${ext}`); copyFileSync(session.workingPath, stagedPath); openTarget = stagedPath; }
         const opened = await callBridgeChecked(runtime, client, "doc_open", { path: openTarget, document: openTarget }, context?.signal); let savedWorkingCopy: JsonObject | undefined;
-        if (openTarget !== session.workingPath) { savedWorkingCopy = await callBridgeChecked(runtime, client, "doc_save", { document: openTarget, path: session.workingPath }, context?.signal); throwIfAborted(context?.signal); runtime.store.writeWorkingCopy(session.id, readFileSync(session.workingPath), { snapshot: false }); }
+        if (openTarget !== session.workingPath) { savedWorkingCopy = await callBridgeChecked(runtime, client, "doc_save", { document: openTarget, path: session.workingPath }, context?.signal); throwIfAborted(context?.signal); if (existsSync(session.workingPath) && statSync(session.workingPath).size > 0) runtime.store.touchSession(session.id); }
         return jsonResult({ ok: true, ...opened, inspect: opened, ...(savedWorkingCopy ? { savedWorkingCopy } : {}), docId: session.id, title, mode: "bridge", offline: false, sourcePath: toPosix(resolved.relativePath), workingPath: session.workingPath, originalPath: session.originalPath });
       } finally { if (stagedPath) { try { unlinkSync(stagedPath); } catch { /* staged source is removed */ } } }
     } };

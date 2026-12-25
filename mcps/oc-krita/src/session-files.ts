@@ -7,6 +7,30 @@ import process from "node:process";
 function tempSuffix(): string {
   return `${process.pid}.${randomBytes(16).toString("hex")}.tmp`;
 }
+const WIN_RETRYABLE_RENAME_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+const WIN_RENAME_BACKOFF_MS = [20, 40, 80, 120, 180, 250];
+const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+function sleepSync(ms: number): void {
+  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
+}
+
+/** Rename with brief backoff on Windows transient EPERM/EBUSY/EACCES file locks. */
+export function renameWithRetrySync(fromPath: string, toPath: string, platform: NodeJS.Platform = process.platform): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(fromPath, toPath);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (platform !== "win32" || !WIN_RETRYABLE_RENAME_CODES.has(code) || attempt >= WIN_RENAME_BACKOFF_MS.length) {
+        throw error;
+      }
+      sleepSync(WIN_RENAME_BACKOFF_MS[attempt]!);
+    }
+  }
+}
+
 /** Atomic write via sibling temp file; remove temp on every failure path. */
 export function atomicWriteBufferSync(filePath: string, content: Buffer): void {
   const directory = path.dirname(filePath);
@@ -14,7 +38,7 @@ export function atomicWriteBufferSync(filePath: string, content: Buffer): void {
   const tempPath = path.join(directory, `.${path.basename(filePath)}.${tempSuffix()}`);
   try {
     writeFileSync(tempPath, content, { flag: "wx", mode: 0o600 });
-    renameSync(tempPath, filePath);
+    renameWithRetrySync(tempPath, filePath);
   } catch (error) {
     try { unlinkSync(tempPath); } catch { /* temp absent or already renamed */ }
     throw error;

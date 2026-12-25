@@ -56,6 +56,8 @@ export declare class SessionStore {
     snapshotWorkingCopy(sessionId: string, label?: string): SnapshotRecord;
     /** Atomically move updated KRA into `working.kra` with optional pre-mutation snapshot. */
     commitWorkingFile(sessionId: string, tempPath: string, options?: CommitWorkingFileOptions): DocumentSession;
+    /** Persist updated metadata after an external tool has already written `working.kra` in place. */
+    touchSession(sessionId: string): DocumentSession;
     /** Atomically replace `working.kra` with binary bytes, snapshotting first by default. */
     writeWorkingCopy(sessionId: string, content: Buffer | Uint8Array, options?: WriteWorkingCopyOptions): DocumentSession;
     /** Return snapshots for a session (or the active session when omitted). */

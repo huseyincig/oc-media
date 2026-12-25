@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { atomicWriteBufferSync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
+import { atomicWriteBufferSync, renameWithRetrySync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
 import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
 export { STALE_TEMP_MAX_AGE_MS } from "./session-files.js";
 export { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError, } from "./workspace-paths.js";
@@ -235,7 +235,7 @@ export class SessionStore {
         const createdSnapshot = options.snapshot !== false ? this.createSnapshot(session, options.label ?? "pre-mutation") : undefined;
         try {
             try {
-                renameSync(tempAbsolute, session.workingPath);
+                renameWithRetrySync(tempAbsolute, session.workingPath);
             }
             catch (error) {
                 if (error.code !== "EXDEV")
@@ -255,6 +255,13 @@ export class SessionStore {
                 this.discardSnapshot(session, createdSnapshot);
             throw error;
         }
+    }
+    /** Persist updated metadata after an external tool has already written `working.kra` in place. */
+    touchSession(sessionId) {
+        const session = this.loadSession(sessionId);
+        session.updatedAt = this.now().toISOString();
+        this.persistSession(session);
+        return session;
     }
     /** Atomically replace `working.kra` with binary bytes, snapshotting first by default. */
     writeWorkingCopy(sessionId, content, options = {}) {

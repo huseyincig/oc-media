@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import path from "node:path";
-import { atomicWriteBufferSync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
+import { atomicWriteBufferSync, renameWithRetrySync, sweepOrphanedTempFiles, writeImmutableBufferSync } from "./session-files.js";
 import {
   canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
   type ResolvedWorkspacePath, type SafeOutputPathOptions,
@@ -204,7 +204,7 @@ export class SessionStore {
     if (tempAbsolute === session.originalPath) throw new WorkspacePathError("Refusing to commit original.kra as the working file.");
     const createdSnapshot = options.snapshot !== false ? this.createSnapshot(session, options.label ?? "pre-mutation") : undefined;
     try {
-      try { renameSync(tempAbsolute, session.workingPath); } catch (error) {
+      try { renameWithRetrySync(tempAbsolute, session.workingPath); } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
         atomicWriteBufferSync(session.workingPath, readFileSync(tempAbsolute));
         try { unlinkSync(tempAbsolute); } catch { /* source may already be gone */ }
@@ -215,6 +215,13 @@ export class SessionStore {
       if (createdSnapshot) this.discardSnapshot(session, createdSnapshot);
       throw error;
     }
+  }
+  /** Persist updated metadata after an external tool has already written `working.kra` in place. */
+  touchSession(sessionId: string): DocumentSession {
+    const session = this.loadSession(sessionId);
+    session.updatedAt = this.now().toISOString();
+    this.persistSession(session);
+    return session;
   }
   /** Atomically replace `working.kra` with binary bytes, snapshotting first by default. */
   writeWorkingCopy(sessionId: string, content: Buffer | Uint8Array, options: WriteWorkingCopyOptions = {}): DocumentSession {

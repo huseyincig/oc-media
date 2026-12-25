@@ -1,3 +1,5 @@
+/** Rename with brief backoff on Windows transient EPERM/EBUSY/EACCES file locks. */
+export declare function renameWithRetrySync(fromPath: string, toPath: string, platform?: NodeJS.Platform): void;
 /** Atomic write via sibling temp file; remove temp on every failure path. */
 export declare function atomicWriteBufferSync(filePath: string, content: Buffer): void;
 /** Create a read-only (`0o400`) immutable file, failing if the target already exists. */
