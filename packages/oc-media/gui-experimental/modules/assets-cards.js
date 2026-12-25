@@ -121,6 +121,7 @@ function cardThumbnail(host, asset, ops) {
   var tag = ext ? ext.toUpperCase() : String(kind || "file").slice(0, 4).toUpperCase();
   return ui.col({
     key: "asset-card-thumb-fallback",
+    w: "full",
     fill: "surface-2",
     border: "border-weak",
     radius: 6,
@@ -144,7 +145,7 @@ function visualThumbnail(host, asset, ops) {
   var aspect = clampedAspect(asset);
   /** @type {any} */
   var frameProps = {
-    fill: "surface-2", border: "border-weak", radius: 8, h: 148, aspect: aspect, minW: 0, shrink: true, clip: true, align: "center", justify: "center", gap: 4
+    w: "full", fill: "surface-2", border: "border-weak", radius: 8, h: 148, aspect: aspect, minW: 0, shrink: true, clip: true, align: "center", justify: "center", gap: 4
   };
   if (handle) {
     return ui.box(Object.assign({ key: "asset-visual-frame" }, frameProps), [
@@ -216,6 +217,7 @@ function renderAssetCard(host, sessionId, asset, ops) {
   ];
   var card = ui.col({
     key: "asset-card-" + path,
+    w: "full",
     fill: "surface-1",
     border: "border-weak",
     radius: 10,
@@ -244,6 +246,8 @@ function renderAssetCard(host, sessionId, asset, ops) {
   ]);
   return ui.frame({
     key: "asset-card-ctx-" + path,
+    w: "full",
+    minW: 0,
     gap: 0,
     onContextMenu: function (/** @type {any} */ event) {
       return ops.openAssetMenu(host, sessionId, asset, event);
@@ -339,6 +343,8 @@ function renderAssetRow(host, sessionId, asset, ops) {
   var drag = ui.dragItem({ key: "asset-drag-" + path, group: ops.ASSET_GROUP, data: path, label: text }, [row]);
   return ui.frame({
     key: "asset-ctx-" + path,
+    w: "full",
+    minW: 0,
     gap: 0,
     onContextMenu: function (/** @type {any} */ event) {
       return ops.openAssetMenu(host, sessionId, asset, event);
@@ -373,12 +379,12 @@ function renderAssetVisualCard(host, sessionId, asset, ops) {
   }
   children.push(ui.row({ key: "asset-card-actions", gap: 2, align: "center", wrap: true }, actions));
   var card = ui.col({
-    key: "asset-card-" + path, fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 6,
+    key: "asset-card-" + path, w: "full", fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 6,
     minW: 0, shrink: true, hover: "surface-hover", clip: true, role: "group",
     label: title + (role ? " (" + role + ")" : "")
   }, children);
   return ui.frame({
-    key: "asset-card-ctx-" + path, gap: 0,
+    key: "asset-card-ctx-" + path, w: "full", minW: 0, gap: 0,
     onContextMenu: function (/** @type {any} */ event) { return ops.openAssetMenu(host, sessionId, asset, event); }
   }, [ui.dragItem({ key: "asset-card-drag-" + path, group: ops.ASSET_GROUP, data: path, label: title }, [card])]);
 }
@@ -390,14 +396,14 @@ function renderAssetCards(host, sessionId, assets, layout, ops, versionToken) {
   var cols = compact ? 1 : (width >= 860 ? 2 : 1);
   if (list.length > 12 && typeof ui.virtualList === "function") {
     var version = [String(list.length), cols, String(versionToken || "")].join("|");
-    return ui.col({ key: "assets-cards-wrap", gap: 8 }, [ui.virtualList({
-      key: "assets-cards-vlist", count: list.length, estimatedRowHeight: 320, scrollY: false, gap: 8, version: version,
+    return ui.col({ key: "assets-cards-wrap", w: "full", minW: 0, gap: 8 }, [ui.virtualList({
+      key: "assets-cards-vlist", w: "full", minW: 0, count: list.length, estimatedRowHeight: 320, scrollY: false, gap: 8, version: version,
       rowKey: function (/** @type {number} */ index) { return ops.assetPath(list[index]) || "asset-card-" + index; },
       renderRow: function (/** @type {number} */ index) { return list[index] ? renderAssetVisualCard(host, sessionId, list[index], ops) : ui.text("", { key: "asset-card-empty-" + index }); }
     })]);
   }
-  return ui.col({ key: "assets-cards-wrap", gap: 8 }, [
-    ui.box({ key: "assets-cards-grid", cols: cols, gap: 8, minW: 0 }, list.map(function (/** @type {any} */ asset) {
+  return ui.col({ key: "assets-cards-wrap", w: "full", minW: 0, gap: 8 }, [
+    ui.box({ key: "assets-cards-grid", w: "full", cols: cols, gap: 8, minW: 0 }, list.map(function (/** @type {any} */ asset) {
       return renderAssetVisualCard(host, sessionId, asset, ops);
     }))
   ]);
@@ -417,7 +423,7 @@ function renderAssetGrid(host, sessionId, assets, layout, ops) {
   var list = Array.isArray(assets) ? assets : [];
   var width = layout && typeof layout.width === "number" ? layout.width : 0;
   var compact = Boolean(layout && layout.isCompact);
-  var collections = compact ? 1 : (layout && layout.isWide && (width === 0 || width >= 860) ? 3 : 2);
+  var collections = (compact || (width > 0 && width < 520)) ? 1 : (layout && layout.isWide && (width === 0 || width >= 860) ? 3 : 2);
   var total = Math.max(list.length, typeof ops.assetTotal === "number" ? ops.assetTotal : 0);
   var gridLimit = Math.max(GRID_PAGE_SIZE, Number(state.assetGridLimit) || GRID_PAGE_SIZE);
   var useVirtual = state.assetShowAll && list.length > GRID_PAGE_SIZE && typeof ui.virtualList === "function";
@@ -430,11 +436,11 @@ function renderAssetGrid(host, sessionId, assets, layout, ops) {
     for (var i = 0; i < list.length; i += collections) rows.push(list.slice(i, i + collections));
     var version = [String(list.length), collections, String(ops.gridVersion || "")].join("|");
     gridChildren.push(ui.virtualList({
-      key: "assets-grid-vlist", count: rows.length, estimatedRowHeight: 250, scrollY: false, gap: 8, version: version,
+      key: "assets-grid-vlist", w: "full", minW: 0, count: rows.length, estimatedRowHeight: 250, scrollY: false, gap: 8, version: version,
       rowKey: function (/** @type {number} */ index) { return "assets-grid-row-" + index; },
       renderRow: function (/** @type {number} */ index) {
         var row = rows[index] || [];
-        return ui.box({ key: "assets-grid-row-" + index, cols: collections, gap: 8 }, row.map(function (/** @type {any} */ asset) {
+        return ui.box({ key: "assets-grid-row-" + index, w: "full", minW: 0, cols: collections, gap: 8 }, row.map(function (/** @type {any} */ asset) {
           return renderAssetCard(host, sessionId, asset, ops);
         }));
       }
@@ -444,7 +450,7 @@ function renderAssetGrid(host, sessionId, assets, layout, ops) {
     var cards = shown.map(function (/** @type {any} */ asset) {
       return renderAssetCard(host, sessionId, asset, ops);
     });
-    gridChildren.push(ui.box({ key: "assets-grid", cols: collections, gap: 8 }, cards));
+    gridChildren.push(ui.box({ key: "assets-grid", w: "full", minW: 0, cols: collections, gap: 8 }, cards));
   }
   /** @type {any[]} */
   var children = gridChildren;
@@ -472,9 +478,9 @@ function renderAssetGrid(host, sessionId, assets, layout, ops) {
       state.assetView = "list";
       ops.safeFire(host);
     }));
-    children.push(ui.row({ key: "assets-grid-footer", gap: 6, align: "center", wrap: true }, footer));
+    children.push(ui.row({ key: "assets-grid-footer", w: "full", minW: 0, gap: 6, align: "center", wrap: true }, footer));
   }
-  return ui.col({ key: "assets-grid-wrap", gap: 8 }, children);
+  return ui.col({ key: "assets-grid-wrap", w: "full", minW: 0, gap: 8 }, children);
 }
 
 module.exports = {

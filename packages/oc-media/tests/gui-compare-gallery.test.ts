@@ -337,11 +337,11 @@ describe("Pro Creative Review — Nyx-grade Assets gallery", () => {
 
     delete state.assetView;
     const gridWide = mod.renderAssets({}, host, "s1", { width: 960, isWide: true });
-    expect(findNode(gridWide, (n) => n.props.key === "assets-grid").props.cols).toBe(3);
-    expect(findNode(gridWide, (n) => n.kind === "panelSidebar")).toBeTruthy();
+    expect(findNode(gridWide, (n) => n.props.key === "assets-grid").props).toMatchObject({ cols: 3, w: "full", minW: 0 });
+    expect(findNode(gridWide, (n) => n.kind === "panelSidebar")).toBeUndefined();
+    expect(findNode(gridWide, (n) => n.props.key === "assets-folder-pills")).toBeTruthy();
     expect(findNode(mod.renderAssets({}, host, "s1", { width: 700, isWide: true }), (n) => n.props.key === "assets-grid").props.cols).toBe(2);
-    const noSidebar = mod.renderAssets({}, host, "s1", { width: 840, isWide: true });
-    expect(findNode(noSidebar, (n) => n.kind === "panelSidebar")).toBeUndefined();
+    expect(findNode(mod.renderAssets({}, host, "s1", { width: 440, isWide: false }), (n) => n.props.key === "assets-grid").props.cols).toBe(1);
     const compactTree = mod.renderAssets({}, host, "s1", { width: 960, isCompact: true });
     expect(findNode(compactTree, (n) => n.kind === "virtualList" && n.props.key === "assets-vlist").props.count).toBe(2);
     const segmented = findNode(gridWide, (n) => n.kind === "segmented" && n.props.key === "assets-view");
