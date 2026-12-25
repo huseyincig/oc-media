@@ -275,6 +275,21 @@ describe("krita-bridge", () => {
       fetchImpl: asFetch(async () => { throw new Error("connection refused"); }), timeoutMs: 500,
     })).rejects.toMatchObject({ code: "BRIDGE_UNREACHABLE" });
   });
+  it("sends a best-effort cancel notice with the same request ID when the caller aborts", async () => {
+    const discovery = discoveryFor(makeTempDir());
+    const seen: Array<{ url: string; id: string }> = [];
+    const controller = new AbortController();
+    const fetchImpl = asFetch((url, init) => {
+      seen.push({ url, id: (init.headers as Record<string, string>)["X-OC-Request-Id"] });
+      if (url.endsWith("/v1/cancel")) return Promise.reject(new Error("unreachable"));
+      queueMicrotask(() => controller.abort());
+      return new Promise(() => {});
+    });
+    await expect(callKritaBridge(discovery, "doc_render_export", {}, { fetchImpl, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(seen.map((call) => call.url)).toEqual(["http://127.0.0.1:19797/v1/rpc", "http://127.0.0.1:19797/v1/cancel"]);
+    expect(seen[0].id).toBeTruthy();
+    expect(seen[1].id).toBe(seen[0].id);
+  });
   it("installs/uninstalls the plugin with confirmation and preserves kritarc sections", () => {
     const root = makeTempDir();
     const home = path.join(root, "krita-home");

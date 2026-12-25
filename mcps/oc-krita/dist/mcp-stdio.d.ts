@@ -71,6 +71,7 @@ export declare class McpServer {
     private readonly toolsByName;
     private readonly inFlight;
     private readonly immediate;
+    private readonly cancelledRequestIds;
     private readonly log;
     private input;
     private queue;
@@ -95,6 +96,7 @@ export declare class McpServer {
     private handleInitialize;
     private handleToolsList;
     private handleCancellation;
+    private rememberCancelledRequest;
     private handleToolsCall;
     private dispatch;
     private drain;

@@ -1,5 +1,6 @@
 import type { MakeMyClipPatchOptions, OpenCodeMcpServerName } from "./doctor-config-patch.js";
 import type { DoctorDeps, DoctorItem, DoctorScope } from "./doctor-types.js";
+export declare function isProjectConfigPathConfined(deps: DoctorDeps, candidatePath: string): boolean;
 export interface OpenCodeInspectionOptions {
     makeMyClipInstalled?: boolean;
     makeMyClipSkillDir?: string;

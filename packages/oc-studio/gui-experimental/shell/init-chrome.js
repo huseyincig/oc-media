@@ -14,7 +14,7 @@ var tr = chromeHelpers.safeT;
  * @param {any} ctx WindowContext
  * @param {any} host studio host from studio-host.createHost
  * @param {{ routedSession?: () => any, routedSessionId?: () => string, openStudio?: (sessionId?: string, directory?: string) => void, toggleStudio?: (sessionId?: string, directory?: string) => void }} callbacks
- * @returns {{ pillContribution: any, slotContribution: any, titlebarContribution: any, refresh: () => void }}
+ * @returns {{ pillContribution: any, titlebarContribution: any, refresh: () => void, dispose: () => void }}
  */
 function registerChrome(ctx, host, callbacks) {
   var cb = callbacks && typeof callbacks === "object" ? callbacks : {};
@@ -113,42 +113,6 @@ function registerChrome(ctx, host, callbacks) {
     }
   });
 
-  var slotContribution = ctx.AddSlot({
-    id: "studio-toolbar",
-    at: "composer.toolbar",
-    order: 20,
-    render: function (/** @type {any} */ view, /** @type {any} */ props) {
-      host.changed.Version();
-      var sessionId = routedMatchId(props);
-      if (!sessionId) return null;
-      var workers = state.activeWorkers ? state.activeWorkers.length : 0;
-      return ui.row({ key: "studio-toolbar-row", gap: 6, align: "center" }, [
-        ui.badge({
-          key: "studio-toolbar-effort",
-          text: host.t("pill.effort", { mode: host.t("effort." + state.effortMode) }),
-          variant: "accent"
-        }),
-        workers > 0
-          ? ui.badge({
-              key: "studio-toolbar-workers",
-              text: host.t("pill.workers", { count: workers }),
-              variant: "success"
-            })
-          : null,
-        ui.button({
-          key: "studio-toolbar-open",
-          text: host.t("studio.title"),
-          icon: "photo",
-          size: "small",
-          variant: "ghost",
-          onPress: function () {
-            openStudio(sessionId);
-          }
-        })
-      ]);
-    }
-  });
-
   var titlebarContribution = typeof ctx.AddTitlebarItem === "function"
     ? ctx.AddTitlebarItem({
         id: "studio-toggle",
@@ -181,23 +145,36 @@ function registerChrome(ctx, host, callbacks) {
       })
     : null;
 
-  /** Redraw pill, toolbar and titlebar item whenever shared state or locale changes. */
+  var disposed = false;
+  /** @type {any[]} */
+  var connections = [];
+
+  /** Redraw pill and titlebar item whenever shared state or locale changes. */
   function refresh() {
-    [pillContribution, slotContribution, titlebarContribution].forEach(function (contribution) {
+    if (disposed) return;
+    [pillContribution, titlebarContribution].forEach(function (contribution) {
       try {
         if (contribution && typeof contribution.Refresh === "function") contribution.Refresh();
       } catch (ignored) { /* contribution withdrawn on dispose */ }
     });
   }
   if (host.changed && typeof host.changed.Connect === "function") {
-    host.changed.Connect(refresh);
+    connections.push(host.changed.Connect(refresh));
   }
   try {
     var i18n = typeof host.svc === "function" ? host.svc("I18n") : null;
     if (i18n && i18n.Changed && typeof i18n.Changed.Connect === "function") {
-      i18n.Changed.Connect(refresh);
+      connections.push(i18n.Changed.Connect(refresh));
     }
   } catch (ignored) { /* locale chrome is host-redrawn anyway */ }
+
+  /** Disconnect chrome signals so a hot reload leaves no stale listeners. */
+  function dispose() {
+    disposed = true;
+    connections.splice(0).forEach(function (/** @type {any} */ connection) {
+      try { if (connection && typeof connection.Disconnect === "function") connection.Disconnect(); } catch (ignored) { /* disconnected */ }
+    });
+  }
 
   ctx.AddCommand({
     id: "open-studio",
@@ -363,9 +340,9 @@ function registerChrome(ctx, host, callbacks) {
 
   return {
     pillContribution: pillContribution,
-    slotContribution: slotContribution,
     titlebarContribution: titlebarContribution,
-    refresh: refresh
+    refresh: refresh,
+    dispose: dispose
   };
 }
 

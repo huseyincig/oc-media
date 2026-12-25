@@ -1,6 +1,8 @@
+import { lstatSync } from "node:fs";
 import { getGlobalConfigPath, isEffortMode, loadConfig } from "../config.js";
 import { getAvailableVariantIds, loadModelCatalog, parseModelRef, } from "../variants.js";
 import { writeFileAtomicSync } from "./doctor-config-patch.js";
+import { isProjectConfigPathConfined } from "./doctor-opencode-config.js";
 import { pathApiFor } from "./doctor-path.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 const MODEL_TARGET = "oc-studio-models";
@@ -201,6 +203,26 @@ export async function probeOcStudioModels(deps, scope = "all") {
 function failedModelAction(message, errorCode) {
     return { target: MODEL_TARGET, status: "failed", message, errorCode };
 }
+function isSymlink(candidatePath) {
+    try {
+        return lstatSync(candidatePath).isSymbolicLink();
+    }
+    catch {
+        return false;
+    }
+}
+/** Refuses a project target reached through a symlink, including one that stays inside the workspace. */
+function unsafeProjectTarget(deps, scope, targetPath) {
+    if (scope === "global")
+        return undefined;
+    const directory = pathApiFor(deps.platform, deps.workspaceDir).dirname(targetPath);
+    if (!isSymlink(directory) &&
+        !isSymlink(targetPath) &&
+        isProjectConfigPathConfined(deps, targetPath)) {
+        return undefined;
+    }
+    return failedModelAction(`config-io-error: refusing to use a symlinked or out-of-workspace project config path: ${targetPath}.`, "config-io-error");
+}
 function readTargetDocument(deps, targetPath) {
     let exists = false;
     try {
@@ -232,11 +254,11 @@ function readTargetDocument(deps, targetPath) {
     try {
         parsed = JSON.parse(text);
     }
-    catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+    catch {
+        // Parser messages quote the input, so they are never forwarded.
         return {
             ok: false,
-            action: failedModelAction(`config-invalid: existing oc-studio.json at ${targetPath} is not valid JSON: ${detail}`, "config-invalid"),
+            action: failedModelAction(`config-invalid: existing oc-studio.json at ${targetPath} is not valid JSON.`, "config-invalid"),
         };
     }
     if (!isRecord(parsed)) {
@@ -263,6 +285,9 @@ function readTargetDocument(deps, targetPath) {
 export async function applyOcStudioModels(deps, scope = "all") {
     const target = MODEL_TARGET;
     const targetPath = targetConfigPathFor(deps, scope);
+    const refused = unsafeProjectTarget(deps, scope, targetPath);
+    if (refused)
+        return refused;
     const loaded = readTargetDocument(deps, targetPath);
     if (!loaded.ok)
         return loaded.action;
@@ -312,6 +337,10 @@ export async function applyOcStudioModels(deps, scope = "all") {
         applied.push(match.roleId);
     }
     nextDoc.roles = nextRoles;
+    // Checked again because the path can change while the model catalog loads.
+    const swapped = unsafeProjectTarget(deps, scope, targetPath);
+    if (swapped)
+        return swapped;
     try {
         writeFileAtomicSync(targetPath, `${JSON.stringify(nextDoc, null, 2)}\n`);
     }

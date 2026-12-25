@@ -35,6 +35,32 @@ describe("mcp-stdio hardening", () => {
     expect(responses.map((entry) => entry.id).sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
   });
 
+  it("cancels a queued tools/call before it ever starts", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let queuedRuns = 0;
+    const server = new McpServer({
+      name: "srv", version: "1.0.0", logger: () => {},
+      tools: [
+        { name: "slow", description: "slow", inputSchema: {}, handler: async () => { await gate; return textResult("done"); } },
+        { name: "queued", description: "queued", inputSchema: {}, handler: async () => { queuedRuns += 1; return textResult("ran"); } },
+      ],
+    });
+    const input = new PassThrough(), output = new PassThrough(), lines: string[] = [];
+    output.on("data", (chunk: Buffer | string) => { lines.push(...chunk.toString().split("\n").filter(Boolean)); });
+    const served = server.serve(input, output);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "slow" } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "queued" } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } })}\n`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    release();
+    input.end();
+    await served;
+    expect(queuedRuns).toBe(0);
+    expect(lines.map((line) => JSON.parse(line)).find((entry) => entry.id === 2))
+      .toMatchObject({ result: { isError: true, content: [{ text: 'Tool "queued" was cancelled.' }] } });
+  });
+
   it("discards a late handler result after cancellation and returns the cancellation error", async () => {
     let finish!: () => void;
     let captured: AbortSignal | undefined;

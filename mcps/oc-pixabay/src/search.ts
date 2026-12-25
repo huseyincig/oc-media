@@ -212,11 +212,13 @@ export class SearchService {
     let entry = this.requireEntry(resultId);
     const offset = entry.cursor + SLICE_SIZE;
     const moreOnServer = entry.pages_fetched * entry.page_size < entry.total_hits;
+    let refresh = false;
     if (offset + SLICE_SIZE > entry.hits.length && moreOnServer) {
       const page = entry.pages_fetched + 1;
       const next = await this.fetchPage(entry, page, signal);
       const hits = [...entry.hits, ...next.hits];
       const exhausted = next.hits.length === 0;
+      refresh = !exhausted;
       entry = {
         ...entry,
         hits,
@@ -228,7 +230,7 @@ export class SearchService {
     } else {
       entry = { ...entry, cursor: offset };
     }
-    const stored = this.cache.set(resultId, entry);
+    const stored = this.cache.set(resultId, entry, { refresh });
     if (isSearchCacheEntry(stored)) entry = stored;
     return this.buildResult(entry, offset, fullTags);
   }

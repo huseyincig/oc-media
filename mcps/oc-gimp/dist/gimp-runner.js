@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { StringDecoder } from "node:string_decoder";
 import { buildGimpPythonScript } from "./gimp-python-gen.js";
 export class GimpRunnerError extends Error {
     details;
@@ -124,15 +125,16 @@ function defaultExecutor(inv) {
                 resolve(result);
         };
         const kill = () => { killProcessTree(child, inv.platform, inv.env); };
+        const outDecoder = new StringDecoder("utf8"), errDecoder = new StringDecoder("utf8");
         const collect = (chunk, isErr) => {
             if (truncated)
                 return;
             const left = MAX_OUTPUT_BYTES - bytes;
             const part = chunk.length > left ? chunk.subarray(0, Math.max(0, left)) : chunk;
             if (isErr)
-                stderr += part.toString("utf8");
+                stderr += errDecoder.write(part);
             else
-                stdout += part.toString("utf8");
+                stdout += outDecoder.write(part);
             bytes += part.length;
             if (part.length < chunk.length) {
                 truncated = true;
@@ -147,9 +149,14 @@ function defaultExecutor(inv) {
         child.on("error", (error) => settle({
             exitCode: null, stdout, stderr, errorCode: error.code, errorMessage: error.message, ...(truncated ? { truncated: true } : {}),
         }));
-        child.on("close", (code, signalCode) => settle({
-            exitCode: code, signal: signalCode, stdout, stderr, timedOut, ...(truncated ? { truncated: true } : {}),
-        }));
+        child.on("close", (code, signalCode) => {
+            // A character cut by the byte cap is dropped rather than flushed as U+FFFD.
+            if (!truncated) {
+                stdout += outDecoder.end();
+                stderr += errDecoder.end();
+            }
+            settle({ exitCode: code, signal: signalCode, stdout, stderr, timedOut, ...(truncated ? { truncated: true } : {}) });
+        });
         try {
             child.stdin?.on("error", () => { });
             child.stdin?.end(inv.stdin ?? "");

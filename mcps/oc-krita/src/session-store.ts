@@ -7,6 +7,7 @@ import {
   canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
   type ResolvedWorkspacePath, type SafeOutputPathOptions,
 } from "./workspace-paths.js";
+import { lstatConfined } from "./session-guard.js";
 import type { DocumentSession, RestoreResult, SaveResult, SnapshotRecord } from "./types.js";
 export type { RestoreResult, SaveResult } from "./types.js";
 export { STALE_TEMP_MAX_AGE_MS } from "./session-files.js";
@@ -20,6 +21,7 @@ export interface CreateSessionShortOptions { id?: string; sourcePath?: string; }
 export interface CommitWorkingFileOptions { label?: string; snapshot?: boolean; }
 export interface WriteWorkingCopyOptions { label?: string; snapshot?: boolean; }
 export const MAX_SNAPSHOTS = 20;
+const SNAPSHOT_FILE_RE = /^\d{4,}\.kra$/;
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 function validateSessionId(sessionId: string): string {
   if (typeof sessionId !== "string" || !SESSION_ID_RE.test(sessionId)) throw new Error(`Invalid session id: ${String(sessionId)}`);
@@ -42,10 +44,22 @@ export class SessionStore {
     const resolvedRoot = path.resolve(workspaceRoot);
     mkdirSync(resolvedRoot, { recursive: true });
     this.workspaceRoot = canonicalizeWorkspaceRoot(resolvedRoot);
-    const resolvedSessions = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-krita/sessions").absolutePath;
-    this.sessionsDir = canonicalizeWorkspaceRoot(resolvedSessions);
+    // Kept lexical so that later symlink checks see the links themselves rather than their targets.
+    this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-krita/sessions").absolutePath;
     this.now = options.now ?? (() => new Date());
-    sweepOrphanedTempFiles(this.sessionsDir);
+    try {
+      if (this.confined(this.sessionsDir, "directory")) sweepOrphanedTempFiles(this.sessionsDir);
+    } catch { /* unsafe session storage is rejected by the operation that uses it */ }
+  }
+  private confined(target: string, kind: "file" | "directory"): boolean {
+    const relative = path.relative(this.sessionsDir, target);
+    const within = relative.startsWith("..") || path.isAbsolute(relative) ? undefined : this.sessionsDir;
+    return lstatConfined(this.workspaceRoot, target, kind, within);
+  }
+  private removeSnapshotFile(session: DocumentSession, fileName: string): void {
+    if (!SNAPSHOT_FILE_RE.test(fileName)) return;
+    const target = path.join(session.snapshotsDir, fileName);
+    try { if (this.confined(target, "file")) unlinkSync(target); } catch { /* best effort; unsafe paths are kept */ }
   }
   private generateSessionId(title: string): string {
     const base = slugify(title);
@@ -56,15 +70,21 @@ export class SessionStore {
     return `${base}-${Date.now().toString(36)}`;
   }
   private persistSession(session: DocumentSession): void {
+    this.confined(session.sessionDir, "directory");
+    this.confined(path.join(session.sessionDir, "session.json"), "file");
     atomicWriteBufferSync(path.join(session.sessionDir, "session.json"), Buffer.from(`${JSON.stringify(session, null, 2)}\n`));
   }
   private normalizeLoadedSession(sessionId: string, raw: string): DocumentSession {
     const parsed = JSON.parse(raw) as Partial<DocumentSession>;
     const sessionDir = path.join(this.sessionsDir, sessionId), snapshotsDir = path.join(sessionDir, "snapshots");
     const snapshots: SnapshotRecord[] = Array.isArray(parsed.snapshots)
-      ? parsed.snapshots.filter((s): s is SnapshotRecord => Boolean(s) && typeof s.id === "string" && typeof s.fileName === "string")
-        .map((s) => ({ ...s, path: path.join(snapshotsDir, path.basename(s.fileName)) })).sort((a, b) => a.number - b.number)
+      ? parsed.snapshots.filter((s): s is SnapshotRecord => Boolean(s) && typeof s.id === "string" && typeof s.fileName === "string" && SNAPSHOT_FILE_RE.test(s.fileName))
+        .map((s) => ({ ...s, path: path.join(snapshotsDir, s.fileName) })).sort((a, b) => a.number - b.number)
       : [];
+    this.confined(path.join(sessionDir, "original.kra"), "file");
+    this.confined(path.join(sessionDir, "working.kra"), "file");
+    this.confined(snapshotsDir, "directory");
+    for (const snapshot of snapshots) this.confined(snapshot.path, "file");
     let savedPath: string | null = null;
     if (typeof parsed.savedPath === "string" && parsed.savedPath.trim()) {
       try {
@@ -89,7 +109,7 @@ export class SessionStore {
   private loadSession(sessionId: string): DocumentSession {
     validateSessionId(sessionId);
     const sessionDir = path.join(this.sessionsDir, sessionId), metadataPath = path.join(sessionDir, "session.json");
-    if (!existsSync(metadataPath)) throw new Error(`Session not found: ${sessionId}`);
+    if (!this.confined(sessionDir, "directory") || !this.confined(metadataPath, "file")) throw new Error(`Session not found: ${sessionId}`);
     return this.normalizeLoadedSession(sessionId, readFileSync(metadataPath, "utf8"));
   }
   /** Create a new session with immutable `original.kra` and atomic working copy. */
@@ -117,6 +137,8 @@ export class SessionStore {
     const title = (typeof options.title === "string" && options.title.trim()) || "Untitled";
     const id = options.id ? validateSessionId(options.id) : this.generateSessionId(title);
     const sessionDir = path.join(this.sessionsDir, id);
+    this.confined(this.sessionsDir, "directory");
+    this.confined(sessionDir, "directory");
     if (existsSync(sessionDir)) throw new Error(`Session already exists: ${id}`);
     mkdirSync(path.join(sessionDir, "snapshots"), { recursive: true });
     const originalPath = path.join(sessionDir, "original.kra"), workingPath = path.join(sessionDir, "working.kra");
@@ -136,7 +158,7 @@ export class SessionStore {
   getSession(sessionId: string): DocumentSession { return this.loadSession(sessionId); }
   /** List all persisted sessions in deterministic id order without mutating active session state. */
   listSessions(): DocumentSession[] {
-    if (!existsSync(this.sessionsDir)) return [];
+    if (!this.confined(this.sessionsDir, "directory")) return [];
     return readdirSync(this.sessionsDir, { withFileTypes: true })
       .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
       .map((id) => { try { return this.loadSession(id); } catch { return null; } })
@@ -147,7 +169,9 @@ export class SessionStore {
   /** Read immutable original KRA bytes (binary-safe). */
   readOriginalCopy(sessionId: string): Buffer { return readFileSync(this.loadSession(sessionId).originalPath); }
   private createSnapshot(session: DocumentSession, label: string): SnapshotRecord {
+    this.confined(session.workingPath, "file");
     const content = readFileSync(session.workingPath);
+    this.confined(session.snapshotsDir, "directory");
     mkdirSync(session.snapshotsDir, { recursive: true });
     let number = session.snapshots.reduce((max, snapshot) => Math.max(max, snapshot.number), 0) + 1;
     let id = String(number).padStart(4, "0"), fileName = `${id}.kra`, snapshotPath = path.join(session.snapshotsDir, fileName);
@@ -166,7 +190,7 @@ export class SessionStore {
     while (session.snapshots.length > MAX_SNAPSHOTS) {
       const oldest = session.snapshots.shift();
       if (!oldest) break;
-      try { unlinkSync(path.join(session.snapshotsDir, path.basename(oldest.fileName))); } catch { /* best effort */ }
+      this.removeSnapshotFile(session, oldest.fileName);
     }
     session.snapshotCount = session.snapshots.length;
   }
@@ -174,7 +198,7 @@ export class SessionStore {
     const index = session.snapshots.findIndex((item) => item.id === snapshot.id);
     if (index >= 0) session.snapshots.splice(index, 1);
     session.snapshotCount = session.snapshots.length;
-    try { unlinkSync(path.join(session.snapshotsDir, path.basename(snapshot.fileName))); } catch { /* best effort */ }
+    this.removeSnapshotFile(session, snapshot.fileName);
   }
   /** Delete one snapshot record and its file (used to discard unused pre-mutation snapshots). */
   deleteSnapshot(sessionId: string, snapshotId: string): boolean {

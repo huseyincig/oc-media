@@ -9,8 +9,59 @@ export interface ParsedFontInfo {
   weight: number;
   weightRange?: { min: number; max: number };
   italic: boolean;
-  codePoints: Set<number>;
+  codePoints: CodePointSet;
   glyphCount: number;
+}
+
+/** Read-only subset of `Set<number>` used for cmap coverage. */
+export interface CodePointSet {
+  has(codePoint: number): boolean;
+  readonly size: number;
+  [Symbol.iterator](): Iterator<number>;
+}
+
+type CodePointRange = [start: number, end: number];
+
+/** Sorted, merged intervals: memory scales with cmap records, not with mapped codepoints. */
+class CodePointRanges implements CodePointSet {
+  private readonly ranges: CodePointRange[] = [];
+  readonly size: number;
+
+  constructor(input: CodePointRange[] = []) {
+    let size = 0;
+    for (const [start, end] of input.sort((a, b) => a[0] - b[0])) {
+      const last = this.ranges[this.ranges.length - 1];
+      if (last && start <= last[1] + 1) {
+        if (end > last[1]) {
+          size += end - last[1];
+          last[1] = end;
+        }
+      } else {
+        this.ranges.push([start, end]);
+        size += end - start + 1;
+      }
+    }
+    this.size = size;
+  }
+
+  has(codePoint: number): boolean {
+    let low = 0;
+    let high = this.ranges.length - 1;
+    while (low <= high) {
+      const mid = (low + high) >>> 1;
+      const [start, end] = this.ranges[mid]!;
+      if (codePoint < start) high = mid - 1;
+      else if (codePoint > end) low = mid + 1;
+      else return true;
+    }
+    return false;
+  }
+
+  *[Symbol.iterator](): Iterator<number> {
+    for (const [start, end] of this.ranges) {
+      for (let cp = start; cp <= end; cp += 1) yield cp;
+    }
+  }
 }
 
 export interface TextGlyphCoverage {
@@ -21,7 +72,7 @@ export interface TextGlyphCoverage {
 }
 
 const VALID_SFNT_TAGS = new Set([0x00010000, 0x4f54544f, 0x74727565]); // \0\1\0\0, OTTO, true
-const MAX_CMAP_RANGE_CHARS = 131_072;
+const MAX_UNICODE_CODE_POINT = 0x10ffff;
 
 function decodeUtf16Be(buf: Buffer): string {
   const chars: number[] = [];
@@ -91,7 +142,7 @@ function inferWeightFromStyleNames(...names: Array<string | undefined>): number 
   return undefined;
 }
 
-function parseCmapFormat4(buf: Buffer, subOffset: number, codePoints: Set<number>): void {
+function parseCmapFormat4(buf: Buffer, subOffset: number, ranges: CodePointRange[]): void {
   if (subOffset + 14 > buf.length) return;
   const segCount = buf.readUInt16BE(subOffset + 6) >>> 1;
   const endCodesStart = subOffset + 14;
@@ -118,35 +169,33 @@ function parseCmapFormat4(buf: Buffer, subOffset: number, codePoints: Set<number
           glyphId = raw === 0 ? 0 : (raw + idDelta) & 0xffff;
         }
       }
-      if (glyphId !== 0) codePoints.add(cp);
+      if (glyphId === 0) continue;
+      const last = ranges[ranges.length - 1];
+      if (last && cp === last[1] + 1) last[1] = cp;
+      else ranges.push([cp, cp]);
     }
   }
 }
 
-function parseCmapFormat12(buf: Buffer, subOffset: number, codePoints: Set<number>): void {
+function parseCmapFormat12(buf: Buffer, subOffset: number, ranges: CodePointRange[]): void {
   if (subOffset + 16 > buf.length) return;
   const numGroups = buf.readUInt32BE(subOffset + 12);
-  let totalAdded = 0;
   for (let i = 0; i < numGroups; i += 1) {
     const rec = subOffset + 16 + i * 12;
     if (rec + 12 > buf.length) break;
     const startCode = buf.readUInt32BE(rec);
     const endCode = buf.readUInt32BE(rec + 4);
     const startGlyph = buf.readUInt32BE(rec + 8);
-    if (startCode > endCode) continue;
-    for (let cp = startCode; cp <= endCode; cp += 1) {
-      if (startGlyph + (cp - startCode) !== 0) {
-        codePoints.add(cp);
-        totalAdded += 1;
-        if (totalAdded >= MAX_CMAP_RANGE_CHARS) return;
-      }
-    }
+    // Glyph 0 is .notdef, so a group starting there does not cover its first codepoint.
+    const first = startGlyph === 0 ? startCode + 1 : startCode;
+    const last = Math.min(endCode, MAX_UNICODE_CODE_POINT);
+    if (first <= last) ranges.push([first, last]);
   }
 }
 
-function parseCmapTable(buf: Buffer, offset: number): Set<number> {
-  const codePoints = new Set<number>();
-  if (offset + 4 > buf.length) return codePoints;
+function parseCmapTable(buf: Buffer, offset: number): CodePointSet {
+  const ranges: CodePointRange[] = [];
+  if (offset + 4 > buf.length) return new CodePointRanges();
   const numTables = buf.readUInt16BE(offset + 2);
   let bestFormat12: number | undefined;
   let bestFormat4: number | undefined;
@@ -164,9 +213,9 @@ function parseCmapTable(buf: Buffer, offset: number): Set<number> {
     if (format === 12 && (bestFormat12 === undefined || platformId === 3)) bestFormat12 = subOffset;
     if (format === 4 && (bestFormat4 === undefined || platformId === 3)) bestFormat4 = subOffset;
   }
-  if (bestFormat12 !== undefined) parseCmapFormat12(buf, bestFormat12, codePoints);
-  if (bestFormat4 !== undefined) parseCmapFormat4(buf, bestFormat4, codePoints);
-  return codePoints;
+  if (bestFormat12 !== undefined) parseCmapFormat12(buf, bestFormat12, ranges);
+  if (bestFormat4 !== undefined) parseCmapFormat4(buf, bestFormat4, ranges);
+  return new CodePointRanges(ranges);
 }
 
 function parseFvarWeightRange(
@@ -197,7 +246,7 @@ function parseFvarWeightRange(
 /** Validates SFNT magic bytes and extracts font family metadata + Unicode cmap coverage. */
 export function inspectFontBuffer(buf: Buffer): ParsedFontInfo {
   const invalid = (format: ParsedFontInfo["format"] = "unknown"): ParsedFontInfo => ({
-    valid: false, format, weight: 400, italic: false, codePoints: new Set(), glyphCount: 0,
+    valid: false, format, weight: 400, italic: false, codePoints: new CodePointRanges(), glyphCount: 0,
   });
   if (!Buffer.isBuffer(buf) || buf.length < 12) return invalid();
   const tag = buf.readUInt32BE(0);
@@ -246,7 +295,7 @@ export function inspectFontBuffer(buf: Buffer): ParsedFontInfo {
   const weight = os2Weight ?? inferredWeight ?? 400;
   const italic = os2Italic ?? headItalic ?? /\b(?:italic|oblique)\b/i.test(styleNames);
   const weightRange = fvarLoc ? parseFvarWeightRange(buf, fvarLoc.offset, fvarLoc.length) : undefined;
-  const codePoints = cmapOffset !== undefined ? parseCmapTable(buf, cmapOffset) : new Set<number>();
+  const codePoints = cmapOffset !== undefined ? parseCmapTable(buf, cmapOffset) : new CodePointRanges();
   return {
     valid: true,
     format,
@@ -260,7 +309,7 @@ export function inspectFontBuffer(buf: Buffer): ParsedFontInfo {
 }
 
 /** Checks whether every non-whitespace Unicode character in `text` exists in `codePoints`. */
-export function checkTextGlyphs(codePoints: Set<number>, text: string): TextGlyphCoverage {
+export function checkTextGlyphs(codePoints: Pick<CodePointSet, "has">, text: string): TextGlyphCoverage {
   const checked = new Set<number>();
   const missing: string[] = [];
   const missingCodePoints: string[] = [];

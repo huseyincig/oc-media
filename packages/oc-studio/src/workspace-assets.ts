@@ -333,6 +333,17 @@ function enrichAssets(assets: WorkspaceAsset[]): void {
 export interface WorkspaceAssetListing {
   assets: WorkspaceAsset[];
   totalCount: number;
+  /** True when the scan stopped at its file cap, so results may be incomplete. */
+  truncated: boolean;
+}
+
+/** Whether a directory can hold assets (or their paired files) for the project filter. */
+function isDirInProjectScope(relativeDir: string, filter: ProjectFilter): boolean {
+  const [head, id] = relativeDir.split("/");
+  if (filter.mode === "brand") return head !== "projects";
+  if (filter.mode !== "project") return true;
+  if (relativeDir === "") return true;
+  return head === "projects" && (id === undefined || id === filter.id);
 }
 
 /**
@@ -352,9 +363,9 @@ export function listWorkspaceAssetsListing(
   project?: string,
 ): WorkspaceAssetListing {
   const filter = projectFilterOf(project);
-  if (filter.mode === "invalid") return { assets: [], totalCount: 0 };
+  if (filter.mode === "invalid") return { assets: [], totalCount: 0, truncated: false };
   const root = resolveWorkspacePath(workspaceDir, ".");
-  if (root === undefined) return { assets: [], totalCount: 0 };
+  if (root === undefined) return { assets: [], totalCount: 0, truncated: false };
   const rootReal = realpathOrUndefined(root) ?? realpathOrUndefined(workspaceDir);
   const requested =
     limit === undefined || !Number.isFinite(limit) ? MAX_ASSET_LIST_LIMIT : Math.floor(limit);
@@ -362,10 +373,16 @@ export function listWorkspaceAssetsListing(
 
   const found = new Map<string, WorkspaceAsset>();
   const visited = new Set<string>();
+  let truncated = false;
   const visit = (dirAbsolute: string, depth: number): void => {
-    if (depth > 12 || found.size >= 5000) return;
+    if (depth > 12) return;
+    if (!isDirInProjectScope(relative(root, dirAbsolute).split(sep).join("/"), filter)) return;
     const key = canonicalDirKey(dirAbsolute);
     if (visited.has(key)) return;
+    if (found.size >= 5000) {
+      truncated = true;
+      return;
+    }
     visited.add(key);
     let entries: Dirent[];
     try {
@@ -401,6 +418,8 @@ export function listWorkspaceAssetsListing(
       }
       const relativePath = relative(root, absolute).split(sep).join("/");
       if (escapesRelativePath(relativePath)) continue;
+      // Other projects' files must not use up the cap.
+      if (filter.mode === "project" && projectOf(relativePath) !== filter.id) continue;
       found.set(absolute, {
         path: relativePath,
         absolutePath: absolute.replace(/\\/g, "/"),
@@ -454,6 +473,7 @@ export function listWorkspaceAssetsListing(
   return {
     assets: matching.slice(0, effectiveLimit),
     totalCount: matching.length,
+    truncated,
   };
 }
 

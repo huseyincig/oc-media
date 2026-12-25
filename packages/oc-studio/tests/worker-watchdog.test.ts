@@ -80,6 +80,7 @@ interface HarnessBehavior {
   interruptAttempts: number;
   putAttempts: number;
   getCalls: number;
+  interruptGate?: Promise<void>;
 }
 
 interface Harness {
@@ -153,6 +154,7 @@ function createHarness(
       interrupt: async (input) => {
         behavior.interruptAttempts += 1;
         interrupts.push({ sessionID: input.sessionID });
+        await behavior.interruptGate;
         if (behavior.interruptFailuresRemaining > 0) {
           behavior.interruptFailuresRemaining -= 1;
           throw new Error("transient interrupt failure");
@@ -1066,6 +1068,158 @@ describe("watchdog false-positive and telemetry regressions", () => {
   });
 });
 
+describe("watchdog interrupt races, healing and reconnect", () => {
+  async function stallToInterrupt(harness: Harness): Promise<string> {
+    const child = await startChild(harness);
+    await emit(harness, "session.reasoning.started", { sessionID: child });
+    harness.clock.now += 90_000;
+    harness.watchdog.check();
+    harness.clock.now += 60_000;
+    harness.watchdog.check();
+    await settle();
+    return child;
+  }
+
+  function gatedHarness(): { harness: Harness; release: () => void } {
+    const harness = createHarness();
+    let release!: () => void;
+    harness.behavior.interruptGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { harness, release };
+  }
+
+  it("ignores an interrupt that resolves after its turn ended", async () => {
+    const { harness, release } = gatedHarness();
+    const child = await stallToInterrupt(harness);
+    await emit(harness, "session.execution.succeeded", { sessionID: child });
+    const updates = harness.updates.length;
+    release();
+    await settle(20);
+    expect(harness.puts).toHaveLength(0);
+    expect(harness.updates).toHaveLength(updates);
+    expect(harness.effortState.getWorkerHistory("root-1")[0]?.status).toBe("completed");
+  });
+
+  it("records the stall once when the interrupted event beats interrupt()", async () => {
+    const { harness, release } = gatedHarness();
+    const child = await stallToInterrupt(harness);
+    await emit(harness, "session.execution.interrupted", { sessionID: child });
+    release();
+    await settle(20);
+    expect(harness.puts).toHaveLength(1);
+    expect(harness.effortState.getWorkerHistory("root-1")[0]).toMatchObject({
+      status: "interrupted",
+      health: "interrupted_stall",
+      stallReason: expect.stringContaining("Silent stall"),
+    });
+  });
+
+  it.each([
+    ["session.tool.success", { id: "unmatched" }],
+    ["session.shell.ended", { shellID: "sh-1" }],
+    ["session.compaction.ended", {}],
+  ])("clears a silent warning when %s finishes", async (type, data) => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await emit(harness, "session.compaction.started", { sessionID: child });
+    harness.clock.now += 400_000;
+    harness.watchdog.check();
+    expect(harness.prompts).toHaveLength(1);
+    if (type !== "session.compaction.ended") {
+      await emit(harness, "session.compaction.ended", { sessionID: child });
+    }
+    await emit(harness, type, { sessionID: child, ...data });
+    harness.watchdog.check();
+    await settle();
+    expect(harness.interrupts).toHaveLength(0);
+    expect(harness.effortState.getWorkerDetails("root-1")[0]?.health).toBe("healthy");
+  });
+
+  it("applies a replaced live config without being recreated", async () => {
+    let current: Partial<WatchdogConfig> = { silentWarnMs: 90_000, checkIntervalMs: 120_000 };
+    const clock = { now: 0 };
+    const prompts: unknown[] = [];
+    const watchdog = new WorkerWatchdog({
+      ctx: { session: { prompt: async (input) => { prompts.push(input); } } },
+      getConfig: () => current,
+      now: () => clock.now,
+    });
+    cleanups.push(() => watchdog.dispose());
+    await watchdog.handleEvent({ type: "session.created", data: { sessionID: "c", parentID: "r" } });
+    await watchdog.handleEvent({ type: "session.execution.started", data: { sessionID: "c" } });
+    current = { silentWarnMs: 200_000, checkIntervalMs: 120_000 };
+    clock.now = 100_000;
+    watchdog.check();
+    expect(prompts).toHaveLength(0);
+    clock.now = 200_000;
+    watchdog.check();
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("suspends stall ticks across a dropped event stream and resubscribes", async () => {
+    const harness = createHarness();
+    const controller = new AbortController();
+    let subscriptions = 0;
+    let reconnected!: () => void;
+    const second = new Promise<void>((resolve) => { reconnected = resolve; });
+    let dropped!: () => void;
+    const drop = new Promise<void>((resolve) => { dropped = resolve; });
+    const ctx = {
+      event: {
+        subscribe: () => (async function* () {
+          subscriptions += 1;
+          if (subscriptions === 1) {
+            yield { type: "session.created", data: { sessionID: "c", parentID: "r", agent: "copywriter" } };
+            yield { type: "session.execution.started", data: { sessionID: "c" } };
+            await drop;
+            throw new Error("transport reset");
+          }
+          reconnected();
+          await new Promise<void>((resolve) => controller.signal.addEventListener("abort", () => resolve(), { once: true }));
+        })(),
+      },
+    } as unknown as Parameters<typeof watchSessionLifecycle>[0];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    const done = watchSessionLifecycle(ctx, {
+      signal: controller.signal,
+      effortState: harness.effortState,
+      emitState: async () => undefined,
+      watchdog: harness.watchdog,
+      reconnect: { initialDelayMs: 10, settleMs: 20 },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    dropped();
+    await vi.advanceTimersByTimeAsync(0);
+    harness.clock.now += 600_000;
+    harness.watchdog.check();
+    expect(harness.prompts).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(30);
+    await second;
+    harness.watchdog.check();
+    expect(harness.prompts).toHaveLength(0);
+    harness.clock.now += 90_000;
+    harness.watchdog.check();
+    expect(harness.prompts).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("transport reset"));
+    controller.abort();
+    await done;
+    warn.mockRestore();
+  });
+
+  it("closes running history entries when a session's workers are cleared", () => {
+    const state = new EffortStateManager();
+    state.upsertWorkerDetail("s1", { id: "a", status: "running" });
+    state.upsertWorkerDetail("s1", { id: "b", status: "stalled" });
+    state.clearWorkers("s1", "completed");
+    expect(state.getWorkerHistory("s1").map((entry) => entry.status)).toEqual(["completed", "completed"]);
+    state.upsertWorkerDetail("s1", { id: "c", status: "running" });
+    state.clearWorkers("s1");
+    expect(state.getWorkerHistory("s1")[0]).toMatchObject({ id: "c", status: "cancelled" });
+  });
+});
+
 describe("watchdog review regressions", () => {
   it("keeps repetition loop hits and tails intact across interleaved one-character growth", async () => {
     const harness = createHarness();
@@ -1291,11 +1445,8 @@ describe("watchdog review regressions", () => {
       agent: "copywriter",
     });
     let details = harness.effortState.getWorkerDetails("root-1");
-    const fallbackA = details.find((detail) => detail.childSessionID === childA);
-    const fallbackB = details.find((detail) => detail.childSessionID === childB);
-    expect(fallbackA?.id).toBe("copywriter:child-a");
-    expect(fallbackB?.id).toBe("copywriter:child-b");
-    expect(fallbackA?.id).not.toBe(fallbackB?.id);
+    // Both children are ambiguous between the two tracked entries: no third or fourth entry.
+    expect(details.map((detail) => detail.id).sort()).toEqual(["copywriter:call-a", "copywriter:call-b"]);
 
     const trackerA = details.find((detail) => detail.id === "copywriter:call-a")!;
     harness.effortState.upsertWorkerDetail("root-1", {

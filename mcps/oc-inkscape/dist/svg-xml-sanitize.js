@@ -21,6 +21,10 @@ const XMLNS_PREFIXES = [
     "http://sodipodi.sourceforge.net/",
 ];
 const CSS_URL_RE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
+/** CSS image functions that accept bare string URLs, bypassing the `url(...)` checks (vendor prefixes included). */
+const CSS_IMAGE_FUNCTION_RE = /(?:image-set|image|cross-fade|element)\(/i;
+/** Attributes whose values are CSS, including SMIL animation values that can be assigned to them. */
+const CSS_VALUE_ATTRS = new Set([...CSS_PRESENTATION_ATTRS, "mask-image", "from", "to", "by", "values"]);
 const DATA_IMAGE_RE = /^data:image\/(png|jpeg|gif|webp);base64,/i;
 const XML_CHAR_REF = /^#(?:[xX][0-9A-Fa-f]+|[0-9]+)$/;
 function fail(message) {
@@ -76,6 +80,8 @@ export function assertSafeStyleValue(prop, value) {
     if (/@import\b/i.test(value))
         fail(`Unsafe @import rejected in style property "${prop}"`);
     assertNoDangerousScheme(value, `style property "${prop}"`);
+    if (CSS_IMAGE_FUNCTION_RE.test(value))
+        fail(`Unsafe CSS image function rejected in style property "${prop}"`);
     assertSafeCssUrls(value, `style property "${prop}"`);
 }
 const LOCAL_CSS_URL_RE = /url\(\s*(["']?)#[A-Za-z_][A-Za-z0-9_.-]*\1\s*\)/gi;
@@ -87,6 +93,8 @@ export function assertSafeStyleSheet(css) {
         fail("Unsafe url(...) rejected in <style>: only local #id references are allowed");
     if (/@import/i.test(css))
         fail("Unsafe @import rejected in <style>");
+    if (CSS_IMAGE_FUNCTION_RE.test(css))
+        fail("Unsafe CSS image function rejected in <style>");
     assertNoDangerousScheme(css, "<style>");
 }
 export function assertSafeComment(text) {
@@ -118,6 +126,8 @@ export function assertSafeAttribute(name, value) {
         assertSafeStyleValue(lower, value);
         return;
     }
+    if (CSS_VALUE_ATTRS.has(lower) && CSS_IMAGE_FUNCTION_RE.test(value))
+        fail(`Unsafe CSS image function rejected in attribute "${name}"`);
     assertSafeCssUrls(value, `attribute "${name}"`);
 }
 const SAFE_DOCTYPE = /^<!DOCTYPE\s+svg(?:\s+PUBLIC\s+(?:"[^"]*"|'[^']*')\s+(?:"[^"]*"|'[^']*'))?\s*>$/i;

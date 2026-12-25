@@ -15,9 +15,6 @@ export const MAX_INFOGRAPHIC_REQUEST_BYTES = 256 * 1024;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const WORKER_TIMEOUT_MS = 20_000;
 const MAX_FONT_FACES = 24;
-const GSAP_CANDIDATES = [
-  "assets/vendor/gsap.min.js", "assets/js/gsap.min.js", "assets/gsap.min.js", "node_modules/gsap/dist/gsap.min.js",
-];
 
 export interface InfographicWorkerRequest {
   op: "templates" | "render";
@@ -148,8 +145,10 @@ export function findExternalReferences(svg: string): string[] {
     }
     const element = /^<\/?([^\s/>]+)/.exec(tag)?.[1]?.toLowerCase() ?? "";
     if (element === "style" && !tag.startsWith("</")) {
-      const end = markup.indexOf("</style", strictTag.lastIndex);
-      css(decodeEntities(markup.slice(strictTag.lastIndex, end < 0 ? undefined : end)));
+      // HTML ends raw text only at a whole "</style" tag name, so "</stylex" stays CSS.
+      const endTag = /<\/style(?=[\s/>])/gi;
+      endTag.lastIndex = strictTag.lastIndex;
+      css(decodeEntities(markup.slice(strictTag.lastIndex, endTag.exec(markup)?.index)));
     }
     if (/(?:^|:)(?:script|iframe|object|embed|link|meta|base)$/.test(element)) found.push(`<${element}>`);
     for (const [, name = "", double, single, bare] of tag.matchAll(/([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
@@ -216,14 +215,6 @@ function fontFaces(workspaceDir: string, htmlDir: string): { rules: string[]; fa
   return { rules, families };
 }
 
-function localGsap(workspaceDir: string): string | undefined {
-  for (const candidate of GSAP_CANDIDATES) {
-    const path = resolveWorkspacePath(workspaceDir, candidate);
-    if (path && existsSync(path)) return path;
-  }
-  return undefined;
-}
-
 /** Makes the root `<svg>` scale to the composition while keeping its aspect ratio. */
 function fitSvg(svg: string): string {
   return svg.replace(/^<svg\b(?:[^<>"']|"[^"]*"|'[^']*')*>/, (tag) => {
@@ -256,26 +247,14 @@ export function buildInfographicHtml(options: InfographicHtmlOptions): { html: s
   const htmlDir = dirname(options.htmlPath);
   const warnings: string[] = [];
   const animated = options.mode === "hyperframes";
-  const gsap = animated ? localGsap(options.workspaceDir) : undefined;
-  if (animated && !gsap) {
-    warnings.push("No local GSAP found, so the composition holds a static frame; add assets/vendor/gsap.min.js and render again for the reveal.");
+  if (animated) {
+    warnings.push("No trusted GSAP is bundled and workspace scripts are never loaded, so the composition holds a static frame.");
   }
   const fonts = fontFaces(options.workspaceDir, htmlDir);
   if (!BUILT_IN_FAMILIES.test(fontFamily) && !fonts.families.has(fontFamily.toLowerCase())) {
     warnings.push(`No workspace font matches "${fontFamily}", so system font lookup will be used; copy its font files into assets/fonts/ for reproducible renders.`);
   }
   const timing = ` data-start="0" data-duration="${animated ? duration : 1}"`;
-  const reveal = gsap
-    ? `<script src="${relativeUrl(htmlDir, gsap)}"></script>
-<script>
-window.__timelines = window.__timelines || {};
-const timeline = gsap.timeline({ paused: true });
-timeline.from('[data-composition-id="${compositionId}"] > #infographic', { opacity: 0, y: 40, scale: 0.96, duration: ${Math.min(1, duration / 2)}, ease: "power2.out" }, 0);
-timeline.to({}, { duration: ${duration} }, 0);
-window.__timelines["${compositionId}"] = timeline;
-</script>
-`
-    : "";
   const html = `<!doctype html>
 <html>
 <head>
@@ -290,10 +269,10 @@ html,body{margin:0;padding:0;width:${width}px;height:${height}px;overflow:hidden
 </style>
 </head>
 <body>
-<div id="root" data-composition-id="${compositionId}" data-width="${width}" data-height="${height}"${timing}${gsap ? "" : " data-no-timeline"}>
+<div id="root" data-composition-id="${compositionId}" data-width="${width}" data-height="${height}"${timing} data-no-timeline>
 <div id="infographic">${fitSvg(options.svg)}</div>
 </div>
-${reveal}</body>
+</body>
 </html>
 `;
   return { html, warnings };

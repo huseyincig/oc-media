@@ -174,7 +174,7 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
 | Stock photos, illustrations, vectors, B-roll video | Pixabay via bundled `oc-pixabay` MCP (24h cache, workspace download, attribution) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` (`hyperframes keyframes` is only for authored HyperFrames compositions) |
 | Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
-| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; never forked) |
+| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`; never forked) |
 | Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | `edge-tts` by default (online voices); optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`), EMA Lightning (Turkish, single voice), `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` (`hyperframes transcribe` defaults to English-only `small.en`) |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
@@ -403,7 +403,7 @@ The full six-role default configuration is in
         "deep": "high"
       },
       "promptFile": "prompts/creative-director.md",
-      "defaultSkills": ["oc-creative-direction"],
+      "defaultSkills": ["oc-creative-direction", "oc-creative-lab"],
       "disabled": false,
       "permissions": {}
     },
@@ -417,7 +417,7 @@ The full six-role default configuration is in
         "deep": "high"
       },
       "promptFile": "prompts/brand-strategist.md",
-      "defaultSkills": ["oc-brand-strategy-research"],
+      "defaultSkills": ["oc-brand-strategy-research", "oc-social-growth-research", "oc-scene-analysis"],
       "disabled": false,
       "permissions": {}
     }
@@ -462,10 +462,11 @@ precedence over a per-delegation `effort` (and switches the session model varian
 
 ## Project convention: 500 lines maximum per file
 
-Every file in this workspace is capped at **500 lines**. Prompts target roughly 35-80 lines,
-methodology skills roughly 60-270 lines, and READMEs stay well under 300 lines. The limit keeps
-agent prompts, skills, and documentation readable in one pass and reviewable in a single diff.
-When adding material, split by concern rather than growing a single file toward the cap.
+Every file in this workspace is capped at **500 lines**. Role prompts currently run roughly
+60-230 lines, bundled methodology skills roughly 105-375 lines, and the three main READMEs
+roughly 160-480 lines. The limit keeps agent prompts, skills, and documentation readable in one
+pass and reviewable in a single diff. When adding material, split by concern rather than growing
+a single file toward the cap.
 
 ## Further reading
 

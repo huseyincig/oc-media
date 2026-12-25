@@ -251,6 +251,7 @@ export const OcStudioRpc = Rpc.define({
                     workspaceRoot: stringSchema,
                     assets: { type: "array", items: assetSchema },
                     totalCount: { type: "number" },
+                    truncated: { type: "boolean" },
                 },
                 required: ["workspaceRoot", "assets", "totalCount"],
                 additionalProperties: false,

@@ -462,7 +462,7 @@ describe("oc_doctor_apply orchestration", () => {
       ...fx.deps,
       exec: async (file, args) => {
         calls.push([file, ...args]);
-        if (file === uv && args[0] === "tool" && args[1] === "install" && args[2] === "edge-tts>=6.1.12") {
+        if (file === uv && args[0] === "tool" && args[1] === "install" && args[3] === "edge-tts>=6.1.12") {
           mkdirSync(dirname(edgeTts), { recursive: true });
           writeFileSync(edgeTts, "#!/bin/sh\n", { mode: 0o755 });
           return execResult(file, args, { stdout: "installed" });

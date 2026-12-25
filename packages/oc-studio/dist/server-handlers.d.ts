@@ -10,6 +10,9 @@ export interface ServerHandlerOptions {
     ctx: HostContext;
     config: OcStudioConfig;
     loaded: LoadedConfig;
+    /** Live config sources; take precedence over `config` and `loaded`. */
+    getConfig?: () => OcStudioConfig;
+    getLoaded?: () => LoadedConfig;
     effortState: EffortStateManager;
     getModelCatalog: () => Promise<ModelInfoLike[]>;
     workspaceDir: string;
@@ -71,12 +74,14 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
     listAssets: (input: unknown) => Promise<{
         workspaceRoot: string;
         totalCount: number;
+        truncated: boolean;
         assets: {
             [x: string]: unknown;
         }[];
     } | {
         workspaceRoot: string;
         totalCount: number;
+        truncated: boolean;
         assets: {
             path: string;
             absolutePath: string;

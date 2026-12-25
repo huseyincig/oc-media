@@ -21,7 +21,10 @@ export declare class DiskCache {
     private safeUnlink;
     private readExistingCreated;
     get(key: string): CacheEntry | null;
-    set(key: string, entry: CacheEntryInput): CacheEntry;
+    /** Pass `refresh` when `entry` holds newly fetched data so its TTL restarts. */
+    set(key: string, entry: CacheEntryInput, options?: {
+        refresh?: boolean;
+    }): CacheEntry;
     keys(): string[];
     delete(key: string): boolean;
     /** Remove expired and corrupt cache files, returning the number deleted. */

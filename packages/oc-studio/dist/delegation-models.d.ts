@@ -1,18 +1,19 @@
 import type { EffortTier, OcStudioConfig, RoleConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { DelegationContextLike, DelegationEffortStateLike } from "./delegation.js";
-/** A resolved base model reference without any variant suffix. */
+/** A resolved model reference, keeping any variant it was written with. */
 export interface ModelRefParts {
     providerID: string;
     modelID: string;
+    variant?: string;
 }
 /**
  * Extracts provider and model ids from a model reference given either as a
- * `provider/model#variant` string or as a host-style model object. The
- * variant is intentionally dropped here: callers re-derive a catalog-verified
- * variant for the effective effort tier.
+ * `provider/model#variant` string or as a host-style model object.
  */
 export declare function resolveModelRefParts(value: unknown): ModelRefParts | undefined;
+/** Drops the variant so it is re-derived for the effective effort tier. */
+export declare function withoutVariant({ providerID, modelID }: ModelRefParts): ModelRefParts;
 /**
  * Finds the catalog entry for a base model reference, matching on provider
  * first and falling back to a model-id-only match only when exactly one

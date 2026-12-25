@@ -185,6 +185,10 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
 - `oc_fonts`: `list` / `search` / `install` keyless open-source Google Fonts / Fontsource families
   with real `checkText` glyph checks for any language/script (1 family, max 4 weights per install);
   installed fonts are immediately available to Inkscape, GIMP, Krita, FFmpeg, and HyperFrames.
+- `oc_icons`: fetch and cache keyless Lucide SVG icons (visible to `creative-director`,
+  `art-director`, and `motion-designer`).
+- `oc_infographic`: list AntV templates and render offline data/process infographics for
+  HyperFrames/Browser (visible to `creative-director`, `art-director`, and `motion-designer`).
 - `oc_doctor` / `oc_doctor_apply`: read-only environment check and explicit approved batch fixes
   (including explicit-only `repo-update` and `oc-studio-models`).
 - `tools.browser.*`: the built-in side Browser for client and competitor websites, public social
@@ -208,11 +212,13 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | PySceneDetect (`scenedetect-headless`) via bundled `oc-scene-analysis`; outputs in `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline; system FFmpeg and central `whisper.cpp` reuse |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
-| Voiceover, narration, spoken Reels, synced captions, multilingual transcription (TR/DE/EN examples) | Hardware-aware TTS (ONNX-first local or licensed cloud) + central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via bundled `oc-voiceover-captions` |
+| Voiceover, narration, spoken Reels, synced captions, multilingual transcription (TR/DE/EN examples) | `edge-tts` by default (free online; no API key); optional offline `hyperframes tts` (Kokoro-82M) or EMA Lightning (Turkish); paid cloud TTS strictly opt-in; central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via bundled `oc-voiceover-captions` |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI + bundled `oc-ffmpeg-production` |
 | Hybrid social/video research, brand memory, growth formats, long-form repurposing | Desktop Browser (`tools.browser.*`) + `yt-dlp` + bundled `oc-social-growth-research` |
 | 4x raster upscale and background removal (<= 4 GB VRAM, 0 API keys) | `realesrgan-ncnn-vulkan` then `rembg` + bundled `oc-local-image-prep` |
 | Fonts for any language/script (keyless search, bounded install, real `checkText` glyph checks) | `oc_fonts` (`list` / `search` / `install`, 1 family / max 4 weights per call, optional `<sharedLibraryDir>/fonts` mirroring) |
+| Lucide SVG icons (keyless, on demand) | `oc_icons` (visible to `creative-director`, `art-director`, and `motion-designer`) |
+| Data, process, comparison infographics (static or animated) | `oc_infographic` (AntV, offline; visible to `creative-director`, `art-director`, and `motion-designer`) |
 
 External applications are not bundled into the plugin; their four zero-dependency MCP servers
 (`oc-inkscape`, `oc-gimp`, `oc-krita`, `oc-pixabay`), skills, and Krita's PyKrita bridge source are
@@ -319,7 +325,7 @@ provider preset is available in
         "deep": "high"
       },
       "promptFile": "prompts/creative-director.md",
-      "defaultSkills": ["oc-creative-direction"],
+      "defaultSkills": ["oc-creative-direction", "oc-creative-lab"],
       "disabled": false,
       "permissions": {}
     },
@@ -333,7 +339,7 @@ provider preset is available in
         "deep": "high"
       },
       "promptFile": "prompts/brand-strategist.md",
-      "defaultSkills": ["oc-brand-strategy-research"],
+      "defaultSkills": ["oc-brand-strategy-research", "oc-social-growth-research", "oc-scene-analysis"],
       "disabled": false,
       "permissions": {}
     }
@@ -349,6 +355,8 @@ The `gui-experimental` surface provides the Studio experience for reviewing crea
 - **Split Compare**: compare two versions, or a deliverable against a brief or reference.
 - **Browser**: open live HTML/SVG or motion previews in the Desktop side Browser.
 - **Session media**: surface media produced during a session for quick review and handoff.
+- **Assets**: list captures under Research and badge icons for quick review.
+- **Team**: show the configured agency team view, including read-only shared-library metadata.
 
 Studio capabilities are declared in `gui-experimental/plugin.toml` (which publishes the
 `oc-studio.studio.v1` cross-plugin contract, with fallback `oc-studio.studio`), and the Studio's

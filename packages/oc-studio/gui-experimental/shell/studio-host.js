@@ -13,6 +13,8 @@ var embedSurfaceModule = require("./embed-surface.js");
 var sessionReset = require("./studio-session-reset.js");
 var toolSurfaces = require("./studio-registry-redact.js");
 var tasks = require("./studio-task.js");
+var sessionResolve = require("./session-resolve.js");
+var workspacePath = require("./workspace-path.js");
 var EFFORT_MODES = helpers.EFFORT_MODES;
 var classifyPath = helpers.classifyPath;
 var errorText = helpers.errorText;
@@ -149,6 +151,8 @@ function createHost(ctx) {
     releaseClipboardImage();
     releaseImages();
     embedSurfaceModule.closeAllToolEmbeds(host);
+    host.__videoEnsureAttempted = {};
+    host.__inspectVideoEnsure = {};
   }
 
   /** Reset every per-session field so stale data never leaks between sessions. */
@@ -167,6 +171,15 @@ function createHost(ctx) {
   function ensureSession(sessionId, directory, serverId) {
     var next = String(sessionId || "");
     if (!next) return;
+    var agency = sessionResolve.resolveAgencySession(svc, next);
+    if (agency && agency.id !== next) {
+      // A subagent panel/call must keep the root campaign identity, not the child's.
+      next = agency.id;
+      var root = sessionResolve.resolveAgencySession(svc, next) || agency;
+      var loaded = next === state.sessionId;
+      directory = loaded && state.sessionDirectory ? "" : (root.directory || directory);
+      serverId = loaded && state.sessionServer ? "" : (root.serverId || serverId);
+    }
     var sameSession = next === state.sessionId;
     var nextDirectory = directory ? String(directory) : (sameSession ? state.sessionDirectory : "");
     var nextServer = serverId ? String(serverId) : (sameSession ? state.sessionServer : "");
@@ -221,6 +234,12 @@ function createHost(ctx) {
         state.audioPath = "";
       }
       if (state.videoSrc && state.videoSrc !== next) releaseVideo();
+      // The browser-fallback embed only belongs to the URL it was opened for.
+      if (state.embedId && state.embedUrl !== next) {
+        try { svc("Embeds").Close(state.embedId); } catch (ignored) { /* already closed */ }
+        state.embedId = null;
+        state.embedUrl = "";
+      }
       state.previewPath = next;
       if (next) editors.path.SetText(next);
       if (helpers.isPlayableVideoPath(next)) ensureVideo(next);
@@ -235,6 +254,7 @@ function createHost(ctx) {
     t: t,
     fire: fire,
     ensureSession: ensureSession,
+    registrySurfaces: function () { return registry.toolSurfacesFor(host); },
     releaseToolEmbeds: function (/** @type {any[]} */ rows) {
       (rows || []).forEach(function (/** @type {any} */ row) {
         embedSurfaceModule.releaseToolEmbed(host, row && row.id, row && row.embedId);
@@ -358,10 +378,12 @@ function createHost(ctx) {
    */
   function openInspect(target) {
     if (!target) return null;
-    var normalized = typeof target === "string"
-      ? { kind: "asset", path: target }
-      : registryModule.clonePlain(target);
-    if (!normalized || typeof normalized !== "object") return null;
+    var roots = workspacePath.rootsOf(state);
+    var confined = workspacePath.confineInspectTarget(registryModule.clonePlain(target), function (path) {
+      return typeof path === "string" && (helpers.isUrlLike(path) || !workspacePath.pathError(path, roots)) ? path : "";
+    });
+    var normalized = typeof confined === "string" ? { kind: "asset", path: confined } : confined;
+    if (!normalized) return null;
     state.inspectOpen = true;
     state.inspectTarget = normalized;
     if (!state.inspectTabs || typeof state.inspectTabs !== "object") state.inspectTabs = {};

@@ -408,7 +408,7 @@ describe("local tool install planning", () => {
     const uv = await planInstallTarget("yt-dlp", fakeDeps("linux", { files: ["/usr/bin/uv"] }));
     expect(uv.steps[0]).toMatchObject({
       file: "/usr/bin/uv",
-      args: ["tool", "install", "yt-dlp"],
+      args: ["tool", "install", "--no-config", "yt-dlp"],
     });
     const pipx = await planInstallTarget("yt-dlp", fakeDeps("linux", { files: ["/usr/bin/pipx"] }));
     expect(pipx.steps[0]).toMatchObject({
@@ -427,7 +427,7 @@ describe("local tool install planning", () => {
     expect(uvPlan.steps).toHaveLength(1);
     expect(uvPlan.steps[0]).toMatchObject({
       file: "/usr/bin/uv",
-      args: ["tool", "install", "rembg[cpu,cli]"],
+      args: ["tool", "install", "--no-config", "rembg[cpu,cli]"],
     });
     expect(uvPlan.manualCommand).toContain('"rembg[cpu,cli]"');
 
@@ -446,11 +446,11 @@ describe("local tool install planning", () => {
     expect(venvPlan.steps).toHaveLength(2);
     expect(venvPlan.steps[0]).toMatchObject({
       file: "/usr/bin/python3",
-      args: ["-m", "venv", venvDir],
+      args: ["-I", "-m", "venv", venvDir],
     });
     expect(venvPlan.steps[1]).toMatchObject({
       file: posix.join(venvDir, "bin", "python"),
-      args: ["-m", "pip", "install", "--upgrade", "rembg[cpu,cli]"],
+      args: ["-I", "-m", "pip", "install", "--upgrade", "rembg[cpu,cli]"],
     });
     expect(venvPlan.steps.every((step) => step.file !== "pip")).toBe(true);
     expect(venvPlan.manualCommand).toContain("python3");
@@ -470,7 +470,7 @@ describe("local tool install planning", () => {
     expect(uvPlan.kind).toBe("command");
     expect(uvPlan.steps[0]).toMatchObject({
       file: "/usr/bin/uv",
-      args: ["tool", "install", "edge-tts>=6.1.12"],
+      args: ["tool", "install", "--no-config", "edge-tts>=6.1.12"],
     });
     expect(uvPlan.manualCommand).toContain("uv tool install edge-tts>=6.1.12");
 
@@ -489,11 +489,11 @@ describe("local tool install planning", () => {
     expect(venvPlan.steps).toHaveLength(2);
     expect(venvPlan.steps[0]).toMatchObject({
       file: "/usr/bin/python3",
-      args: ["-m", "venv", venvDir],
+      args: ["-I", "-m", "venv", venvDir],
     });
     expect(venvPlan.steps[1]).toMatchObject({
       file: posix.join(venvDir, "bin", "python"),
-      args: ["-m", "pip", "install", "--upgrade", "edge-tts>=6.1.12"],
+      args: ["-I", "-m", "pip", "install", "--upgrade", "edge-tts>=6.1.12"],
     });
     expect(venvPlan.steps.every((step) => step.file !== "pip")).toBe(true);
 
@@ -505,7 +505,7 @@ describe("local tool install planning", () => {
     const installDeps = fakeDeps("linux", {
       files: ["/usr/bin/uv"],
       exec: async (file, args) =>
-        file === "/usr/bin/uv" && args.join(" ") === "tool install edge-tts>=6.1.12"
+        file === "/usr/bin/uv" && args.join(" ") === "tool install --no-config edge-tts>=6.1.12"
           ? execResult(file, args, { stdout: "installed" })
           : execFail(file, args),
     });
@@ -558,7 +558,7 @@ describe("local tool install planning", () => {
     );
     expect(withReal.steps[0]).toMatchObject({
       file: realPython,
-      args: ["-m", "venv", "C:\\Users\\Alice\\AppData\\Local\\oc-studio\\venvs\\rembg"],
+      args: ["-I", "-m", "venv", "C:\\Users\\Alice\\AppData\\Local\\oc-studio\\venvs\\rembg"],
     });
     expect(withReal.steps[0]?.file).not.toMatch(/WindowsApps/i);
 
@@ -571,7 +571,7 @@ describe("local tool install planning", () => {
     );
     expect(withLauncher.steps[0]).toMatchObject({
       file: pyLauncher,
-      args: ["-3", "-m", "venv", "C:\\Users\\Alice\\AppData\\Local\\oc-studio\\venvs\\rembg"],
+      args: ["-3", "-I", "-m", "venv", "C:\\Users\\Alice\\AppData\\Local\\oc-studio\\venvs\\rembg"],
     });
   });
 });

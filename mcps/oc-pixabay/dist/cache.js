@@ -119,12 +119,14 @@ export class DiskCache {
         }
         return parsed;
     }
-    set(key, entry) {
+    /** Pass `refresh` when `entry` holds newly fetched data so its TTL restarts. */
+    set(key, entry, options = {}) {
         const file = this.fileFor(key);
         mkdirSync(this.cacheDir, { recursive: true });
-        const existingCreated = this.readExistingCreated(file);
-        const created = existingCreated ??
-            (typeof entry.created === "number" && Number.isFinite(entry.created) ? entry.created : this.now());
+        const created = options.refresh
+            ? this.now()
+            : this.readExistingCreated(file) ??
+                (typeof entry.created === "number" && Number.isFinite(entry.created) ? entry.created : this.now());
         const record = { ...entry, created };
         const temp = `${file}.tmp.${randomBytes(6).toString("hex")}`;
         try {

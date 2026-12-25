@@ -4,7 +4,7 @@ import { attachDelegatedChild, releaseDelegatedWorker, trackDelegatedWorker, } f
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
-import { effectiveTierForDelegate, loadCatalogSafe, readSessionState, resolveDelegatedModelRef, resolveTargetBase, } from "./delegation-models.js";
+import { effectiveTierForDelegate, loadCatalogSafe, readSessionState, resolveDelegatedModelRef, resolveTargetBase, withoutVariant, } from "./delegation-models.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 /** Tool name registered by this module and hidden from non-director agents. */
 export const DELEGATE_TOOL_NAME = "oc_delegate";
@@ -105,9 +105,9 @@ const ICON_ROLE_IDS = new Set(["art-director", "motion-designer"]);
  * hook is a clean no-op.
  */
 export function createContextHook(config) {
-    const directorId = directorIdOf(unwrapConfig(config));
     return (event) => {
         try {
+            const directorId = directorIdOf(unwrapConfig(typeof config === "function" ? config() : config));
             if (!event || typeof event !== "object")
                 return;
             const tools = event.tools;
@@ -132,8 +132,8 @@ export function createContextHook(config) {
  * Creates the tool `execute.before` hook implementing effort-aware
  * delegation:
  *
- * - Only the configured director agent may trigger delegation hooks; calls
- *   with another explicit `agent` are rejected.
+ * - `oc_delegate` is director-only. Native `subagent` calls are rejected for
+ *   the other agency roles and left untouched for any non-studio agent.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
  *   whose `#variant` is verified against the live model catalog. The
  *   effective tier is an explicit session lock first, then the caller's
@@ -146,8 +146,6 @@ export function createContextHook(config) {
  *   provider ID is available.
  */
 export function createBeforeExecuteHook(options) {
-    const config = unwrapConfig(options.config);
-    const directorId = directorIdOf(config);
     const { ctx, effortState, getModelCatalog } = options;
     return async (event) => {
         if (!event || typeof event !== "object")
@@ -155,7 +153,12 @@ export function createBeforeExecuteHook(options) {
         if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME)
             return;
         const callerAgent = typeof event.agent === "string" ? event.agent.trim() : "";
+        const config = unwrapConfig(options.getConfig?.() ?? options.config);
+        const directorId = directorIdOf(config);
         if (callerAgent.length > 0 && callerAgent !== directorId) {
+            const studioRole = Object.hasOwn(config?.roles ?? {}, callerAgent);
+            if (event.tool === SUBAGENT_TOOL_NAME && !studioRole)
+                return;
             throw new Error(`${event.tool} is restricted to the configured director agent "${directorId}" (got "${callerAgent}").`);
         }
         if (!isRecord(event.input))
@@ -173,7 +176,8 @@ export function createBeforeExecuteHook(options) {
             let resolvedModelRef;
             if (base) {
                 const catalog = await loadCatalogSafe(getModelCatalog);
-                resolvedModelRef = resolveDelegatedModelRef(base, catalog, tier, role?.variantsByEffort);
+                const effortRequested = isEffortTier(sessionState.explicit) || isEffortTier(input.effort);
+                resolvedModelRef = resolveDelegatedModelRef(effortRequested ? withoutVariant(base) : base, catalog, tier, role?.variantsByEffort);
             }
             const childSessionID = stringValue(input.sessionID);
             event.tool = SUBAGENT_TOOL_NAME;
@@ -205,7 +209,7 @@ export function createBeforeExecuteHook(options) {
         if (!base)
             return;
         const catalog = await loadCatalogSafe(getModelCatalog);
-        const resolvedModelRef = resolveDelegatedModelRef(base, catalog, sessionState.explicit, role?.variantsByEffort);
+        const resolvedModelRef = resolveDelegatedModelRef(withoutVariant(base), catalog, sessionState.explicit, role?.variantsByEffort);
         if (resolvedModelRef)
             input.model = resolvedModelRef;
         trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID), {

@@ -149,14 +149,11 @@ describe("oc_infographic", () => {
     expect(html).not.toMatch(/alert|onload|M9 9|evil/);
   });
 
-  it("uses the requested composition id for the root and the timeline", async () => {
+  it("uses the requested composition id for the root", async () => {
     const { workspaceDir, render } = setup();
-    mkdirSync(join(workspaceDir, "assets", "vendor"), { recursive: true });
-    writeFileSync(join(workspaceDir, "assets", "vendor", "gsap.min.js"), "// gsap");
     await render({ mode: "hyperframes", compositionId: "stats_2" });
     const html = read(workspaceDir, "out/info.html");
     expect(html).toContain('data-composition-id="stats_2"');
-    expect(html).toContain('window.__timelines["stats_2"]');
     expect(html).not.toContain('"main"');
     for (const compositionId of ["2a", 'a"]', "a".repeat(65)]) {
       await expect(render({ compositionId })).rejects.toThrow(/compositionId/);
@@ -217,6 +214,7 @@ describe("oc_infographic", () => {
     const result = await render({ writeSvg: true });
     expect(result.output).toMatchObject({ outputPath: "out/info.html", svgPath: "out/info.svg", missingIcons: [], blockedRequests: [] });
     expect(result.content).toContain("hyperframes snapshot");
+    expect(result.content).not.toContain("hyperframes render");
     expect(result.content).toContain("Inkscape");
     const html = read(workspaceDir, "out/info.html");
     expect(html).toContain('data-composition-id="main"');
@@ -233,17 +231,18 @@ describe("oc_infographic", () => {
     expect(readdirSync(join(workspaceDir, "out")).sort()).toEqual(["info.html", "info.svg"]);
   });
 
-  it("builds an animated composition with a paused local GSAP timeline", async () => {
+  it("never loads GSAP or any other script from the client workspace", async () => {
     const { workspaceDir, render } = setup();
-    mkdirSync(join(workspaceDir, "assets", "vendor"), { recursive: true });
-    writeFileSync(join(workspaceDir, "assets", "vendor", "gsap.min.js"), "// gsap");
-    await render({ mode: "hyperframes", duration: 4, width: 1080, height: 1080 });
+    for (const dir of ["assets/vendor", "assets/js", "assets", "node_modules/gsap/dist"]) {
+      mkdirSync(join(workspaceDir, dir), { recursive: true });
+      writeFileSync(join(workspaceDir, dir, "gsap.min.js"), "// planted");
+    }
+    const result = await render({ mode: "hyperframes", duration: 4, width: 1080, height: 1080 });
+    expect(result.content).toContain("hyperframes render");
     const html = read(workspaceDir, "out/info.html");
-    expect(html).toContain('data-start="0"');
     expect(html).toContain('data-duration="4"');
-    expect(html).toContain('src="../assets/vendor/gsap.min.js"');
-    expect(html).toContain("paused: true");
-    expect(html).not.toContain("data-no-timeline");
+    expect(html).toContain("data-no-timeline");
+    expect(html).not.toMatch(/<script|gsap/i);
   });
 
   it("keeps an animated composition seek-safe without local GSAP", async () => {
@@ -340,6 +339,8 @@ describe("findExternalReferences", () => {
     '<svg><rect style="b:image(\'x.png\')"/></svg>',
     '<svg><style>@font-face{src:src("x")}</style></svg>',
     '<svg><rect style="b: &quot;//a.example/x&quot;"/></svg>',
+    '<svg><style>/*</stylex>*/@import "https://evil.example/x.css";</style></svg>',
+    '<svg><style>/*</style-x>*/a{b:url(https://evil.example/x)}</STYLE ></svg>',
   ])("flags %s", (svg) => {
     expect(findExternalReferences(svg)).not.toEqual([]);
   });

@@ -422,6 +422,24 @@ try:
     thread.join(1.0); pump_signals()
     assert box.get("r", {}).get("ok") is True and calls == ["ping"], (box, calls)
     assert "_oc_deadline_monotonic" in seen_args[-1], seen_args
+
+    def post(path, request_id):
+        headers = {"Content-Type": "application/json", "X-OC-Krita-Token": bridge.token, "X-OC-Request-Id": request_id}
+        data = json.dumps({"op": "ping", "args": {}, "timeoutMs": 2000}).encode()
+        return json.loads(OPENER.open(urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), data=data, method="POST", headers=headers), timeout=3).read().decode())
+    # Cancel of a queued request: it returns at once, never runs, and frees the single-flight lock.
+    cancel_box = {}
+    queued = threading.Thread(target=lambda: cancel_box.update(r=post("/v1/rpc", "req-queued"))); queued.start()
+    deadline = time.time() + 2.0
+    while "req-queued" not in bridge.dispatcher._active and time.time() < deadline: time.sleep(0.005)
+    assert post("/v1/cancel", "req-queued")["data"]["cancelled"] is True
+    queued.join(1.0); pump_signals()
+    assert cancel_box["r"]["code"] == "BRIDGE_CANCELLED" and calls == ["ping"], (cancel_box, calls)
+    # Cancel notice overtaking its request.
+    assert post("/v1/cancel", "req-early")["data"]["cancelled"] is False
+    assert post("/v1/rpc", "req-early")["code"] == "BRIDGE_CANCELLED" and calls == ["ping"], calls
+    assert not bridge.dispatcher._active and bridge.dispatcher._lock.acquire(False)
+    bridge.dispatcher._lock.release()
 finally:
     bridge.stop()
 
@@ -436,6 +454,13 @@ except ops.OpError as exc:
     assert exc.code == "BRIDGE_TIMEOUT", exc.code
 written = os.listdir(os.path.join(frame_root, "frames"))
 assert len(written) == 1, written
+cancel_event = threading.Event(); cancel_event.set()
+try:
+    ops_extra._export_frame_sequence(doc, {"outputDir": "cancelled", "startFrame": 0, "endFrame": 5, "_oc_cancel_event": cancel_event}, frame_root)
+    raise AssertionError("expected BRIDGE_CANCELLED")
+except ops.OpError as exc:
+    assert exc.code == "BRIDGE_CANCELLED", exc.code
+assert not os.listdir(os.path.join(frame_root, "cancelled"))
 
 # 7. PyQt6 fallback when PyQt5 is absent (Krita 6.x on Ubuntu 26.04).
 class FakeQt6:

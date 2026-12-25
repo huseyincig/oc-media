@@ -73,7 +73,8 @@ describe("GUI media-actions fail-closed regressions", () => {
   it("polls Audio.Position clock on non-Linux platforms and cancels on stop/session switch", async () => {
     let fires = 0, finishPlay: () => void = () => undefined; const state: any = { sessionId: "s1" };
     const pendingPlay = new Promise<void>((resolve) => { finishPlay = resolve; });
-    const svc = (name: string) => name === "App" ? { Platform: "darwin" } : name === "Audio" ? { Stop: () => undefined, PlayFileAsync: () => pendingPlay } : {};
+    let time = 0;
+    const svc = (name: string) => name === "App" ? { Platform: "darwin" } : name === "Audio" ? { Stop: () => undefined, PlayFileAsync: () => pendingPlay, Position: () => ({ time: time++, duration: 60, rate: 1 }) } : {};
     const actions = mediaActionsFor(state, {}, svc, { fire: () => { fires += 1; } });
     void actions.playAudioFile("audio/cue.mp3"); expect(state.audioPlaying).toBe(true); expect(state.audioTimer).not.toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 280)); expect(fires).toBeGreaterThanOrEqual(2);
@@ -236,6 +237,7 @@ describe("GUI studio registry and contract regressions", () => {
     const snap = api.getSnapshot(); snap.assets.push({ path: "x" }); expect(host.state.assets).toEqual([]);
     await api.openAsset("assets/a.png", { mode: "compare" });
     expect(calls[0][1]).toMatchObject({ path: "assets/a.png", mode: "compare" });
+    host.state.previewPath = "assets/a.png";
     api.openInspect({ path: "assets/a.png" }); expect(calls[1][0]).toBe("inspect");
     await api.refresh(); expect(calls[2]).toEqual(["refresh", ""]);
     const provided: any[] = [], ctx = { GetService: (name: string) => name === "Contracts" ? { Provide: (id: string) => {

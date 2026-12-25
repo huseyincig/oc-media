@@ -1,10 +1,11 @@
 import { chmodSync, lstatSync, mkdirSync, realpathSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { extraPathDirs, missingItem, parseVersionParts, probeBinary, windowsLocations, windowsUninstallCandidates, } from "./doctor-probe-helper.js";
 import { REALESRGAN_RELEASE_SHA256, downloadRealesrganZip, verifyAndExtractRealesrganZip } from "./doctor-realesrgan-zip.js";
-import { findOnPath, getEnvValue } from "./doctor-proc.js";
+import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 export { REALESRGAN_RELEASE_SHA256, verifyAndExtractRealesrganZip } from "./doctor-realesrgan-zip.js";
 export const REALESRGAN_RELEASE_PAGE_URL = "https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.5.0";
@@ -368,14 +369,15 @@ async function findWindowsPython(deps) {
     return undefined;
 }
 function installStep(file, args, timeoutMs = INSTALL_TIMEOUT_MS) {
-    return { file, args, timeoutMs };
+    // Never the client workspace: installers pick up config and modules from their cwd.
+    return { file, args, timeoutMs, cwd: tmpdir() };
 }
 /** Plans a user-local uv or pipx tool install for one package spec. */
 export async function planUvPipxToolInstall(deps, spec, quoteManual = false) {
     const display = quoteManual ? `"${spec}"` : spec;
     const uv = await findTool(deps, ["uv"], knownToolPaths(deps, "uv"));
     if (uv)
-        return { steps: [installStep(uv, ["tool", "install", spec])], manualCommand: `${uv} tool install ${display}` };
+        return { steps: [installStep(uv, ["tool", "install", "--no-config", spec])], manualCommand: `${uv} tool install ${display}` };
     const pipx = await findTool(deps, ["pipx"], knownToolPaths(deps, "pipx"));
     if (pipx)
         return { steps: [installStep(pipx, ["install", spec])], manualCommand: `${pipx} install ${display}` };
@@ -394,8 +396,9 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
         if (deps.platform !== "win32") {
             let missingEnsurepip = false;
             try {
-                const probe = await deps.exec(python, ["-c", "import ensurepip"], {
-                    timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+                const probe = await deps.exec(python, ["-I", "-c", "import ensurepip"], {
+                    timeoutMs: 4_000, env: scrubInstallerEnv(probeEnv(deps)), cwd: tmpdir(),
+                    ...(deps.signal ? { signal: deps.signal } : {}),
                 });
                 const text = `${probe.stderr}\n${probe.stdout}\n${probe.error ?? ""}`;
                 if (/ModuleNotFoundError|No module named ['"]?ensurepip\b/i.test(text))
@@ -412,13 +415,13 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
         const venvApi = basePathApi(deps.platform, venvDir);
         const venvPython = deps.platform === "win32" ? venvApi.join(venvDir, "Scripts", "python.exe") : venvApi.join(venvDir, "bin", "python");
         const pyLauncher = deps.platform === "win32" && /(?:^|[\\/])py\.exe$/i.test(python);
-        const venvArgs = pyLauncher ? ["-3", "-m", "venv", venvDir] : ["-m", "venv", venvDir];
+        const venvArgs = pyLauncher ? ["-3", "-I", "-m", "venv", venvDir] : ["-I", "-m", "venv", venvDir];
         return {
             steps: [
                 installStep(python, venvArgs, 120_000),
-                installStep(venvPython, ["-m", "pip", "install", "--upgrade", spec]),
+                installStep(venvPython, ["-I", "-m", "pip", "install", "--upgrade", spec]),
             ],
-            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-m venv ${venvDir} && ${venvPython} -m pip install --upgrade ${spec}`,
+            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-I -m venv ${venvDir} && ${venvPython} -I -m pip install --upgrade ${spec}`,
         };
     }
     return {
@@ -483,7 +486,7 @@ export async function installEdgeTts(deps, signal) {
         try {
             result = await deps.exec(step.file, step.args, {
                 timeoutMs: step.timeoutMs,
-                env: step.env ? { ...deps.env, ...step.env } : deps.env,
+                env: scrubInstallerEnv(step.env ? { ...deps.env, ...step.env } : deps.env),
                 ...(step.cwd ? { cwd: step.cwd } : {}),
                 ...(activeSignal ? { signal: activeSignal } : {}),
             });

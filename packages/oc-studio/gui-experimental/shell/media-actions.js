@@ -3,6 +3,8 @@
 var helpers = require("./rpc-helpers.js");
 var tasks = require("./studio-task.js");
 var textPreviewStore = require("./text-preview-store.js");
+var workspacePath = require("./workspace-path.js");
+var embedSurface = require("./embed-surface.js");
 var MAX_TEXT_PREVIEW_BYTES = 64 * 1024;
 var MAX_TEXT_PREVIEW_READ_BYTES = 256 * 1024;
 var TEXT_PREVIEW_CACHE_LIMIT = textPreviewStore.TEXT_PREVIEW_CACHE_LIMIT, storeTextPreview = textPreviewStore.storeTextPreview;
@@ -12,24 +14,10 @@ function normalizeSlashes(value) { return String(value || "").replace(/\\/g, "/"
 function textPreviewPathError(path, state) {
   if (helpers.isUrlLike(path)) return "URLs cannot be read as text previews.";
   var norm = normalizeSlashes(path);
-  var parts = norm.split("/");
-  for (var index = 0; index < parts.length; index += 1) {
-    if (parts[index] === "..") return "Path traversal is not allowed for text preview.";
-  }
+  var confinement = workspacePath.pathError(path, workspacePath.rootsOf(state));
+  if (confinement) return confinement;
   if (!helpers.isTextPreviewPath(path)) {
     return "Unsupported extension for text preview (allowed: " + Object.keys(helpers.TEXT_PREVIEW_EXTS).join(", ") + ").";
-  }
-  var isAbs = norm.charAt(0) === "/" || /^[A-Za-z]:\//.test(norm) || norm.indexOf("//") === 0;
-  if (isAbs) {
-    var root = state && state.workspaceRoot ? normalizeSlashes(String(state.workspaceRoot)).replace(/\/+$/, "") : "";
-    if (!root) return "Path is outside the workspace.";
-    var candidate = norm;
-    var base = root;
-    if (/^[A-Za-z]:\//.test(base)) {
-      candidate = candidate.toLowerCase();
-      base = base.toLowerCase();
-    }
-    if (candidate !== base && candidate.indexOf(base + "/") !== 0) return "Path is outside the workspace.";
   }
   var assets = state && Array.isArray(state.assets) ? state.assets : [];
   for (var assetIndex = 0; assetIndex < assets.length; assetIndex += 1) {
@@ -87,7 +75,7 @@ function createMediaActions(deps) {
     } catch (ignored) { /* fall through to embeds */ }
     try {
       var embeds = svc("Embeds");
-      if (embeds && embeds.Available() && helpers.isUrlLike(target)) {
+      if (embeds && embeds.Available() && embedSurface.isAllowedToolUrl(target)) {
         var id = await embeds.CreateAsync({ url: target, title: helpers.baseName(target) });
         if (id) {
           if ((sid && state.sessionId !== sid) || openGen !== embedOpenGen) {
@@ -100,6 +88,7 @@ function createMediaActions(deps) {
           state.embedId = id;
           state.embedUrl = target;
           state.tab = "preview";
+          setPreviewPath(target);
           fire();
           return true;
         }
@@ -311,12 +300,12 @@ function createMediaActions(deps) {
     return String(state.tab || "preview") === "preview";
   }
 
-  /**
-   * @param {string} sid
-   * @param {number} seq
-   * @param {string} target
-   * @returns {void}
-   */
+  var audioClock = "";
+  /** What the audio clock visibly shows; polls redraw only when it changes. @returns {string} */
+  function clockSignature() {
+    try { var pos = svc("Audio").Position(); return pos ? [Math.floor(pos.time), Math.floor(pos.duration), pos.rate].join(":") : ""; } catch (ignored) { return ""; }
+  }
+  /** @param {string} sid @param {number} seq @param {string} target @returns {void} */
   function scheduleAudioPoll(sid, seq, target) {
     cancelAudioPoll();
     if (state.sessionId !== sid || state.audioPath !== target || !state.audioPlaying || audioSeq !== seq) return;
@@ -328,7 +317,8 @@ function createMediaActions(deps) {
         if (String(state.tab || "preview") !== "preview") pauseAudio();
         return;
       }
-      try { if (typeof fire === "function") fire(); } catch (ignored) { /* disposed */ }
+      var clock = clockSignature();
+      if (clock !== audioClock) { audioClock = clock; try { if (typeof fire === "function") fire(); } catch (ignored) { /* disposed */ } }
       scheduleAudioPoll(sid, seq, target);
     });
   }
@@ -372,6 +362,7 @@ function createMediaActions(deps) {
     var sid = state.sessionId;
     stopAudio();
     var seq = audioSeq;
+    audioClock = "";
     state.audioPath = target;
     state.audioPlaying = true;
     if (typeof fire === "function") fire();

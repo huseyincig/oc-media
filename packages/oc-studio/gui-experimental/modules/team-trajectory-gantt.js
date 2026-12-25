@@ -43,7 +43,9 @@ function kindLabel(host, kind) {
 /** @param {number} ts @returns {string} */
 function formatClock(ts) {
   if (!Number.isFinite(ts)) return "";
-  try { return new Date(ts).toISOString().slice(11, 19); } catch (ignored) { return ""; }
+  var date = new Date(ts);
+  if (!Number.isFinite(date.getTime())) return "";
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(function (/** @type {number} */ part) { return String(part).padStart(2, "0"); }).join(":");
 }
 
 /** @param {any} host @param {any} state @param {string} sessionId @param {any} event @returns {void} */
@@ -125,16 +127,23 @@ function ganttRow(host, state, span, event, window, gridW, labelW, selectedId) {
       variant: look.badge
     }));
     if (durationText) trackChildren.push(ui.text(durationText, { key: "team-trajectory-duration-" + rowId, size: 10, mono: true, color: "text-weak", shrink: true }));
+  } else if (!span.timed && span.running) {
+    // No start time: a bar would invent a duration, so show a status marker only.
+    trackChildren.push(ui.box({
+      key: "team-trajectory-untimed-" + rowId, px: 2, radius: 4, border: selected ? "accent" : "border-weak",
+      focusable: true, role: "button", cursor: "pointer", hover: "surface-hover",
+      label: span.label + " · " + durationText,
+      onPress: function () { handleEventPress(host, state, event); }
+    }, [ui.badge({ key: "team-trajectory-duration-" + rowId, text: durationText, variant: look.badge })]));
   } else {
     var spanMs = Math.max(0, window.maxTs - window.minTs);
-    var liveUntimed = !span.timed && span.running;
-    var startNorm = liveUntimed ? 0 : (spanMs > 0 ? (span.startedTs - window.minTs) / spanMs : 0);
+    var startNorm = spanMs > 0 ? (span.startedTs - window.minTs) / spanMs : 0;
     var endTs = span.running ? window.maxTs : (Number.isFinite(span.endTs) ? span.endTs : span.startedTs);
-    var endNorm = liveUntimed ? 1 : (spanMs > 0 ? (endTs - window.minTs) / spanMs : 1);
+    var endNorm = spanMs > 0 ? (endTs - window.minTs) / spanMs : 1;
     startNorm = Math.max(0, Math.min(1, startNorm));
     endNorm = Math.max(startNorm, Math.min(1, endNorm));
     var offsetPx = Math.min(Math.round(startNorm * gridW), Math.max(0, gridW - 8));
-    var rawWidth = liveUntimed ? gridW : (spanMs > 0 ? Math.round((endNorm - startNorm) * gridW) : (span.running ? gridW : 0));
+    var rawWidth = spanMs > 0 ? Math.round((endNorm - startNorm) * gridW) : (span.running ? gridW : 0);
     var maxBarW = Math.max(8, gridW - offsetPx);
     var barWidth = Math.max(8, Math.min(rawWidth, maxBarW));
     var wideEnough = barWidth >= 72;
@@ -232,7 +241,7 @@ function detailCard(host, state, sessionId, event) {
   if (event.status) meta.push(ui.badge({ key: "team-trajectory-detail-status", text: event.status, variant: look.badge }));
   var durationText = eventDurationText(host, event);
   if (durationText) meta.push(ui.badge({ key: "team-trajectory-detail-duration", text: durationText, variant: "subtle", icon: "clock", mono: true }));
-  if (!isWorker && event.tsText) meta.push(ui.text(event.tsText, { key: "team-trajectory-detail-time", size: 11, mono: true, color: "text-weak", truncate: true }));
+  if (!isWorker && event.tsText) meta.push(ui.text(formatClock(event.ts) || event.tsText, { key: "team-trajectory-detail-time", size: 11, mono: true, color: "text-weak", truncate: true }));
   /** @type {any[]} */
   var children = [
     ui.row({ key: "team-trajectory-detail-head", gap: 6, align: "center", wrap: true }, [

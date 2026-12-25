@@ -1,3 +1,4 @@
+import { lstatSync } from "node:fs";
 import { getGlobalConfigPath, isEffortMode, loadConfig } from "../config.js";
 import type { EffortMode, EffortTier, VariantsByEffort } from "../config.js";
 import {
@@ -7,6 +8,7 @@ import {
 } from "../variants.js";
 import type { ModelInfoLike, ParsedModelRef } from "../variants.js";
 import { writeFileAtomicSync } from "./doctor-config-patch.js";
+import { isProjectConfigPathConfined } from "./doctor-opencode-config.js";
 import { pathApiFor } from "./doctor-path.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 import type {
@@ -268,6 +270,35 @@ function failedModelAction(message: string, errorCode: DoctorErrorCode): DoctorA
   return { target: MODEL_TARGET, status: "failed", message, errorCode };
 }
 
+function isSymlink(candidatePath: string): boolean {
+  try {
+    return lstatSync(candidatePath).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/** Refuses a project target reached through a symlink, including one that stays inside the workspace. */
+function unsafeProjectTarget(
+  deps: DoctorDeps,
+  scope: DoctorScope,
+  targetPath: string,
+): DoctorApplyAction | undefined {
+  if (scope === "global") return undefined;
+  const directory = pathApiFor(deps.platform, deps.workspaceDir).dirname(targetPath);
+  if (
+    !isSymlink(directory) &&
+    !isSymlink(targetPath) &&
+    isProjectConfigPathConfined(deps, targetPath)
+  ) {
+    return undefined;
+  }
+  return failedModelAction(
+    `config-io-error: refusing to use a symlinked or out-of-workspace project config path: ${targetPath}.`,
+    "config-io-error",
+  );
+}
+
 type TargetDocumentResult =
   | { ok: true; doc: Record<string, unknown> }
   | { ok: false; action: DoctorApplyAction };
@@ -305,12 +336,12 @@ function readTargetDocument(deps: DoctorDeps, targetPath: string): TargetDocumen
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+  } catch {
+    // Parser messages quote the input, so they are never forwarded.
     return {
       ok: false,
       action: failedModelAction(
-        `config-invalid: existing oc-studio.json at ${targetPath} is not valid JSON: ${detail}`,
+        `config-invalid: existing oc-studio.json at ${targetPath} is not valid JSON.`,
         "config-invalid",
       ),
     };
@@ -352,6 +383,8 @@ export async function applyOcStudioModels(
 ): Promise<DoctorApplyAction> {
   const target = MODEL_TARGET;
   const targetPath = targetConfigPathFor(deps, scope);
+  const refused = unsafeProjectTarget(deps, scope, targetPath);
+  if (refused) return refused;
   const loaded = readTargetDocument(deps, targetPath);
   if (!loaded.ok) return loaded.action;
   const preset = loadOcStudioModelsPreset(deps);
@@ -404,6 +437,9 @@ export async function applyOcStudioModels(
     applied.push(match.roleId);
   }
   nextDoc.roles = nextRoles;
+  // Checked again because the path can change while the model catalog loads.
+  const swapped = unsafeProjectTarget(deps, scope, targetPath);
+  if (swapped) return swapped;
   try {
     writeFileAtomicSync(targetPath, `${JSON.stringify(nextDoc, null, 2)}\n`);
   } catch (error) {

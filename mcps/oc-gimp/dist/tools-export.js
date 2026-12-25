@@ -1,5 +1,5 @@
 /** Preview rendering and verified export MCP tools for oc-gimp with safe output confinement, overwrite guards and PNG dimension checks. */
-import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, readSync, realpathSync, renameSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { MAX_DIM } from "./types.js";
@@ -7,6 +7,7 @@ import { imageResult, isObject, textResult } from "./mcp-stdio.js";
 import { runGimpJob } from "./gimp-runner.js";
 import { inspectPngFile, PNG_SIGNATURE } from "./png-inspect.js";
 import { resolveSafeOutputPath, resolveWorkspacePath } from "./session-store.js";
+import { lstatConfined } from "./session-guard.js";
 import { requireGimpBinary } from "./tools-doc.js";
 const PROFILES = {
     social_png_2x: { format: "png" },
@@ -170,9 +171,13 @@ function scanLayerFiles(outPath) {
         return [];
     }
 }
-function prunePreviews(dirPath, currentPath) {
-    let entries;
+function prunePreviews(workspaceRoot, currentPath) {
+    let root, dirPath, entries;
     try {
+        root = realpathSync(workspaceRoot);
+        dirPath = path.join(root, ".oc-gimp", "previews");
+        if (!lstatConfined(root, dirPath, "directory"))
+            return;
         entries = readdirSync(dirPath, { withFileTypes: true });
     }
     catch {
@@ -190,7 +195,8 @@ function prunePreviews(dirPath, currentPath) {
     items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : a.name.localeCompare(b.name)));
     for (const item of items.slice(MAX_PREVIEW_FILES)) {
         try {
-            unlinkSync(item.full);
+            if (lstatConfined(root, item.full, "file", dirPath))
+                unlinkSync(item.full);
         }
         catch { /* best effort retention cleanup */ }
     }
@@ -253,7 +259,7 @@ export function createExportTools(runtime) {
                 removeIfExists(stagedPath);
                 throw error;
             }
-            prunePreviews(path.join(runtime.workspaceRoot, ".oc-gimp", "previews"), previewPath);
+            prunePreviews(runtime.workspaceRoot, previewPath);
             const metadata = {
                 docId, previewPath, relativePath: toPosix(path.relative(runtime.workspaceRoot, previewPath)), ...inspection,
                 layer: layer ?? null, region: region ?? null, maxDimension, grid, safeZone: typeof safeZone === "string" ? safeZone : safeZone === true,

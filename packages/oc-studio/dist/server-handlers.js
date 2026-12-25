@@ -166,7 +166,9 @@ function withTimeout(promise, ms) {
  * recent previews only after workspace containment checks succeed.
  */
 export function createServerHandlers(options) {
-    const { ctx, config, loaded, effortState, getModelCatalog, workspaceDir, emitState } = options;
+    const { ctx, effortState, getModelCatalog, workspaceDir, emitState } = options;
+    const getConfig = options.getConfig ?? (() => options.config);
+    const getLoaded = options.getLoaded ?? (() => options.loaded);
     const commandCtx = ctx;
     const toolSurfaces = options.toolSurfaces ?? createToolSurfaceManager({ workspaceDir });
     let toolHealthCache;
@@ -210,6 +212,8 @@ export function createServerHandlers(options) {
                 // Live MCP status is optional; omit it on failure or timeout.
             }
         }
+        const config = getConfig();
+        const loaded = getLoaded();
         const configLoaded = Array.isArray(loaded.configPaths?.loaded)
             ? loaded.configPaths.loaded.length
             : Array.isArray(loaded.loadedPaths) ? loaded.loadedPaths.length : 0;
@@ -251,6 +255,8 @@ export function createServerHandlers(options) {
         const refresh = isRecord(input) && input.refresh === true;
         const toolHealthPromise = getToolHealth();
         const effortMode = await effortState.getEffort(sessionID);
+        const config = getConfig();
+        const loaded = getLoaded();
         const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
         const activeWorkers = effortState.getActiveWorkers(sessionID);
         const recentPreviews = effortState.getRecentPreviews(sessionID);
@@ -322,6 +328,7 @@ export function createServerHandlers(options) {
         const rawMode = textOf(record.mode);
         if (!isEffortMode(rawMode))
             throw new TypeError(`Invalid effort mode: ${rawMode || "(empty)"}`);
+        const config = getConfig();
         const result = await applyEffortMode({ ctx: commandCtx, config, effortState, getModelCatalog }, sessionID, rawMode);
         await emitState(sessionID);
         const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
@@ -358,7 +365,7 @@ export function createServerHandlers(options) {
         if (cached && Date.now() < cached.expiresAt) {
             return { ...cached.value, assets: cached.value.assets.map((asset) => ({ ...asset })) };
         }
-        const listing = listWorkspaceAssetsListing(sessionWorkspace, config.global.assetDirs, kind, limit, project);
+        const listing = listWorkspaceAssetsListing(sessionWorkspace, getConfig().global.assetDirs, kind, limit, project);
         const value = {
             workspaceRoot: sessionWorkspace,
             assets: listing.assets.map((asset) => ({
@@ -373,6 +380,7 @@ export function createServerHandlers(options) {
                 ...(asset.project ? { project: asset.project } : {}),
             })),
             totalCount: listing.totalCount,
+            truncated: listing.truncated,
         };
         assetCache.set(cacheKey, { root: sessionWorkspace, value, expiresAt: Date.now() + WORKSPACE_SCAN_TTL_MS });
         return { ...value, assets: value.assets.map((asset) => ({ ...asset })) };

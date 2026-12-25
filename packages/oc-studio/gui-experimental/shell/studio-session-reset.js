@@ -47,6 +47,11 @@ function resetSessionFields(state, editors) {
   state.compareB = "";
   state.compareSplit = 0;
   state.compareRatio = 0.5;
+  state.compareMode = "split";
+  state.compareCurtainRatio = 0.5;
+  state.compareCurtain = 0.5;
+  state.compareZoom = "fit";
+  state.compareSafeZone = "off";
   state.textPreviews = {};
   state.inspectTabs = {};
   state.inspectTarget = null;

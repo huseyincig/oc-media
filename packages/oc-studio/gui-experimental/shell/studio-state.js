@@ -449,8 +449,10 @@ function applyServerState(state, data, now, translate, options) {
   }
   state.activeProject = activeProject;
   state.toolHealth = normalizeToolHealth(data.toolHealth);
-  state.toolSurfaces = normalizeToolSurfaces(data.toolSurfaces);
-  embedReconcile.reconcileStaleToolEmbeds(state, previousSurfaces, state.toolSurfaces, options);
+  var retained = embedReconcile.retainRegistrySurfaces(previousSurfaces, normalizeToolSurfaces(data.toolSurfaces),
+    options && typeof options.registrySurfaces === "function" ? options.registrySurfaces() : []);
+  state.toolSurfaces = retained.rows;
+  embedReconcile.reconcileStaleToolEmbeds(state, previousSurfaces, retained.desired, options);
   state.recentPreviews = normalizeRecentPreviews(data.recentPreviews);
   state.stale = false;
   state.refreshedAt = now;

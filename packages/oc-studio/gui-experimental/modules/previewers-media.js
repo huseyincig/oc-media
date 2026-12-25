@@ -90,11 +90,9 @@ function ensureVideoDeferred(host, path) {
     if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) return;
     try {
       host.ensureVideo(path);
-      if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) {
-        delete attempts[key];
-        fire(host);
-      }
-    } catch (ignored) { /* allocation failed; keep guard to avoid render loops */ }
+      if (fresh.videoId && (!fresh.videoSrc || fresh.videoSrc === path)) fire(host);
+    } catch (ignored) { /* allocation failed; a later render retries */ }
+    finally { delete attempts[key]; }
   });
 }
 /** @param {number} seconds @returns {string} */

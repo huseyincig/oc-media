@@ -104,7 +104,7 @@ export function normalizeMcpEntries(raw: unknown): DoctorMcpEntry[] {
   return out;
 }
 
-/** Probes live `ctx.mcp.list()` status for the three oc-studio MCP servers. */
+/** Probes live `ctx.mcp.list()` status for the four oc-studio MCP servers. */
 export async function probeOpenCodeMcp(deps: DoctorDeps): Promise<DoctorItem> {
   const base: DoctorItem = {
     id: "opencode-mcp",

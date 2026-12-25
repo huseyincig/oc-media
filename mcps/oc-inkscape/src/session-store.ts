@@ -10,6 +10,7 @@ import type { DocumentSession, SnapshotRecord } from "./types.js";
 import {
   canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, WorkspacePathError,
 } from "./workspace-paths.js";
+import { lstatConfined } from "./session-guard.js";
 
 export {
   assertPortableOutputSegments, normalizeSegment, resolveSafeOutputPath,
@@ -23,6 +24,7 @@ export interface SaveResult { path: string; relativePath: string; sizeBytes: num
 export interface RestoreResult { session: DocumentSession; restoredSnapshot: SnapshotRecord; preRestoreSnapshot: SnapshotRecord; }
 export const MAX_SNAPSHOTS = 20;
 export const STALE_TEMP_MAX_AGE_MS = 5 * 60_000;
+const SNAPSHOT_FILE_RE = /^\d{4,}\.svg$/;
 
 function validateSessionId(sessionId: string): string {
   if (typeof sessionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(sessionId)) throw new Error(`Invalid session id: ${String(sessionId)}`);
@@ -81,10 +83,22 @@ export class SessionStore {
     const requestedRoot = path.resolve(workspaceRoot);
     mkdirSync(requestedRoot, { recursive: true });
     this.workspaceRoot = canonicalizeWorkspaceRoot(requestedRoot);
-    const sessionsPath = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-inkscape/sessions").absolutePath;
-    this.sessionsDir = canonicalizeWorkspaceRoot(sessionsPath);
+    // Kept lexical so that later symlink checks see the links themselves rather than their targets.
+    this.sessionsDir = resolveWorkspacePath(this.workspaceRoot, options.sessionsDir ?? ".oc-inkscape/sessions").absolutePath;
     this.now = options.now ?? (() => new Date());
-    if (existsSync(this.sessionsDir)) sweepStaleTempFiles(this.sessionsDir);
+    try {
+      if (this.confined(this.sessionsDir, "directory")) sweepStaleTempFiles(this.sessionsDir);
+    } catch { /* unsafe session storage is rejected by the operation that uses it */ }
+  }
+  private confined(target: string, kind: "file" | "directory"): boolean {
+    const relative = path.relative(this.sessionsDir, target);
+    const within = relative.startsWith("..") || path.isAbsolute(relative) ? undefined : this.sessionsDir;
+    return lstatConfined(this.workspaceRoot, target, kind, within);
+  }
+  private removeSnapshotFile(session: DocumentSession, fileName: string): void {
+    if (!SNAPSHOT_FILE_RE.test(fileName)) return;
+    const target = path.join(session.snapshotsDir, fileName);
+    try { if (this.confined(target, "file")) unlinkSync(target); } catch { /* best effort; unsafe paths are kept */ }
   }
   private generateSessionId(title: string): string {
     const base = slugify(title);
@@ -95,6 +109,8 @@ export class SessionStore {
     return `${base}-${Date.now().toString(36)}`;
   }
   private persistSession(session: DocumentSession): void {
+    this.confined(session.sessionDir, "directory");
+    this.confined(path.join(session.sessionDir, "session.json"), "file");
     atomicWriteFileSync(path.join(session.sessionDir, "session.json"), `${JSON.stringify(session, null, 2)}\n`);
   }
   private normalizeLoadedSession(sessionId: string, raw: string): DocumentSession {
@@ -102,9 +118,13 @@ export class SessionStore {
     const snapshotsDir = path.join(sessionDir, "snapshots");
     const snapshots: SnapshotRecord[] = Array.isArray(parsed.snapshots)
       ? parsed.snapshots.filter((snapshot): snapshot is SnapshotRecord =>
-        Boolean(snapshot) && typeof snapshot.id === "string" && typeof snapshot.fileName === "string")
-        .map((snapshot) => ({ ...snapshot, path: path.join(snapshotsDir, path.basename(snapshot.fileName)) }))
+        Boolean(snapshot) && typeof snapshot.id === "string" && typeof snapshot.fileName === "string" && SNAPSHOT_FILE_RE.test(snapshot.fileName))
+        .map((snapshot) => ({ ...snapshot, path: path.join(snapshotsDir, snapshot.fileName) }))
         .sort((a, b) => a.number - b.number) : [];
+    this.confined(path.join(sessionDir, "original.svg"), "file");
+    this.confined(path.join(sessionDir, "working.svg"), "file");
+    this.confined(snapshotsDir, "directory");
+    for (const snapshot of snapshots) this.confined(snapshot.path, "file");
     let savedPath: string | null = null;
     if (typeof parsed.savedPath === "string" && parsed.savedPath.trim()) {
       try {
@@ -132,6 +152,8 @@ export class SessionStore {
     const title = (typeof options.title === "string" && options.title.trim()) || "Untitled";
     const id = options.id ? validateSessionId(options.id) : this.generateSessionId(title);
     const sessionDir = path.join(this.sessionsDir, id);
+    this.confined(this.sessionsDir, "directory");
+    this.confined(sessionDir, "directory");
     if (existsSync(sessionDir)) throw new Error(`Session already exists: ${id}`);
     mkdirSync(path.join(sessionDir, "snapshots"), { recursive: true });
     const originalPath = path.join(sessionDir, "original.svg"), workingPath = path.join(sessionDir, "working.svg");
@@ -151,12 +173,12 @@ export class SessionStore {
   getSession(sessionId: string): DocumentSession {
     validateSessionId(sessionId);
     const sessionDir = path.join(this.sessionsDir, sessionId), metadataPath = path.join(sessionDir, "session.json");
-    if (!existsSync(metadataPath)) throw new Error(`Session not found: ${sessionId}`);
+    if (!this.confined(sessionDir, "directory") || !this.confined(metadataPath, "file")) throw new Error(`Session not found: ${sessionId}`);
     return this.normalizeLoadedSession(sessionId, readFileSync(metadataPath, "utf8"));
   }
   /** List all persisted sessions in deterministic id order. */
   listSessions(): DocumentSession[] {
-    if (!existsSync(this.sessionsDir)) return [];
+    if (!this.confined(this.sessionsDir, "directory")) return [];
     return readdirSync(this.sessionsDir, { withFileTypes: true }).filter((entry) => entry.isDirectory())
       .map((entry) => entry.name).sort()
       .map((id) => { try { return this.getSession(id); } catch { return null; } })
@@ -165,7 +187,9 @@ export class SessionStore {
   /** Read the current working SVG text. */
   readWorkingCopy(sessionId: string): string { return readFileSync(this.getSession(sessionId).workingPath, "utf8"); }
   private createSnapshot(session: DocumentSession, label: string): SnapshotRecord {
+    this.confined(session.workingPath, "file");
     const content = readFileSync(session.workingPath, "utf8");
+    this.confined(session.snapshotsDir, "directory");
     mkdirSync(session.snapshotsDir, { recursive: true });
     let number = session.snapshots.reduce((max, snapshot) => Math.max(max, snapshot.number), 0) + 1;
     let id = String(number).padStart(4, "0"), fileName = `${id}.svg`, snapshotPath = path.join(session.snapshotsDir, fileName);
@@ -187,7 +211,7 @@ export class SessionStore {
     while (session.snapshots.length > MAX_SNAPSHOTS) {
       const oldest = session.snapshots.shift();
       if (!oldest) break;
-      try { unlinkSync(path.join(session.snapshotsDir, path.basename(oldest.fileName))); } catch { /* best effort */ }
+      this.removeSnapshotFile(session, oldest.fileName);
     }
     session.snapshotCount = session.snapshots.length;
   }
@@ -195,7 +219,7 @@ export class SessionStore {
     const index = session.snapshots.findIndex((item) => item.id === snapshot.id);
     if (index >= 0) session.snapshots.splice(index, 1);
     session.snapshotCount = session.snapshots.length;
-    try { unlinkSync(path.join(session.snapshotsDir, path.basename(snapshot.fileName))); } catch { /* best effort */ }
+    this.removeSnapshotFile(session, snapshot.fileName);
   }
   /** Delete one snapshot record and its file (used to discard unused pre-mutation snapshots). */
   deleteSnapshot(sessionId: string, snapshotId: string): boolean {

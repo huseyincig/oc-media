@@ -82,7 +82,9 @@ async function downloadPinned(url: string, maxBytes: number, options: IconFetchO
 /** Loads the pinned `tags.json` catalog (cached for 10 minutes; downloads zero icons). */
 export async function loadIconCatalog(options: IconFetchOptions = {}): Promise<IconCatalogEntry[]> {
   const now = Date.now();
-  if (cachedCatalog && now - cachedCatalog.fetchedAt < ICON_CATALOG_CACHE_TTL_MS) return cachedCatalog.entries;
+  if (!options.fetchImpl && cachedCatalog && now - cachedCatalog.fetchedAt < ICON_CATALOG_CACHE_TTL_MS) {
+    return cachedCatalog.entries;
+  }
   const body = await downloadPinned(LUCIDE_TAGS_URL, MAX_ICON_CATALOG_BYTES, options);
   let raw: unknown;
   try {
@@ -99,7 +101,7 @@ export async function loadIconCatalog(options: IconFetchOptions = {}): Promise<I
       name,
       tags: Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === "string") : [],
     }));
-  cachedCatalog = { entries, fetchedAt: now };
+  if (!options.fetchImpl) cachedCatalog = { entries, fetchedAt: now };
   return entries;
 }
 

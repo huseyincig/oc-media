@@ -1,11 +1,12 @@
 /** Preview rendering and verified export MCP tools for oc-inkscape with safe output paths, overwrite guards and bounded preview/icon output. */
-import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { imageResult, textResult } from "./mcp-stdio.js";
 import { exportWithInkscape } from "./inkscape-runner.js";
 import { NEAR_WHITE_RATIO_THRESHOLD, PNG_SIGNATURE, buildPreviewOverlaySvg, inspectPngFile } from "./png-inspect.js";
 import { resolveSafeOutputPath, resolveWorkspacePath } from "./session-store.js";
+import { lstatConfined } from "./session-guard.js";
 import { cloneSvgNode, getCanvasMetrics, getEffectiveStyle, isLayerNode, parseSvg, pruneUnusedDefs, serializeSvg } from "./svg-xml.js";
 const EXPORT_FORMATS = ["png", "pdf", "svg", "plain-svg", "eps", "dxf"];
 const PROFILES = {
@@ -56,7 +57,7 @@ function relativePathOf(runtime, absolutePath) { return normalizeRelative(path.r
 function ensureDir(dirPath) { mkdirSync(dirPath, { recursive: true }); return dirPath; }
 function writeTempSvg(sessionDir, prefix, content, tempFiles) {
     const file = path.join(ensureDir(sessionDir), `.${prefix.replace(/[^A-Za-z0-9_.-]+/g, "-")}-${process.pid}-${++tempSequence}.svg`);
-    writeFileSync(file, content, { encoding: "utf8", mode: 0o600 });
+    writeFileSync(file, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
     tempFiles.push(file);
     return file;
 }
@@ -205,9 +206,13 @@ function plannedOutput(runtime, dir, name, overwrite) {
     ensureDir(path.dirname(safe.absolutePath));
     return safe;
 }
-function prunePreviews(dirPath, currentPath) {
-    let entries;
+function prunePreviews(workspaceRoot, currentPath) {
+    let root, dirPath, entries;
     try {
+        root = realpathSync(workspaceRoot);
+        dirPath = path.join(root, ".oc-inkscape", "previews");
+        if (!lstatConfined(root, dirPath, "directory"))
+            return;
         entries = readdirSync(dirPath, { withFileTypes: true });
     }
     catch {
@@ -225,7 +230,8 @@ function prunePreviews(dirPath, currentPath) {
     items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : b.name.localeCompare(a.name)));
     for (const item of items.slice(MAX_PREVIEW_FILES)) {
         try {
-            unlinkSync(item.full);
+            if (lstatConfined(root, item.full, "file", dirPath))
+                unlinkSync(item.full);
         }
         catch { /* best effort retention cleanup */ }
     }
@@ -282,7 +288,7 @@ export function createExportTools(runtime) {
                     finalBackground = "#333333";
                     inspection = inspectPreviewPng(previewPath);
                 }
-                prunePreviews(path.join(runtime.workspaceRoot, ".oc-inkscape", "previews"), previewPath);
+                prunePreviews(runtime.workspaceRoot, previewPath);
                 const metadata = {
                     docId, previewPath, width: inspection.width, height: inspection.height, allBlank: inspection.allBlank, nearWhiteRatio: inspection.nearWhiteRatio,
                     autoDarkBackdrop: autoDark, region: region ?? null, ...(objectId ? { objectId } : {}), sizeBytes: inspection.sizeBytes, bitDepth: inspection.bitDepth,

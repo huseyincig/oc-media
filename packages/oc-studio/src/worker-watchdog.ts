@@ -106,7 +106,11 @@ export interface WorkerWatchdogEffortStateLike {
   getActiveWorkers?(sessionID: string): string[];
   getWorkerDetails?(sessionID: string): WorkerDetail[];
   upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
-  removeWorkerDetail?(sessionID: string, workerId: string, patch?: { status?: string }): unknown;
+  removeWorkerDetail?(
+    sessionID: string,
+    workerId: string,
+    patch?: { status?: string; health?: string; stallReason?: string },
+  ): unknown;
   recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
 
@@ -143,6 +147,8 @@ export interface WorkerRecoveryInstruction extends Record<string, unknown> {
 export interface WorkerWatchdogOptions {
   ctx: WorkerWatchdogContextLike;
   config?: Partial<WatchdogConfig>;
+  /** Live config source; takes precedence over `config` and is re-read on events and ticks. */
+  getConfig?: () => Partial<WatchdogConfig> | undefined;
   effortState?: WorkerWatchdogEffortStateLike;
   now?: () => number;
   signal?: AbortSignal;
@@ -172,6 +178,11 @@ interface NudgeProgressSnap {
 }
 
 type NudgeReason = "silent" | "repetition" | "tool_loop";
+
+interface PendingInterrupt {
+  kind: "stall" | "loop";
+  detail: string;
+}
 
 interface PendingTool {
   entry?: ToolCallEntry;
@@ -218,9 +229,10 @@ interface WatchdogState {
   nudgeProgressSnap?: NudgeProgressSnap;
   nudgeCleanChars: number;
   nudgeCleanTail: string;
-  nudgeToolCompleted: boolean;
   loopTool?: string;
   silentNudgeCount: number;
+  turnGeneration: number;
+  pendingInterrupt?: PendingInterrupt;
   interrupted: boolean;
   interruptInFlight: boolean;
   interruptAttempts: number;
@@ -413,7 +425,10 @@ function endedTextString(data: Record<string, unknown>): string {
  * and escalates from a single soft steer to a single per-turn verified interrupt.
  */
 export class WorkerWatchdog {
-  readonly config: WatchdogConfig;
+  private currentConfig: WatchdogConfig;
+  private configSource: Partial<WatchdogConfig> | undefined;
+  private readonly getConfig: WorkerWatchdogOptions["getConfig"];
+  private suspended = false;
   private readonly ctx: WorkerWatchdogContextLike;
   private readonly effortState: WorkerWatchdogEffortStateLike | undefined;
   private readonly now: () => number;
@@ -428,13 +443,15 @@ export class WorkerWatchdog {
   private readonly pendingLookupEvents = new Map<string, unknown[]>();
   private readonly rootResolutionInFlight = new Set<string>();
   private readonly pendingRecoveryPuts = new Set<string>();
-  private readonly timer: ReturnType<typeof setInterval> | undefined;
+  private timer: ReturnType<typeof setInterval> | undefined;
   private readonly signal: AbortSignal | undefined;
   private readonly abortHandler: (() => void) | undefined;
   private disposed = false;
 
   constructor(options: WorkerWatchdogOptions) {
-    this.config = resolveWatchdogConfig(options.config);
+    this.getConfig = options.getConfig;
+    this.configSource = options.getConfig ? options.getConfig() : options.config;
+    this.currentConfig = resolveWatchdogConfig(this.configSource);
     this.ctx = options.ctx;
     this.effortState = options.effortState;
     this.now = typeof options.now === "function" ? options.now : Date.now;
@@ -442,13 +459,7 @@ export class WorkerWatchdog {
     this.emitState = options.emitState;
     this.signal = options.signal;
 
-    if (this.config.enabled) {
-      const interval = setInterval(() => {
-        this.check();
-      }, this.config.checkIntervalMs);
-      interval.unref?.();
-      this.timer = interval;
-    }
+    this.startTimer();
     if (this.signal) {
       this.abortHandler = () => {
         this.dispose();
@@ -458,6 +469,63 @@ export class WorkerWatchdog {
       } else {
         this.signal.addEventListener("abort", this.abortHandler, { once: true });
       }
+    }
+  }
+
+  get config(): WatchdogConfig {
+    return this.currentConfig;
+  }
+
+  private startTimer(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    if (this.disposed || !this.config.enabled) return;
+    const interval = setInterval(() => {
+      this.check();
+    }, this.config.checkIntervalMs);
+    interval.unref?.();
+    this.timer = interval;
+  }
+
+  private refreshConfig(): void {
+    if (!this.getConfig || this.disposed) return;
+    let source: Partial<WatchdogConfig> | undefined;
+    try {
+      source = this.getConfig();
+    } catch {
+      return;
+    }
+    if (source === this.configSource) return;
+    this.configSource = source;
+    const previous = this.currentConfig;
+    this.currentConfig = resolveWatchdogConfig(source);
+    if (previous.enabled && !this.currentConfig.enabled) {
+      // Events are ignored while disabled, so tracked turns would be stale on re-enable.
+      for (const state of this.workers.values()) this.retireFallbackDetail(state);
+      this.workers.clear();
+    }
+    if (
+      previous.enabled !== this.currentConfig.enabled ||
+      previous.checkIntervalMs !== this.currentConfig.checkIntervalMs
+    ) {
+      this.startTimer();
+    }
+  }
+
+  /** Pauses stall ticks while the event stream is disconnected. */
+  suspend(): void {
+    this.suspended = true;
+  }
+
+  /** Resumes stall ticks and restarts every progress window after a reconnect. */
+  resume(now: number = this.now()): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    for (const state of this.workers.values()) {
+      if (!state.active) continue;
+      state.lastProgressAt = now;
+      if (state.nudgeReason === "silent") this.clearWarning(state, now);
+      else if (state.nudgeSentAt !== undefined) state.nudgeSentAt = now;
     }
   }
 
@@ -490,6 +558,7 @@ export class WorkerWatchdog {
    * session lookups run asynchronously and are deduplicated per session.
    */
   handleEvent(event: unknown): Promise<void> {
+    this.refreshConfig();
     if (this.disposed || !this.config.enabled) return Promise.resolve();
     try {
       this.handleEventSync(event);
@@ -509,7 +578,8 @@ export class WorkerWatchdog {
    * Never blocks on host RPCs; all side effects are invoked best-effort.
    */
   check(now: number = this.now()): void {
-    if (this.disposed || !this.config.enabled) return;
+    this.refreshConfig();
+    if (this.disposed || !this.config.enabled || this.suspended) return;
     try {
       const current = Number.isFinite(now) ? now : this.now();
       for (const state of [...this.workers.values()]) {
@@ -548,7 +618,7 @@ export class WorkerWatchdog {
         if (activeWork) continue;
         if (
           state.nudgeReason === "silent" &&
-          this.hasSubstantialProgressSinceNudge(state)
+          this.hasSubstantialOutputProgressSinceNudge(state)
         ) {
           this.clearWarning(state, current);
           continue;
@@ -967,8 +1037,8 @@ export class WorkerWatchdog {
       toolNames: new Map(),
       nudgeCleanChars: 0,
       nudgeCleanTail: "",
-      nudgeToolCompleted: false,
       silentNudgeCount: 0,
+      turnGeneration: 0,
       interrupted: false,
       interruptInFlight: false,
       interruptAttempts: 0,
@@ -1009,9 +1079,10 @@ export class WorkerWatchdog {
     state.nudgeProgressSnap = undefined;
     state.nudgeCleanChars = 0;
     state.nudgeCleanTail = "";
-    state.nudgeToolCompleted = false;
     state.loopTool = undefined;
     state.silentNudgeCount = 0;
+    state.turnGeneration += 1;
+    state.pendingInterrupt = undefined;
     state.interrupted = false;
     state.interruptInFlight = false;
     state.interruptAttempts = 0;
@@ -1027,6 +1098,12 @@ export class WorkerWatchdog {
   }
 
   private finishWorker(state: WatchdogState, now: number, outcome: WatchdogOutcome): void {
+    // The terminal event can arrive before our own interrupt() call settles.
+    const own =
+      outcome === "interrupted" && !state.interrupted ? state.pendingInterrupt : undefined;
+    if (own) this.recordInterrupt(state, own, now);
+    state.pendingInterrupt = undefined;
+    state.interruptInFlight = false;
     state.status = state.interrupted ? "interrupted" : outcome;
     state.active = false;
     state.phase = "idle";
@@ -1040,6 +1117,16 @@ export class WorkerWatchdog {
     // Never re-create a detail that `execute.after` already released.
     const publish = key && (!details || details.some((detail) => detail.id === key));
     if (publish) this.publishDetail(state, true);
+    else if (key && state.interrupted) {
+      // Released already: annotate its history entry without reviving the detail.
+      safeCall(() =>
+        this.effortState?.removeWorkerDetail?.(state.rootSessionID, key, {
+          status: state.status,
+          health: state.health,
+          stallReason: state.stallReason,
+        }),
+      );
+    }
     const fallback = state.fallbackWorkerKey;
     this.retireFallbackDetail(state, state.status);
     // A fallback-only worker must not be re-resolved here: it could claim a sibling's detail.
@@ -1211,15 +1298,7 @@ export class WorkerWatchdog {
         state.activeShellIds.delete(shellID);
         state.phase = this.phaseAfterWork(state);
         this.touch(state, now, true);
-        if (
-          state.nudgeSentAt !== undefined &&
-          state.nudgeReason === "silent" &&
-          !state.interrupted &&
-          !state.interruptInFlight
-        ) {
-          state.nudgeToolCompleted = true;
-          this.clearWarning(state, now);
-        }
+        this.healSilentAfterWork(state, now);
         this.maybePublishDetail(state, now);
         return;
       }
@@ -1235,6 +1314,7 @@ export class WorkerWatchdog {
         state.compacting = false;
         state.phase = this.phaseAfterWork(state);
         this.touch(state, now, true);
+        this.healSilentAfterWork(state, now);
         this.maybePublishDetail(state, now);
         return;
       }
@@ -1382,11 +1462,8 @@ export class WorkerWatchdog {
     state.phase = this.phaseAfterWork(state);
     this.touch(state, now, true);
     if (state.nudgeSentAt !== undefined && !state.interrupted && !state.interruptInFlight) {
-      if (taken?.pending.distinctFromPrevious) {
-        state.nudgeToolCompleted = true;
-      }
       const pendingTool = taken?.pending.tool;
-      if (state.nudgeReason === "silent" && taken?.pending.distinctFromPrevious) {
+      if (state.nudgeReason === "silent") {
         this.clearWarning(state, now);
       } else if (
         state.nudgeReason === "tool_loop" &&
@@ -1453,8 +1530,7 @@ export class WorkerWatchdog {
       this.handleToolLoopResult(state, result, tool, distinctFromPrevious, now);
     }
     if (state.nudgeSentAt !== undefined && !state.interrupted && !state.interruptInFlight) {
-      if (taken?.pending.distinctFromPrevious) state.nudgeToolCompleted = true;
-      if (state.nudgeReason === "silent" && taken?.pending.distinctFromPrevious && !result.detected) {
+      if (state.nudgeReason === "silent") {
         this.clearWarning(state, now);
       } else if (
         state.nudgeReason === "tool_loop" &&
@@ -1592,7 +1668,7 @@ export class WorkerWatchdog {
         }
         return;
       }
-      if (this.hasSubstantialProgressSinceNudge(state)) {
+      if (this.hasSubstantialOutputProgressSinceNudge(state)) {
         this.clearWarning(state, now);
       }
       return;
@@ -1698,9 +1774,9 @@ export class WorkerWatchdog {
     return growth >= SILENT_HEAL_MIN_CHARS;
   }
 
-  private hasSubstantialProgressSinceNudge(state: WatchdogState): boolean {
-    if (state.nudgeToolCompleted) return true;
-    return this.hasSubstantialOutputProgressSinceNudge(state);
+  /** A finished tool, shell or compaction restarts the quiet window; loop warnings stay. */
+  private healSilentAfterWork(state: WatchdogState, now: number): void {
+    if (state.nudgeReason === "silent" && !state.interruptInFlight) this.clearWarning(state, now);
   }
 
   private triggerNudge(
@@ -1734,7 +1810,6 @@ export class WorkerWatchdog {
     };
     state.nudgeCleanChars = 0;
     state.nudgeCleanTail = "";
-    state.nudgeToolCompleted = false;
     state.loopTool = kind === "tool_loop" ? loopTool : undefined;
     if (kind === "silent") state.silentNudgeCount += 1;
     if (kind === "silent") {
@@ -1779,7 +1854,6 @@ export class WorkerWatchdog {
     state.nudgeProgressSnap = undefined;
     state.nudgeCleanChars = 0;
     state.nudgeCleanTail = "";
-    state.nudgeToolCompleted = false;
     state.loopTool = undefined;
     state.health = "healthy";
     state.status = "running";
@@ -1810,48 +1884,74 @@ export class WorkerWatchdog {
       logWarning(`session.interrupt unavailable for ${state.childID}; retrying next check`);
       return;
     }
+    const request: PendingInterrupt = { kind, detail };
+    const generation = state.turnGeneration;
+    state.pendingInterrupt = request;
     let result: unknown;
     try {
       result = interrupt.call(this.ctx.session, { sessionID: state.childID });
     } catch (error) {
-      state.interruptInFlight = false;
-      logWarning(`session.interrupt failed for ${state.childID}: ${errorText(error)}`);
+      this.completeInterrupt(state, generation, request, now, { error });
       return;
     }
     if (result && typeof (result as Promise<unknown>).then === "function") {
       void Promise.resolve(result).then(
         () => {
-          this.completeInterrupt(state, kind, detail, now);
+          this.completeInterrupt(state, generation, request, now);
         },
         (error: unknown) => {
-          state.interruptInFlight = false;
-          logWarning(`session.interrupt failed for ${state.childID}: ${errorText(error)}`);
+          this.completeInterrupt(state, generation, request, now, { error });
         },
       );
     } else {
-      this.completeInterrupt(state, kind, detail, now);
+      this.completeInterrupt(state, generation, request, now);
     }
   }
 
+  /** Applies an interrupt() outcome unless the turn it targeted is already over. */
   private completeInterrupt(
     state: WatchdogState,
-    kind: "stall" | "loop",
-    detail: string,
+    generation: number,
+    request: PendingInterrupt,
     now: number,
+    failure?: { error: unknown },
   ): void {
-    if (this.disposed || !this.config.enabled) {
-      state.interruptInFlight = false;
+    if (
+      this.disposed ||
+      !this.config.enabled ||
+      this.workers.get(state.childID) !== state ||
+      !state.active ||
+      state.turnGeneration !== generation
+    ) {
       return;
     }
-    state.interrupted = true;
     state.interruptInFlight = false;
+    state.pendingInterrupt = undefined;
+    if (failure) {
+      logWarning(`session.interrupt failed for ${state.childID}: ${errorText(failure.error)}`);
+      return;
+    }
+    this.markInterrupted(state, request);
+    this.maybePublishDetail(state, now, true);
+    this.announceInterrupt(state, now);
+  }
+
+  private recordInterrupt(state: WatchdogState, request: PendingInterrupt, now: number): void {
+    this.markInterrupted(state, request);
+    this.announceInterrupt(state, now);
+  }
+
+  private markInterrupted(state: WatchdogState, { kind, detail }: PendingInterrupt): void {
+    state.interrupted = true;
     state.health = kind === "stall" ? "interrupted_stall" : "interrupted_loop";
     state.status = "interrupted";
     state.stallReason =
       kind === "stall"
         ? `Silent stall persisted after nudge (${detail})`
         : `Persistent loop after nudge (${detail})`;
-    this.maybePublishDetail(state, now, true);
+  }
+
+  private announceInterrupt(state: WatchdogState, now: number): void {
     this.recordWatchdogActivity(
       state,
       `Watchdog interrupted ${state.agent}: ${state.stallReason}`,
@@ -1877,13 +1977,20 @@ export class WorkerWatchdog {
     const root = state.fallbackDetailRootSessionID ?? state.rootSessionID;
     if (!fallback) return;
     if (fallback !== state.workerKey) {
-      safeCall(() => this.effortState?.removeWorkerDetail?.(root, fallback, { status }));
+      const stall =
+        state.interrupted && state.stallReason
+          ? { health: state.health, stallReason: state.stallReason }
+          : {};
+      safeCall(() =>
+        this.effortState?.removeWorkerDetail?.(root, fallback, { status, ...stall }),
+      );
     }
     state.fallbackWorkerKey = undefined;
     state.fallbackDetailRootSessionID = undefined;
   }
 
-  private resolveWorkerKey(state: WatchdogState): string {
+  /** Returns undefined while the child cannot be told apart from already tracked workers. */
+  private resolveWorkerKey(state: WatchdogState): string | undefined {
     const effort = this.effortState;
     const details = effort?.getWorkerDetails?.(state.rootSessionID) ?? [];
     const active = effort?.getActiveWorkers?.(state.rootSessionID) ?? [];
@@ -1912,6 +2019,7 @@ export class WorkerWatchdog {
       const activeMatch = active.find((id) => id.endsWith(`:${state.childID}`));
       if (activeMatch) trackerKey = activeMatch;
     }
+    let ambiguous = false;
     if (!trackerKey) {
       const unresolved = details.filter(
         (detail) => !detail.childSessionID && detail.id !== state.fallbackWorkerKey,
@@ -1923,6 +2031,10 @@ export class WorkerWatchdog {
         const match = unresolved[0]!;
         trackerKey = match.id;
         if (match.roleId) state.agent = match.roleId;
+      } else {
+        ambiguous =
+          sameRole.length > 1 ||
+          ((!state.agent || state.agent === "subagent") && unresolved.length > 1);
       }
     }
     if (trackerKey) {
@@ -1935,6 +2047,7 @@ export class WorkerWatchdog {
       state.workerKey = trackerKey;
       return trackerKey;
     }
+    if (ambiguous && !state.fallbackWorkerKey) return undefined;
     const fallback = state.fallbackWorkerKey ?? createWorkerKey(state.agent || "subagent", state.childID);
     state.fallbackWorkerKey = fallback;
     state.fallbackDetailRootSessionID = state.rootSessionID;
@@ -1996,6 +2109,7 @@ export class WorkerWatchdog {
 
   private publishDetail(state: WatchdogState, transition: boolean): void {
     const workerKey = this.resolveWorkerKey(state);
+    if (!workerKey) return;
     const detail = this.buildWorkerDetail(state, workerKey, state.lastEventAt);
     if (state.fallbackWorkerKey === workerKey && !state.workerKey) {
       state.fallbackDetailRootSessionID = state.rootSessionID;

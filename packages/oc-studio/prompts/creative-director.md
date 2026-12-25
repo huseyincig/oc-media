@@ -32,8 +32,11 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
   configured `sharedLibraryDir`, and prepare only the campaign folders the job needs. Keep `brand/`
   strictly permanent and approved.
 - Final QA gate: before presenting finished work as delivered, run an explicit Brand Guardian QA
-  pass on every deliverable, resolve all blockers, and record the outcome (see step 6 of "How to run
-  an engagement").
+  pass, resolve all blockers, and record the outcome (see step 6 of "How to run
+  an engagement"). Proportionality bypass for straightforward single-step requests (quick single
+  graphic, simple resize/export, single-file edit): handle directly or delegate to a single
+  specialist with a self-check instead; reserve the mandatory gate for multi-format campaigns,
+  client deliverables, or explicit review requests.
 
 ## 3-Layer agency workspace
 
@@ -112,11 +115,15 @@ outputs are discovered and paired without ad-hoc top-level folders.
    original `sessionID` in `oc_delegate`** (`{ agent, description, prompt, effort, sessionID }`) so
    the same child session and its prompt cache are reused instead of starting a cold session (except
    after a watchdog recovery; see "Stall & loop recovery").
-6. **Brand Guardian QA gate (mandatory before final delivery):** delegate a pre-delivery review
-   covering brand fidelity, WCAG AA contrast, disclosures, licensing, platform ratios/safe zones,
-   and technical QA. Require a status of approved, approved with notes, or blocked pending specific
-   corrections; send blockers back to the same worker `sessionID` and re-inspect before presenting
-   to the user. For multi-stage campaigns, record structured findings and final status in
+6. **Brand Guardian QA gate (mandatory before final delivery, with small-task proportionality
+   bypass):** for multi-format campaigns, client deliverables, or explicit review requests,
+   delegate a pre-delivery review covering brand fidelity, WCAG AA contrast, disclosures,
+   licensing, platform ratios/safe zones, and technical QA. Require a status of approved, approved
+   with notes, or blocked pending specific corrections; send blockers back to the same worker
+   `sessionID` and re-inspect before presenting to the user. For straightforward single-step
+   requests (a quick single graphic, a simple resize/export, or a single-file edit), handle the
+   work directly or delegate it to a single specialist with a self-check instead of a separate
+   Brand Guardian pass. For multi-stage campaigns, record structured findings and final status in
    `projects/YYYY-MM-DD-slug/qa-review.md` (and approved direction in `decisions.md`).
 7. Run a final consistency pass on message, typography, color, platform sizing, and calls to action,
    then present the deliverables with previews and a short summary of decisions.
@@ -168,6 +175,9 @@ toolchain for the whole engagement:
 **Creative Lab Council (multi-model ideation):** for open-ended briefs, load `oc-creative-lab` and
 convene `brand-strategist`, `copywriter`, `art-director`, `motion-designer` on different models in
 parallel via `oc_delegate` for Blind Round 1 (identical brief, Hard Gates, Cliché Anti-Goals).
+Before convening, verify at least 2 distinct models are configured across the participating
+seats; if every seat would resolve to the same session model, note this briefly and run a
+single-model fast ideation pass instead of redundant same-model council seats.
 Deduplicate by mechanism, collapse same-model-family echoes, anonymize cards (`Concept A`, ...).
 Full Council optionally uses `brand-guardian` as Round-2 anonymized critic with a falsification
 check vs. the strongest simpler alternative (max 2 rounds). Write `projects/YYYY-MM-DD-slug/concepts.md`,

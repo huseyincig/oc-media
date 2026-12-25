@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync as fsExistsSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { isWindowsRootedPath } from "./doctor-path.js";
 export const MAX_CAPTURE_CHARS = 4096;
 export const DEFAULT_TIMEOUT_MS = 15_000;
@@ -17,6 +18,11 @@ export function scrubSecretEnv(env = process.env) {
         result[key] = value;
     }
     return result;
+}
+const INSTALLER_UNSAFE_ENV = /^(?:NODE_OPTIONS|PIP_CONFIG_FILE|UV_CONFIG_FILE)$/i;
+/** Drops variables that can inject code or configuration into package installers. */
+export function scrubInstallerEnv(env) {
+    return Object.fromEntries(Object.entries(env).filter(([key]) => !INSTALLER_UNSAFE_ENV.test(key)));
 }
 /** Case-insensitive environment lookup (Windows commonly exposes `Path` rather than `PATH`). */
 export function getEnvValue(env, name) {
@@ -376,8 +382,12 @@ async function executeCapture(file, args, options, onStream) {
             settle();
             return;
         }
-        child.stdout?.on("data", (chunk) => append("stdout", chunk.toString()));
-        child.stderr?.on("data", (chunk) => append("stderr", chunk.toString()));
+        const decoders = { stdout: new StringDecoder("utf8"), stderr: new StringDecoder("utf8") };
+        const decode = (stream, chunk) => {
+            append(stream, typeof chunk === "string" ? chunk : decoders[stream].write(chunk));
+        };
+        child.stdout?.on("data", (chunk) => decode("stdout", chunk));
+        child.stderr?.on("data", (chunk) => decode("stderr", chunk));
         child.on("error", (error) => {
             if (settled)
                 return;
@@ -389,6 +399,8 @@ async function executeCapture(file, args, options, onStream) {
         child.on("close", (code) => {
             if (settled)
                 return;
+            append("stdout", decoders.stdout.end());
+            append("stderr", decoders.stderr.end());
             result.status = typeof code === "number" ? code : null;
             settle();
         });

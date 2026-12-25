@@ -67,6 +67,11 @@ PORT_START = 19797
 PORT_END = 19820
 MAX_REQUEST_BYTES = 16 * 1024 * 1024
 TOKEN_HEADER = "X-OC-Krita-Token"
+REQUEST_ID_HEADER = "X-OC-Request-Id"
+RPC_PATH = "/v1/rpc"
+CANCEL_PATH = "/v1/cancel"
+MAX_REQUEST_ID_CHARS = 64
+MAX_PENDING_CANCELS = 64
 DISCOVERY_FILE_NAME = "oc_krita_bridge.json"
 DEFAULT_BRIDGE_TIMEOUT_SECONDS = 30.0
 MAX_BRIDGE_TIMEOUT_SECONDS = 600.0
@@ -139,6 +144,8 @@ class MainThreadDispatcher(QObject):
         self._handler = handler
         self._lock = threading.Lock()
         self._state_lock = threading.Lock()
+        self._active = {}
+        self._pending_cancels = {}
         queued = getattr(getattr(Qt, "ConnectionType", Qt), "QueuedConnection", 1)
         try:
             self._request.connect(self._run_on_main, queued)
@@ -176,6 +183,8 @@ class MainThreadDispatcher(QObject):
                 if isinstance(payload, dict) and deadline is not None:
                     payload = dict(payload)
                     payload["_ocDeadlineMonotonic"] = deadline
+                    if envelope.get("cancel_event") is not None:
+                        payload["_ocCancelEvent"] = envelope["cancel_event"]
                 value = self._handler(payload)
                 if not isinstance(value, dict): value = {"value": value}
                 result = {"ok": True, "data": value}
@@ -194,12 +203,50 @@ class MainThreadDispatcher(QObject):
                 pass
             self._release_lock_once(envelope)
 
-    def invoke(self, payload, timeout=None):
+    def cancel(self, request_id):
+        """Flag a request as cancelled. Callable from any thread; returns True when it was active."""
+        release = False
+        with self._state_lock:
+            envelope = self._active.get(request_id)
+            if envelope is None:
+                # The cancel notice may overtake its request on a separate connection.
+                self._pending_cancels[request_id] = True
+                while len(self._pending_cancels) > MAX_PENDING_CANCELS:
+                    del self._pending_cancels[next(iter(self._pending_cancels))]
+                return False
+            envelope["cancel_event"].set()
+            if not envelope.get("started") and not envelope.get("done"):
+                envelope["cancelled"] = True
+                envelope["result"] = {"ok": False, "code": "BRIDGE_CANCELLED", "error": "Request was cancelled before dispatch."}
+                release = True
+        if release:
+            self._release_lock_once(envelope)
+            envelope["event"].set()
+        return True
+
+    def invoke(self, payload, timeout=None, request_id=None):
+        if request_id:
+            with self._state_lock:
+                if self._pending_cancels.pop(request_id, False):
+                    return {"ok": False, "code": "BRIDGE_CANCELLED", "error": "Request was cancelled before dispatch."}
         if not self._lock.acquire(False):
             return {"ok": False, "code": "BRIDGE_BUSY", "error": "Krita bridge is busy processing another request."}
         timeout_seconds = _payload_timeout_seconds(payload) if timeout is None else max(0.0, min(float(timeout), MAX_BRIDGE_TIMEOUT_SECONDS))
         event = threading.Event()
-        envelope = {"payload": payload, "event": event, "result": None, "deadline": time.monotonic() + timeout_seconds, "cancelled": False, "expired": False, "started": False, "done": False, "lock_released": False}
+        envelope = {"payload": payload, "event": event, "result": None, "deadline": time.monotonic() + timeout_seconds, "cancelled": False, "expired": False, "started": False, "done": False, "lock_released": False, "cancel_event": None}
+        if request_id:
+            envelope["cancel_event"] = threading.Event()
+            with self._state_lock:
+                self._active[request_id] = envelope
+        try:
+            return self._dispatch_and_wait(envelope, event, timeout_seconds)
+        finally:
+            if request_id:
+                with self._state_lock:
+                    if self._active.get(request_id) is envelope:
+                        del self._active[request_id]
+
+    def _dispatch_and_wait(self, envelope, event, timeout_seconds):
         try:
             if _qt_event_loop_ready():
                 self._request.emit(envelope)
@@ -289,6 +336,10 @@ class BridgeServer:
         if deadline is not None:
             handler_args = dict(args)
             handler_args["_oc_deadline_monotonic"] = deadline
+        cancel_event = payload.get("_ocCancelEvent")
+        if cancel_event is not None:
+            handler_args = dict(handler_args)
+            handler_args["_oc_cancel_event"] = cancel_event
         allowed_root = payload.get("allowedRoot")
         if allowed_root is not None:
             if not isinstance(allowed_root, str) or not allowed_root.strip() or "\0" in allowed_root:
@@ -440,7 +491,8 @@ def _make_handler(bridge):
             if not self._host_ok():
                 self._error(403, "INVALID_HOST", "Host header must be 127.0.0.1:<port> or localhost:<port>.")
                 return
-            if self.path.split("?", 1)[0] != "/v1/rpc":
+            route = self.path.split("?", 1)[0]
+            if route not in (RPC_PATH, CANCEL_PATH):
                 self._error(404, "NOT_FOUND", "Not found.")
                 return
             if not _token_ok(self.headers.get(TOKEN_HEADER, ""), bridge.token):
@@ -473,7 +525,16 @@ def _make_handler(bridge):
             if not isinstance(payload, dict):
                 self._error(400, "BAD_REQUEST", "Request body must be a JSON object.")
                 return
-            result = bridge.dispatcher.invoke(payload, timeout=_payload_timeout_seconds(payload))
+            request_id = (self.headers.get(REQUEST_ID_HEADER) or "").strip()
+            if len(request_id) > MAX_REQUEST_ID_CHARS:
+                request_id = ""
+            if route == CANCEL_PATH:
+                if not request_id:
+                    self._error(400, "BAD_REQUEST", "A valid X-OC-Request-Id header is required.")
+                    return
+                self._send_json(200, {"ok": True, "data": {"cancelled": bridge.dispatcher.cancel(request_id)}})
+                return
+            result = bridge.dispatcher.invoke(payload, timeout=_payload_timeout_seconds(payload), request_id=request_id or None)
             self._send_json(200, result)
 
         def do_GET(self):

@@ -228,7 +228,7 @@ describe("doctor live regression fixes", () => {
     const deps: DoctorDeps = {
       ...fx.deps,
       exec: (async (file, args) => {
-        if (file === python && args[0] === "-c" && args[1] === "import ensurepip") {
+        if (file === python && args[1] === "-c" && args[2] === "import ensurepip") {
           return execResult(file, args, { ok: false, status: 1, stderr: "ModuleNotFoundError: No module named 'ensurepip'" });
         }
         return execFail(file, args);

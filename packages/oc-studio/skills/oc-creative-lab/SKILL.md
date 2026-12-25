@@ -52,7 +52,10 @@ The council chair sends **every seat the identical compact brief** plus:
 
 Rules: **no favourite idea, no peer drafts, no rankings** in Round 1; seats work independently so
 one model's biases cannot anchor the table. Assign complementary lenses purely through prompt
-text, on **distinct configured models** across seats:
+text, on **distinct configured models** across seats. Before spawning parallel council seats,
+confirm at least 2 distinct models will actually run; when every seat would inherit the same
+session model, switch to single-model fast ideation (divergent angles in one pass) rather than
+spending tokens on identical-model copies.
 
 | Lens | Perspective |
 | --- | --- |
@@ -77,7 +80,9 @@ Before any critique, the council chair:
 1. **Deduplicates by underlying creative mechanism, not phrasing.** Two cards built on the same
    trick (e.g., split-screen reveal) count as one mechanism even if worded differently.
 2. **Collapses echoes from the same model family into one root** and logs the collapsed count.
-   Repeated phrasing from related models is **never** consensus or independent validation.
+   Repeated phrasing from related models is **never** consensus or independent validation. If
+   every seat ran on one inherited session model, that collapse is expected — use the
+   single-model fast ideation preflight above instead of spawning identical-model copies.
 3. **Shuffles and anonymizes** surviving candidates as `Concept A`, `Concept B`, `Concept C`, ...
    Strip seat, model, and lens labels from the critic packet.
 

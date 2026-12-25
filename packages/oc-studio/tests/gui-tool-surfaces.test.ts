@@ -651,6 +651,18 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(byKey(autoEmbed, "tool-open-makemyclip")).toBeTruthy();
   });
 
+  it("only expands the bar when a busy tool's collapsed pill is pressed", async () => {
+    const env = makeToolHost(), { host, load, calls } = env;
+    host.state.toolSurfaces = [{ ...HF_SURFACE, status: "available" }, { ...CLIP_SURFACE }];
+    host.state.toolsBarOpen = false;
+    host.state.toolSurfaceBusy = { makemyclip: true };
+    const collapsed = load("modules/tools-bar.js").renderToolsBar({}, host, "s1", { width: 620 });
+    await byKey(collapsed, "studio-tools-pill-makemyclip").props.onPress();
+    expect(host.state.toolsBarOpen).toBe(true);
+    expect(calls.rpc).toEqual([]);
+    expect(calls.embedsCreate).toEqual([]);
+  });
+
   it("respects explicit collapse while running and expands/opens from a collapsed pill click", async () => {
     const env = makeToolHost(), { host, load } = env;
     host.state.toolSurfaces = [{ ...HF_SURFACE, status: "running" }, { ...CLIP_SURFACE }];

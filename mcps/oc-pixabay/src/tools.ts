@@ -344,7 +344,7 @@ export function createPixabayTools(runtime: PixabayRuntime): ToolDefinition[] {
           },
           size: enumProp(
             DOWNLOAD_SIZES,
-            `Rendition size; defaults to web for images or medium for videos. Images support ${Object.keys(IMAGE_SIZE_FIELDS).join(", ")}; videos support ${VIDEO_SIZES.join(", ")}. Downloads are capped at ${MAX_IMAGE_BYTES / (1024 * 1024)} MiB for images and ${MAX_VIDEO_BYTES / (1024 * 1024)} MiB for videos.`,
+            `Rendition size; defaults to web for images or medium for videos. Images support ${Object.keys(IMAGE_SIZE_FIELDS).join(", ")} (image hits only); videos support ${VIDEO_SIZES.join(", ")} (video hits only). "large" exists for both kinds; any other value from the other kind is rejected. Downloads are capped at ${MAX_IMAGE_BYTES / (1024 * 1024)} MiB for images and ${MAX_VIDEO_BYTES / (1024 * 1024)} MiB for videos.`,
           ),
           save_to_workspace: booleanProp("Export the asset into the workspace (default true)."),
           workspace_path: stringProp(

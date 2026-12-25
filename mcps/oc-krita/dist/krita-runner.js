@@ -438,6 +438,19 @@ export async function launchKritaBackground(binary, options = {}) {
                 : { ok: false, error: "Background Krita spawn did not report a pid.", command, args, mode });
             return;
         }
+        let exited = false;
+        const exitListeners = [];
+        emitter.once("exit", () => {
+            exited = true;
+            for (const listener of exitListeners.splice(0))
+                listener();
+        });
+        const onExit = (listener) => {
+            if (exited)
+                listener();
+            else
+                exitListeners.push(listener);
+        };
         let settled = false, timer;
         const finish = (result) => {
             if (settled)
@@ -452,7 +465,7 @@ export async function launchKritaBackground(binary, options = {}) {
         };
         function onSpawn() {
             const spawnedPid = typeof child.pid === "number" ? child.pid : pid;
-            finish({ ok: true, ...(spawnedPid !== undefined ? { pid: spawnedPid } : {}), command, args, mode });
+            finish({ ok: true, ...(spawnedPid !== undefined ? { pid: spawnedPid } : {}), command, args, mode, onExit });
         }
         function onError(error) {
             finish({ ok: false, error: error instanceof Error ? error.message : String(error), command, args, mode });

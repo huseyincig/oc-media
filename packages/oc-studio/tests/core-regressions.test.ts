@@ -343,6 +343,80 @@ describe("delegation authorization and worker tracking", () => {
     };
     await expect(before(direct)).rejects.toThrow(/director/i);
   });
+
+  it("leaves native subagent calls from non-studio agents untouched", async () => {
+    const effortState = new EffortStateManager();
+    effortState.setEffortSync("s1", "deep");
+    const before = createBeforeExecuteHook({
+      ctx: makeDelegationCtx(),
+      config: makeConfig(),
+      effortState,
+      getModelCatalog: async () => CATALOG,
+    });
+    for (const agent of ["build", "general", "my-custom-agent"]) {
+      const input = { agent: "copywriter", description: "d", prompt: "p" };
+      const event: BeforeExecuteEventLike = { tool: "subagent", sessionID: "s1", agent, input: { ...input } };
+      await before(event);
+      expect(event.input).toEqual(input);
+      await expect(before({ ...delegateEvent("x"), agent })).rejects.toThrow(/director/i);
+    }
+    expect(effortState.getActiveWorkers("s1")).toEqual([]);
+  });
+
+  it("keeps a pinned role variant unless an effort is requested", async () => {
+    const config = makeConfig();
+    config.roles.copywriter!.model = "openai/gpt-test#high";
+    const effortState = new EffortStateManager();
+    const modelFor = async (catalog: ModelInfoLike[], input: Record<string, unknown> = {}) => {
+      const before = createBeforeExecuteHook({
+        ctx: makeDelegationCtx(),
+        config,
+        effortState,
+        getModelCatalog: async () => catalog,
+      });
+      const event = delegateEvent("v", input);
+      await before(event);
+      return (event.input as { model?: string }).model;
+    };
+    expect(await modelFor(CATALOG)).toBe("openai/gpt-test#high");
+    expect(await modelFor([])).toBe("openai/gpt-test#high");
+    expect(await modelFor(CATALOG, { effort: "low" })).toBe("openai/gpt-test#low");
+    effortState.setEffortSync("s1", "deep");
+    expect(await modelFor(CATALOG)).toBe("openai/gpt-test#xhigh");
+  });
+
+  it("uses reloaded config in delegation after agent.transform replays", async () => {
+    const host = makeHostMock(tempDirs);
+    const agentDomain = (host.ctx as unknown as {
+      agent: { transform: (cb: (editor: unknown) => void) => Promise<unknown> };
+    }).agent;
+    const transform = agentDomain.transform;
+    let replay: (() => Promise<unknown>) | undefined;
+    agentDomain.transform = (cb) => {
+      replay = () => transform(cb);
+      return transform(cb);
+    };
+    const configPath = join(host.workspaceDir, ".opencode", "oc-studio.json");
+    mkdirSync(join(host.workspaceDir, ".opencode"), { recursive: true });
+    const writeModel = (model: string): void =>
+      writeFileSync(configPath, JSON.stringify({ roles: { copywriter: { model } } }));
+    writeModel("openai/gpt-test#low");
+    const cleanup = await plugin.setup(host.ctx);
+    try {
+      const before = host.toolHookCallbacks.get("execute.before")!;
+      const modelFor = async (id: string) => {
+        const event = delegateEvent(id);
+        await before(event);
+        return (event.input as { model?: string }).model;
+      };
+      expect(await modelFor("one")).toBe("openai/gpt-test#low");
+      writeModel("openai/gpt-test#high");
+      await replay!();
+      expect(await modelFor("two")).toBe("openai/gpt-test#high");
+    } finally {
+      await cleanup?.();
+    }
+  });
 });
 
 describe("workspace assets and preview validation", () => {

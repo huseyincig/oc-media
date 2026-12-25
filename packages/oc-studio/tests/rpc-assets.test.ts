@@ -8,7 +8,8 @@ import { OcStudioRpc } from "../src/rpc.js";
 import { createServerHandlers } from "../src/server-handlers.js";
 import { MAX_ACTIVITY_ENTRIES } from "../src/worker-activity.js";
 import {
-  MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, isPathInsideWorkspace, listWorkspaceAssets, resolveWorkspacePath,
+  MAX_ASSET_LIST_LIMIT, SKIP_DIRS, classifyAssetPath, isPathInsideWorkspace, listWorkspaceAssets,
+  listWorkspaceAssetsListing, resolveWorkspacePath,
 } from "../src/workspace-assets.js";
 
 const tempDirs: string[] = [];
@@ -58,6 +59,21 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+describe("project-scoped scan cap", () => {
+  it("never lets other projects hide the requested one and reports truncation", () => {
+    const workspace = makeTempDir("oc-studio-cap-");
+    const bulk = join(workspace, "projects", "aaa", "assets");
+    mkdirSync(bulk, { recursive: true });
+    for (let index = 0; index < 5_001; index += 1) writeFileSync(join(bulk, `${index}.png`), "x");
+    writeFile(join(workspace, "projects", "zzz", "assets", "hero.png"));
+
+    const scoped = listWorkspaceAssetsListing(workspace, ["projects"], undefined, undefined, "zzz");
+    expect(scoped.assets.map((asset) => asset.path)).toEqual(["projects/zzz/assets/hero.png"]);
+    expect(scoped.truncated).toBe(false);
+    expect(listWorkspaceAssetsListing(workspace, ["projects"]).truncated).toBe(true);
+  }, 30_000);
 });
 
 interface SchemaLike {

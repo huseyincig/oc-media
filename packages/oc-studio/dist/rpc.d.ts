@@ -86,6 +86,8 @@ export interface ListAssetsOutput {
     workspaceRoot: string;
     assets: Record<string, unknown>[];
     totalCount: number;
+    /** True when the scan stopped at its file cap, so results may be incomplete. */
+    truncated?: boolean;
 }
 /** Input for the `requestPreview` method. */
 export interface RequestPreviewInput {
@@ -869,6 +871,9 @@ export declare const OcStudioRpc: {
                     };
                     readonly totalCount: {
                         readonly type: "number";
+                    };
+                    readonly truncated: {
+                        readonly type: "boolean";
                     };
                 };
                 readonly required: readonly ["workspaceRoot", "assets", "totalCount"];

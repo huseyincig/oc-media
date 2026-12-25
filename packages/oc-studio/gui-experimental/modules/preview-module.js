@@ -287,6 +287,11 @@ function renderPreview(view, host, sessionId, layout) {
   } else if (path) {
     var asset = buildAsset(h, path);
     body.push(previewBody(view, h, sid, asset, registry));
+    // The web card draws its own embed; other previewers (URL ending in .png etc.) would hide it.
+    var previewer = findPreviewer(registry, asset, h);
+    if (state.embedId && state.embedUrl === state.previewPath && !(previewer && previewer.id === "web") && typeof ui.embed === "function") {
+      body.push(ui.embed({ key: "preview-embed", embed: state.embedId, w: "full", h: 280, radius: 8 }));
+    }
     body.push(ui.text(path, { key: "preview-path", size: 12, mono: true, selectable: true, truncate: true }));
     var analysis = safeAnalysis(h, sid, path);
     if (analysis) body.push(analysis);

@@ -12,6 +12,7 @@ import { type JsonRpcId, type JsonRpcResponse, type McpServerOptions } from "./m
 import type { ToolDefinition } from "./types.js";
 export * from "./mcp-protocol.js";
 export declare class McpServer {
+    private readonly cancelledRequestIds;
     readonly name: string;
     readonly version: string;
     readonly instructions: string;
@@ -44,6 +45,7 @@ export declare class McpServer {
     private handleInitialize;
     private handleToolsList;
     private handleCancellation;
+    private rememberCancelledRequest;
     private handleToolsCall;
     private dispatch;
     private writeLine;

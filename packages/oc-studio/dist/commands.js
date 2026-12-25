@@ -104,8 +104,9 @@ async function applyEffortModeSerialized(options, sessionID, mode) {
         }
         else {
             const catalog = await loadCatalogSafe(options.getModelCatalog);
-            const director = options.config?.roles?.[options.config.global.directorId];
-            const globalDefault = options.config?.global?.defaultEffort;
+            const config = options.getConfig?.() ?? options.config;
+            const director = config?.roles?.[config.global.directorId];
+            const globalDefault = config?.global?.defaultEffort;
             const tier = mode === "auto"
                 ? isEffortTier(director?.defaultEffort)
                     ? director.defaultEffort

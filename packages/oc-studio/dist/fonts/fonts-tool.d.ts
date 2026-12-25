@@ -22,6 +22,7 @@ export interface RegisterFontsToolOptions {
     envOptions?: FontEnvOptions;
 }
 export declare const OC_FONTS_INPUT_SCHEMA: Record<string, unknown>;
+export declare const OC_FONTS_OUTPUT_SCHEMA: Record<string, unknown>;
 /** Registers the `oc_fonts` tool with the OpenCode V2 tool editor. */
 export declare function registerFontsTool(editor: FontsToolEditorLike, options: RegisterFontsToolOptions): string;
 //# sourceMappingURL=fonts-tool.d.ts.map

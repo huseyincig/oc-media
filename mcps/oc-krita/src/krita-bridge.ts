@@ -1,4 +1,5 @@
 /** Authenticated loopback client and PyKrita bridge plugin installer for oc-krita. */
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -16,6 +17,9 @@ export { KRITA_BRIDGE_PLUGIN_NAME, KRITA_BRIDGE_DESKTOP_FILE };
 export const KRITA_BRIDGE_DISCOVERY_FILE = "oc_krita_bridge.json";
 export const KRITA_BRIDGE_TOKEN_HEADER = "X-OC-Krita-Token";
 export const KRITA_BRIDGE_RPC_PATH = "/v1/rpc";
+export const KRITA_BRIDGE_CANCEL_PATH = "/v1/cancel";
+export const KRITA_BRIDGE_REQUEST_ID_HEADER = "X-OC-Request-Id";
+const CANCEL_NOTICE_TIMEOUT_MS = 2000;
 
 export interface KritaBridgeErrorOptions { code?: string; status?: number; cause?: unknown; }
 export class KritaBridgeError extends Error {
@@ -149,6 +153,17 @@ function isLongExportOp(op: string, args: JsonObject): boolean {
       || (op === "doc_animation_ops" && String(args.op ?? "").trim() === "export_frame_sequence");
 }
 
+/** Fire-and-forget; bridges without the cancel endpoint answer 404, which is ignored. */
+function sendCancelNotice(fetchImpl: typeof fetch, port: number, token: string, requestId: string): void {
+  try {
+    void Promise.resolve(fetchImpl(`http://127.0.0.1:${port}${KRITA_BRIDGE_CANCEL_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", [KRITA_BRIDGE_TOKEN_HEADER]: token, [KRITA_BRIDGE_REQUEST_ID_HEADER]: requestId },
+      body: "{}", signal: AbortSignal.timeout(CANCEL_NOTICE_TIMEOUT_MS),
+    })).then((response) => response?.text?.()).catch(() => undefined);
+  } catch { /* best effort */ }
+}
+
 /** Call the authenticated loopback bridge RPC endpoint with an explicit timeout and abort support. */
 export async function callKritaBridge(discovery: KritaBridgeDiscovery, requestOrOp: KritaBridgeRequest | string, optionsOrArgs?: CallKritaBridgeOptions | JsonObject, maybeOptions?: CallKritaBridgeOptions): Promise<KritaBridgeResponse> {
   if (!isObject(discovery)) throw new KritaBridgeError("Krita bridge discovery is required.", "INVALID_REQUEST");
@@ -192,7 +207,13 @@ export async function callKritaBridge(discovery: KritaBridgeDiscovery, requestOr
       signal?.removeEventListener("abort", onAbort);
       action();
     };
-    const onAbort = (): void => { controller.abort(); finish(() => reject(createAbortError(signal))); };
+    const requestId = randomUUID();
+    const abortRequest = (): void => {
+      if (settled) return;
+      controller.abort();
+      if (request.op !== "ping") sendCancelNotice(fetchImpl, port, token, requestId);
+    };
+    const onAbort = (): void => { abortRequest(); finish(() => reject(createAbortError(signal))); };
     const mapError = (error: unknown): Error => {
       if (error instanceof KritaBridgeError) return error;
       if (error instanceof Error && error.name === "AbortError" && signal?.aborted) return createAbortError(signal);
@@ -200,14 +221,14 @@ export async function callKritaBridge(discovery: KritaBridgeDiscovery, requestOr
       return new KritaBridgeError(`Krita bridge request failed: ${message}`, { code: "BRIDGE_UNREACHABLE", cause: error });
     };
     timer = setTimeout(() => {
-      controller.abort();
+      abortRequest();
       finish(() => reject(new KritaBridgeError(`Krita bridge request timed out after ${timeoutMs} ms.`, { code: "BRIDGE_TIMEOUT" })));
     }, timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });
     let fetchPromise: Promise<Response>;
     try {
       fetchPromise = Promise.resolve(fetchImpl(url, {
-        method: "POST", headers: { "Content-Type": "application/json", [KRITA_BRIDGE_TOKEN_HEADER]: token },
+        method: "POST", headers: { "Content-Type": "application/json", [KRITA_BRIDGE_TOKEN_HEADER]: token, [KRITA_BRIDGE_REQUEST_ID_HEADER]: requestId },
         body, signal: controller.signal,
       }));
     } catch (error) { finish(() => reject(mapError(error))); return; }

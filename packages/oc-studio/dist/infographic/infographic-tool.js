@@ -26,7 +26,7 @@ export const OC_INFOGRAPHIC_INPUT_SCHEMA = {
         outputPath: { type: "string", description: "Workspace-relative .html file to write (render)." },
         width: { type: "integer", minimum: 64, maximum: 7680, description: "Composition width (default 1920)." },
         height: { type: "integer", minimum: 64, maximum: 7680, description: "Composition height (default 1080)." },
-        mode: { type: "string", enum: ["static", "hyperframes"], description: "static (default): still frame; hyperframes: timed reveal." },
+        mode: { type: "string", enum: ["static", "hyperframes"], description: "static (default): still frame; hyperframes: timed seek-safe HyperFrames composition block." },
         duration: { type: "number", minimum: 0.5, maximum: 600, description: "Seconds in hyperframes mode (default 5)." },
         fontFamily: { type: "string", description: "Font family (default Arial); workspace fonts come from assets/fonts/." },
         compositionId: {
@@ -134,7 +134,7 @@ export function registerInfographicTool(editor, options) {
             const missingIcons = response.missingIcons ?? [];
             const content = [
                 `Wrote ${display(htmlPath)} (${width}x${height}, ${mode}, template ${response.template})${svgPath ? ` and ${display(svgPath)}` : ""}.`,
-                "The SVG uses <foreignObject> HTML text: capture it with HyperFrames (`hyperframes snapshot` / `hyperframes render`) or the Desktop Browser, NOT Inkscape.",
+                `The SVG uses <foreignObject> HTML text: capture it with HyperFrames (${mode === "hyperframes" ? "`hyperframes snapshot` / `hyperframes render`" : "`hyperframes snapshot`"}) or the Desktop Browser, NOT Inkscape.`,
                 ...(missingIcons.length > 0
                     ? [`Placeholder icons used for: ${missingIcons.join(", ")}. Install them with oc_icons and render again.`]
                     : []),

@@ -378,6 +378,7 @@ function createInitialState() {
     recentPreviews: [], assets: [], assetsTotalCount: 0, assetsTotalScope: { kind: "all", project: "all" }, assetsProjectTotals: {}, workspaceRoot: "", assetKind: "all", assetFolder: "all",
     tab: "preview", previewPath: "", selectedAssetPath: "", selectedWorkerId: "",
     compareA: "", compareB: "", compareSplit: 0, compareRatio: 0.5, textPreviews: {},
+    compareMode: "split", compareCurtainRatio: 0.5, compareCurtain: 0.5, compareZoom: "fit", compareSafeZone: "off",
     inspectTabs: {}, inspectTarget: null, inspectOpen: false, videoId: null, videoSrc: "",
     videoRate: 1, videoMuted: false, audioPlaying: false, audioPath: "", audioTimer: null,
     clipboardImage: null, embedId: null, embedUrl: "", toolEmbedMeta: {}, loading: false, assetsLoading: false,

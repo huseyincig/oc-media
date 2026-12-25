@@ -132,6 +132,11 @@ equivalents or uploading media to a paid cloud service.
 | `hyperframes keyframes` | Inspect animation keyframes of authored compositions (`--selector`, `--runtime gsap\|css\|anime`); does not extract video frames |
 | `hyperframes snapshot` | Capture a composition snapshot for live/review presentation |
 
+**Audio/snapshot cloud guards:** `hyperframes audio` defaults to `--quality local` (free/local).
+Do **not** pass `--quality best` (which uploads audio to HeyGen's paid audio service) or
+`hyperframes snapshot --describe` (which calls the Gemini API) unless explicitly approved by the
+user.
+
 **Animated data and process infographics:** where `oc_infographic` is available, render with
 `mode: "hyperframes"` for an animated composition or `mode: "static"` for a still, then mount it in
 the video or export a 2x PNG with `hyperframes snapshot` (confirm flags with `--help`). Install icons

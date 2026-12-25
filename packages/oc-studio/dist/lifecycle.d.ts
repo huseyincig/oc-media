@@ -7,6 +7,15 @@ export declare const SESSION_LIFECYCLE_EVENT_TYPES: readonly ["session.created",
 export interface SessionLifecycleWatchdogLike {
     handleEvent(event: unknown): Promise<void> | void;
     isChildActive?(sessionID: string): boolean;
+    suspend?(): void;
+    resume?(): void;
+}
+/** Backoff used when resubscribing a dropped event stream. */
+export interface SessionLifecycleReconnectOptions {
+    initialDelayMs?: number;
+    maxDelayMs?: number;
+    /** How long a silent resubscription must survive before it counts as connected. */
+    settleMs?: number;
 }
 export interface SessionLifecycleOptions {
     signal: AbortSignal;
@@ -14,6 +23,8 @@ export interface SessionLifecycleOptions {
     emitState: (sessionID: string) => Promise<void>;
     watchdog?: SessionLifecycleWatchdogLike;
     onWorkerChange?: WorkerChangeHandler;
+    /** Resubscribe when the stream fails or ends without an abort. Off by default. */
+    reconnect?: boolean | SessionLifecycleReconnectOptions;
 }
 /**
  * Watches terminal execution events and session deletions. Terminal execution

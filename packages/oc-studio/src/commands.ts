@@ -77,6 +77,8 @@ export interface CommandContextLike {
 export interface RegisterCommandsOptions {
   ctx: CommandContextLike;
   config?: OcStudioConfig;
+  /** Live config source; takes precedence over `config`. */
+  getConfig?: () => OcStudioConfig;
   effortState: CommandEffortStateLike;
   getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
   onStateChange?: (sessionID: string) => void | Promise<void>;
@@ -192,8 +194,9 @@ async function applyEffortModeSerialized(
       }
     } else {
       const catalog = await loadCatalogSafe(options.getModelCatalog);
-      const director = options.config?.roles?.[options.config.global.directorId];
-      const globalDefault = options.config?.global?.defaultEffort;
+      const config = options.getConfig?.() ?? options.config;
+      const director = config?.roles?.[config.global.directorId];
+      const globalDefault = config?.global?.defaultEffort;
       const tier = mode === "auto"
         ? isEffortTier(director?.defaultEffort)
           ? director.defaultEffort

@@ -341,6 +341,34 @@ describe("OC-Studio modular Assets, Previewers, Compare and Team", () => {
     expect(host.registry.statusStrip(host).map((item: any) => item.id)).toEqual(expect.arrayContaining(["team-workers", "team-mcp", "team-stale"]));
   });
 });
+describe("OC-Studio hot reload and subagent identity", () => {
+  it("disconnects every window signal it connected once disposed", () => {
+    const connected: string[] = [], dropped: string[] = [];
+    const tracked = (name: string): any => {
+      const signal = makeSignal(), connect = signal.Connect;
+      signal.Connect = (fn: any) => { connected.push(name); connect(fn); return { Disconnect: () => { dropped.push(name); } }; };
+      return signal;
+    };
+    const base = makeServices();
+    const env = makeInitEnv({ services: {
+      Server: { ...base.Server, Connected: tracked("connected") },
+      Sessions: { ...base.Sessions, RoutedChanged: tracked("routed") },
+      I18n: { ...base.I18n, Changed: tracked("i18n") },
+      Video: { ...base.Video, Changed: tracked("video") },
+    } });
+    expect(connected.sort()).toEqual(["connected", "i18n", "i18n", "routed", "video"]);
+    env.disposing.emit();
+    expect(dropped.sort()).toEqual(connected);
+  });
+  it("keeps the root campaign selections when a child session id reaches ensureSession", () => {
+    const sessions: Record<string, any> = { root: { id: "root", directory: "/ws" }, child: { id: "child", parentId: "root", directory: "/ws/sub" } };
+    const { host } = makeHost({ Sessions: { Routed: () => null, Get: (id: string) => sessions[id] || null } });
+    host.ensureSession("root", "/ws");
+    host.state.compareA = "assets/a.png";
+    host.ensureSession("child", "/ws/sub");
+    expect(host.state).toMatchObject({ sessionId: "root", sessionDirectory: "/ws", compareA: "assets/a.png" });
+  });
+});
 describe("OC-Studio instance tabs and localization", () => {
   it("opens asset and worker inspect tabs via Layout.OpenPanel and cleans up on close", async () => {
     const env = makeInitEnv({ rpc: async (_id: string, _method: string, input: any) => ({ ok: true, json: { output: { ok: true, normalizedPath: input && input.path ? input.path : "" } } }) });

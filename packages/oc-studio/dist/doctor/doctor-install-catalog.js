@@ -314,7 +314,7 @@ export async function planInstallTarget(target, deps) {
     }
     if (target === "hyperframes" || target === "hyperframes-skills") {
         const steps = target === "hyperframes"
-            ? [commandStep("npm", ["install", "-g", "hyperframes@latest"])]
+            ? [commandStep("npm", ["install", "-g", "hyperframes@latest"], STEP_TIMEOUT_MS, tmpdir())]
             : [commandStep("npx", ["--yes", "hyperframes", "skills", "update"], STEP_TIMEOUT_MS, tmpdir())];
         const resolvedSteps = await resolveWindowsExecutables(deps, steps);
         return { target, kind: "command", steps: resolvedSteps, manualCommand: manual(steps) };

@@ -9,6 +9,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -35,9 +36,19 @@ function shouldCopy(srcPath) {
   return true;
 }
 
-rmSync(targetRoot, { recursive: true, force: true });
-mkdirSync(targetRoot, { recursive: true });
+/** Sources whose compiled `dist` counterpart is missing or older than the source. */
+function findStaleSources(sourceDir) {
+  const srcDir = join(sourceDir, "src");
+  return readdirSync(srcDir, { recursive: true })
+    .map(String)
+    .filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))
+    .filter((file) => {
+      const output = join(sourceDir, "dist", file.replace(/\.ts$/, ".js"));
+      return !existsSync(output) || statSync(output).mtimeMs < statSync(join(srcDir, file)).mtimeMs;
+    });
+}
 
+// Validate every server before touching the existing bundle.
 for (const server of BUNDLED_MCPS) {
   const sourceDir = join(repoRoot, "mcps", server.name);
   const entryPath = join(sourceDir, "dist", "index.js");
@@ -46,12 +57,28 @@ for (const server of BUNDLED_MCPS) {
       `Missing compiled MCP entrypoint ${entryPath}. Run \`npm run build --workspaces\` before bundling.`,
     );
   }
+  for (const sub of server.dirs) {
+    if (!existsSync(join(sourceDir, sub))) {
+      throw new Error(`Missing declared MCP directory ${join(sourceDir, sub)}; refusing to bundle ${server.name}.`);
+    }
+  }
+  const stale = findStaleSources(sourceDir);
+  if (stale.length > 0) {
+    throw new Error(
+      `Stale compiled output in ${server.name} (${stale.join(", ")}). Run \`npm run build --workspaces\` before bundling.`,
+    );
+  }
+}
+
+rmSync(targetRoot, { recursive: true, force: true });
+mkdirSync(targetRoot, { recursive: true });
+
+for (const server of BUNDLED_MCPS) {
+  const sourceDir = join(repoRoot, "mcps", server.name);
   const destDir = join(targetRoot, server.name);
   mkdirSync(destDir, { recursive: true });
   for (const sub of server.dirs) {
-    const from = join(sourceDir, sub);
-    if (!existsSync(from)) continue;
-    cpSync(from, join(destDir, sub), {
+    cpSync(join(sourceDir, sub), join(destDir, sub), {
       recursive: true,
       force: true,
       filter: shouldCopy,

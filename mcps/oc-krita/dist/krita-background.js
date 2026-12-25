@@ -88,6 +88,10 @@ export function createBackgroundBridgeController(options) {
     let managedLauncherPid = null;
     let pendingBridgePid = null;
     let pendingLauncherPid = null;
+    let managedBridgeToken = null;
+    let pendingBridgeToken = null;
+    /** Our spawned child, tracked only while its exit is observable and has not happened. */
+    let liveLauncherPid = null;
     let managedInFlatpak = false;
     let lastStoppedBridgePid = null;
     let idleTimer = null;
@@ -99,9 +103,82 @@ export function createBackgroundBridgeController(options) {
             idleTimer = null;
         }
     };
+    /** Whether the discovery file still names this PID (and token), so it has not been recycled. */
+    const discoveryStillNames = (pid, token) => {
+        const reader = options.readDiscovery ?? options.readDiscoveryPid;
+        // Without any discovery reader there is nothing to re-check against.
+        if (!reader)
+            return true;
+        const matches = (value) => {
+            if (!options.readDiscovery)
+                return value === pid;
+            const record = value;
+            return record !== null && record.pid === pid && token !== null && record.token === token;
+        };
+        try {
+            const value = reader();
+            return value instanceof Promise ? value.then(matches, () => false) : matches(value);
+        }
+        catch {
+            return false;
+        }
+    };
+    const signalOwned = (launcherPid, bridgePid, token) => {
+        const signal = (verifiedBridgePid) => {
+            if (verifiedBridgePid === null && launcherPid === null)
+                return;
+            options.logger?.(`stopping managed background Krita bridge (bridgePid=${verifiedBridgePid ?? "none"}, launcherPid=${launcherPid ?? "none"})`);
+            stopProcess({
+                ...(launcherPid !== null ? { launcherPid } : {}),
+                ...(verifiedBridgePid !== null ? { bridgePid: verifiedBridgePid } : {}),
+            });
+        };
+        if (bridgePid === null || bridgePid === liveLauncherPid) {
+            signal(bridgePid);
+            return;
+        }
+        const verified = discoveryStillNames(bridgePid, token);
+        if (typeof verified === "boolean")
+            signal(verified ? bridgePid : null);
+        else
+            void verified.then((ok) => signal(ok ? bridgePid : null));
+    };
+    /** Drop an adopted bridge PID as soon as the discovery file no longer vouches for it. */
+    const reconcile = () => {
+        const pid = managedBridgePid;
+        if (pid === null)
+            return;
+        const drop = (ok) => {
+            if (ok || managedBridgePid !== pid)
+                return;
+            if (pid === liveLauncherPid)
+                managedLauncherPid = pid;
+            managedBridgePid = null;
+        };
+        const verified = discoveryStillNames(pid, managedBridgeToken);
+        if (typeof verified === "boolean")
+            drop(verified);
+        else
+            void verified.then(drop);
+    };
+    const forgetExitedPid = (pid) => {
+        if (liveLauncherPid === pid)
+            liveLauncherPid = null;
+        if (managedLauncherPid === pid)
+            managedLauncherPid = null;
+        if (pendingLauncherPid === pid)
+            pendingLauncherPid = null;
+        if (managedBridgePid === pid)
+            managedBridgePid = null;
+        if (pendingBridgePid === pid)
+            pendingBridgePid = null;
+        if (managedBridgePid === null && managedLauncherPid === null)
+            clearIdleTimer();
+    };
     const stopManaged = () => {
         clearIdleTimer();
         const bridgePid = managedBridgePid ?? pendingBridgePid;
+        const token = managedBridgePid !== null ? managedBridgeToken : pendingBridgeToken;
         const launcherPid = managedLauncherPid ?? pendingLauncherPid;
         managedBridgePid = null;
         managedLauncherPid = null;
@@ -109,13 +186,7 @@ export function createBackgroundBridgeController(options) {
         pendingLauncherPid = null;
         if (bridgePid !== null)
             lastStoppedBridgePid = bridgePid;
-        if (bridgePid === null && launcherPid === null)
-            return;
-        options.logger?.(`stopping managed background Krita bridge (bridgePid=${bridgePid ?? "none"}, launcherPid=${launcherPid ?? "none"})`);
-        stopProcess({
-            ...(launcherPid !== null ? { launcherPid } : {}),
-            ...(bridgePid !== null ? { bridgePid } : {}),
-        });
+        signalOwned(launcherPid, bridgePid, token);
     };
     const scheduleIdleStop = () => {
         clearIdleTimer();
@@ -177,6 +248,14 @@ export function createBackgroundBridgeController(options) {
         const launchMode = launched.mode ?? "background";
         const launcherPid = launchMode === "macos-hidden" ? undefined : launched.pid;
         pendingLauncherPid = validPid(launcherPid) ? launcherPid : null;
+        let launcherExited = false;
+        if (validPid(launcherPid) && launched.onExit) {
+            liveLauncherPid = launcherPid;
+            launched.onExit(() => {
+                launcherExited = true;
+                forgetExitedPid(launcherPid);
+            });
+        }
         const deadline = now() + startupTimeoutMs;
         let lastProbe = null;
         const acceptedBridgePid = (current, probe) => {
@@ -192,6 +271,8 @@ export function createBackgroundBridgeController(options) {
                 : verified && validPid(probe?.pid) ? probe.pid : null;
             if (!validPid(candidate))
                 return null;
+            if (launcherExited && candidate === launcherPid)
+                return null;
             if (launchMode === "macos-hidden")
                 return candidate;
             if (validPid(launcherPid) && candidate === launcherPid)
@@ -203,8 +284,10 @@ export function createBackgroundBridgeController(options) {
         const applyDiscoveryState = (reader, probe) => {
             const current = combineDiscovery(reader, probe);
             const accepted = acceptedBridgePid(current, probe);
-            if (accepted !== null && accepted !== lastStoppedBridgePid)
+            if (accepted !== null && accepted !== lastStoppedBridgePid) {
                 pendingBridgePid = accepted;
+                pendingBridgeToken = current?.token ?? null;
+            }
             return accepted;
         };
         while (!disposed && now() < deadline) {
@@ -231,13 +314,14 @@ export function createBackgroundBridgeController(options) {
             if (disposed)
                 break;
             if (probe?.running) {
-                managedBridgePid = acceptedPid;
-                managedLauncherPid = launchMode === "xvfb" && validPid(launcherPid)
-                    ? launcherPid
-                    : null;
-                if (managedBridgePid === null && validPid(launcherPid)) {
-                    managedLauncherPid = launcherPid;
-                }
+                // The discovery file may have appeared only after this iteration's read; capture its current token.
+                const record = acceptedPid !== null ? await readDiscoverySnapshot() : null;
+                if (disposed)
+                    break;
+                managedBridgePid = launcherExited && acceptedPid === launcherPid ? null : acceptedPid;
+                managedBridgeToken = record && record.pid === acceptedPid ? record.token : pendingBridgeToken;
+                const ownLauncherPid = !launcherExited && validPid(launcherPid) ? launcherPid : null;
+                managedLauncherPid = launchMode === "xvfb" || managedBridgePid === null ? ownLauncherPid : null;
                 pendingBridgePid = null;
                 pendingLauncherPid = null;
                 managedInFlatpak = inFlatpak;
@@ -252,16 +336,12 @@ export function createBackgroundBridgeController(options) {
         const finalAccepted = acceptedBridgePid(finalCurrent, lastProbe);
         if (finalAccepted !== null && finalAccepted !== lastStoppedBridgePid) {
             pendingBridgePid = finalAccepted;
+            pendingBridgeToken = finalCurrent?.token ?? null;
         }
-        if (pendingBridgePid !== null || pendingLauncherPid !== null) {
-            const bridgePid = pendingBridgePid, launcherPidToStop = pendingLauncherPid;
-            pendingBridgePid = null;
-            pendingLauncherPid = null;
-            stopProcess({
-                ...(launcherPidToStop !== null ? { launcherPid: launcherPidToStop } : {}),
-                ...(bridgePid !== null ? { bridgePid } : {}),
-            });
-        }
+        const bridgePid = pendingBridgePid, launcherPidToStop = pendingLauncherPid;
+        pendingBridgePid = null;
+        pendingLauncherPid = null;
+        signalOwned(launcherPidToStop, bridgePid, pendingBridgeToken);
         if (disposed) {
             throw new Error("Krita background bridge startup was cancelled during server shutdown.");
         }
@@ -270,6 +350,7 @@ export function createBackgroundBridgeController(options) {
     const ensureRunning = async (initialStatus, signal) => {
         if (signal?.aborted)
             throw abortError(signal);
+        reconcile();
         if (initialStatus?.running) {
             const ownsBridge = managedBridgePid !== null
                 ? initialStatus.pid === managedBridgePid
@@ -296,9 +377,10 @@ export function createBackgroundBridgeController(options) {
     };
     return {
         get enabled() { return options.enabled; },
-        isManagedRunning: () => managedBridgePid !== null || managedLauncherPid !== null,
-        managedPid: () => managedBridgePid ?? managedLauncherPid,
+        isManagedRunning: () => { reconcile(); return managedBridgePid !== null || managedLauncherPid !== null; },
+        managedPid: () => { reconcile(); return managedBridgePid ?? managedLauncherPid; },
         touch: () => {
+            reconcile();
             if (managedBridgePid !== null || managedLauncherPid !== null)
                 scheduleIdleStop();
         },

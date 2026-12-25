@@ -21,6 +21,15 @@ module.exports = plugin.defineWindow(function (ctx) {
   var host = studioHost.createHost(ctx);
   var state = host.state;
   var disposed = false;
+  /** @type {any[]} */
+  var connections = [];
+
+  /** Connect a host signal whose listener is inert and released after dispose. @param {any} signal @param {Function} handler */
+  function listen(signal, handler) {
+    connections.push(signal.Connect(function () {
+      if (!disposed) handler.apply(null, arguments);
+    }));
+  }
 
   /** @returns {any} routed session summary (resolved to root campaign session for subagents), or null on a draft/home route */
   function routedSession() {
@@ -158,11 +167,12 @@ module.exports = plugin.defineWindow(function (ctx) {
   function openInspectTarget(target) {
     var normalized = target;
     if (baseOpenInspect) {
-      try { normalized = baseOpenInspect(target); } catch (ignored) { normalized = target; }
+      try { normalized = baseOpenInspect(target); } catch (ignored) { normalized = null; }
+      if (!normalized) return null;
     }
     if (typeof instanceTabs.openInspectInstance === "function") {
       try {
-        var key = instanceTabs.openInspectInstance(host, normalized || target);
+        var key = instanceTabs.openInspectInstance(host, normalized);
         if (baseOpenInspect && normalized && typeof normalized === "object" && state.inspectTabs) {
           var legacyKey = String(
             normalized.key || normalized.path || normalized.workerId ||
@@ -185,6 +195,8 @@ module.exports = plugin.defineWindow(function (ctx) {
       return {
         tab: state.tab, previewPath: state.previewPath, compareA: state.compareA, compareB: state.compareB,
         compareSplit: state.compareSplit, compareRatio: state.compareRatio,
+        compareMode: state.compareMode, compareCurtainRatio: state.compareCurtainRatio,
+        compareZoom: state.compareZoom, compareSafeZone: state.compareSafeZone,
         assetFolder: state.assetFolder, assetKind: state.assetKind
       };
     },
@@ -200,6 +212,10 @@ module.exports = plugin.defineWindow(function (ctx) {
       if (saved.assetKind) state.assetKind = String(saved.assetKind);
       if (typeof saved.compareSplit === "number" && Number.isFinite(saved.compareSplit)) state.compareSplit = saved.compareSplit;
       if (typeof saved.compareRatio === "number" && Number.isFinite(saved.compareRatio)) state.compareRatio = saved.compareRatio;
+      if (saved.compareMode) state.compareMode = String(saved.compareMode);
+      if (typeof saved.compareCurtainRatio === "number" && Number.isFinite(saved.compareCurtainRatio)) state.compareCurtainRatio = state.compareCurtain = saved.compareCurtainRatio;
+      if (saved.compareZoom) state.compareZoom = String(saved.compareZoom);
+      if (saved.compareSafeZone) state.compareSafeZone = String(saved.compareSafeZone);
       if (saved.assetFolder) state.assetFolder = String(saved.assetFolder);
       host.editors.path.SetText(state.previewPath);
       host.editors.compareA.SetText(state.compareA);
@@ -261,7 +277,7 @@ module.exports = plugin.defineWindow(function (ctx) {
       catch (ignored) { /* contribution withdrawn on dispose */ }
     });
   }
-  if (host.changed && typeof host.changed.Connect === "function") host.changed.Connect(refreshPanels);
+  if (host.changed && typeof host.changed.Connect === "function") listen(host.changed, refreshPanels);
   var chrome = initChrome.registerChrome(ctx, host, {
     routedSession: routedSession,
     routedSessionId: routedSessionId,
@@ -271,7 +287,7 @@ module.exports = plugin.defineWindow(function (ctx) {
 
   // Session switch: preserve parent campaign state when inspecting a subagent session;
   // only drop per-session media handles when switching to a different root session.
-  host.svc("Sessions").RoutedChanged.Connect(function (/** @type {any} */ session) {
+  listen(host.svc("Sessions").RoutedChanged, function (/** @type {any} */ session) {
     var resolved = session ? resolveSession(session) : null;
     var sessionId = (resolved && resolved.id) || (session && session.id ? String(session.id) : "");
     var directory = (resolved && resolved.directory) || (session && session.directory ? String(session.directory) : "");
@@ -296,7 +312,7 @@ module.exports = plugin.defineWindow(function (ctx) {
 
   // Server connection coming up refreshes the routed session; going down
   // surfaces the offline hint in the panel instead of a stale spinner.
-  host.svc("Server").Connected.Connect(function (/** @type {boolean} */ connected) {
+  listen(host.svc("Server").Connected, function (/** @type {boolean} */ connected) {
     if (connected) {
       refreshRouted();
     } else {
@@ -362,13 +378,13 @@ module.exports = plugin.defineWindow(function (ctx) {
 
   // Keep the video controls in step with native playback changes.
   try {
-    host.svc("Video").Changed.Connect(function (/** @type {any} */ videoId) {
+    listen(host.svc("Video").Changed, function (/** @type {any} */ videoId) {
       if (videoId && state.videoId === videoId) host.fire();
     });
   } catch (ignored) { /* Video service is window-half only; fine in tests */ }
 
   try {
-    host.svc("I18n").Changed.Connect(function () {
+    listen(host.svc("I18n").Changed, function () {
       refreshPanels();
     });
   } catch (ignored) { /* locale chrome is host-redrawn anyway */ }
@@ -401,6 +417,10 @@ module.exports = plugin.defineWindow(function (ctx) {
   var initialRefreshHandle = null;
   ctx.Disposing.Connect(function () {
     disposed = true;
+    connections.splice(0).forEach(function (/** @type {any} */ connection) {
+      try { if (connection && typeof connection.Disconnect === "function") connection.Disconnect(); } catch (ignored) { /* disconnected */ }
+    });
+    if (chrome && typeof chrome.dispose === "function") chrome.dispose();
     if (fileChangedConnection && typeof fileChangedConnection.Disconnect === "function") {
       try { fileChangedConnection.Disconnect(); } catch (ignored) { /* disconnected */ }
     }

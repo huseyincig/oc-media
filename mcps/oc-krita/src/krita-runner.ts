@@ -43,6 +43,8 @@ export interface LaunchKritaBackgroundOptions extends LaunchKritaGuiOptions {
 }
 export interface LaunchKritaBackgroundResult extends LaunchKritaGuiResult {
   mode?: BackgroundLaunchMode;
+  /** Runs `listener` once the spawned child exits (immediately if it already has), after which its PID may be reused. */
+  onExit?: (listener: () => void) => void;
 }
 export class KritaRunnerError extends Error {
   constructor(
@@ -438,6 +440,15 @@ export async function launchKritaBackground(
         : { ok: false, error: "Background Krita spawn did not report a pid.", command, args, mode });
       return;
     }
+    let exited = false;
+    const exitListeners: Array<() => void> = [];
+    emitter.once("exit", () => {
+      exited = true;
+      for (const listener of exitListeners.splice(0)) listener();
+    });
+    const onExit = (listener: () => void): void => {
+      if (exited) listener(); else exitListeners.push(listener);
+    };
     let settled = false, timer: NodeJS.Timeout | undefined;
     const finish = (result: LaunchKritaBackgroundResult): void => {
       if (settled) return;
@@ -450,7 +461,7 @@ export async function launchKritaBackground(
     };
     function onSpawn(): void {
       const spawnedPid = typeof child.pid === "number" ? child.pid : pid;
-      finish({ ok: true, ...(spawnedPid !== undefined ? { pid: spawnedPid } : {}), command, args, mode });
+      finish({ ok: true, ...(spawnedPid !== undefined ? { pid: spawnedPid } : {}), command, args, mode, onExit });
     }
     function onError(error: unknown): void {
       finish({ ok: false, error: error instanceof Error ? error.message : String(error), command, args, mode });

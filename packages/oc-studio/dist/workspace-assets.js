@@ -278,6 +278,17 @@ function enrichAssets(assets) {
     }
     pairMastersWithExports(assets, bySlot);
 }
+/** Whether a directory can hold assets (or their paired files) for the project filter. */
+function isDirInProjectScope(relativeDir, filter) {
+    const [head, id] = relativeDir.split("/");
+    if (filter.mode === "brand")
+        return head !== "projects";
+    if (filter.mode !== "project")
+        return true;
+    if (relativeDir === "")
+        return true;
+    return head === "projects" && (id === undefined || id === filter.id);
+}
 /**
  * Recursively lists recognized assets under the given workspace-relative
  * directories. Missing directories and paths escaping the workspace are
@@ -290,21 +301,28 @@ function enrichAssets(assets) {
 export function listWorkspaceAssetsListing(workspaceDir, assetDirs, kind, limit, project) {
     const filter = projectFilterOf(project);
     if (filter.mode === "invalid")
-        return { assets: [], totalCount: 0 };
+        return { assets: [], totalCount: 0, truncated: false };
     const root = resolveWorkspacePath(workspaceDir, ".");
     if (root === undefined)
-        return { assets: [], totalCount: 0 };
+        return { assets: [], totalCount: 0, truncated: false };
     const rootReal = realpathOrUndefined(root) ?? realpathOrUndefined(workspaceDir);
     const requested = limit === undefined || !Number.isFinite(limit) ? MAX_ASSET_LIST_LIMIT : Math.floor(limit);
     const effectiveLimit = Math.max(0, Math.min(MAX_ASSET_LIST_LIMIT, requested));
     const found = new Map();
     const visited = new Set();
+    let truncated = false;
     const visit = (dirAbsolute, depth) => {
-        if (depth > 12 || found.size >= 5000)
+        if (depth > 12)
+            return;
+        if (!isDirInProjectScope(relative(root, dirAbsolute).split(sep).join("/"), filter))
             return;
         const key = canonicalDirKey(dirAbsolute);
         if (visited.has(key))
             return;
+        if (found.size >= 5000) {
+            truncated = true;
+            return;
+        }
         visited.add(key);
         let entries;
         try {
@@ -348,6 +366,9 @@ export function listWorkspaceAssetsListing(workspaceDir, assetDirs, kind, limit,
             }
             const relativePath = relative(root, absolute).split(sep).join("/");
             if (escapesRelativePath(relativePath))
+                continue;
+            // Other projects' files must not use up the cap.
+            if (filter.mode === "project" && projectOf(relativePath) !== filter.id)
                 continue;
             found.set(absolute, {
                 path: relativePath,
@@ -402,6 +423,7 @@ export function listWorkspaceAssetsListing(workspaceDir, assetDirs, kind, limit,
     return {
         assets: matching.slice(0, effectiveLimit),
         totalCount: matching.length,
+        truncated,
     };
 }
 /** Lists recognized workspace assets (page only); see {@link listWorkspaceAssetsListing} for totals. */

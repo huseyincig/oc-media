@@ -248,10 +248,23 @@ export class EffortStateManager {
     return total;
   }
 
-  /** Clears all active workers and details for a session. */
-  clearWorkers(sessionID: string): void {
+  /**
+   * Clears all active workers and details for a session, closing any
+   * still-running history entry with the given terminal status.
+   */
+  clearWorkers(sessionID: string, status = "cancelled"): void {
     requireSessionID(sessionID, "clearWorkers");
     this.workers.delete(sessionID);
+    const tracked = new Map(
+      [
+        ...this.workerActivity.getWorkerHistory(sessionID).reverse(),
+        ...this.workerActivity.getDetails(sessionID),
+      ].map((detail) => [detail.id, detail]),
+    );
+    for (const detail of tracked.values()) {
+      const open = detail.status === "running" || detail.status === "stalled";
+      if (open) this.workerActivity.removeDetail(sessionID, detail.id, { status });
+    }
     this.workerActivity.clearDetails(sessionID);
     clearDelegationWorkerTracking(this, sessionID);
   }

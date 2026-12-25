@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import { planIsolatedPythonToolInstall } from "./doctor-local-tools.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
-import { findOnPath, getEnvValue } from "./doctor-proc.js";
+import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { extractSafeZipArchive } from "./doctor-realesrgan-zip.js";
 import { extractSafeTarGz } from "./doctor-tar.js";
 import { downloadBufferWithPolicy, downloadFileWithSha256, VideoDownloadError } from "./doctor-video-download.js";
@@ -116,7 +116,8 @@ async function npmGlobalPrefixWritable(deps) {
     let prefix;
     try {
         const result = await deps.exec("npm", ["prefix", "-g"], {
-            timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+            timeoutMs: 4_000, env: scrubInstallerEnv(probeEnv(deps)), cwd: tmpdir(),
+            ...(deps.signal ? { signal: deps.signal } : {}),
         });
         if (result.ok && result.status === 0)
             prefix = result.stdout.trim().split(/\r?\n/)[0]?.trim();
@@ -144,7 +145,7 @@ export async function planMakeMyClipInstall(deps) {
     const args = fallbackPrefix
         ? ["install", "-g", "--prefix", managedPrefix, "@makemyclip/editor@latest"]
         : ["install", "-g", "@makemyclip/editor@latest"];
-    const steps = [{ file: "npm", args, timeoutMs: 600_000 }];
+    const steps = [{ file: "npm", args, timeoutMs: 600_000, cwd: tmpdir() }];
     return { steps, manualCommand: `npm ${args.join(" ")}` };
 }
 /** Plans the upstream MakeMyClip skill install, or reports bundled package skills already ready. */

@@ -1,5 +1,5 @@
 /** Preview rendering and verified export MCP tools for oc-inkscape with safe output paths, overwrite guards and bounded preview/icon output. */
-import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, type Dirent } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, unlinkSync, writeFileSync, type Dirent } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import type { BoxRect, CanvasPresetName, ExportFormat, JsonObject, ToolContext, ToolDefinition, ToolResult } from "./types.js";
@@ -8,6 +8,7 @@ import type { ExportSpec } from "./inkscape-runner.js";
 import { exportWithInkscape } from "./inkscape-runner.js";
 import { NEAR_WHITE_RATIO_THRESHOLD, PNG_SIGNATURE, buildPreviewOverlaySvg, inspectPngFile, type PreviewOverlayOptions } from "./png-inspect.js";
 import { resolveSafeOutputPath, resolveWorkspacePath } from "./session-store.js";
+import { lstatConfined } from "./session-guard.js";
 import { cloneSvgNode, getCanvasMetrics, getEffectiveStyle, isLayerNode, parseSvg, pruneUnusedDefs, serializeSvg, type SvgNode } from "./svg-xml.js";
 import type { OcInkscapeRuntime } from "./tools-doc.js";
 const EXPORT_FORMATS: ExportFormat[] = ["png", "pdf", "svg", "plain-svg", "eps", "dxf"];
@@ -52,7 +53,7 @@ function relativePathOf(runtime: OcInkscapeRuntime, absolutePath: string): strin
 function ensureDir(dirPath: string): string { mkdirSync(dirPath, { recursive: true }); return dirPath; }
 function writeTempSvg(sessionDir: string, prefix: string, content: string, tempFiles: string[]): string {
   const file = path.join(ensureDir(sessionDir), `.${prefix.replace(/[^A-Za-z0-9_.-]+/g, "-")}-${process.pid}-${++tempSequence}.svg`);
-  writeFileSync(file, content, { encoding: "utf8", mode: 0o600 }); tempFiles.push(file); return file;
+  writeFileSync(file, content, { encoding: "utf8", flag: "wx", mode: 0o600 }); tempFiles.push(file); return file;
 }
 function positiveStepArg(args: JsonObject, key: string): number | undefined {
   if (args[key] === undefined || args[key] === null) return undefined;
@@ -145,15 +146,22 @@ function resolveMultiBase(runtime: OcInkscapeRuntime, rawTarget: string | undefi
 function plannedOutput(runtime: OcInkscapeRuntime, dir: string, name: string, overwrite: boolean): { absolutePath: string; relativePath: string } {
   const safe = resolveSafe(runtime, path.join(dir, name), overwrite); ensureDir(path.dirname(safe.absolutePath)); return safe;
 }
-function prunePreviews(dirPath: string, currentPath?: string): void {
-  let entries: Dirent[];
-  try { entries = readdirSync(dirPath, { withFileTypes: true }); } catch { return; }
+function prunePreviews(workspaceRoot: string, currentPath?: string): void {
+  let root: string, dirPath: string, entries: Dirent[];
+  try {
+    root = realpathSync(workspaceRoot);
+    dirPath = path.join(root, ".oc-inkscape", "previews");
+    if (!lstatConfined(root, dirPath, "directory")) return;
+    entries = readdirSync(dirPath, { withFileTypes: true });
+  } catch { return; }
   const items = entries.filter((entry) => entry.isFile() && /\.png$/i.test(entry.name)).map((entry) => {
     const full = path.join(dirPath, entry.name);
     try { return { full, name: entry.name, mtime: statSync(full).mtimeMs }; } catch { return null; }
   }).filter((item): item is { full: string; name: string; mtime: number } => item !== null);
   items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : b.name.localeCompare(a.name)));
-  for (const item of items.slice(MAX_PREVIEW_FILES)) { try { unlinkSync(item.full); } catch { /* best effort retention cleanup */ } }
+  for (const item of items.slice(MAX_PREVIEW_FILES)) {
+    try { if (lstatConfined(root, item.full, "file", dirPath)) unlinkSync(item.full); } catch { /* best effort retention cleanup */ }
+  }
 }
 /** Build preview and export tools bound to one runtime. */
 export function createExportTools(runtime: OcInkscapeRuntime): ToolDefinition[] {
@@ -199,7 +207,7 @@ export function createExportTools(runtime: OcInkscapeRuntime): ToolDefinition[] 
           await exportWithInkscape(binary, renderSvgPath, previewPath, { ...spec, background: "#333333", backgroundOpacity: 1, ...outputOptions });
           autoDark = true; finalBackground = "#333333"; inspection = inspectPreviewPng(previewPath);
         }
-        prunePreviews(path.join(runtime.workspaceRoot, ".oc-inkscape", "previews"), previewPath);
+        prunePreviews(runtime.workspaceRoot, previewPath);
         const metadata = {
           docId, previewPath, width: inspection.width, height: inspection.height, allBlank: inspection.allBlank, nearWhiteRatio: inspection.nearWhiteRatio,
           autoDarkBackdrop: autoDark, region: region ?? null, ...(objectId ? { objectId } : {}), sizeBytes: inspection.sizeBytes, bitDepth: inspection.bitDepth,

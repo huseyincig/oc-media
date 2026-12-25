@@ -190,6 +190,12 @@ def _set_frame(doc, frame):
     return False
 
 
+def _check_cancelled(args, label, count):
+    is_set = getattr(core._arg(args, "_oc_cancel_event"), "is_set", None)
+    if callable(is_set) and is_set():
+        raise core.OpError("%s was cancelled after %d file(s)." % (label, count), "BRIDGE_CANCELLED")
+
+
 def _export_frame_sequence(doc, args, allowed_root):
     target = core.resolve_confined_path(str(core._arg(args, "outputDir", "directory", "outputPath", "path", default="")), allowed_root)
     if os.path.splitext(target)[1].lower() in (".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff"):
@@ -207,6 +213,7 @@ def _export_frame_sequence(doc, args, allowed_root):
     try: deadline = float(deadline_raw) if deadline_raw is not None else None
     except (TypeError, ValueError): deadline = None
     def _check_deadline():
+        _check_cancelled(args, "Frame sequence export", len(written))
         if deadline is not None and time.monotonic() >= deadline:
             raise core.OpError("Frame sequence export timed out at its deadline after %d frame(s)." % len(written), "BRIDGE_TIMEOUT")
     core._call(doc, "setBatchmode", True)
@@ -337,6 +344,7 @@ def _export_layers_png(doc, args, allowed_root):
     core._call(doc, "setBatchmode", True)
     try:
         for layer in visible_layers:
+            _check_cancelled(args, "Layer export", len(written))
             for other in layers: core._call(other, "setVisible", other is layer)
             layer_name = str(core._call(layer, "name", default="layer")); safe_name = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in layer_name) or "layer"
             filename = pattern.replace("{layer}", safe_name).replace("{name}", safe_name)

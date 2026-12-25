@@ -91,7 +91,7 @@ export function normalizeMcpEntries(raw) {
     visit(raw, 0);
     return out;
 }
-/** Probes live `ctx.mcp.list()` status for the three oc-studio MCP servers. */
+/** Probes live `ctx.mcp.list()` status for the four oc-studio MCP servers. */
 export async function probeOpenCodeMcp(deps) {
     const base = {
         id: "opencode-mcp",

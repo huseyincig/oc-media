@@ -70,6 +70,8 @@ function collapsedPill(host, state, surface) {
     onPress: async function () {
       state.toolsBarOpen = true;
       if (typeof host.fire === "function") host.fire();
+      // A dim or busy tool only expands the bar; launching it would just fail or double up.
+      if (dim || (state.toolSurfaceBusy && state.toolSurfaceBusy[id])) return;
       try {
         var result = await openEmbedded(host, surface);
         if (result && result.ok === false && !result.fallback) {

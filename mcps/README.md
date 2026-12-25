@@ -34,8 +34,10 @@ choice: install/fix all or selected targets. A single `oc_doctor_apply` (`confir
 performs the batch install/fix silently and automatically re-verifies the environment.
 
 Windows caveats: installers may trigger a UAC elevation prompt, a newly installed CLI may need a
-PATH refresh or new session, and Krita's PyKrita bridge plugin requires restarting Krita before it
-is active. Follow any notice from the doctor and re-run the check before tool-dependent work.
+PATH refresh or new session, and Krita's PyKrita bridge auto-launches Krita silently in the
+background once installed and enabled (restart Krita only if it was already open during bridge
+install/update; `OC_KRITA_AUTO_LAUNCH=0` disables auto-launch). Follow any notice from the doctor
+and re-run the check before tool-dependent work.
 
 ## Module contract
 

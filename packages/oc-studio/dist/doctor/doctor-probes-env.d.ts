@@ -12,7 +12,7 @@ export interface DoctorMcpEntry {
 }
 /** Normalizes `ctx.mcp.list()` output from verified `{data:[]}` and defensive map/array shapes. */
 export declare function normalizeMcpEntries(raw: unknown): DoctorMcpEntry[];
-/** Probes live `ctx.mcp.list()` status for the three oc-studio MCP servers. */
+/** Probes live `ctx.mcp.list()` status for the four oc-studio MCP servers. */
 export declare function probeOpenCodeMcp(deps: DoctorDeps): Promise<DoctorItem>;
 /** Validates `oc-studio.json` files and surfaces loader-compatible warnings. */
 export declare function probeOcStudioConfig(deps: DoctorDeps): DoctorItem;

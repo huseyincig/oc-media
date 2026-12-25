@@ -185,7 +185,8 @@ function createRefreshController(deps) {
           if (gen !== generation || !matchesIdentity(target)) continue;
           if (data && typeof data === "object") {
             stateHelpers.applyServerState(state, data, svc("System").Now(), t, {
-              releaseToolEmbeds: deps.releaseToolEmbeds
+              releaseToolEmbeds: deps.releaseToolEmbeds,
+              registrySurfaces: deps.registrySurfaces
             });
           }
           state.error = "";

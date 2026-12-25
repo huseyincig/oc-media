@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync as fsExistsSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { isWindowsRootedPath } from "./doctor-path.js";
 import type { DoctorExec, DoctorExecOptions, DoctorExecResult } from "./doctor-types.js";
 
@@ -35,6 +36,13 @@ export function scrubSecretEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Pro
     result[key] = value;
   }
   return result;
+}
+
+const INSTALLER_UNSAFE_ENV = /^(?:NODE_OPTIONS|PIP_CONFIG_FILE|UV_CONFIG_FILE)$/i;
+
+/** Drops variables that can inject code or configuration into package installers. */
+export function scrubInstallerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !INSTALLER_UNSAFE_ENV.test(key)));
 }
 
 /** Case-insensitive environment lookup (Windows commonly exposes `Path` rather than `PATH`). */
@@ -406,8 +414,12 @@ async function executeCapture(
       settle();
       return;
     }
-    child.stdout?.on("data", (chunk: Buffer | string) => append("stdout", chunk.toString()));
-    child.stderr?.on("data", (chunk: Buffer | string) => append("stderr", chunk.toString()));
+    const decoders = { stdout: new StringDecoder("utf8"), stderr: new StringDecoder("utf8") };
+    const decode = (stream: "stdout" | "stderr", chunk: Buffer | string): void => {
+      append(stream, typeof chunk === "string" ? chunk : decoders[stream].write(chunk));
+    };
+    child.stdout?.on("data", (chunk: Buffer | string) => decode("stdout", chunk));
+    child.stderr?.on("data", (chunk: Buffer | string) => decode("stderr", chunk));
     child.on("error", (error: NodeJS.ErrnoException) => {
       if (settled) return;
       result.error = error.message;
@@ -416,6 +428,8 @@ async function executeCapture(
     });
     child.on("close", (code) => {
       if (settled) return;
+      append("stdout", decoders.stdout.end());
+      append("stderr", decoders.stderr.end());
       result.status = typeof code === "number" ? code : null;
       settle();
     });

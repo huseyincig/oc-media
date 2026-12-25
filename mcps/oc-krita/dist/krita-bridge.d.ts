@@ -7,6 +7,8 @@ export { KRITA_BRIDGE_PLUGIN_NAME, KRITA_BRIDGE_DESKTOP_FILE };
 export declare const KRITA_BRIDGE_DISCOVERY_FILE = "oc_krita_bridge.json";
 export declare const KRITA_BRIDGE_TOKEN_HEADER = "X-OC-Krita-Token";
 export declare const KRITA_BRIDGE_RPC_PATH = "/v1/rpc";
+export declare const KRITA_BRIDGE_CANCEL_PATH = "/v1/cancel";
+export declare const KRITA_BRIDGE_REQUEST_ID_HEADER = "X-OC-Request-Id";
 export interface KritaBridgeErrorOptions {
     code?: string;
     status?: number;

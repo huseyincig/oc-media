@@ -48,4 +48,29 @@ function reconcileStaleToolEmbeds(state, previousSurfaces, nextSurfaces, options
   return stale;
 }
 
-module.exports = { reconcileStaleToolEmbeds: reconcileStaleToolEmbeds };
+/**
+ * Keep surfaces registered by other plugins, which the server never lists:
+ * `rows` is the new state, `desired` also covers static registry URLs.
+ * @param {any[]} previousSurfaces
+ * @param {any[]} serverSurfaces
+ * @param {any} definitions registry tool surface definitions
+ * @returns {{ rows: any[], desired: any[] }}
+ */
+function retainRegistrySurfaces(previousSurfaces, serverSurfaces, definitions) {
+  var rows = serverSurfaces.slice();
+  /** @type {any[]} */
+  var urlOnly = [];
+  (Array.isArray(definitions) ? definitions : []).forEach(function (/** @type {any} */ def) {
+    var id = def && def.id ? String(def.id).trim() : "";
+    if (!id || id === "hyperframes" || id === "makemyclip") return;
+    /** @param {any} surface @returns {boolean} */
+    function sameId(surface) { return Boolean(surface && surface.id === id); }
+    if (rows.some(sameId)) return;
+    var previous = (previousSurfaces || []).filter(sameId)[0];
+    if (previous) rows.push(previous);
+    else if (typeof def.url === "string" && def.url.trim()) urlOnly.push({ id: id, url: def.url.trim() });
+  });
+  return { rows: rows, desired: rows.concat(urlOnly) };
+}
+
+module.exports = { reconcileStaleToolEmbeds: reconcileStaleToolEmbeds, retainRegistrySurfaces: retainRegistrySurfaces };

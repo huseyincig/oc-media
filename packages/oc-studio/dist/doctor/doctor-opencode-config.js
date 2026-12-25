@@ -31,7 +31,7 @@ function isWithinRoot(api, root, target) {
     const rel = api.relative(normalize(api.resolve(root)), normalize(api.resolve(target)));
     return rel === "" || (rel !== ".." && !rel.startsWith(`..${api.sep}`) && !api.isAbsolute(rel));
 }
-function isProjectConfigPathConfined(deps, candidatePath) {
+export function isProjectConfigPathConfined(deps, candidatePath) {
     const api = pathApiFor(deps.platform, deps.workspaceDir, candidatePath);
     const workspacePath = api.resolve(deps.workspaceDir);
     const resolvedCandidate = api.resolve(candidatePath);

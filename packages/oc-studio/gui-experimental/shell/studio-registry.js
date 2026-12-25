@@ -2,6 +2,7 @@
 // Studio extension registry and clean oc-studio.studio.v1 contract facade.
 // Seven ordered slots are owned here; external callbacks are always isolated.
 var redact = require("./studio-registry-redact.js");
+var workspacePath = require("./workspace-path.js");
 var CONTRACT_V1 = "oc-studio.studio.v1";
 var CONTRACT_FALLBACK = "oc-studio.studio";
 var clonePlain = redact.clonePlain;
@@ -95,10 +96,19 @@ function createCuratedContext(host, internal) {
     /** @param {any} asset @param {any} options @returns {Promise<any>} */
     openAsset: function (asset, options) { return openAssetVia(h, asset, options, pinned); },
     /** @param {any} target @returns {any} */
-    openInspect: function (target) { return safeCall(h, "openInspect", [target], null); },
+    openInspect: function (target) {
+      if (!pinned) return safeCall(h, "openInspect", [target], null);
+      var safe = null;
+      try { safe = workspacePath.confineInspectTarget(clonePlain(target), function (path) { return workspacePath.publicPathOf(h.state, path); }); } catch (ignored) { /* hostile target */ }
+      return safe ? safeCall(h, "openInspect", [safe], null) : null;
+    },
     closeInspect: function () { return safeCall(h, "closeInspect", [], undefined); },
     /** @param {any} path @returns {Promise<any>} */
-    readTextPreview: function (path) { return promiseCall(h, "readTextPreview", [path], null); },
+    readTextPreview: function (path) {
+      var safe = pinned ? workspacePath.publicPathOf(h.state, path) : path;
+      if (pinned && !safe) return Promise.resolve({ path: String(path || ""), status: "error", ok: false, text: "", truncated: false, error: "Path is not available to extensions." });
+      return promiseCall(h, "readTextPreview", [safe], null);
+    },
     /** @param {any} id @returns {any} */
     openSubagentSession: function (id) {
       return pinned && !isKnownSubagent(h, id) ? null : safeCall(h, "openSubagentSession", [id], null);

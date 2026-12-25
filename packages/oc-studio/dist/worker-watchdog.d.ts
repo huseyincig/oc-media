@@ -48,6 +48,8 @@ export interface WorkerWatchdogEffortStateLike {
     upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
     removeWorkerDetail?(sessionID: string, workerId: string, patch?: {
         status?: string;
+        health?: string;
+        stallReason?: string;
     }): unknown;
     recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
@@ -82,6 +84,8 @@ export interface WorkerRecoveryInstruction extends Record<string, unknown> {
 export interface WorkerWatchdogOptions {
     ctx: WorkerWatchdogContextLike;
     config?: Partial<WatchdogConfig>;
+    /** Live config source; takes precedence over `config` and is re-read on events and ticks. */
+    getConfig?: () => Partial<WatchdogConfig> | undefined;
     effortState?: WorkerWatchdogEffortStateLike;
     now?: () => number;
     signal?: AbortSignal;
@@ -95,7 +99,10 @@ export interface WorkerWatchdogOptions {
  * and escalates from a single soft steer to a single per-turn verified interrupt.
  */
 export declare class WorkerWatchdog {
-    readonly config: WatchdogConfig;
+    private currentConfig;
+    private configSource;
+    private readonly getConfig;
+    private suspended;
     private readonly ctx;
     private readonly effortState;
     private readonly now;
@@ -110,11 +117,18 @@ export declare class WorkerWatchdog {
     private readonly pendingLookupEvents;
     private readonly rootResolutionInFlight;
     private readonly pendingRecoveryPuts;
-    private readonly timer;
+    private timer;
     private readonly signal;
     private readonly abortHandler;
     private disposed;
     constructor(options: WorkerWatchdogOptions);
+    get config(): WatchdogConfig;
+    private startTimer;
+    private refreshConfig;
+    /** Pauses stall ticks while the event stream is disconnected. */
+    suspend(): void;
+    /** Resumes stall ticks and restarts every progress window after a reconnect. */
+    resume(now?: number): void;
     /** Stops the periodic timer and releases all in-memory state. Idempotent. */
     dispose(): void;
     /**
@@ -160,13 +174,19 @@ export declare class WorkerWatchdog {
     private isNewLoopActivity;
     private isFullPostNudgeBurst;
     private hasSubstantialOutputProgressSinceNudge;
-    private hasSubstantialProgressSinceNudge;
+    /** A finished tool, shell or compaction restarts the quiet window; loop warnings stay. */
+    private healSilentAfterWork;
     private triggerNudge;
     private clearWarning;
     private triggerInterrupt;
+    /** Applies an interrupt() outcome unless the turn it targeted is already over. */
     private completeInterrupt;
+    private recordInterrupt;
+    private markInterrupted;
+    private announceInterrupt;
     private recordWatchdogActivity;
     private retireFallbackDetail;
+    /** Returns undefined while the child cannot be told apart from already tracked workers. */
     private resolveWorkerKey;
     private buildWorkerDetail;
     private maybePublishDetail;

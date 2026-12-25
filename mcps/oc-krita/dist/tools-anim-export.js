@@ -1,5 +1,5 @@
 /** Animation timeline, frame-sequence and verified preview/export MCP tools for oc-krita. */
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { extractKraMergedPreview } from "./kra-inspect.js";
 import { errorMessage, imageResult, isObject, textResult } from "./mcp-stdio.js";
@@ -7,6 +7,7 @@ import { inspectPngFile, PNG_SIGNATURE } from "./png-inspect.js";
 import { transformPngPreview } from "./png-transform.js";
 import { exportWithKritaCli } from "./krita-runner.js";
 import { canonicalizeWorkspaceRoot, resolveSafeOutputPath, resolveWorkspacePath, } from "./session-store.js";
+import { lstatConfined } from "./session-guard.js";
 import { argBool, argNumber, argString, bridgeStatus, callBridgeChecked, describeSnapshot, getRuntimeBridge, jsonResult, persistBridgeWorkingCopy, reqString, requireKritaBinary, requireRunningBridge, toPosix, } from "./tools-doc.js";
 const ANIMATION_OP_KINDS = [
     "configure_timeline", "set_current_frame", "add_blank_frame", "duplicate_frame", "remove_frame",
@@ -197,9 +198,13 @@ function collectSequenceFrames(runtime, directory, pattern, fallbackPath) {
         return { outputPath: safe.absolutePath, path: safe.absolutePath, relativePath: toPosix(safe.relativePath), ...verified };
     });
 }
-function prunePreviews(dirPath, currentPath) {
-    let entries;
+function prunePreviews(workspaceRoot, currentPath) {
+    let root, dirPath, entries;
     try {
+        root = realpathSync(workspaceRoot);
+        dirPath = path.join(root, ".oc-krita", "previews");
+        if (!lstatConfined(root, dirPath, "directory"))
+            return;
         entries = readdirSync(dirPath, { withFileTypes: true });
     }
     catch {
@@ -217,7 +222,8 @@ function prunePreviews(dirPath, currentPath) {
     items.sort((a, b) => (b.mtime - a.mtime) || (a.full === currentPath ? -1 : b.full === currentPath ? 1 : a.name.localeCompare(b.name)));
     for (const item of items.slice(MAX_PREVIEW_FILES)) {
         try {
-            unlinkSync(item.full);
+            if (lstatConfined(root, item.full, "file", dirPath))
+                unlinkSync(item.full);
         }
         catch { /* best effort retention cleanup */ }
     }
@@ -358,7 +364,7 @@ export function createAnimExportTools(runtime) {
                     }
                 }
                 const inspection = inspectPngFile(safe.absolutePath);
-                prunePreviews(path.join(runtime.workspaceRoot, ".oc-krita", "previews"), safe.absolutePath);
+                prunePreviews(runtime.workspaceRoot, safe.absolutePath);
                 const metadata = { ok: true, docId, action: "doc_render_export", mode: "preview", format: "png", outputPath: safe.absolutePath, relativePath: toPosix(safe.relativePath), source, transformed, transform: transformResult ?? null, ...inspection, inspection, mimeType: "image/png", maxDimension: maxDimension ?? null, region: region ?? null, ...(quality !== undefined ? { quality } : {}), ...(bridgeWarning ? { bridgeWarning } : {}) };
                 const text = JSON.stringify(metadata, null, 2);
                 if (argBool(args, "inlineImage") === false)

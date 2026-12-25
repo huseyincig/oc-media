@@ -5,6 +5,9 @@ const DANGEROUS_SCHEME_COMPACT = /(?:javascript|vbscript|file):/;
 const DANGEROUS_SCHEME_TEXT = /(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t|f\s*i\s*l\s*e)\s*:/gi;
 const URL_ATTRS = new Set(["href", "src", "data", "action"]);
 const CSS_PRESENTATION_ATTRS = new Set(["fill", "stroke", "filter", "clip-path", "mask", "marker", "marker-start", "marker-mid", "marker-end", "cursor"]);
+/** CSS image functions that accept bare string URLs, bypassing the `url(...)` checks (vendor prefixes included). */
+const CSS_IMAGE_FUNCTION = /(?:image-set|image|cross-fade|element)\(/i;
+const CSS_VALUE_ATTRS = new Set([...CSS_PRESENTATION_ATTRS, "mask-image", "from", "to", "by", "values"]);
 const START_TAG = /<([A-Za-z_][\w.:-]*)((?:\s+[^\s=/>"'<]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)(\s*\/?)>/y;
 const END_TAG = /<\/\s*([A-Za-z_][\w.:-]*)\s*>/y;
 const TAG_ATTR = /(\s+)([^\s=/>"'<]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -39,7 +42,7 @@ function sanitizeStyleCss(css: string): string {
   const clean = stripped
     .replace(/@import\b[^;}]*(?:;|$)/gi, "")
     .replace(/url\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi, "none");
-  return /url\s*\(|@import/i.test(clean) ? "" : clean;
+  return /url\s*\(|@import/i.test(clean) || CSS_IMAGE_FUNCTION.test(clean) ? "" : clean;
 }
 function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -63,6 +66,7 @@ function sanitizeAttributes(source: string): string {
     if (URL_ATTRS.has(local)) return isAllowedSvgReference(original) ? match : "";
     if (local === "style") return `${space}${name}="${escapeXml(sanitizeStyleCss(decoded)).replace(/"/g, "&quot;")}"`;
     if (CSS_PRESENTATION_ATTRS.has(local) && decoded.includes("\\")) return "";
+    if (CSS_VALUE_ATTRS.has(local) && CSS_IMAGE_FUNCTION.test(decoded)) return "";
     return hasUnsafeCssUrl(decoded) ? "" : match;
   });
 }

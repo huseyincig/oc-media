@@ -122,15 +122,28 @@ describe("icon URL and name security", () => {
 });
 
 describe("icon search and install", () => {
-  it("searches tags once per cache window and caps results", async () => {
+  it("searches tags once per cache window, caps results, and lets custom fetchImpl bypass cache", async () => {
     const tags: Record<string, string[]> = { house: ["home", "building"], "house-plus": [], "bad name": ["home"] };
     for (let i = 0; i < 30; i += 1) tags[`z-${i}`] = ["home"];
     const { calls, fetchImpl } = mockFetch(() => Response.json(tags));
-    const found = await searchIconCatalog({ query: "home", limit: 99, fetchImpl });
-    expect(found.totalMatches).toBe(31);
-    expect(found.icons).toHaveLength(25);
-    expect((await searchIconCatalog({ query: "house", fetchImpl })).icons.map((icon) => icon.name)).toEqual(["house", "house-plus"]);
-    expect(calls).toEqual(["https://cdn.jsdelivr.net/npm/lucide-static@1.96.0/tags.json"]);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = fetchImpl;
+    try {
+      const found = await searchIconCatalog({ query: "home", limit: 99 });
+      expect(found.totalMatches).toBe(31);
+      expect(found.icons).toHaveLength(25);
+      expect((await searchIconCatalog({ query: "house" })).icons.map((icon) => icon.name)).toEqual(["house", "house-plus"]);
+      expect(calls).toEqual(["https://cdn.jsdelivr.net/npm/lucide-static@1.96.0/tags.json"]);
+
+      // Custom fetchImpl bypasses the warm module cache and does not pollute it.
+      const custom = mockFetch(() => Response.json({ rocket: ["launch"] }));
+      expect((await searchIconCatalog({ query: "rocket", fetchImpl: custom.fetchImpl })).icons.map((icon) => icon.name)).toEqual(["rocket"]);
+      expect(custom.calls).toEqual(["https://cdn.jsdelivr.net/npm/lucide-static@1.96.0/tags.json"]);
+      expect((await searchIconCatalog({ query: "house" })).icons.map((icon) => icon.name)).toEqual(["house", "house-plus"]);
+      expect(calls).toHaveLength(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("installs atomically, mirrors, and reuses the shared cache", async () => {

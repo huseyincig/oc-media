@@ -35,6 +35,8 @@ export declare const classifyAsset: typeof classifyAssetPath;
 export interface WorkspaceAssetListing {
     assets: WorkspaceAsset[];
     totalCount: number;
+    /** True when the scan stopped at its file cap, so results may be incomplete. */
+    truncated: boolean;
 }
 /**
  * Recursively lists recognized assets under the given workspace-relative

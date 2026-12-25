@@ -49,6 +49,8 @@ export interface CommandContextLike {
 export interface RegisterCommandsOptions {
     ctx: CommandContextLike;
     config?: OcStudioConfig;
+    /** Live config source; takes precedence over `config`. */
+    getConfig?: () => OcStudioConfig;
     effortState: CommandEffortStateLike;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
     onStateChange?: (sessionID: string) => void | Promise<void>;

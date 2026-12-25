@@ -3,6 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { StringDecoder } from "node:string_decoder";
 import { buildKritaEnv } from "./krita-runner.js";
 import { getEnv, isAbsoluteFor, resolveKritaRcPathCandidates, resolveKritaResourcePaths, resolveHome, safeExists, sanitizeEnvCandidate, stripQuotes, } from "./krita-paths.js";
 export { resolveKritaRcPathCandidates, resolveKritaResourcePaths } from "./krita-paths.js";
@@ -64,6 +65,7 @@ function defaultProbe(command, args, options) {
             child.kill("SIGKILL");
         }
         catch { /* gone */ } }, Math.max(100, options.timeoutMs));
+        const outDecoder = new StringDecoder("utf8"), errDecoder = new StringDecoder("utf8");
         const collect = (chunk, stream) => {
             if (truncated)
                 return;
@@ -74,9 +76,9 @@ function defaultProbe(command, args, options) {
             }
             const part = chunk.length > left ? chunk.subarray(0, left) : chunk;
             if (stream === "stdout")
-                stdout += part.toString("utf8");
+                stdout += outDecoder.write(part);
             else
-                stderr += part.toString("utf8");
+                stderr += errDecoder.write(part);
             captured += part.length;
             if (part.length < chunk.length)
                 cut();
@@ -95,6 +97,10 @@ function defaultProbe(command, args, options) {
                 return;
             settled = true;
             clearTimeout(timer);
+            if (!truncated) {
+                stdout += outDecoder.end();
+                stderr += errDecoder.end();
+            }
             resolve({ status: code, stdout, stderr, timedOut, ...(truncated ? { truncated: true } : {}) });
         });
     });

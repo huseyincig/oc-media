@@ -196,10 +196,10 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
   it("scopes chrome pill/settings effort controls to the routed session", () => {
     const ui = makeUi(), cache = new Map<string, unknown>();
     const chrome = loadGui("shell/init-chrome.js", { "@opencode/ui": ui }, cache);
-    const captured: any = { pill: null, slot: null, settings: null };
+    const captured: any = { pill: null, slots: [] as any[], settings: null };
     const ctx: any = {
       AddComposerPill: (spec: any) => { captured.pill = spec; return { Refresh: () => undefined }; },
-      AddSlot: (spec: any) => { if (spec.id === "studio-toolbar") captured.slot = spec; return { Refresh: () => undefined }; },
+      AddSlot: (spec: any) => { captured.slots.push(spec); return { Refresh: () => undefined }; },
       AddCommand: () => undefined,
       AddSettingsPage: (spec: any) => { captured.settings = spec; },
       AddMcpTool: () => undefined,
@@ -222,8 +222,7 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
     });
     expect(captured.pill.show({ sessionId: "s1", directory: "/ws", server: "srv" })).toBeTruthy();
     expect(captured.pill.show({ sessionId: "s2", directory: "/ws", server: "srv" })).toBeNull();
-    expect(captured.slot.render({}, { sessionId: "s1", directory: "/ws", server: "srv" })).toBeTruthy();
-    expect(captured.slot.render({}, { sessionId: "s2", directory: "/ws", server: "srv" })).toBeNull();
+    expect(captured.slots.filter((slot: any) => slot.at === "composer.toolbar")).toEqual([]);
     const matchedSettings = captured.settings.render({}, { sessionId: "s1", directory: "/ws", server: "srv" });
     expect(findKey(matchedSettings, "studio-settings-effort")).toBeTruthy();
     const mismatchedSettings = captured.settings.render({}, { sessionId: "s2", directory: "/ws", server: "srv" });
@@ -233,7 +232,7 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
     host.state.sessionId = "s2";
     expect(captured.pill.show({ sessionId: "s1", directory: "/ws", server: "srv" })).toBeNull();
     host.state.sessionId = "s1";
-    expect(captured.slot).toBeTruthy();
+    expect(captured.pill.show({ sessionId: "s1", directory: "/ws", server: "srv" })).toBeTruthy();
   });
 
   it("tags assetsTotalCount with its query scope and keeps project KPIs stable under kind filters", async () => {

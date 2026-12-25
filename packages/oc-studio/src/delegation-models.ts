@@ -1,13 +1,14 @@
 import { isEffortTier } from "./config.js";
 import type { EffortTier, OcStudioConfig, RoleConfig } from "./config.js";
-import { formatModelRef, parseModelRef, resolveVariantForModel } from "./variants.js";
+import { formatModelRef, isPersistentVariant, parseModelRef, resolveVariantForModel } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { DelegationContextLike, DelegationEffortStateLike } from "./delegation.js";
 
-/** A resolved base model reference without any variant suffix. */
+/** A resolved model reference, keeping any variant it was written with. */
 export interface ModelRefParts {
   providerID: string;
   modelID: string;
+  variant?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -20,19 +21,24 @@ function stringValue(value: unknown): string | undefined {
 
 /**
  * Extracts provider and model ids from a model reference given either as a
- * `provider/model#variant` string or as a host-style model object. The
- * variant is intentionally dropped here: callers re-derive a catalog-verified
- * variant for the effective effort tier.
+ * `provider/model#variant` string or as a host-style model object.
  */
 export function resolveModelRefParts(value: unknown): ModelRefParts | undefined {
-  if (typeof value === "string") {
-    const parsed = parseModelRef(value);
-    return parsed ? { providerID: parsed.providerID, modelID: parsed.modelID } : undefined;
-  }
+  if (typeof value === "string") return parseModelRef(value);
   if (!isRecord(value)) return undefined;
   const modelID = stringValue(value.id) ?? stringValue(value.modelID);
   if (!modelID) return undefined;
-  return { providerID: stringValue(value.providerID) ?? "", modelID };
+  const variant = stringValue(value.variant);
+  return {
+    providerID: stringValue(value.providerID) ?? "",
+    modelID,
+    ...(variant ? { variant } : {}),
+  };
+}
+
+/** Drops the variant so it is re-derived for the effective effort tier. */
+export function withoutVariant({ providerID, modelID }: ModelRefParts): ModelRefParts {
+  return { providerID, modelID };
 }
 
 /**
@@ -152,9 +158,10 @@ export async function resolveTargetBase(
   const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
   const configured = resolveModelRefParts(role?.model ?? undefined);
   if (configured) return configured;
-  const fromAgent = await agentModelParts(ctx, agent);
-  if (fromAgent) return fromAgent;
-  return sessionModelParts(ctx, sessionID);
+  // Only the role's configured variant is user-pinned; inherited ones are not.
+  const inherited =
+    (await agentModelParts(ctx, agent)) ?? (await sessionModelParts(ctx, sessionID));
+  return inherited ? withoutVariant(inherited) : undefined;
 }
 
 export function effectiveTierForDelegate(
@@ -181,6 +188,8 @@ export function resolveDelegatedModelRef(
     typeof info?.providerID === "string" ? info.providerID.trim() : "";
   const providerID = catalogProvider.length > 0 ? catalogProvider : base.providerID.trim();
   if (providerID.length === 0) return undefined;
-  const variant = resolveVariantForModel(info, tier, variantsByEffort);
+  // A variant still present on `base` is pinned and wins over the tier.
+  const pinned = isPersistentVariant(base.variant) ? undefined : base.variant;
+  const variant = pinned ?? resolveVariantForModel(info, tier, variantsByEffort);
   return formatModelRef(providerID, base.modelID, variant);
 }

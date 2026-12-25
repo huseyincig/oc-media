@@ -428,10 +428,10 @@ function renderAssetGrid(host, sessionId, assets, layout, ops) {
     /** @type {any[][]} */
     var rows = [];
     for (var i = 0; i < list.length; i += collections) rows.push(list.slice(i, i + collections));
-    var version = [String(list.length), collections, String(ops.gridVersion || "")].join("|");
+    var version = [String(list.length), collections, String(ops.gridVersion || ""), list.map(ops.assetPath).join("|")].join("|");
     gridChildren.push(ui.virtualList({
       key: "assets-grid-vlist", w: "full", minW: 0, count: rows.length, estimatedRowHeight: 250, scrollY: false, gap: 8, version: version,
-      rowKey: function (/** @type {number} */ index) { return "assets-grid-row-" + index; },
+      rowKey: function (/** @type {number} */ index) { return (rows[index] && ops.assetPath(rows[index][0])) || "assets-grid-row-" + index; },
       renderRow: function (/** @type {number} */ index) {
         var row = rows[index] || [];
         return ui.box({ key: "assets-grid-row-" + index, w: "full", minW: 0, cols: collections, gap: 8 }, row.map(function (/** @type {any} */ asset) {

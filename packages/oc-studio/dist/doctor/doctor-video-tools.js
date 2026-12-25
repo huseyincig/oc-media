@@ -2,7 +2,8 @@ import { statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { extraPathDirs, managedNpmPrefixDir, missingItem, parseNodeVersion, parseVersionParts, probeBinary, windowsLocations } from "./doctor-probe-helper.js";
-import { findOnPath, getEnvValue } from "./doctor-proc.js";
+import { tmpdir } from "node:os";
+import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
 export { managedNpmPrefixDir };
 export const WHISPER_CPP_RELEASE_TAG = "b5907";
@@ -151,7 +152,8 @@ async function npmGlobalPrefixClipCandidates(deps) {
     if (!deps.signal?.aborted) {
         try {
             const result = await deps.exec("npm", ["prefix", "-g"], {
-                timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+                timeoutMs: 4_000, env: scrubInstallerEnv(probeEnv(deps)), cwd: tmpdir(),
+                ...(deps.signal ? { signal: deps.signal } : {}),
             });
             if (result.ok && result.status === 0)
                 prefix = result.stdout.trim().split(/\r?\n/)[0]?.trim();
@@ -408,7 +410,8 @@ async function npmGlobalNodeModulesRoots(deps) {
         for (const args of [["root", "-g"], ["prefix", "-g"]]) {
             try {
                 const result = await deps.exec("npm", args, {
-                    timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+                    timeoutMs: 4_000, env: scrubInstallerEnv(probeEnv(deps)), cwd: tmpdir(),
+                    ...(deps.signal ? { signal: deps.signal } : {}),
                 });
                 if (!result.ok || result.status !== 0)
                     continue;

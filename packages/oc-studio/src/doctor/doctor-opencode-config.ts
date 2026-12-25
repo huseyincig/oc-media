@@ -43,7 +43,7 @@ function isWithinRoot(api: typeof posix | typeof win32, root: string, target: st
   const rel = api.relative(normalize(api.resolve(root)), normalize(api.resolve(target)));
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${api.sep}`) && !api.isAbsolute(rel));
 }
-function isProjectConfigPathConfined(deps: DoctorDeps, candidatePath: string): boolean {
+export function isProjectConfigPathConfined(deps: DoctorDeps, candidatePath: string): boolean {
   const api = pathApiFor(deps.platform, deps.workspaceDir, candidatePath);
   const workspacePath = api.resolve(deps.workspaceDir);
   const resolvedCandidate = api.resolve(candidatePath);

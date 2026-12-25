@@ -268,6 +268,8 @@ export interface ListAssetsOutput {
   workspaceRoot: string;
   assets: Record<string, unknown>[];
   totalCount: number;
+  /** True when the scan stopped at its file cap, so results may be incomplete. */
+  truncated?: boolean;
 }
 
 /** Input for the `requestPreview` method. */
@@ -399,6 +401,7 @@ export const OcStudioRpc = Rpc.define({
           workspaceRoot: stringSchema,
           assets: { type: "array", items: assetSchema },
           totalCount: { type: "number" },
+          truncated: { type: "boolean" },
         },
         required: ["workspaceRoot", "assets", "totalCount"],
         additionalProperties: false,

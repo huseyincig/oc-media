@@ -66,8 +66,9 @@ async function downloadPinned(url, maxBytes, options) {
 /** Loads the pinned `tags.json` catalog (cached for 10 minutes; downloads zero icons). */
 export async function loadIconCatalog(options = {}) {
     const now = Date.now();
-    if (cachedCatalog && now - cachedCatalog.fetchedAt < ICON_CATALOG_CACHE_TTL_MS)
+    if (!options.fetchImpl && cachedCatalog && now - cachedCatalog.fetchedAt < ICON_CATALOG_CACHE_TTL_MS) {
         return cachedCatalog.entries;
+    }
     const body = await downloadPinned(LUCIDE_TAGS_URL, MAX_ICON_CATALOG_BYTES, options);
     let raw;
     try {
@@ -85,7 +86,8 @@ export async function loadIconCatalog(options = {}) {
         name,
         tags: Array.isArray(tags) ? tags.filter((tag) => typeof tag === "string") : [],
     }));
-    cachedCatalog = { entries, fetchedAt: now };
+    if (!options.fetchImpl)
+        cachedCatalog = { entries, fetchedAt: now };
     return entries;
 }
 function matchRank(entry, query) {

@@ -126,6 +126,8 @@ export interface DelegationEffortStateLike {
 export interface BeforeExecuteHookOptions {
     ctx: DelegationContextLike;
     config: OcStudioConfig | LoadedConfig;
+    /** Live config source; takes precedence over `config`. */
+    getConfig?: () => OcStudioConfig | LoadedConfig;
     effortState: DelegationEffortStateLike;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
     onWorkerChange?: WorkerChangeHandler;
@@ -155,13 +157,13 @@ export declare function registerDelegationTool(editor: ToolEditorLike, config?: 
  * context event, so hiding is a plain delete; when the record is absent the
  * hook is a clean no-op.
  */
-export declare function createContextHook(config?: ConfigLike): ContextHook;
+export declare function createContextHook(config?: ConfigLike | (() => ConfigLike | undefined)): ContextHook;
 /**
  * Creates the tool `execute.before` hook implementing effort-aware
  * delegation:
  *
- * - Only the configured director agent may trigger delegation hooks; calls
- *   with another explicit `agent` are rejected.
+ * - `oc_delegate` is director-only. Native `subagent` calls are rejected for
+ *   the other agency roles and left untouched for any non-studio agent.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
  *   whose `#variant` is verified against the live model catalog. The
  *   effective tier is an explicit session lock first, then the caller's

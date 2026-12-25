@@ -8,7 +8,7 @@ import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
 import type { DoctorInstallStep } from "./doctor-install-catalog.js";
 import { planIsolatedPythonToolInstall } from "./doctor-local-tools.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
-import { findOnPath, getEnvValue } from "./doctor-proc.js";
+import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { extractSafeZipArchive } from "./doctor-realesrgan-zip.js";
 import { extractSafeTarGz } from "./doctor-tar.js";
 import type { DoctorApplyAction, DoctorDeps, DoctorErrorCode, DoctorExecResult, DoctorTargetId } from "./doctor-types.js";
@@ -108,7 +108,8 @@ async function npmGlobalPrefixWritable(deps: DoctorDeps): Promise<boolean> {
   let prefix: string | undefined;
   try {
     const result = await deps.exec("npm", ["prefix", "-g"], {
-      timeoutMs: 4_000, env: probeEnv(deps), ...(deps.signal ? { signal: deps.signal } : {}),
+      timeoutMs: 4_000, env: scrubInstallerEnv(probeEnv(deps)), cwd: tmpdir(),
+      ...(deps.signal ? { signal: deps.signal } : {}),
     });
     if (result.ok && result.status === 0) prefix = result.stdout.trim().split(/\r?\n/)[0]?.trim();
   } catch { /* npm prefix lookup is best effort */ }
@@ -134,7 +135,7 @@ export async function planMakeMyClipInstall(deps: DoctorDeps): Promise<{ steps: 
   const args = fallbackPrefix
     ? ["install", "-g", "--prefix", managedPrefix, "@makemyclip/editor@latest"]
     : ["install", "-g", "@makemyclip/editor@latest"];
-  const steps: DoctorInstallStep[] = [{ file: "npm", args, timeoutMs: 600_000 }];
+  const steps: DoctorInstallStep[] = [{ file: "npm", args, timeoutMs: 600_000, cwd: tmpdir() }];
   return { steps, manualCommand: `npm ${args.join(" ")}` };
 }
 

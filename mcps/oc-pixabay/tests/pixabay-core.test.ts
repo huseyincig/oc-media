@@ -217,6 +217,10 @@ describe("cache", () => {
     now += 60_000;
     cache.set(key, { value: 2, created: 123 });
     expect(cache.get(key)).toMatchObject({ created: first.created, value: 2 });
+    expect(cache.set(key, { value: 3, created: first.created }, { refresh: true }).created).toBe(now);
+    now = first.created;
+    cache.delete(key);
+    cache.set(key, { value: 2 });
     expect(readdirSync(dir).filter((name) => name.includes(".tmp."))).toEqual([]);
     now = first.created + CACHE_TTL_SECONDS * 1000 - 1;
     expect(cache.get(key)).not.toBeNull();
@@ -360,6 +364,8 @@ describe("SearchService", () => {
     const p4 = await env.service.paginate(first.result_id, false);
     expect(env.calls).toHaveLength(2);
     expect(new URL(env.calls[1].url).searchParams.get("page")).toBe("2");
+    const refreshedCreated = env.cache.get(first.result_id)?.created;
+    expect(refreshedCreated).toBe(env.getNow());
     expect(p4).toMatchObject({ offset: 48, returned: 12, cached_hits: 75, more: true });
     expect(p4.hits[0]).toMatchObject({ id: 49 });
     expect(p4.hits[11]).toMatchObject({ id: 60 });
@@ -371,7 +377,7 @@ describe("SearchService", () => {
     const p7 = await env.service.paginate(first.result_id, false);
     expect(p7).toMatchObject({ offset: 84, returned: 0, more: false });
     expect(env.calls).toHaveLength(2);
-    expect(env.cache.get(first.result_id)?.created).toBe(originalCreated);
+    expect(env.cache.get(first.result_id)?.created).toBe(refreshedCreated);
     env.setNow(env.getNow() + CACHE_TTL_SECONDS * 1000);
     await expect(env.service.paginate(first.result_id)).rejects.toBeInstanceOf(ResultExpiredError);
     expect(() => env.service.detail(first.result_id, 1)).toThrow(ResultExpiredError);

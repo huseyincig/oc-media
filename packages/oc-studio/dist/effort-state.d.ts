@@ -90,8 +90,11 @@ export declare class EffortStateManager {
     getActiveWorkers(sessionID: string): string[];
     /** Returns the number of active workers, optionally for one session. */
     activeWorkerCount(sessionID?: string): number;
-    /** Clears all active workers and details for a session. */
-    clearWorkers(sessionID: string): void;
+    /**
+     * Clears all active workers and details for a session, closing any
+     * still-running history entry with the given terminal status.
+     */
+    clearWorkers(sessionID: string, status?: string): void;
     /** Creates or updates a worker detail entry for a session. */
     upsertWorkerDetail(sessionID: string, detail: WorkerDetailInput): WorkerDetail[];
     /** Removes one worker detail entry and returns the remaining details. */

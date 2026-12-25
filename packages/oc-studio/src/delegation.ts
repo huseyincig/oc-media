@@ -21,6 +21,7 @@ import {
   readSessionState,
   resolveDelegatedModelRef,
   resolveTargetBase,
+  withoutVariant,
 } from "./delegation-models.js";
 
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
@@ -142,6 +143,8 @@ export interface DelegationEffortStateLike {
 export interface BeforeExecuteHookOptions {
   ctx: DelegationContextLike;
   config: OcStudioConfig | LoadedConfig;
+  /** Live config source; takes precedence over `config`. */
+  getConfig?: () => OcStudioConfig | LoadedConfig;
   effortState: DelegationEffortStateLike;
   getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
   onWorkerChange?: WorkerChangeHandler;
@@ -257,10 +260,14 @@ const ICON_ROLE_IDS = new Set(["art-director", "motion-designer"]);
  * context event, so hiding is a plain delete; when the record is absent the
  * hook is a clean no-op.
  */
-export function createContextHook(config?: ConfigLike): ContextHook {
-  const directorId = directorIdOf(unwrapConfig(config));
+export function createContextHook(
+  config?: ConfigLike | (() => ConfigLike | undefined),
+): ContextHook {
   return (event: ContextHookEventLike): void => {
     try {
+      const directorId = directorIdOf(
+        unwrapConfig(typeof config === "function" ? config() : config),
+      );
       if (!event || typeof event !== "object") return;
       const tools: unknown = (event as ContextHookEventLike).tools;
       if (!tools || typeof tools !== "object" || Array.isArray(tools)) return;
@@ -283,8 +290,8 @@ export function createContextHook(config?: ConfigLike): ContextHook {
  * Creates the tool `execute.before` hook implementing effort-aware
  * delegation:
  *
- * - Only the configured director agent may trigger delegation hooks; calls
- *   with another explicit `agent` are rejected.
+ * - `oc_delegate` is director-only. Native `subagent` calls are rejected for
+ *   the other agency roles and left untouched for any non-studio agent.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
  *   whose `#variant` is verified against the live model catalog. The
  *   effective tier is an explicit session lock first, then the caller's
@@ -299,14 +306,16 @@ export function createContextHook(config?: ConfigLike): ContextHook {
 export function createBeforeExecuteHook(
   options: BeforeExecuteHookOptions,
 ): BeforeExecuteHook {
-  const config = unwrapConfig(options.config);
-  const directorId = directorIdOf(config);
   const { ctx, effortState, getModelCatalog } = options;
   return async (event: BeforeExecuteEventLike): Promise<void> => {
     if (!event || typeof event !== "object") return;
     if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME) return;
     const callerAgent = typeof event.agent === "string" ? event.agent.trim() : "";
+    const config = unwrapConfig(options.getConfig?.() ?? options.config);
+    const directorId = directorIdOf(config);
     if (callerAgent.length > 0 && callerAgent !== directorId) {
+      const studioRole = Object.hasOwn(config?.roles ?? {}, callerAgent);
+      if (event.tool === SUBAGENT_TOOL_NAME && !studioRole) return;
       throw new Error(
         `${event.tool} is restricted to the configured director agent "${directorId}" (got "${callerAgent}").`,
       );
@@ -330,8 +339,10 @@ export function createBeforeExecuteHook(
       let resolvedModelRef: string | undefined;
       if (base) {
         const catalog = await loadCatalogSafe(getModelCatalog);
+        const effortRequested =
+          isEffortTier(sessionState.explicit) || isEffortTier(input.effort);
         resolvedModelRef = resolveDelegatedModelRef(
-          base,
+          effortRequested ? withoutVariant(base) : base,
           catalog,
           tier,
           role?.variantsByEffort,
@@ -365,7 +376,7 @@ export function createBeforeExecuteHook(
     if (!base) return;
     const catalog = await loadCatalogSafe(getModelCatalog);
     const resolvedModelRef = resolveDelegatedModelRef(
-      base,
+      withoutVariant(base),
       catalog,
       sessionState.explicit,
       role?.variantsByEffort,

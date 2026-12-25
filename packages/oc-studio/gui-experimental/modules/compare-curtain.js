@@ -146,11 +146,12 @@ function zoomFactor(id) {
  * @param {string} preset
  * @param {number} width
  * @param {number} height
+ * @param {string} [color] SVG paint, normally the resolved "accent" theme token
  * @returns {string}
  */
-function buildSafeZoneSvg(preset, width, height) {
+function buildSafeZoneSvg(preset, width, height, color) {
   var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
-  var stroke = "#38bdf8";
+  var stroke = color || "white";
   /** @type {string[]} */
   var parts = [];
   /** @param {number} x @param {number} y @param {number} rw @param {number} rh @param {number} opacity @param {string} guide */
@@ -182,13 +183,22 @@ function buildSafeZoneSvg(preset, width, height) {
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" fill="none">' + parts.join("") + "</svg>";
 }
 
+/** SVG paint cannot name a theme token, so resolve "accent" through the Theme service. @param {any} target @returns {string} */
+function guideColor(target) {
+  try {
+    var theme = typeof target === "function" ? target("Theme") : target && typeof target.svc === "function" ? target.svc("Theme") : null;
+    var value = theme && typeof theme.Resolve === "function" ? String(theme.Resolve("accent") || "").trim() : "";
+    if (/^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([\d\s.,%\/-]+\))$/i.test(value)) return value;
+  } catch (ignored) { /* theme unavailable */ }
+  return "white";
+}
 /** @param {any} svc @param {string} preset @param {number} width @param {number} height @returns {any} */
 function findCachedSafeZone(svc, preset, width, height) {
   if (!preset || preset === "off" || SAFE_ZONE_PRESETS.indexOf(preset) < 0) return null;
   var images = resolveImages(svc);
   if (!images) return null;
   var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
-  var key = preset + "@" + w + "x" + h;
+  var key = preset + "@" + w + "x" + h + "@" + guideColor(svc);
   for (var i = 0; i < safeZoneCache.length; i += 1) {
     var entry = safeZoneCache[i];
     if (entry.images === images && entry.key === key) {
@@ -213,9 +223,10 @@ function getSafeZoneImage(svc, preset, width, height) {
   var images = resolveImages(svc);
   if (!images || typeof images.FromSvg !== "function") return null;
   var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
-  var key = preset + "@" + w + "x" + h;
+  var color = guideColor(svc);
+  var key = preset + "@" + w + "x" + h + "@" + color;
   var handle = null;
-  try { handle = images.FromSvg(buildSafeZoneSvg(preset, w, h)); } catch (ignored) { handle = null; }
+  try { handle = images.FromSvg(buildSafeZoneSvg(preset, w, h, color)); } catch (ignored) { handle = null; }
   if (handle === null || handle === undefined) return null;
   safeZoneCache.push({ images: images, key: key, handle: handle });
   while (safeZoneCache.length > SAFE_ZONE_CACHE_LIMIT) {

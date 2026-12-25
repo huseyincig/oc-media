@@ -32,6 +32,8 @@ export declare class SessionStore {
     private readonly now;
     private activeSessionId;
     constructor(workspaceRoot: string, options?: SessionStoreOptions);
+    private confined;
+    private removeSnapshotFile;
     private generateSessionId;
     private persistSession;
     private normalizeLoadedSession;

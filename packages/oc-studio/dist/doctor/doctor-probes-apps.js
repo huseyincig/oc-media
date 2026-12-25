@@ -1,7 +1,8 @@
 import { realpathSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { pathApiFor } from "./doctor-path.js";
-import { getEnvValue } from "./doctor-proc.js";
+import { tmpdir } from "node:os";
+import { getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { extraPathDirs, flatpakWrappers, isSupportedNodeVersion, missingItem, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, probeBinary, windowsLocations, windowsUninstallCandidates, } from "./doctor-probe-helper.js";
 import { probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 import { doctorTargetTitle } from "./doctor-types.js";
@@ -252,7 +253,8 @@ async function npmGlobalPrefixCandidates(deps) {
     try {
         const result = await deps.exec("npm", ["prefix", "-g"], {
             timeoutMs: 4_000,
-            env: deps.env,
+            env: scrubInstallerEnv(deps.env),
+            cwd: tmpdir(),
             ...(deps.signal ? { signal: deps.signal } : {}),
         });
         if (!result.ok || result.status !== 0)
@@ -301,10 +303,12 @@ export async function probeHyperframes(deps) {
 function hyperframesSkillRootCandidates(deps) {
     const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
     const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
+    const appData = deps.platform === "win32" ? getEnvValue(deps.env, "APPDATA")?.trim() : undefined;
     const raw = [
         api.join(deps.workspaceDir, ".opencode", "skills"),
         api.join(deps.homeDir, ".config", "opencode", "skills"),
         ...(xdg ? [api.join(xdg, "opencode", "skills")] : []),
+        ...(appData ? [api.join(appData, "opencode", "skills")] : []),
         api.join(deps.homeDir, ".agents", "skills"),
     ];
     const seen = new Set();

@@ -27,6 +27,22 @@ export const SESSION_LIFECYCLE_EVENT_TYPES = [
     "session.compaction.failed",
     "session.retry.scheduled",
 ];
+function delayOrAbort(ms, signal) {
+    return new Promise((resolve) => {
+        if (signal.aborted) {
+            resolve();
+            return;
+        }
+        const done = () => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", done);
+            resolve();
+        };
+        const timer = setTimeout(done, ms);
+        timer.unref?.();
+        signal.addEventListener("abort", done, { once: true });
+    });
+}
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -41,63 +57,99 @@ function sessionIDOf(event) {
  * and preview history survive across turns; session deletion clears all state.
  */
 export async function watchSessionLifecycle(ctx, options) {
-    try {
-        const stream = ctx.event.subscribe({
-            signal: options.signal,
-            types: [...SESSION_LIFECYCLE_EVENT_TYPES],
-        });
-        for await (const event of stream) {
-            if (options.signal.aborted)
-                break;
-            const sid = sessionIDOf(event);
-            if (!sid)
-                continue;
-            if (options.watchdog) {
-                try {
-                    const pending = options.watchdog.handleEvent(event);
-                    if (pending && typeof pending.then === "function") {
-                        void Promise.resolve(pending).catch(() => undefined);
-                    }
-                }
-                catch {
-                    // Watchdog supervision is best-effort and must never stop lifecycle cleanup.
-                }
+    const reconnect = options.reconnect === true ? {} : options.reconnect || undefined;
+    const initialDelayMs = reconnect?.initialDelayMs ?? 500;
+    const maxDelayMs = reconnect?.maxDelayMs ?? 30_000;
+    const settleMs = reconnect?.settleMs ?? 5_000;
+    let delayMs = initialDelayMs;
+    let disconnected = false;
+    const connected = () => {
+        delayMs = initialDelayMs;
+        if (!disconnected)
+            return;
+        disconnected = false;
+        options.watchdog?.resume?.();
+    };
+    while (!options.signal.aborted) {
+        let settle;
+        let failure = "stream ended";
+        try {
+            const stream = ctx.event.subscribe({
+                signal: options.signal,
+                types: [...SESSION_LIFECYCLE_EVENT_TYPES],
+            });
+            if (disconnected) {
+                settle = setTimeout(connected, settleMs);
+                settle.unref?.();
             }
-            if (event.type === "session.execution.started") {
-                noteDelegatedChildStarted(options.effortState, sid);
-                continue;
-            }
-            if (event.type === "session.deleted") {
-                releaseBackgroundChild(options.effortState, sid, "interrupted", options.onWorkerChange);
-                await options.effortState.clearSession(sid);
-                clearDelegationWorkerTracking(options.effortState, sid);
-                continue;
-            }
-            if (event.type === "session.execution.succeeded" ||
-                event.type === "session.execution.failed" ||
-                event.type === "session.execution.interrupted") {
-                const status = event.type === "session.execution.succeeded"
-                    ? "completed"
-                    : event.type === "session.execution.failed"
-                        ? "failed"
-                        : "interrupted";
-                const parents = releaseBackgroundChild(options.effortState, sid, status, options.onWorkerChange);
-                const keptRunningChildren = releaseIdleSessionWorkers(options.effortState, sid, status, (childID) => options.watchdog?.isChildActive?.(childID) === true);
-                if (!keptRunningChildren)
-                    options.effortState.clearWorkers(sid);
-                for (const sessionID of new Set([sid, ...parents])) {
-                    try {
-                        await options.emitState(sessionID);
-                    }
-                    catch {
-                        // RPC refresh is best-effort and must not stop the lifecycle stream.
-                    }
-                }
+            for await (const event of stream) {
+                if (options.signal.aborted)
+                    break;
+                connected();
+                await handleLifecycleEvent(event, options);
             }
         }
+        catch (error) {
+            failure = error instanceof Error ? error.message : String(error);
+        }
+        finally {
+            clearTimeout(settle);
+        }
+        // Aborts and, without reconnect, transport closure end the stream quietly.
+        if (options.signal.aborted || !reconnect)
+            return;
+        disconnected = true;
+        options.watchdog?.suspend?.();
+        console.warn(`[oc-studio] session event stream disconnected (${failure}); resubscribing in ${delayMs}ms`);
+        await delayOrAbort(delayMs, options.signal);
+        delayMs = Math.min(maxDelayMs, delayMs * 2);
     }
-    catch {
-        // Aborts and transport closure end the stream quietly.
+}
+async function handleLifecycleEvent(event, options) {
+    const sid = sessionIDOf(event);
+    if (!sid)
+        return;
+    if (options.watchdog) {
+        try {
+            const pending = options.watchdog.handleEvent(event);
+            if (pending && typeof pending.then === "function") {
+                void Promise.resolve(pending).catch(() => undefined);
+            }
+        }
+        catch {
+            // Watchdog supervision is best-effort and must never stop lifecycle cleanup.
+        }
+    }
+    if (event.type === "session.execution.started") {
+        noteDelegatedChildStarted(options.effortState, sid);
+        return;
+    }
+    if (event.type === "session.deleted") {
+        releaseBackgroundChild(options.effortState, sid, "interrupted", options.onWorkerChange);
+        await options.effortState.clearSession(sid);
+        clearDelegationWorkerTracking(options.effortState, sid);
+        return;
+    }
+    if (event.type === "session.execution.succeeded" ||
+        event.type === "session.execution.failed" ||
+        event.type === "session.execution.interrupted") {
+        const status = event.type === "session.execution.succeeded"
+            ? "completed"
+            : event.type === "session.execution.failed"
+                ? "failed"
+                : "interrupted";
+        const parents = releaseBackgroundChild(options.effortState, sid, status, options.onWorkerChange);
+        const keptRunningChildren = releaseIdleSessionWorkers(options.effortState, sid, status, (childID) => options.watchdog?.isChildActive?.(childID) === true);
+        if (!keptRunningChildren)
+            options.effortState.clearWorkers(sid, status);
+        for (const sessionID of new Set([sid, ...parents])) {
+            try {
+                await options.emitState(sessionID);
+            }
+            catch {
+                // RPC refresh is best-effort and must not stop the lifecycle stream.
+            }
+        }
     }
 }
 //# sourceMappingURL=lifecycle.js.map

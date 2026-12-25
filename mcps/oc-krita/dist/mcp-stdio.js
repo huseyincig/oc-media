@@ -17,6 +17,7 @@ export const INVALID_REQUEST = -32600;
 export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
+const MAX_CANCELLED_REQUEST_IDS = 256;
 /** Protocol-level failure mapped to a JSON-RPC error response. */
 export class RpcFailure extends Error {
     code;
@@ -61,6 +62,7 @@ export class McpServer {
     toolsByName = new Map();
     inFlight = new Map();
     immediate = new Set();
+    cancelledRequestIds = new Set();
     log;
     input;
     queue = Promise.resolve();
@@ -228,9 +230,25 @@ export class McpServer {
         if (typeof requestId !== "string" && typeof requestId !== "number" && requestId !== null)
             return;
         const reason = typeof params.reason === "string" ? params.reason : "cancelled";
-        this.abortRequest(requestId, reason);
+        if (!this.abortRequest(requestId, reason))
+            this.rememberCancelledRequest(requestId);
+    }
+    rememberCancelledRequest(requestId) {
+        this.cancelledRequestIds.delete(requestId);
+        this.cancelledRequestIds.add(requestId);
+        while (this.cancelledRequestIds.size > MAX_CANCELLED_REQUEST_IDS) {
+            const oldest = this.cancelledRequestIds.values().next();
+            if (oldest.done)
+                break;
+            this.cancelledRequestIds.delete(oldest.value);
+        }
     }
     async handleToolsCall(params, requestId, isNotification) {
+        if (requestId !== null && this.cancelledRequestIds.delete(requestId)) {
+            const name = isObject(params) && typeof params.name === "string" ? params.name : "unknown";
+            this.log(`tool "${name}" cancelled before execution`);
+            return toolError(`Tool "${name}" was cancelled.`);
+        }
         if (!isObject(params) || typeof params.name !== "string") {
             throw new RpcFailure(INVALID_PARAMS, "`tools/call` requires a string `name` parameter.");
         }

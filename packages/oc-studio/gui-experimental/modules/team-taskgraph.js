@@ -354,16 +354,25 @@ function renderTaskGraph(host, sessionId, layout) {
   /** @type {any[]} */
   var controls = [
     ui.button({ key: "team-graph-zoom-out", text: teamCards.tr(host, "team.graph.zoomOut", "Zoom -"), icon: "minus", size: "small", variant: "ghost", onPress: function () { applyZoom(host, state, zoomOf(state) - ZOOM_STEP); } }),
-    ui.button({ key: "team-graph-fit", text: teamCards.tr(host, "team.graph.fit", "Fit"), icon: "expand", size: "small", variant: "ghost", onPress: function () { state.teamGraphZoom = 1; state.teamGraphPanX = 0; state.teamGraphPanY = 0; teamCards.safeFire(host); } }),
+    ui.button({ key: "team-graph-fit", text: teamCards.tr(host, "team.graph.fit", "Fit"), icon: "expand", size: "small", variant: "ghost", onPress: function () { state.teamGraphZoom = 1; teamCards.safeFire(host); } }),
     ui.button({ key: "team-graph-zoom-in", text: teamCards.tr(host, "team.graph.zoomIn", "Zoom +"), icon: "plus", size: "small", variant: "ghost", onPress: function () { applyZoom(host, state, zoomOf(state) + ZOOM_STEP); } }),
     ui.button({ key: "team-graph-fold-done", text: teamCards.tr(host, "team.graph.foldDone", "Fold done"), icon: "check", size: "small", variant: folded ? "outline" : "ghost", pressed: folded, onPress: function () { state.teamGraphFoldDone = !folded; teamCards.safeFire(host); } })
   ];
+  // `scale` is paint-only, so a zoomed graph needs an explicit scaled width to be scrollable.
+  var zoomed = zoom > 1;
+  var baseW = Math.max(wide ? 620 : 260, width - 40);
+  /** @type {any} */
+  var transform = { key: "team-graph-transform", gap: 5, w: zoomed ? baseW : "full", minW: 0, offset: { x: 0, y: 0 }, scale: zoom, origin: { x: zoomed ? 0 : 0.5, y: 0 } };
   /** @type {any[]} */
   var children = [
     ui.row({ key: "team-graph-head", gap: 6, align: "center", wrap: true }, headerChildren.concat([
       ui.row({ key: "team-graph-controls", gap: 4, align: "center", wrap: true }, controls)
     ])),
-    ui.col({ key: "team-graph-transform", gap: 5, w: "full", minW: 0, offset: { x: 0, y: 0 }, scale: zoom, origin: { x: 0.5, y: 0 } }, [stageNode])
+    ui.col({ key: "team-graph-scroll", w: "full", minW: 0, scrollX: true }, [
+      ui.col({ key: "team-graph-sizer", w: zoomed ? Math.round(baseW * zoom) : "full", minW: 0, shrink: false }, [
+        ui.col(transform, [stageNode])
+      ])
+    ])
   ];
   if (graph.workerCount === 0) {
     children.push(ui.text(teamCards.tr(host, "team.graph.noWorkers", "No delegated workers yet. The agency roles remain ready."), { key: "team-graph-empty-hint", size: 11, color: "text-weak" }));

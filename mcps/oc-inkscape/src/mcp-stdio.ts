@@ -21,7 +21,10 @@ import type { ToolContext, ToolDefinition, ToolResult } from "./types.js";
 
 export * from "./mcp-protocol.js";
 
+const MAX_CANCELLED_REQUEST_IDS = 256;
+
 export class McpServer {
+  private readonly cancelledRequestIds = new Set<JsonRpcId>();
   readonly name: string;
   readonly version: string;
   readonly instructions: string;
@@ -202,7 +205,17 @@ export class McpServer {
       return;
     }
     const reason = typeof params.reason === "string" ? params.reason : "cancelled";
-    this.abortRequest(requestId, reason);
+    if (!this.abortRequest(requestId, reason)) this.rememberCancelledRequest(requestId);
+  }
+
+  private rememberCancelledRequest(requestId: JsonRpcId): void {
+    this.cancelledRequestIds.delete(requestId);
+    this.cancelledRequestIds.add(requestId);
+    while (this.cancelledRequestIds.size > MAX_CANCELLED_REQUEST_IDS) {
+      const oldest = this.cancelledRequestIds.values().next();
+      if (oldest.done) break;
+      this.cancelledRequestIds.delete(oldest.value);
+    }
   }
 
   private async handleToolsCall(
@@ -210,6 +223,11 @@ export class McpServer {
     requestId: JsonRpcId,
     isNotification: boolean,
   ): Promise<ToolResult> {
+    if (requestId !== null && this.cancelledRequestIds.delete(requestId)) {
+      const name = isObject(params) && typeof params.name === "string" ? params.name : "unknown";
+      this.log(`tool "${name}" cancelled before execution`);
+      return toolError(`Tool "${name}" was cancelled.`);
+    }
     if (!isObject(params) || typeof params.name !== "string") {
       throw new RpcFailure(INVALID_PARAMS, "`tools/call` requires a string `name` parameter.");
     }

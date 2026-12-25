@@ -29,6 +29,9 @@ _PRESENTATION_ATTRS = frozenset(("fill", "stroke", "filter", "clip-path", "mask"
 _SCHEME_RE = re.compile(r"(?:javascript|vbscript|file):", re.IGNORECASE)
 _SCHEME_TEXT_RE = re.compile(r"(?:j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t|f\s*i\s*l\s*e)\s*:", re.IGNORECASE)
 _CSS_URL_RE = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)""", re.IGNORECASE)
+# CSS image functions accept bare string URLs, bypassing the url(...) checks (vendor prefixes included).
+_CSS_IMAGE_FUNCTION_RE = re.compile(r"(?:image-set|image|cross-fade|element)\(", re.IGNORECASE)
+_CSS_VALUE_ATTRS = _PRESENTATION_ATTRS | frozenset(("mask-image", "from", "to", "by", "values"))
 
 
 def extract_svg_families(svg):
@@ -67,6 +70,8 @@ def _sanitize_css(css):
         return ""
     css = re.sub(r"@import\b[^;}]*(?:;|$)", "", css, flags=re.IGNORECASE)
     css = _CSS_URL_RE.sub("none", css)
+    if _CSS_IMAGE_FUNCTION_RE.search(css):
+        return ""
     return "" if re.search(r"url\s*\(|@import", css, re.IGNORECASE) else css
 
 
@@ -89,7 +94,9 @@ def _sanitize_attributes(element):
                 del element.attrib[name]
         elif local == "style":
             element.set(name, _sanitize_css(value))
-        elif (local in _PRESENTATION_ATTRS and "\\" in value) or _has_unsafe_css_url(value):
+        elif ((local in _PRESENTATION_ATTRS and "\\" in value)
+              or (local in _CSS_VALUE_ATTRS and _CSS_IMAGE_FUNCTION_RE.search(value))
+              or _has_unsafe_css_url(value)):
             del element.attrib[name]
 
 

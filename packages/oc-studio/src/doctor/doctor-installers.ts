@@ -6,6 +6,7 @@ import { FLATHUB_REPO_URL, planInstallTarget, planNativeLinuxFallback } from "./
 import type { DoctorInstallPlan, DoctorInstallStep } from "./doctor-install-catalog.js";
 import { applyRealesrganInstall, installEdgeTts, planUvPipxToolInstall } from "./doctor-local-tools.js";
 import { pathApiFor } from "./doctor-path.js";
+import { scrubInstallerEnv } from "./doctor-proc.js";
 import { applyOcStudioModels } from "./doctor-models.js";
 import { completeWindowsTesseract, inspectTesseract } from "./doctor-optional-tools.js";
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
@@ -59,7 +60,7 @@ function mergeCommandEnv(base: NodeJS.ProcessEnv, override: NodeJS.ProcessEnv): 
 async function runCommandStep(deps: DoctorDeps, step: DoctorInstallStep, signal?: AbortSignal): Promise<DoctorExecResult> {
   return deps.exec(step.file, step.args, {
     timeoutMs: step.timeoutMs,
-    env: step.env ? mergeCommandEnv(deps.env, step.env) : deps.env,
+    env: scrubInstallerEnv(step.env ? mergeCommandEnv(deps.env, step.env) : deps.env),
     ...(step.cwd ? { cwd: step.cwd } : {}),
     ...(signal ? { signal } : {}),
   });

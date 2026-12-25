@@ -176,6 +176,31 @@ describe("universal Unicode font cmap & script detection", () => {
     expect(partial.missing.length).toBeGreaterThan(0);
   });
 
+  it("keeps format 12 coverage beyond 131,072 codepoints and skips .notdef", () => {
+    const groups: Array<[number, number, number]> = [[0x41, 0x43, 0], [0x20000, 0x40000, 10], [0x100000, 0x100001, 200_000]];
+    const sub = Buffer.alloc(16 + groups.length * 12);
+    sub.writeUInt16BE(12, 0);
+    sub.writeUInt32BE(sub.length, 4);
+    sub.writeUInt32BE(groups.length, 12);
+    groups.forEach((group, i) => group.forEach((value, j) => sub.writeUInt32BE(value, 16 + i * 12 + j * 4)));
+    const font = Buffer.alloc(40 + sub.length);
+    font.writeUInt32BE(0x00010000, 0);
+    font.writeUInt16BE(1, 4);
+    font.write("cmap", 12, 4, "ascii");
+    font.writeUInt32BE(28, 20);
+    font.writeUInt32BE(12 + sub.length, 24);
+    font.writeUInt16BE(1, 30);
+    font.writeUInt16BE(3, 32);
+    font.writeUInt16BE(10, 34);
+    font.writeUInt32BE(12, 36);
+    sub.copy(font, 40);
+
+    const { codePoints } = inspectFontBuffer(font);
+    expect(codePoints.size).toBe(2 + (0x40000 - 0x20000 + 1) + 2);
+    expect(checkTextGlyphs(codePoints, "BC\u{20000}\u{40000}\u{100001}").complete).toBe(true);
+    expect(checkTextGlyphs(codePoints, "A\u{40001}").missingCodePoints).toEqual(["U+0041", "U+40001"]);
+  });
+
   it("parses OS/2 weight, italic selection bit, and full font name", () => {
     const ttf = buildMinimalTtf("ABC", "Brand Sans", "Regular", {
       fullName: "Brand Sans Bold Italic",

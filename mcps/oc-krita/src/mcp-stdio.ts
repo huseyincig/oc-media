@@ -23,6 +23,7 @@ export const INVALID_REQUEST = -32600;
 export const METHOD_NOT_FOUND = -32601;
 export const INVALID_PARAMS = -32602;
 export const INTERNAL_ERROR = -32603;
+const MAX_CANCELLED_REQUEST_IDS = 256;
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -109,6 +110,7 @@ export class McpServer {
   private readonly toolsByName = new Map<string, ToolDefinition>();
   private readonly inFlight = new Map<JsonRpcId, Set<AbortController>>();
   private readonly immediate = new Set<Promise<void>>();
+  private readonly cancelledRequestIds = new Set<JsonRpcId>();
   private readonly log: (message: string) => void;
   private input: Interface | undefined;
   private queue: Promise<void> = Promise.resolve();
@@ -274,10 +276,25 @@ export class McpServer {
     const requestId = params.requestId;
     if (typeof requestId !== "string" && typeof requestId !== "number" && requestId !== null) return;
     const reason = typeof params.reason === "string" ? params.reason : "cancelled";
-    this.abortRequest(requestId, reason);
+    if (!this.abortRequest(requestId, reason)) this.rememberCancelledRequest(requestId);
+  }
+
+  private rememberCancelledRequest(requestId: JsonRpcId): void {
+    this.cancelledRequestIds.delete(requestId);
+    this.cancelledRequestIds.add(requestId);
+    while (this.cancelledRequestIds.size > MAX_CANCELLED_REQUEST_IDS) {
+      const oldest = this.cancelledRequestIds.values().next();
+      if (oldest.done) break;
+      this.cancelledRequestIds.delete(oldest.value);
+    }
   }
 
   private async handleToolsCall(params: unknown, requestId: JsonRpcId, isNotification: boolean): Promise<ToolResult> {
+    if (requestId !== null && this.cancelledRequestIds.delete(requestId)) {
+      const name = isObject(params) && typeof params.name === "string" ? params.name : "unknown";
+      this.log(`tool "${name}" cancelled before execution`);
+      return toolError(`Tool "${name}" was cancelled.`);
+    }
     if (!isObject(params) || typeof params.name !== "string") {
       throw new RpcFailure(INVALID_PARAMS, "`tools/call` requires a string `name` parameter.");
     }

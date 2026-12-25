@@ -74,6 +74,8 @@ export interface LaunchKritaBackgroundOptions extends LaunchKritaGuiOptions {
 }
 export interface LaunchKritaBackgroundResult extends LaunchKritaGuiResult {
     mode?: BackgroundLaunchMode;
+    /** Runs `listener` once the spawned child exits (immediately if it already has), after which its PID may be reused. */
+    onExit?: (listener: () => void) => void;
 }
 export declare class KritaRunnerError extends Error {
     readonly details: {

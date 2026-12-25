@@ -661,7 +661,7 @@ export async function installGoogleFont(
   });
 
   const installedFiles: InstalledFontFile[] = [];
-  const mergedCodePoints = new Set<number>();
+  const coverageSets: Array<ReturnType<typeof inspectFontBuffer>["codePoints"]> = [];
 
   for (const dl of downloads) {
     const buf = await downloadFontBinary(dl.url, {
@@ -672,7 +672,7 @@ export async function installGoogleFont(
     if (!parsed.valid || parsed.format === "unknown") {
       throw new Error(`Downloaded file for "${cleanFamily}" (${dl.weight}) is not a valid TTF/OTF font.`);
     }
-    for (const cp of parsed.codePoints) mergedCodePoints.add(cp);
+    coverageSets.push(parsed.codePoints);
     const weightRange = dl.weightRange ?? parsed.weightRange;
     const suffix = weightRange
       ? `${weightRange.min}-${weightRange.max}${dl.style === "italic" ? "-italic" : ""}`
@@ -718,7 +718,7 @@ export async function installGoogleFont(
       installedFiles,
       options.existsSync ?? existsSync,
     );
-  const overallCoverage = options.checkText ? checkTextGlyphs(mergedCodePoints, options.checkText) : undefined;
+  const overallCoverage = options.checkText ? checkTextGlyphs({ has: (cp) => coverageSets.some((set) => set.has(cp)) }, options.checkText) : undefined;
 
   return {
     status: "installed",

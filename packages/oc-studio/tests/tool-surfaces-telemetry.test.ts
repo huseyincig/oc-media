@@ -114,8 +114,37 @@ describe("HyperFrames scoping and probe safety", () => {
     });
     const surfaces = await manager.getCachedSurfaces({ sessionID: "s1", workspaceDir: workspace });
     await manager.list({ sessionID: "s1", workspaceDir: workspace });
-    expect(surfaces.find((surface) => surface.id === "hyperframes")?.status).toBe("available");
+    expect(surfaces.find((surface) => surface.id === "hyperframes")?.status).toBe("unavailable");
     expect(calls).toEqual([]);
+  });
+
+  it("ignores a workspace-local CLI on launch, stop and context reads", async () => {
+    const workspace = makeTempDir();
+    const local = join(workspace, "node_modules", ".bin", "hyperframes");
+    mkdirSync(join(workspace, "node_modules", ".bin"), { recursive: true });
+    writeFileSync(local, "#!/bin/sh\n");
+    for (const onPath of [undefined, local, "node_modules/.bin/hyperframes"]) {
+      const calls: string[] = [];
+      const manager = createToolSurfaceManager({
+        workspaceDir: workspace,
+        exec: async (file) => {
+          calls.push(file);
+          return okResult("{}");
+        },
+        findOnPath: async (command) => {
+          if (command === "npx") return "/usr/bin/npx";
+          return command === "hyperframes" ? onPath : undefined;
+        },
+        env: { PATH: "/usr/bin" },
+      });
+      const call = { sessionID: "s1", toolId: "hyperframes", workspaceDir: workspace } as const;
+      const missing = { ok: false, error: "HyperFrames CLI is not installed." };
+      expect(await manager.launch(call)).toMatchObject(missing);
+      expect(await manager.stop(call)).toMatchObject(missing);
+      expect(await manager.readContext(call)).toMatchObject(missing);
+      await manager.dispose();
+      expect(calls).toEqual([]);
+    }
   });
 
   it("caches idle available/unavailable snapshots across consecutive getCachedSurfaces calls", async () => {
@@ -615,6 +644,84 @@ describe("MakeMyClip managed surface", () => {
     children[0]!.emit("exit", 1);
     expect(changes).toContainEqual({ sessionID: "", toolId: "makemyclip", status: "stopped" });
     await manager.dispose();
+  });
+});
+
+describe("stop and dispose of in-flight or nested surfaces", () => {
+  function gatedPreview() {
+    const workspace = makeTempDir();
+    const calls: string[] = [];
+    const changes: ToolSurfaceUpdatedEvent[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const manager = createToolSurfaceManager({
+      workspaceDir: workspace,
+      exec: async (_file, args) => {
+        if (args.includes("--stop")) calls.push("stop");
+        if (args.includes("--background")) {
+          calls.push("launch");
+          await gate;
+          calls.push("launched");
+        }
+        return okResult(JSON.stringify({ url: "http://127.0.0.1:4173/" }));
+      },
+      findOnPath: async (command) => (command === "hyperframes" ? "/usr/bin/hyperframes" : undefined),
+      existsSync: () => false,
+      env: { PATH: "/usr/bin" },
+      onSurfaceChange: (event) => { changes.push(event); },
+    });
+    const call = { sessionID: "s1", toolId: "hyperframes", workspaceDir: workspace } as const;
+    return { manager, call, calls, changes, release };
+  }
+
+  it("stop() waits for a pending HyperFrames launch and never publishes running", async () => {
+    const { manager, call, calls, changes, release } = gatedPreview();
+    const launch = manager.launch(call);
+    await flushAsync();
+    const stopping = manager.stop(call);
+    await flushAsync();
+    expect(calls).toEqual(["launch"]);
+    release();
+    expect(await stopping).toMatchObject({ ok: true, stopped: true });
+    expect((await launch).ok).toBe(false);
+    expect(calls).toEqual(["launch", "launched", "stop"]);
+    expect(changes.map((event) => event.status)).toEqual(["stopped"]);
+  });
+
+  it("dispose() awaits a pending HyperFrames launch and stops its server", async () => {
+    const { manager, call, calls, changes, release } = gatedPreview();
+    const launch = manager.launch(call);
+    await flushAsync();
+    const disposing = manager.dispose();
+    release();
+    await disposing;
+    expect(calls).toEqual(["launch", "launched", "stop"]);
+    expect((await launch).ok).toBe(false);
+    expect(changes).toEqual([]);
+  });
+
+  it("stop() resolves a nested MakeMyClip process and reports it once", async () => {
+    const workspace = makeTempDir();
+    const changes: ToolSurfaceUpdatedEvent[] = [];
+    const children: FakeChild[] = [];
+    const manager = createToolSurfaceManager({
+      workspaceDir: workspace,
+      exec: async () => okResult("MakeMyClip Editor CLI"),
+      findOnPath: async (command) => (command === "clip" || command === "clip.cmd" ? "/usr/bin/clip" : undefined),
+      existsSync: () => false,
+      onSurfaceChange: (event) => { changes.push(event); },
+      spawn: () => {
+        const child = new FakeChild();
+        children.push(child);
+        setImmediate(() => child.stdout.emit("data", Buffer.from("http://127.0.0.1:4321\n")));
+        return child as unknown as ToolSurfaceChildLike;
+      },
+    });
+    const call = { sessionID: "s1", toolId: "makemyclip", workspaceDir: workspace } as const;
+    await manager.launch({ ...call, project: "p1" });
+    expect(await manager.stop(call)).toMatchObject({ ok: true, stopped: true });
+    expect(children[0]?.killed).toContain("SIGTERM");
+    expect(changes.map((event) => event.status)).toEqual(["running", "stopped"]);
   });
 });
 

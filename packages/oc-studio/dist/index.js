@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { loadConfig, resolveWatchdogConfig } from "./config.js";
+import { loadConfig } from "./config.js";
 import { WorkerWatchdog } from "./worker-watchdog.js";
 import { registerInitClientCommand } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
@@ -100,6 +100,9 @@ export default Plugin.define({
                 pluginOptions: ctx.options,
             });
             const config = loaded.config;
+            // Single mutable owner, refreshed on every agent.transform replay.
+            let currentLoaded = loaded;
+            const getConfig = () => currentLoaded.config;
             for (const warning of loaded.warnings) {
                 console.warn(`[oc-studio] ${warning}`);
             }
@@ -111,7 +114,6 @@ export default Plugin.define({
                 remove: async (key) => ctx.storage.remove(key),
             };
             const effortState = new EffortStateManager(storageAdapter, config.global.defaultEffort);
-            toolSurfaces = createToolSurfaceManager({ workspaceDir });
             const bundledSkills = loadBundledSkills(packageRoot);
             const getModelCatalog = async () => loadModelCatalog(ctx);
             const commandCtx = ctx;
@@ -121,6 +123,7 @@ export default Plugin.define({
                 if (!rpcEmit)
                     return;
                 try {
+                    const config = getConfig();
                     const variant = await resolveDirectorVariant(ctx, config, effortState, getModelCatalog, sessionID);
                     await rpcEmit("state.updated", {
                         sessionID,
@@ -153,15 +156,22 @@ export default Plugin.define({
                     // Auxiliary RPC events are best-effort observability only.
                 }
             };
+            // The manager reports every surface change, including crashes, so the
+            // handlers are not given a second emitter.
+            toolSurfaces = createToolSurfaceManager({
+                workspaceDir,
+                onSurfaceChange: (event) => emitAuxEvent("toolSurface.updated", { ...event }),
+            });
             handles.push(await ctx.agent.transform((editor) => {
                 // Re-read config and prompts on every replay so role model updates
                 // from oc-studio.json (including oc_doctor_apply) apply immediately
                 // after ctx.agent.reload() without restarting the host.
-                const freshConfig = loadConfig({
+                currentLoaded = loadConfig({
                     workspaceDir,
                     packageRoot,
                     pluginOptions: ctx.options,
-                }).config;
+                });
+                const freshConfig = currentLoaded.config;
                 const freshPrompts = loadRolePrompts(freshConfig, { workspaceDir, packageRoot });
                 // The host editor uses branded ids; the structural editor type from
                 // roles.ts is the injection seam used for those branded strings.
@@ -173,7 +183,7 @@ export default Plugin.define({
                 registerBundledSkills(editor, bundledSkills);
             }));
             handles.push(await ctx.tool.transform((editor) => {
-                registerDelegationTool(editor, config);
+                registerDelegationTool(editor, getConfig());
                 registerDoctorTools(editor, {
                     workspaceDir,
                     packageRoot,
@@ -182,24 +192,25 @@ export default Plugin.define({
                 });
                 registerFontsTool(editor, {
                     workspaceDir,
-                    config,
+                    config: getConfig(),
                     ctx: ctx,
                 });
                 registerIconsTool(editor, {
                     workspaceDir,
-                    config,
+                    config: getConfig(),
                     ctx: ctx,
                 });
                 registerInfographicTool(editor, {
                     workspaceDir,
-                    config,
+                    config: getConfig(),
                     ctx: ctx,
                 });
             }));
             handles.push(await ctx.command.transform((editor) => {
                 registerCommands(editor, {
                     ctx: commandCtx,
-                    config,
+                    config: getConfig(),
+                    getConfig,
                     effortState,
                     getModelCatalog,
                     onStateChange: (sessionID) => emitState(sessionID),
@@ -219,24 +230,26 @@ export default Plugin.define({
             const delegationOptions = {
                 ctx,
                 config,
+                getConfig,
                 effortState,
                 getModelCatalog,
                 onWorkerChange,
             };
-            handles.push(await ctx.session.hook("context", createContextHook(config)));
+            handles.push(await ctx.session.hook("context", createContextHook(getConfig)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)));
             handles.push(await ctx.tool.hook("execute.after", createAfterExecuteHook(delegationOptions)));
             const handlers = createServerHandlers({
                 ctx,
                 config,
                 loaded,
+                getConfig,
+                getLoaded: () => currentLoaded,
                 effortState,
                 getModelCatalog,
                 workspaceDir,
                 emitState,
                 emitPreview,
                 toolSurfaces,
-                emitToolSurfaceUpdated: (data) => emitAuxEvent("toolSurface.updated", { ...data }),
             });
             const rpcRegistration = await ctx.rpc.register(OcStudioRpc, handlers);
             handles.push(rpcRegistration);
@@ -246,7 +259,7 @@ export default Plugin.define({
             };
             watchdog = new WorkerWatchdog({
                 ctx: ctx,
-                config: resolveWatchdogConfig(config.global.watchdog),
+                getConfig: () => getConfig().global.watchdog,
                 effortState,
                 signal: controller.signal,
                 onWorkerChange,
@@ -258,6 +271,7 @@ export default Plugin.define({
                 emitState,
                 watchdog,
                 onWorkerChange,
+                reconnect: true,
             });
         }
         catch (error) {

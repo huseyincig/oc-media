@@ -64,6 +64,22 @@ export const OC_FONTS_INPUT_SCHEMA: Record<string, unknown> = {
   },
 };
 
+export const OC_FONTS_OUTPUT_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  required: ["action"],
+  additionalProperties: true,
+  properties: {
+    action: { type: "string", enum: ["list", "search", "install"] },
+    count: { type: "number" },
+    totalMatches: { type: "number" },
+    inferredSubsets: { type: "array", items: { type: "string" } },
+    fonts: { type: "array", items: { type: "object" } },
+    status: { type: "string", enum: ["installed", "already_installed"] },
+    family: { type: "string" },
+    files: { type: "array", items: { type: "object" } },
+  },
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -137,6 +153,7 @@ export function registerFontsTool(editor: FontsToolEditorLike, options: Register
     description:
       "Search, verify, and install free open-source Google Fonts / Fontsource families (zero API keys, zero admin privileges) or inspect local/shared/workspace fonts. Automatically checks Unicode glyph coverage for any language/script using real checkText, checks local fonts before downloading, and caps installs to 1 family and up to 4 weights so Inkscape, GIMP, Krita, FFmpeg, and HyperFrames can use the font immediately.",
     input: OC_FONTS_INPUT_SCHEMA,
+    output: OC_FONTS_OUTPUT_SCHEMA,
     options: { codemode: { idempotent: false } },
     execute: async (input: unknown, context?: { signal?: AbortSignal; sessionID?: string }) => {
       if (!isRecord(input)) throw new Error("oc_fonts input must be an object.");

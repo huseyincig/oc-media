@@ -549,6 +549,9 @@ describe("single-flight on-demand background bridge controller", () => {
       launchBackground: async () => {
         launches += 1;
         running = true;
+        writeFileSync(path.join(tempDir, "oc_krita_bridge.json"), JSON.stringify({
+          url: "http://127.0.0.1:19797", port: 19797, token: "d".repeat(40), pid: 7777, startedAt: "2026-02-02T00:00:00.000Z",
+        }));
         return { ok: true, pid: 7776, mode: "xvfb" };
       },
       stopBackground: (pids) => { stopped.push(pids); },
