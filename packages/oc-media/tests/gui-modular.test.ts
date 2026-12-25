@@ -191,7 +191,8 @@ describe("OC-Media modular Assets, Previewers, Compare and Team", () => {
       assets: [{ path: "designs/hero.xcf", kind: "master", assetRole: "master", companionPreview: "exports/hero.png", label: "Hero" }, { path: "assets/photo.png", kind: "image", label: "Photo" }] });
     const tree = env.load("modules/assets-module.js").renderAssets({}, host, "s1", { width: 960, height: 500, isWide: true }), list = findNode(tree, (node: any) => node.kind === "virtualList");
     expect(list.props.count).toBe(2);
-    expect(findNode(tree, (node: any) => node.props.key === "assets-root-col").props).toMatchObject({ w: "full", align: "start", minW: 0 });
+    expect(findNode(tree, (node: any) => node.props.key === "assets-root-col").props).toMatchObject({ w: "full", minW: 0 });
+    expect(findNode(tree, (node: any) => node.props.key === "assets-root-col").props.align).toBeUndefined();
     expect(findNode(tree, (node: any) => node.kind === "panelSidebar")).toBeUndefined();
     expect(findNode(tree, (node: any) => node.props.key === "assets-folder-pills")).toBeTruthy();
     expect(findNode(tree, (node: any) => node.props.key === "assets-brand-card")).toBeTruthy();

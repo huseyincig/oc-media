@@ -91,11 +91,11 @@ equivalents or uploading media to a paid cloud service:
 | `hyperframes keyframes` | Extract keyframes **only from authored HyperFrames compositions** (raw/competitor footage belongs to `oc-scene-analysis` / PySceneDetect) |
 | `hyperframes snapshot` | Capture a composition snapshot for live/review presentation |
 
-**Upstream HyperFrames skill allowlist:** use only `hyperframes`, `hyperframes-cli`,
-`hyperframes-registry`, and `style-sampling`. **Do NOT use** `media-use` or `reverse-any-video`:
-they are denylisted for paid-HeyGen nudging and duplicating local workflows (`oc-pixabay`,
-`oc-scene-analysis`, `oc-voiceover-captions`). `npx hyperframes skills update` installs upstream
-skills unfiltered, so explicitly ignore the denylisted skills whenever they appear.
+**Upstream HyperFrames core skills:** keep HyperFrames' upstream core skills intact (`hyperframes`,
+`hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`) so
+`hyperframes skills` never reports a missing core skill. Use local HyperFrames features (including
+`media-use` local mixing, built-in SFX, and LUTs), and skip paid cloud generation calls unless the
+user explicitly supplies API keys or credits.
 
 ## 5. Spoken-video execution (mandatory unless silent is explicitly requested)
 
@@ -180,7 +180,7 @@ previous cut so reviewers can judge pacing and legibility directly.
 - VO + ducked music + subtle `oc-pixabay` SFX layered on visual beats via `hyperframes audio --place-at`.
 - Spoken chain executed (TTS -> caption alignment -> beat sync -> ducked mix -> `ffprobe` QC)
   unless silent video was explicitly requested.
-- Only allowlisted HyperFrames upstream skills used; `media-use` and `reverse-any-video` avoided.
+- Only local HyperFrames commands used (no unapproved paid cloud generation calls).
 - Captions readable without sound at phone size; safe zones and ratios checked on the final export.
 - `ffprobe` and frame spot-checks confirm codec, `yuv420p`, ratio, fps, audible audio, and captions.
 - Loudness normalized once by a single owner (`hyperframes normalize-audio`, MakeMyClip, or

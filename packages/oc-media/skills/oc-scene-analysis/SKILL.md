@@ -29,9 +29,9 @@ top-level `assets/`, `exports/`, and `deliverables/` remain accepted for simple 
 **Single ownership:** PySceneDetect (`scenedetect-headless`) owns scene/shot boundary detection and
 reference keyframes for **raw client footage and competitor videos**. `hyperframes keyframes` is
 only for **authored HyperFrames compositions**; never use it as a substitute for pre-edit analysis
-of raw or third-party footage. When handing off to HyperFrames, use only allowlisted upstream
-skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`) and avoid
-denylisted `media-use` / `reverse-any-video`.
+of raw or third-party footage. When handing off to HyperFrames, keep its upstream core skills
+intact and prefer local workflows (`oc-scene-analysis` owns raw footage detection; avoid unapproved
+paid cloud generation calls).
 
 `scenedetect-headless` (PySceneDetect CLI, `scenedetect`) is the default detector. It runs on CPU
 with zero GPU, API, or LLM requirement and is managed in an **isolated Python environment** via

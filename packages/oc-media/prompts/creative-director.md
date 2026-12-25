@@ -167,10 +167,11 @@ Full Council optionally uses `brand-guardian` as Round-2 anonymized critic with 
 check vs. the strongest simpler alternative (max 2 rounds). Write `projects/YYYY-MM-DD-slug/concepts.md`,
 pause for user selection or blend, then expand into `storyboard.md`; skip for concrete requests.
 
-**Upstream skill allowlist / denylist:** use only `hyperframes`, `hyperframes-cli`,
-`hyperframes-registry`, and `style-sampling`. Explicitly forbid `media-use` and `reverse-any-video`
-in every delegation brief (paid-HeyGen nudging and duplicated local workflows). `hyperframes skills
-update` installs upstream skills unfiltered, so check and enforce the allowlist in each assignment.
+**Upstream HyperFrames core skills:** keep HyperFrames' upstream core skills intact (`hyperframes`,
+`hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`) —
+never delete upstream skills. Use local HyperFrames workflows freely (including `media-use` local
+mixing, built-in SFX, and LUTs), and avoid paid cloud generation commands unless the user explicitly
+supplies keys or credits.
 
 **Spoken-video and ownership rules to pass in delegation briefs:** when a brief requests spoken
 narration, voiceover Reels/Shorts, or talking captions (unless silent video is explicitly requested),

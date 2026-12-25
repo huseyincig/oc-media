@@ -7,7 +7,7 @@ import { installKritaBridge, probeKritaBridge, resolveKritaBridgePaths, setPlugi
 import { buildWindowsShimInvocation, findOnPath, runCapture, scrubSecretEnv } from "../src/doctor/doctor-proc.js";
 import {
   HYPERFRAMES_ALLOWED_SKILLS,
-  HYPERFRAMES_CONFLICTING_SKILLS,
+  HYPERFRAMES_CORE_SKILLS,
   isSupportedNodeVersion,
   probeFfmpeg,
   probeGimp,
@@ -16,7 +16,6 @@ import {
   probeInkscape,
   probeKrita,
   probeNode,
-  pruneHyperframesConflictingSkills,
 } from "../src/doctor/doctor-probes-apps.js";
 import { normalizeMcpEntries, probeOpenCodeMcp } from "../src/doctor/doctor-probes-env.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME, OC_DOCTOR_TOOL_NAME, registerDoctorTools } from "../src/doctor/doctor-tools.js";
@@ -238,14 +237,16 @@ describe("application probes", () => {
     expect(isSupportedNodeVersion("23.0.0")).toBe(true);
   });
 
-  it("scans HyperFrames upstream skills directories by exact allowed and conflicting names", async () => {
-    expect(HYPERFRAMES_ALLOWED_SKILLS).toEqual([
+  it("scans HyperFrames upstream core skills without treating media-use or reverse-any-video as conflicts", async () => {
+    expect(HYPERFRAMES_CORE_SKILLS).toEqual([
       "hyperframes",
       "hyperframes-cli",
       "hyperframes-registry",
+      "media-use",
+      "reverse-any-video",
       "style-sampling",
     ]);
-    expect(HYPERFRAMES_CONFLICTING_SKILLS).toEqual(["media-use", "reverse-any-video"]);
+    expect(HYPERFRAMES_ALLOWED_SKILLS).toEqual(HYPERFRAMES_CORE_SKILLS);
 
     const textOnly = makeRepoFixture();
     mkdirSync(join(textOnly.homeDir, ".agents", "skills", "random-skill"), { recursive: true });
@@ -256,94 +257,45 @@ describe("application probes", () => {
     expect((await probeHyperframesSkills(textOnly.deps)).status).toBe("missing");
 
     const fx = makeRepoFixture();
-    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "style-sampling"]) {
+    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling"]) {
       mkdirSync(join(fx.homeDir, ".agents", "skills", name), { recursive: true });
       writeFileSync(join(fx.homeDir, ".agents", "skills", name, "SKILL.md"), `# ${name}\n`);
     }
     const found = await probeHyperframesSkills(fx.deps);
     expect(found.status).toBe("ok");
-    expect(HYPERFRAMES_ALLOWED_SKILLS.some((name) => found.path?.includes(name))).toBe(true);
+    expect(HYPERFRAMES_CORE_SKILLS.some((name) => found.path?.includes(name))).toBe(true);
+
     const empty = makeRepoFixture();
     const missing = await probeHyperframesSkills(empty.deps);
     expect(missing.status).toBe("missing");
     expect(missing.fixable).toBe(true);
     expect(missing.summary).toContain("hyperframes-cli");
-    expect(missing.hint).toContain("style-sampling");
-
-    const conflicts = makeRepoFixture();
-    mkdirSync(join(conflicts.homeDir, ".agents", "skills", "media-use"), { recursive: true });
-    mkdirSync(join(conflicts.homeDir, ".config", "opencode", "skills", "reverse-any-video"), {
-      recursive: true,
-    });
-    const warned = await probeHyperframesSkills(conflicts.deps);
-    expect(warned).toMatchObject({ status: "warning", fixable: true });
-    expect(warned.summary).toContain("media-use");
-    expect(warned.summary).toContain("reverse-any-video");
-    expect(warned.hint).toContain('targets: ["hyperframes-skills"]');
+    expect(missing.hint).toContain("media-use");
   });
 
-  it("warns when only a subset of allowlisted HyperFrames skills is installed", async () => {
+  it("warns when a required HyperFrames core skill such as media-use is missing", async () => {
     const fx = makeRepoFixture();
-    mkdirSync(join(fx.homeDir, ".agents", "skills", "hyperframes"), { recursive: true });
-    writeFileSync(join(fx.homeDir, ".agents", "skills", "hyperframes", "SKILL.md"), "# HyperFrames\n");
+    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "style-sampling"]) {
+      mkdirSync(join(fx.homeDir, ".agents", "skills", name), { recursive: true });
+      writeFileSync(join(fx.homeDir, ".agents", "skills", name, "SKILL.md"), `# ${name}\n`);
+    }
     const partial = await probeHyperframesSkills(fx.deps);
     expect(partial).toMatchObject({ status: "warning", fixable: true });
-    expect(partial.summary).toContain("hyperframes-cli");
-    expect(partial.summary).toContain("hyperframes-registry");
-    expect(partial.summary).toContain("style-sampling");
-    expect(partial.hint).toContain("hyperframes-cli");
+    expect(partial.summary).toContain("media-use");
     expect(partial.hint).toContain("hyperframes-skills");
   });
 
-  it("prunes only exact confined conflicting skill subdirectories without following symlinks", () => {
-    if (process.platform === "win32") return;
-    const fx = makeRepoFixture();
-    const root = join(fx.homeDir, ".agents", "skills");
-    const mediaUse = join(root, "media-use");
-    const keep = join(root, "keep-me");
-    const outside = join(fx.root, "outside-skill");
-    mkdirSync(join(mediaUse, "nested"), { recursive: true });
-    writeFileSync(join(mediaUse, "nested", "file.txt"), "remove\n");
-    mkdirSync(keep, { recursive: true });
-    writeFileSync(join(keep, "SKILL.md"), "# Keep\n");
-    mkdirSync(outside, { recursive: true });
-    writeFileSync(join(outside, "outside.txt"), "keep outside\n");
-    symlinkSync(outside, join(root, "reverse-any-video"), "dir");
-
-    const removed = pruneHyperframesConflictingSkills(fx.deps);
-    expect(removed.map((entry) => entry.split(/[\\/]/).pop()).sort()).toEqual([
-      "media-use",
-      "reverse-any-video",
-    ]);
-    expect(existsSync(mediaUse)).toBe(false);
-    expect(existsSync(join(root, "reverse-any-video"))).toBe(false);
-    expect(existsSync(join(keep, "SKILL.md"))).toBe(true);
-    expect(existsSync(join(outside, "outside.txt"))).toBe(true);
-  });
-
-  it("skips symlinked skill roots and intermediate directories when probing and pruning", async () => {
+  it("skips symlinked skill roots and intermediate directories when probing", async () => {
     if (process.platform === "win32") return;
     const fx = makeRepoFixture();
     const external = join(fx.root, "external-skills");
-    mkdirSync(join(external, "media-use", "nested"), { recursive: true });
-    writeFileSync(join(external, "media-use", "nested", "file.txt"), "keep outside\n");
-    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "style-sampling"]) {
+    for (const name of ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use"]) {
       mkdirSync(join(external, name), { recursive: true });
       writeFileSync(join(external, name, "SKILL.md"), `# ${name}\n`);
     }
     mkdirSync(join(fx.workspaceDir, ".opencode"), { recursive: true });
     symlinkSync(external, join(fx.workspaceDir, ".opencode", "skills"), "dir");
-    expect(pruneHyperframesConflictingSkills(fx.deps)).toEqual([]);
-    expect(existsSync(join(external, "media-use", "nested", "file.txt"))).toBe(true);
     expect((await probeHyperframesSkills(fx.deps)).status).toBe("missing");
-
-    const fx2 = makeRepoFixture();
-    const externalAgents = join(fx2.root, "external-agents");
-    mkdirSync(join(externalAgents, "skills", "media-use"), { recursive: true });
-    writeFileSync(join(externalAgents, "skills", "media-use", "file.txt"), "keep\n");
-    symlinkSync(externalAgents, join(fx2.homeDir, ".agents"), "dir");
-    expect(pruneHyperframesConflictingSkills(fx2.deps)).toEqual([]);
-    expect(existsSync(join(externalAgents, "skills", "media-use", "file.txt"))).toBe(true);
   });
 });
 

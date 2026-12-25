@@ -173,7 +173,7 @@ describe("OC-Media Studio visual upgrade", () => {
     expect(titlebar.show()).toMatchObject({ label: "Studio", icon: "photo", pressed: true });
   });
 
-  it("renders the elevated Studio header card, progress bar and scoped KPI strip", () => {
+  it("renders the streamlined Studio header card, progress bar and project bar without duplicate KPI clutter", () => {
     const env = makeHost(), { host } = env;
     Object.assign(host.state, {
       sessionId: "s1", activeProject: "p1", effortMode: "balanced",
@@ -193,20 +193,13 @@ describe("OC-Media Studio visual upgrade", () => {
     expect(findNode(tree, (n) => n.props.key === "studio-subtitle")).toBeUndefined();
     expect(findNode(tree, (n) => n.props.key === "studio-brand-badge").props).toMatchObject({ text: "Acme", variant: "accent" });
     expect(findNode(tree, (n) => n.props.key === "studio-header-progress").props.indeterminate).toBe(true);
-    const kpis = findNode(tree, (n) => n.props.key === "studio-kpi-strip");
-    expect(kpis.props).toMatchObject({ cols: 4, gap: 4, pad: 4 });
-    expect(findNode(tree, (n) => n.props.key === "studio-kpi-assets").props).toMatchObject({ pad: 4, gap: 4 });
-    expect(findNode(tree, (n) => n.props.key === "studio-kpi-assets-value").props.text).toBe("2");
-    expect(findNode(tree, (n) => n.props.key === "studio-kpi-projects-value").props.text).toBe("2");
-    expect(findNode(tree, (n) => n.props.key === "studio-kpi-specialists-value").props.text).toBe("2");
-    expect(findNode(tree, (n) => n.props.key === "studio-kpi-specialists").props.fill).toBe("status-success-bg");
-    expect(findNode(tree, (n) => n.props.key === "studio-kpi-effort-value").props.text).toBe("Balanced");
+    expect(findNode(tree, (n) => n.props.key === "studio-kpi-strip")).toBeUndefined();
     expect(findNode(tree, (n) => n.props.key === "studio-project-scope").props).toMatchObject({
       fill: "surface-1", border: "border-weak", radius: 10, pad: 8
     });
     expect(findNode(tree, (n) => n.props.key === "studio-project-scope-label").props.color).toBe("text-weak");
     const compactTree = panel.renderStudioPanel({}, host, { sessionId: "s1", directory: "/ws", width: 320, height: 400, locale: "en" }, host.registry);
-    expect(findNode(compactTree, (n) => n.props.key === "studio-kpi-strip").props.cols).toBe(2);
+    expect(findNode(compactTree, (n) => n.props.key === "studio-kpi-strip")).toBeUndefined();
     expect(findNode(compactTree, (n) => n.props.key === "studio-subtitle")).toBeUndefined();
   });
 

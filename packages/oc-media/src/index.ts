@@ -312,7 +312,7 @@ export {
 } from "./doctor/doctor-video-install.js";
 export {
   HYPERFRAMES_ALLOWED_SKILLS,
-  HYPERFRAMES_CONFLICTING_SKILLS,
+  HYPERFRAMES_CORE_SKILLS,
   hyperframesSkillRoots,
   probeApps,
   probeFfmpeg,
@@ -325,7 +325,6 @@ export {
   probeRealesrgan,
   probeRembg,
   probeYtDlp,
-  pruneHyperframesConflictingSkills,
 } from "./doctor/doctor-probes-apps.js";
 export {
   installKritaBridge,

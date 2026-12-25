@@ -46,9 +46,8 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    spot-check captions, diacritics, safe zones, and clean endings, and compare the candidate beside
    the reference or previous cut with `oc_media_preview` compare mode. For HyperFrames outputs,
    also run `hyperframes check` and `hyperframes compare` / `hyperframes grade-compare` alongside
-   `oc_media_preview` and `ffprobe`, and confirm only allowlisted upstream skills (`hyperframes`,
-   `hyperframes-cli`, `hyperframes-registry`, `style-sampling`) were used — never `media-use` or
-   `reverse-any-video`. When voiceover or captions are present, apply the `oc-voiceover-captions`
+   `oc_media_preview` and `ffprobe`, and confirm no paid cloud generation API was invoked without
+   explicit user approval. When voiceover or captions are present, apply the `oc-voiceover-captions`
    checks: 48 kHz AAC speech at -14 LUFS (-1.5 dBTP stem headroom, final container <= -1.0 dBTP),
    normalized once by a single owner (`hyperframes normalize-audio`, MakeMyClip, or
    `oc-ffmpeg-production` two-pass `loudnorm` for standalone/final muxing, never double-normalized),

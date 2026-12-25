@@ -77,14 +77,33 @@ module.exports = plugin.defineWindow(function (ctx) {
     }
     return false;
   }
-  /** Refresh server state for the routed session, off the UI thread. */
-  function refreshRouted() {
+  /** Refresh server state for the routed session, off the UI thread. @param {{ silent?: boolean, includeAssets?: boolean }} [options] */
+  function refreshRouted(options) {
     var routed = routedSession();
     var sessionId = routed && routed.id ? String(routed.id) : "";
     if (!sessionId) return;
     var directory = routed && routed.directory ? String(routed.directory) : "";
     var serverId = routed && routed.serverId ? String(routed.serverId) : "";
-    tasks.spawn(function () { return host.refresh(sessionId, directory, serverId); });
+    tasks.spawn(function () { return host.refresh(sessionId, directory, serverId, options); });
+  }
+  /** Compact signature of root + child busy state to avoid RPC spam on streaming token deltas. @returns {string} */
+  function liveSessionSignature() {
+    var root = routedSession();
+    var rootId = root && root.id ? String(root.id) : String(state.sessionId || "");
+    if (!rootId) return "";
+    var sctx = teamSessions.sessionContext(host, rootId, state);
+    var rootBusy = sctx.rootBusy === true ? "1" : (sctx.rootBusy === false ? "0" : "?");
+    var open = teamSessions.openSessions(sctx.sessions);
+    var childPart = open
+      .filter(function (/** @type {any} */ s) {
+        return String(s.parentId || s.parentID || "").trim() === rootId;
+      })
+      .map(function (/** @type {any} */ s) {
+        return String(s.id || "") + ":" + (s.busy === true ? "1" : "0");
+      })
+      .sort()
+      .join(",");
+    return rootId + "|" + rootBusy + "|" + childPart;
   }
 
   /**
@@ -199,7 +218,15 @@ module.exports = plugin.defineWindow(function (ctx) {
     var serverId = (resolved && resolved.serverId ? resolved.serverId : "") ||
       (routed && routed.serverId ? String(routed.serverId) : "");
     if (!sessionId) return;
+    var sameLoadedSession = state.sessionId === sessionId && state.refreshedAt > 0;
     host.ensureSession(sessionId, directory, serverId);
+    if (sameLoadedSession) {
+      var now = 0;
+      try { now = host.svc("System").Now(); } catch (ignored) { now = Date.now(); }
+      if (!state.stale && now - state.refreshedAt < 5000) return;
+      tasks.spawn(function () { return host.refresh(sessionId, directory, serverId, { silent: true, includeAssets: true }); });
+      return;
+    }
     tasks.spawn(function () { return host.refresh(sessionId, directory, serverId); });
   }
 
@@ -278,12 +305,16 @@ module.exports = plugin.defineWindow(function (ctx) {
     }
   });
 
-  // Agency server RPC events (rpc.oc-media.*) coalesce into one routed refresh.
+  // Agency server RPC events (rpc.oc-media.*) coalesce into one silent routed
+  // refresh; worker/toolSurface heartbeats skip redundant asset disk scans.
   /** @type {any} */
   var rpcEventConnection = null;
+  var rpcEventIncludeAssets = false;
   var rpcEventRefresh = tasks.debounce(0.15, function () {
     if (disposed) return;
-    refreshRouted();
+    var includeAssets = rpcEventIncludeAssets;
+    rpcEventIncludeAssets = false;
+    refreshRouted({ silent: true, includeAssets: includeAssets });
   });
   rpcEventConnection = host.svc("Server").OnEvent("rpc.oc-media.").Connect(function (/** @type {any} */ event) {
     var data = event && event.data && typeof event.data === "object" ? event.data : {};
@@ -296,17 +327,27 @@ module.exports = plugin.defineWindow(function (ctx) {
       var active = routedSessionId();
       if (eventRoot !== active && sid !== active && eventRoot !== String(state.sessionId || "") && sid !== String(state.sessionId || "")) return;
     }
+    var eventType = String((event && (event.type || event.name)) || "");
+    if (eventType.indexOf("worker.updated") < 0 && eventType.indexOf("toolSurface.updated") < 0) {
+      rpcEventIncludeAssets = true;
+    }
     rpcEventRefresh.trigger();
   });
 
   // Live session busy flips (director or subagent start/finish) redraw Studio
-  // panels and the sidebar immediately, filtered to the routed campaign.
+  // immediately without spinning the refresh button or spamming RPC on token deltas.
   /** @type {any} */
   var sessionChangedConnection = null;
-  var sessionChangedFire = tasks.debounce(0.05, function () {
+  var lastSessionSignature = "";
+  var sessionChangedFire = tasks.debounce(0.06, function () {
     if (disposed) return;
+    var nextSignature = liveSessionSignature();
+    var busyChanged = nextSignature !== lastSessionSignature;
+    lastSessionSignature = nextSignature;
     host.fire();
-    refreshRouted();
+    if (busyChanged || !(state.refreshedAt > 0)) {
+      refreshRouted({ silent: true, includeAssets: false });
+    }
   });
   try {
     var sessionsSvc = host.svc("Sessions");
@@ -335,11 +376,11 @@ module.exports = plugin.defineWindow(function (ctx) {
   // Debounced live asset refresh on workspace file changes; cancel on dispose.
   /** @type {any} */
   var fileChangedConnection = null;
-  var assetRefresh = tasks.debounce(0.3, function () {
+  var assetRefresh = tasks.debounce(0.4, function () {
     if (disposed) return;
     var sid = state.sessionId;
     if (!sid) return;
-    tasks.spawn(function () { return host.refreshAssets(sid); });
+    tasks.spawn(function () { return host.refreshAssets(sid, { silent: true }); });
   });
   try {
     var workspace = host.svc("Workspace");

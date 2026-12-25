@@ -11,10 +11,9 @@ platform re-encoding, or objective technical QA. It is tool-specific to the syst
 
 ## 1. Ownership and pairing with upstream producers
 
-HyperFrames v0.10.68 (used directly upstream, never forked into this repository) renders
-frame-accurate HTML/CSS/GSAP motion scenes through its CLI and allowlisted upstream skills
-(`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; never `media-use` or
-`reverse-any-video`). MakeMyClip Editor (upstream `editor` skill / `makemyclip-editor` MCP) handles
+HyperFrames (used directly upstream, never forked into this repository) renders
+frame-accurate HTML/CSS/GSAP motion scenes through its CLI and upstream core skills
+(keep all upstream core skills intact; avoid unapproved paid cloud generation calls). MakeMyClip Editor (upstream `editor` skill / `makemyclip-editor` MCP) handles
 talking-head and multi-source editing in an interactive browser timeline. This method owns
 standalone muxing, sidechain ducking, ASS/SRT burn-in, and `ffprobe` QC — with zero overlap:
 

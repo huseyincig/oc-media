@@ -284,7 +284,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
   if (!hasActive) activeId = tabItems.length ? String(tabItems[0].id) : "preview";
 
   var body = [];
-  if (state.loading) {
+  if (state.loading && !(state.refreshedAt > 0)) {
     body.push(ui.row({ key: "studio-loading", gap: 8, align: "center" }, [
       ui.loader({ key: "studio-loading-spinner" }),
       ui.text(safeT(host, "status.loading"), { key: "studio-loading-text", size: 12 })
@@ -316,7 +316,6 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
 
   var statusNode = statusStripNode(reg, ctx, host);
   var header = chrome.buildStudioHeader(host, state, layout);
-  var kpiStrip = chrome.buildStudioKpis(host, state, layout);
   var tabsProps = /** @type {any} */ ({
     key: "studio-tabs",
     variant: "pill",
@@ -349,7 +348,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
     { key: "studio-chrome", w: "full", minW: 0, shrink: false, gap: chromeGap, px: pad, pt: pad, pb: chromeGap },
     [header, ui.tabs(tabsProps)]
   );
-  var scrollChildren = [projectBar, liveToolsBar, kpiStrip, statusNode].concat(body);
+  var scrollChildren = [projectBar, liveToolsBar, statusNode].concat(body);
   var scrollBody = ui.col(
     { key: "studio-scroll-" + activeId, w: "full", grow: 1, minH: 0, minW: 0, scrollY: true },
     [ui.col({ key: "studio-body", w: "full", minW: 0, shrink: false, gap: chromeGap, px: pad, py: pad }, scrollChildren)]

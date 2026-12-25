@@ -838,6 +838,45 @@ describe("state normalization, stale preservation and debounced RPC events", () 
     expect(state.assets).toHaveLength(1);
   });
 
+  it("keeps loading spinners off during silent background refreshes once initial state is loaded", async () => {
+    const cache = new Map<string, unknown>();
+    const load = (entry: string) => loadGui(entry, { "@opencode/ui": makeUi(), "@opencode/plugin": { defineWindow: (f: any) => f } }, cache);
+    const helpers = load("rpc-helpers.js");
+    const state = helpers.createInitialState();
+    state.sessionId = "s1";
+    const loadingObserved: boolean[] = [];
+    const assetsLoadingObserved: boolean[] = [];
+    let listAssetsCalls = 0;
+    const ctrl = load("shell/studio-refresh.js").createRefreshController({
+      state,
+      rpc: {
+        getState: async () => ({ effortMode: "balanced", activeWorkers: [] }),
+        listAssets: async () => { listAssetsCalls += 1; return { assets: [{ path: "exports/a.png", kind: "image" }] }; }
+      },
+      svc: (name: string) => (name === "System" ? { Now: () => 2000 } : {}),
+      t: (key: string) => key,
+      fire: () => {
+        loadingObserved.push(Boolean(state.loading));
+        assetsLoadingObserved.push(Boolean(state.assetsLoading));
+      },
+      ensureSession: (sid: string) => { state.sessionId = sid; }
+    });
+    await ctrl.refresh("s1");
+    expect(state.refreshedAt).toBe(2000);
+    expect(listAssetsCalls).toBe(1);
+
+    loadingObserved.length = 0;
+    assetsLoadingObserved.length = 0;
+    await ctrl.refresh("s1", "", "", { silent: true, includeAssets: false });
+    expect(loadingObserved.every((flag) => flag === false)).toBe(true);
+    expect(assetsLoadingObserved.every((flag) => flag === false)).toBe(true);
+    expect(listAssetsCalls).toBe(1);
+
+    await ctrl.refreshAssets("s1", { silent: true });
+    expect(assetsLoadingObserved.every((flag) => flag === false)).toBe(true);
+    expect(listAssetsCalls).toBe(2);
+  });
+
   it("coalesces rapid rpc.oc-media.* events into one refresh and cancels on dispose", async () => {
     const events = makeSignal();
     let disposeSignal: any = null;

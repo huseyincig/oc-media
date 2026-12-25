@@ -1,8 +1,9 @@
 import type { DoctorDeps, DoctorItem } from "./doctor-types.js";
 export { isSupportedNodeVersion, parseFfmpegVersion, parseGimpVersion, parseHyperframesVersion, parseInkscapeVersion, parseKritaVersion, parseNodeVersion, parseVersionParts, type VersionParts, } from "./doctor-probe-helper.js";
 export { probeEdgeTts, probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
-export declare const HYPERFRAMES_ALLOWED_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "style-sampling"];
-export declare const HYPERFRAMES_CONFLICTING_SKILLS: readonly ["media-use", "reverse-any-video"];
+/** Upstream HyperFrames core skill set (matches HyperFrames `FALLBACK_CORE_SKILLS`). */
+export declare const HYPERFRAMES_CORE_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling"];
+export declare const HYPERFRAMES_ALLOWED_SKILLS: readonly ["hyperframes", "hyperframes-cli", "hyperframes-registry", "media-use", "reverse-any-video", "style-sampling"];
 /** Probes Inkscape (requires 1.4+). */
 export declare function probeInkscape(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes GIMP 3.x and flags GIMP 2.x as unsupported. */
@@ -17,9 +18,7 @@ export declare function probeNode(deps: DoctorDeps): Promise<DoctorItem>;
 export declare function probeHyperframes(deps: DoctorDeps): Promise<DoctorItem>;
 /** Returns deduplicated OpenCode/agents skill root directories inspected for HyperFrames skills. */
 export declare function hyperframesSkillRoots(deps: DoctorDeps): string[];
-/** Recursively removes only exact conflicting HyperFrames skill subdirectories inside known skill roots. */
-export declare function pruneHyperframesConflictingSkills(deps: DoctorDeps): string[];
-/** Scans OpenCode and agents skill roots for exact allowed HyperFrames skills and conflicting upstream skills. */
+/** Scans OpenCode and agents skill roots for installed upstream HyperFrames core skills (never deletes upstream skills). */
 export declare function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorItem>;
 /** Runs every application/CLI probe. */
 export declare function probeApps(deps: DoctorDeps): Promise<DoctorItem[]>;

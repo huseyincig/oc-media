@@ -56,9 +56,10 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      `hyperframes normalize-audio` as the sole loudness owner inside compositions;
      `hyperframes catalog` / `hyperframes add` (~450 editable registry blocks before hand-building);
      `hyperframes check`, `compare`, `grade-compare`, `keyframes` (only for authored compositions),
-     and `snapshot`. Use only upstream skills `hyperframes`, `hyperframes-cli`,
-     `hyperframes-registry`, `style-sampling`; **do NOT use** `media-use` or `reverse-any-video`
-     (denylisted paid-HeyGen / overlapping workflows).
+     and `snapshot`. Keep HyperFrames' upstream core skills intact (`hyperframes`, `hyperframes-cli`,
+     `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`); use local
+     HyperFrames features (including `media-use` local mixing, built-in SFX, and LUTs) and skip paid
+     cloud generators unless the user explicitly supplies keys/credits.
    - **Krita 5+ (`oc-krita`, `oc-krita-animation-color`):** hand-drawn frame-by-frame animation at
      12 fps using `doc_animation_ops` (`configure_timeline`, `set_current_frame`,
      `add_blank_frame`, `duplicate_frame`, `export_frame_sequence`), keeping the `.kra` master in

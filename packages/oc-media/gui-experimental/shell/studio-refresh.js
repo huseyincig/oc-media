@@ -46,11 +46,14 @@ function createRefreshController(deps) {
 
   var refreshRunning = false;
   var refreshQueued = false;
+  var refreshQueuedSilent = true;
+  var refreshQueuedIncludeAssets = false;
   /** @type {{ sessionId: string, directory: string, serverId: string } | null} */
   var refreshTarget = null;
   var refreshPromise = Promise.resolve();
   var assetsRunning = false;
   var assetsQueued = false;
+  var assetsQueuedSilent = true;
   var assetsRequested = 0;
   var assetsProject = "";
   var assetsPromise = Promise.resolve();
@@ -91,6 +94,9 @@ function createRefreshController(deps) {
   /** Abort in-flight retry waits when the routed session changes. */
   function reset() {
     generation += 1;
+    refreshQueuedSilent = true;
+    refreshQueuedIncludeAssets = false;
+    assetsQueuedSilent = true;
     cancelPendingWait();
   }
 
@@ -98,7 +104,10 @@ function createRefreshController(deps) {
   function dispose() {
     disposed = true;
     refreshQueued = false;
+    refreshQueuedSilent = true;
+    refreshQueuedIncludeAssets = false;
     assetsQueued = false;
+    assetsQueuedSilent = true;
     generation += 1;
     cancelPendingWait();
   }
@@ -157,12 +166,19 @@ function createRefreshController(deps) {
     try {
       while (!disposed && !signalAborted() && refreshQueued) {
         refreshQueued = false;
+        var silent = refreshQueuedSilent;
+        var includeAssets = refreshQueuedIncludeAssets;
+        refreshQueuedSilent = true;
+        refreshQueuedIncludeAssets = false;
         var target = refreshTarget || currentIdentity();
         var sid = target.sessionId;
         var gen = generation;
-        state.loading = true;
-        state.error = "";
-        fire();
+        var showSpinner = !silent || !(state.refreshedAt > 0);
+        if (showSpinner) {
+          state.loading = true;
+          state.error = "";
+          fire();
+        }
         try {
           var data = await fetchState(sid, gen);
           if (disposed || signalAborted()) continue;
@@ -172,8 +188,9 @@ function createRefreshController(deps) {
               releaseToolEmbeds: deps.releaseToolEmbeds
             });
           }
+          state.error = "";
           state.stale = false;
-          await refreshAssets(sid);
+          if (includeAssets) await refreshAssets(sid, { silent: silent });
         } catch (err) {
           if (!disposed && !signalAborted() && gen === generation && matchesIdentity(target)) {
             state.error = errorText(err, t);
@@ -199,18 +216,31 @@ function createRefreshController(deps) {
   }
 
   /**
-   * Load getState + assets for a session. Safe to call repeatedly; calls
-   * made while a refresh is in flight coalesce into a follow-up pass.
+   * Load getState + optional assets for a session. Safe to call repeatedly;
+   * calls made while a refresh is in flight coalesce into a follow-up pass.
+   * Background callers pass `{ silent: true }` so the Refresh button does not
+   * spin on routine event updates once initial state is loaded.
    * @param {string} sessionId
    * @param {string} [directory]
    * @param {string} [serverId]
+   * @param {{ silent?: boolean, includeAssets?: boolean }} [options]
    * @returns {Promise<void>}
    */
-  function refresh(sessionId, directory, serverId) {
+  function refresh(sessionId, directory, serverId, options) {
     if (disposed || signalAborted()) return Promise.resolve();
     ensureSession(sessionId, directory, serverId);
     if (!state.sessionId) return Promise.resolve();
+    var opts = options && typeof options === "object" ? options : {};
+    var silent = Boolean(opts.silent);
+    var includeAssets = opts.includeAssets !== false;
     refreshTarget = currentIdentity();
+    if (!refreshQueued) {
+      refreshQueuedSilent = silent;
+      refreshQueuedIncludeAssets = includeAssets;
+    } else {
+      if (!silent) refreshQueuedSilent = false;
+      if (includeAssets) refreshQueuedIncludeAssets = true;
+    }
     refreshQueued = true;
     if (!refreshRunning) {
       refreshRunning = true;
@@ -263,13 +293,18 @@ function createRefreshController(deps) {
     try {
       while (!disposed && !signalAborted() && assetsQueued) {
         assetsQueued = false;
+        var silent = assetsQueuedSilent;
+        assetsQueuedSilent = true;
         var sid = state.sessionId;
         var seq = assetsRequested;
         var project = assetsProject;
         var assetGen = generation;
         var assetTarget = currentIdentity();
-        state.assetsLoading = true;
-        fire();
+        var showAssetsSpinner = !silent || !(state.refreshedAt > 0);
+        if (showAssetsSpinner) {
+          state.assetsLoading = true;
+          fire();
+        }
         try {
           /** @type {any[]} */
           var responses = [];
@@ -367,13 +402,14 @@ function createRefreshController(deps) {
 
   /**
    * @param {string} sessionId
-   * @param {{ project?: string }} [options]
+   * @param {{ project?: string, silent?: boolean }} [options]
    * @returns {Promise<void>}
    */
   function refreshAssets(sessionId, options) {
     if (disposed || signalAborted()) return Promise.resolve();
     ensureSession(sessionId);
     if (!state.sessionId) return Promise.resolve();
+    var silent = Boolean(options && typeof options === "object" && options.silent);
     var project = "";
     if (options && typeof options === "object" && Object.prototype.hasOwnProperty.call(options, "project")) {
       project = options.project === undefined || options.project === null ? "" : String(options.project).trim();
@@ -383,6 +419,8 @@ function createRefreshController(deps) {
       project = active && active !== "all" ? active : "";
     }
     assetsProject = project;
+    if (!assetsQueued) assetsQueuedSilent = silent;
+    else if (!silent) assetsQueuedSilent = false;
     assetsQueued = true;
     assetsRequested += 1;
     if (!assetsRunning) {

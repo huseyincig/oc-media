@@ -197,9 +197,9 @@ Prepare every voiceover as a clean, unnormalized stem before mixing:
 **Handoff:**
 
 - **HyperFrames composition:** give the approved voice stem, music stem, caption file, and
-  `beats`/`audio` JSON timing cues so scene beats and text reveals land on spoken words. Use only
-  allowlisted upstream skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`,
-  `style-sampling`); never use `media-use` or `reverse-any-video`. `hyperframes normalize-audio`
+  `beats`/`audio` JSON timing cues so scene beats and text reveals land on spoken words. Keep
+  HyperFrames' upstream core skills intact and use local commands only (no unapproved paid cloud
+  generators). `hyperframes normalize-audio`
   is the sole loudness owner inside the composition.
 - **MakeMyClip Editor (upstream `editor` skill / `makemyclip-editor` MCP):** for talking-head or
   transcript-driven edits, hand the 16 kHz WAV, cached word timestamps, and `.srt` so transcript

@@ -37,8 +37,8 @@ with the brief or reference when possible: call
 `oc_media_preview { path, mode: "compare", compareWith }` with a workspace-relative `path` and
 workspace-relative `compareWith` (brief, approved reference, or earlier version). For HyperFrames
 outputs, also run `hyperframes check` and `hyperframes compare` / `hyperframes grade-compare`
-alongside `oc_media_preview` and `ffprobe` (never use denylisted `media-use` or
-`reverse-any-video` upstream skills). When the Desktop
+alongside `oc_media_preview` and `ffprobe`, and confirm no paid cloud generation API was invoked
+without explicit user approval. When the Desktop
 GUI preview is unavailable, fall back to `open_file`, the side Browser (`tools.browser.*`), or
 `Session media` and state that Split Compare was not available. Check in this order:
 

@@ -324,13 +324,14 @@ function renderAssets(view, host, sessionId, layout) {
   var viewMode = state.assetView === "cards" || state.assetView === "grid" || state.assetView === "list" ? state.assetView : defaultView;
   var sid = String(sessionId || state.sessionId || ""); var gap = compact ? 8 : 10;
   /** @type {any[]} */
-  var rows = [ui.text(label(host, "assets.title", "Workspace assets"), { key: "assets-heading", size: 15, weight: "semibold" })];
-  rows.push(ui.row({ key: "assets-project-scope", w: "full", minW: 0, gap: 6, align: "center", wrap: true }, [
-    ui.icon("workspace", { key: "assets-project-scope-icon", size: 14 }),
-    ui.text(label(host, "projects.scope", "Project scope"), { key: "assets-project-scope-label", size: 11, weight: "semibold" }),
-    projectScope.scopeBadge(host, state, "assets-project-scope-badge")
-  ]));
-  if (state.workspaceRoot) rows.push(ui.text(label(host, "assets.workspaceRoot", "Workspace") + ": " + state.workspaceRoot, { key: "assets-root", size: 11, mono: true, truncate: true, selectable: true }));
+  var rows = [];
+  if (state.activeProject && state.activeProject !== "all") {
+    rows.push(ui.row({ key: "assets-project-scope", w: "full", minW: 0, gap: 6, align: "center", wrap: true }, [
+      ui.icon("workspace", { key: "assets-project-scope-icon", size: 14 }),
+      ui.text(label(host, "projects.scope", "Project scope"), { key: "assets-project-scope-label", size: 11, weight: "semibold" }),
+      projectScope.scopeBadge(host, state, "assets-project-scope-badge")
+    ]));
+  }
   var producing = producingStrip(host, state, view); if (producing) rows.push(producing);
   var brand = brandCard(host, sid, state); if (brand) rows.push(brand);
   /** @type {any[]} */
@@ -426,7 +427,7 @@ function renderAssets(view, host, sessionId, layout) {
     visible.forEach(function (/** @type {any} */ asset, /** @type {number} */ index) { listChildren.push(assetsCards.renderAssetRow(host, sid, asset, cardOps)); if (index < visible.length - 1) listChildren.push(ui.divider({ key: "asset-divider-" + index })); });
     rows.push(ui.col({ key: "assets-list", w: "full", minW: 0, gap: 4 }, listChildren));
   }
-  return ui.col({ key: "assets-root-col", w: "full", minW: 0, align: "start", shrink: false, gap: gap, pad: 0 }, rows);
+  return ui.col({ key: "assets-root-col", w: "full", minW: 0, shrink: false, gap: gap, pad: 0 }, rows);
 }
 /** @param {any} registry @param {any} host @returns {any} */
 function registerAssetsModule(registry, host) {

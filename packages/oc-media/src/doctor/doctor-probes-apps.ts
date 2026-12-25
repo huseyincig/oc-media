@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
@@ -34,18 +34,25 @@ export {
 } from "./doctor-probe-helper.js";
 export { probeEdgeTts, probeRealesrgan, probeRembg, probeYtDlp } from "./doctor-local-tools.js";
 
-export const HYPERFRAMES_ALLOWED_SKILLS = [
+/** Upstream HyperFrames core skill set (matches HyperFrames `FALLBACK_CORE_SKILLS`). */
+export const HYPERFRAMES_CORE_SKILLS = [
   "hyperframes",
   "hyperframes-cli",
   "hyperframes-registry",
+  "media-use",
+  "reverse-any-video",
   "style-sampling",
 ] as const;
-export const HYPERFRAMES_CONFLICTING_SKILLS = ["media-use", "reverse-any-video"] as const;
-const HYPERFRAMES_ALLOWED_SET = new Set<string>(
-  HYPERFRAMES_ALLOWED_SKILLS.map((name) => name.toLowerCase()),
-);
-const HYPERFRAMES_CONFLICTING_SET = new Set<string>(
-  HYPERFRAMES_CONFLICTING_SKILLS.map((name) => name.toLowerCase()),
+/** Core skills always refreshed by `hyperframes skills update`. */
+const HYPERFRAMES_REQUIRED_CORE_SKILLS = [
+  "hyperframes",
+  "hyperframes-cli",
+  "hyperframes-registry",
+  "media-use",
+] as const;
+export const HYPERFRAMES_ALLOWED_SKILLS = HYPERFRAMES_CORE_SKILLS;
+const HYPERFRAMES_CORE_SET = new Set<string>(
+  HYPERFRAMES_CORE_SKILLS.map((name) => name.toLowerCase()),
 );
 
 /** Probes Inkscape (requires 1.4+). */
@@ -393,16 +400,6 @@ export function hyperframesSkillRoots(deps: DoctorDeps): string[] {
   return hyperframesSkillRootDescriptors(deps).descriptors.map((descriptor) => descriptor.root);
 }
 
-function isConfinedRelative(
-  api: HyperframesPathApi,
-  rel: string,
-  directChildOnly = false,
-): boolean {
-  if (!rel || rel === ".." || rel.startsWith(`..${api.sep}`) || api.isAbsolute(rel)) return false;
-  if (directChildOnly && (rel.includes(api.sep) || rel.includes("/") || rel.includes("\\"))) return false;
-  return true;
-}
-
 function validateSkillRoot(
   deps: DoctorDeps,
   api: HyperframesPathApi,
@@ -445,107 +442,10 @@ function safeHyperframesSkillRoots(
   return safe;
 }
 
-function unlinkLinkOrFile(targetPath: string): boolean {
-  try {
-    unlinkSync(targetPath);
-    return true;
-  } catch {
-    try {
-      rmdirSync(targetPath);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-}
-
-/** Safely removes a confined path bottom-up, unlinking symlinks without traversing them. */
-function removeConfinedTree(
-  api: HyperframesPathApi,
-  realRoot: string,
-  targetPath: string,
-): boolean {
-  const resolvedRoot = api.resolve(realRoot);
-  const resolvedTarget = api.resolve(targetPath);
-  if (!isConfinedRelative(api, api.relative(resolvedRoot, resolvedTarget))) return false;
-  let stat: ReturnType<typeof lstatSync>;
-  try {
-    stat = lstatSync(resolvedTarget);
-  } catch {
-    return false;
-  }
-  if (stat.isSymbolicLink() || !stat.isDirectory()) {
-    return unlinkLinkOrFile(resolvedTarget);
-  }
-  let realTarget: string;
-  try {
-    realTarget = realpathSync(resolvedTarget);
-  } catch {
-    return false;
-  }
-  if (!isConfinedRelative(api, api.relative(resolvedRoot, realTarget))) return false;
-  let entries: string[];
-  try {
-    entries = readdirSync(resolvedTarget);
-  } catch {
-    return false;
-  }
-  for (const child of entries) {
-    if (!child || child === "." || child === ".." || child.includes("/") || child.includes("\\")) return false;
-    const childPath = api.join(resolvedTarget, child);
-    if (!isConfinedRelative(api, api.relative(resolvedRoot, api.resolve(childPath)))) return false;
-    let childStat: ReturnType<typeof lstatSync>;
-    try {
-      childStat = lstatSync(childPath);
-    } catch {
-      return false;
-    }
-    if (childStat.isSymbolicLink() || !childStat.isDirectory()) {
-      if (!unlinkLinkOrFile(childPath)) return false;
-      continue;
-    }
-    if (!removeConfinedTree(api, resolvedRoot, childPath)) return false;
-  }
-  try {
-    rmdirSync(resolvedTarget);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Recursively removes only exact conflicting HyperFrames skill subdirectories inside known skill roots. */
-export function pruneHyperframesConflictingSkills(deps: DoctorDeps): string[] {
-  const removed: string[] = [];
-  for (const { api, root, realRoot } of safeHyperframesSkillRoots(deps)) {
-    let entries: string[];
-    try {
-      entries = deps.readDir(root);
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry || entry === "." || entry === ".." || entry.includes("/") || entry.includes("\\")) continue;
-      if (!HYPERFRAMES_CONFLICTING_SET.has(entry.toLowerCase())) continue;
-      const canonicalCandidate = api.join(realRoot, entry);
-      if (!isConfinedRelative(api, api.relative(api.resolve(realRoot), api.resolve(canonicalCandidate)), true)) {
-        continue;
-      }
-      if (removeConfinedTree(api, realRoot, canonicalCandidate)) {
-        removed.push(api.join(root, entry));
-      }
-    }
-  }
-  return removed;
-}
-
-/** Scans OpenCode and agents skill roots for exact allowed HyperFrames skills and conflicting upstream skills. */
+/** Scans OpenCode and agents skill roots for installed upstream HyperFrames core skills (never deletes upstream skills). */
 export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorItem> {
-  const xdg = getEnvValue(deps.env, "XDG_CONFIG_HOME")?.trim();
-  const api = pathApiFor(deps.platform, deps.workspaceDir, deps.homeDir, xdg);
   const matches: string[] = [];
-  const conflicts: string[] = [];
-  const foundAllowed = new Set<string>();
+  const foundCore = new Set<string>();
   for (const { api: rootApi, root } of safeHyperframesSkillRoots(deps)) {
     let entries: string[];
     try {
@@ -555,55 +455,33 @@ export async function probeHyperframesSkills(deps: DoctorDeps): Promise<DoctorIt
     }
     for (const entry of entries) {
       const lower = entry.toLowerCase();
-      if (HYPERFRAMES_CONFLICTING_SET.has(lower)) {
-        conflicts.push(rootApi.join(root, entry));
-      } else if (HYPERFRAMES_ALLOWED_SET.has(lower)) {
-        matches.push(rootApi.join(root, entry));
-        const canonical = HYPERFRAMES_ALLOWED_SKILLS.find((name) => name.toLowerCase() === lower);
-        if (canonical) foundAllowed.add(canonical);
-      }
+      if (!HYPERFRAMES_CORE_SET.has(lower)) continue;
+      matches.push(rootApi.join(root, entry));
+      const canonical = HYPERFRAMES_CORE_SKILLS.find((name) => name.toLowerCase() === lower);
+      if (canonical) foundCore.add(canonical);
     }
   }
-  const missingAllowed = HYPERFRAMES_ALLOWED_SKILLS.filter((name) => !foundAllowed.has(name));
-  if (conflicts.length > 0) {
-    const names = [...new Set(conflicts.map((entry) => api.basename(entry)))];
-    const missingNote = missingAllowed.length > 0
-      ? ` Missing allowlisted HyperFrames skills: ${missingAllowed.join(", ")}.`
-      : "";
-    return {
-      id: "hyperframes-skills",
-      target: "hyperframes-skills",
-      title: doctorTargetTitle("hyperframes-skills"),
-      status: "warning",
-      fixable: true,
-      summary: `Conflicting HyperFrames upstream skills detected: ${names.join(", ")}.${missingNote}`,
-      detail: conflicts.join("; "),
-      path: conflicts[0]!,
-      hint: missingAllowed.length > 0
-        ? `Run oc_doctor_apply with targets: ["hyperframes-skills"] to prune conflicting upstream skills and install missing allowlisted skills: ${missingAllowed.join(", ")}.`
-        : 'Run oc_doctor_apply with targets: ["hyperframes-skills"] to prune conflicting upstream skills.',
-    };
-  }
-  if (foundAllowed.size === 0) {
+  const missingCore = HYPERFRAMES_REQUIRED_CORE_SKILLS.filter((name) => !foundCore.has(name));
+  if (foundCore.size === 0) {
     return missingItem(
       "hyperframes-skills",
       "hyperframes-skills",
       doctorTargetTitle("hyperframes-skills"),
-      `HyperFrames upstream skills were not found in OpenCode or agents skill directories. Missing allowlisted skills: ${missingAllowed.join(", ")}.`,
-      `Run npx --yes hyperframes skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to install: ${missingAllowed.join(", ")}.`,
+      `HyperFrames upstream skills were not found in OpenCode or agents skill directories. Missing core skills: ${missingCore.join(", ")}.`,
+      `Run npx --yes hyperframes skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to install: ${missingCore.join(", ")}.`,
     );
   }
-  if (missingAllowed.length > 0) {
+  if (missingCore.length > 0) {
     return {
       id: "hyperframes-skills",
       target: "hyperframes-skills",
       title: doctorTargetTitle("hyperframes-skills"),
       status: "warning",
       fixable: true,
-      summary: `HyperFrames skills incomplete: found ${[...foundAllowed].join(", ")}; missing ${missingAllowed.join(", ")}.`,
+      summary: `HyperFrames core skills incomplete: found ${[...foundCore].join(", ")}; missing ${missingCore.join(", ")}.`,
       detail: matches.join("; "),
       path: matches[0]!,
-      hint: `Run npx --yes hyperframes skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to install missing allowlisted skills: ${missingAllowed.join(", ")}.`,
+      hint: `Run npx --yes hyperframes skills update with oc_doctor_apply (targets: ["hyperframes-skills"]) to restore missing core skills: ${missingCore.join(", ")}.`,
     };
   }
   return {

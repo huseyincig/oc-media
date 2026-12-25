@@ -156,10 +156,12 @@ becerilerini sağlar ve yalnızca kurulduğunda kaydedilir. Modül sözleşmesi 
   yüklemesi asla değil, Librosa gerekmez), `audio --place-at`, `tts` (Kokoro-82M; dokuz yerel),
   `normalize-audio`, `catalog` / `add` (~450 düzenlenebilir kayıt bloğu), `check`, `compare`,
   `grade-compare`, `keyframes` (yalnızca oluşturulmuş kompozisyonlar) ve `snapshot`.
-  **Yalnızca izinli upstream becerileri kullanın:** `hyperframes`, `hyperframes-cli`,
-  `hyperframes-registry`, `style-sampling`. **`media-use` ve `reverse-any-video` KULLANMAYIN**
-  (ücretli HeyGen yönlendirmesi ve yerel iş akışlarıyla çakışma); `hyperframes skills update`
-  upstream becerileri filtresiz kurar.
+  **Upstream temel beceriler:** HyperFrames'in tüm temel beceri setini (`hyperframes`,
+  `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`)
+  olduğu gibi koruyun (silinmez; böylece `hyperframes` eksik core skill hatası vermez). Yerel
+  iş akışlarını (`oc-pixabay`, `oc-scene-analysis`, `oc-voiceover-captions`, yerel miksaj/SFX/LUT)
+  tercih edin; kullanıcı açıkça anahtar/kredi sağlamadıkça ücretli bulut üretim komutlarını
+  çağırmayın.
 - **FFmpeg / ffprobe:** sistem CLI'leri olarak doğrudan kullanılır (`oc-ffmpeg-production`):
   H.264/AAC profilleri, bağımsız sidechain ducking, UTF-8 ASS/SRT altyazı gömme,
   `blackdetect`/`freezedetect` ve teslimat doğrulaması. **Tek ses seviyesi sahibi:**

@@ -174,10 +174,11 @@ contract and Windows registration examples.
   `audio --place-at`, `tts` (Kokoro-82M for `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`,
   `ja`, `zh`), `normalize-audio`, `catalog` / `add` (~450 editable registry blocks), `check`,
   `compare`, `grade-compare`, `keyframes` (authored compositions only), and `snapshot`.
-  **Use only allowlisted upstream skills:** `hyperframes`, `hyperframes-cli`,
-  `hyperframes-registry`, `style-sampling`. **Do NOT use** `media-use` or `reverse-any-video`
-  (paid-HeyGen nudging / overlapping local workflows); `hyperframes skills update` installs
-  upstream skills unfiltered. Rendered scenes pass through FFmpeg for standalone muxing,
+  **Upstream core skills:** keep HyperFrames' full upstream core skill set intact (`hyperframes`,
+  `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`)
+  so `hyperframes` never reports a missing core skill; prefer local workflows (`oc-pixabay`,
+  `oc-scene-analysis`, `oc-voiceover-captions`, `media-use` local mixing/SFX/LUTs) and skip paid
+  cloud generation calls unless explicitly approved. Rendered scenes pass through FFmpeg for standalone muxing,
   subtitles, platform re-encoding, and `ffprobe` QA when needed.
 - **FFmpeg / ffprobe:** used directly as installed system CLIs, guided by the bundled
   `packages/oc-media/skills/oc-ffmpeg-production/SKILL.md` (H.264/AAC profiles, standalone
