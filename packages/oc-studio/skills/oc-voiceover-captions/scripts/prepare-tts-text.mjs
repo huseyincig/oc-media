@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, renameSync, rmSync, statSync, lstatSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { createResolver, defaultCmudictPath, isForeignWord, loadCmudict } from "./cmudict-tr.mjs";
 
 const MAX_BYTES = 1024 * 1024;
 const TONES = "yavaş yavas hızlı hizli duraklama notr nötr neseli neşeli heyecan uyari uyarı merak ozur özür uzgun üzgün kizgin kızgın fisilti fısıltı";
@@ -22,12 +23,15 @@ const START = String.raw`(?<![\p{L}\p{M}\p{N}_])(?<![\p{L}\p{N}]['’])`;
 const END = String.raw`(?![\p{L}\p{M}\p{N}_])`;
 const PROTECTED = [
   String.raw`(?:https?:\/\/|www\.)\S+`,
-  String.raw`[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+`,
+  // Bounded repeats keep long dotted tokens from backtracking quadratically.
+  String.raw`[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}`,
   String.raw`@[\p{L}\p{N}_.]+`,
-  String.raw`(?<![\p{L}\p{N}.-])(?:[\p{L}\p{N}-]+\.)+(?:com|net|org|io|ai|app|dev|tr)${END}(?:\/\S*)?`,
+  String.raw`(?<![\p{L}\p{N}.-])(?:[\p{L}\p{N}-]{1,63}\.){1,8}(?:com|net|org|io|ai|app|dev|tr)${END}(?:\/\S*)?`,
 ].join("|");
 const VERSION = String.raw`${START}V(?<version>[1-9]\d*)${END}(?![.,]\d)`;
 const CAMEL = String.raw`${START}(?<camel>\p{Lu}\p{Ll}+(?:\p{Lu}\p{Ll}+)+)${END}`;
+// Stops before Turkish suffixes ('da, 'u) but skips English contractions.
+const WORD = String.raw`${START}(?<word>\p{Lu}?\p{Ll}+)${END}(?!['’](?:s|t|re|ll|ve|d|m)${END})`;
 
 class Failure extends Error {
   constructor(message, code = 2) {
@@ -99,15 +103,31 @@ function dictionaryWords(python, warnings) {
   }
 }
 
+/** Only an explicit --cmudict is required to work; the managed cache is optional. */
+function loadDictionary(flag, inputs, warnings) {
+  const path = flag ?? (process.env.OC_STUDIO_CMUDICT_PATH || defaultCmudictPath());
+  try {
+    const { stats, entries } = loadCmudict(path);
+    inputs.push(stats);
+    return { path: realpathSync(path), entries };
+  } catch (error) {
+    if (flag !== undefined) throw new Failure(`Unusable --cmudict ${path}: ${error.message}`);
+    if (error.code !== "ENOENT") warnings.push(`CMUdict skipped: ${error.message}`);
+    return undefined;
+  }
+}
+
 /** One pass over the caption, so protected and already replaced spans are never revisited. */
-function speak(caption, map, python, changes, warnings) {
+function speak(caption, { map, python, entries, changes, warnings, unresolved }) {
   const keys = [...map.keys()].sort((a, b) => b.length - a.length).map((key) => key.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
   const mapped = keys.length ? [`${START}(?<key>${keys.join("|")})${END}`] : [];
-  const pattern = new RegExp([`(?<keep>${PROTECTED})`, ...mapped, VERSION, CAMEL].join("|"), "gu");
-  const hasCamel = [...caption.matchAll(pattern)].some((match) => match.groups.camel);
-  const words = hasCamel ? dictionaryWords(python, warnings) : undefined;
+  const pattern = new RegExp([`(?<keep>${PROTECTED})`, ...mapped, VERSION, CAMEL, WORD].join("|"), "gu");
+  const needsUpstream = [...caption.matchAll(pattern)].some(({ groups }) => groups.camel || (entries && groups.word && isForeignWord(groups.word)));
+  // Without the upstream list there is no telling which words the normalizer owns, so both stages are skipped.
+  const words = needsUpstream ? dictionaryWords(python, warnings) : undefined;
+  const resolver = words && entries && createResolver({ entries, upstreamWords: words, map });
   return caption.replace(pattern, (match, ...rest) => {
-    const { key, version, camel } = rest.at(-1);
+    const { key, version, camel, word } = rest.at(-1);
     let rule;
     let to = match;
     if (key) {
@@ -116,7 +136,13 @@ function speak(caption, map, python, changes, warnings) {
       if (Number(version) <= 5) [rule, to] = ["version", `versiyon ${version}`];
       else warnings.push(`Left ${match} unchanged; add a --map entry if it is a version`);
     } else if (camel && words && !words.has(camel.toLowerCase()) && !words.has(camel.toLocaleLowerCase("tr"))) {
-      [rule, to] = ["camelcase", camel.match(/\p{Lu}\p{Ll}+/gu).join(" ")];
+      const found = resolver?.camel(camel) ?? { rule: "camelcase", to: camel.match(/\p{Lu}\p{Ll}+/gu).join(" ") };
+      ({ rule, to } = found);
+      if (found.unresolved) unresolved.add(camel);
+    } else if (word && resolver) {
+      const found = resolver.word(word);
+      if (found?.unresolved) unresolved.add(word);
+      else if (found && found.to !== word) [rule, to] = ["cmudict", found.to];
     }
     if (rule) changes.push({ rule, from: match, to });
     return to;
@@ -163,11 +189,11 @@ function main() {
   const string = { type: "string" };
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { out: string, map: { ...string, multiple: true }, python: string, "check-srt": string, caption: string },
+    options: { out: string, map: { ...string, multiple: true }, python: string, cmudict: string, "check-srt": string, caption: string },
   });
-  const usage = "Usage: <script.txt> --out <base> [--map <json>]... [--python <path>] | --check-srt <srt> --caption <txt>";
+  const usage = "Usage: <script.txt> --out <base> [--map <json>]... [--python <path>] [--cmudict <path>] | --check-srt <srt> --caption <txt>";
   if (values["check-srt"] !== undefined) {
-    if (!values.caption || positionals.length || values.out || values.map || values.python) throw new Failure(usage);
+    if (!values.caption || positionals.length || values.out || values.map || values.python || values.cmudict) throw new Failure(usage);
     return checkSrt(values["check-srt"], values.caption);
   }
   const { out } = values;
@@ -177,14 +203,17 @@ function main() {
   const changes = [];
   const warnings = [];
   const map = loadMaps(values.map ?? [], inputs);
+  const dictionary = loadDictionary(values.cmudict, inputs, warnings);
   const caption = stripStudioTags(script.text, changes, warnings);
-  const tts = speak(caption, map, values.python, changes, warnings);
+  const unresolved = new Set();
+  const tts = speak(caption, { map, python: values.python, entries: dictionary?.entries, changes, warnings, unresolved });
   const captionFile = `${out}.caption.txt`;
   const ttsFile = `${out}.tts.txt`;
   const targets = [outputPath(captionFile, inputs), outputPath(ttsFile, inputs)];
   writeAtomic(targets[0], caption);
   writeAtomic(targets[1], tts);
-  return { captionFile, ttsFile, changes, warnings };
+  const unresolvedTerms = [...unresolved].sort((a, b) => a.localeCompare(b, "tr"));
+  return { captionFile, ttsFile, changes, warnings, unresolvedTerms, cmudict: dictionary?.path ?? null };
 }
 
 try {

@@ -153,7 +153,7 @@ toolchain for the whole engagement:
 | Need | Right-time route |
 | --- | --- |
 | Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind independent-seat ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
-| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR), `ema-lightning` (offline Turkish TTS), `seslen-tts` (primary Turkish TTS), and `antv-infographic`, selected by name |
+| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR), `ema-lightning` (offline Turkish TTS), `seslen-tts` (primary Turkish TTS), `antv-infographic`, and `cmudict` (English terms in Turkish TTS), selected by name |
 | Data, process, comparison infographics (still, or `mode: "hyperframes"` timed composition holding a static frame; any GSAP timeline is authored separately in HyperFrames Studio) | `oc_infographic` (offline AntV, ~200 templates; renders in HyperFrames/Browser, not Inkscape); editable SVG goes to `oc-inkscape` |
 | Static, carousel, and infographic craft | `oc-art-direction-design` references: `static-design-recipes.md`, `carousel-design-recipes.md`, `infographic-design-guide.md`; pass the relevant one in the brief. Only you, `art-director`, and `motion-designer` have `oc_infographic` |
 | Icons and official logos | `oc_icons` (keyless Lucide SVGs); `media-use resolve --type logo` |
@@ -207,9 +207,12 @@ no audio). PySceneDetect (`oc-scene-analysis`) owns raw/competitor scene detecti
 For environment questions or missing tools, run `oc_doctor` first as a read-only check. Present
 what is missing or outdated in the user's language, ask **once** whether to install/fix all or only
 selected targets, and then run a single `oc_doctor_apply { confirm: true, targets: ["all"] }` (or the
-selected target ids). Only you, the coordinator, have this tool; specialists report missing tools
-back to you. Let the user handle any Windows UAC prompt or application restart the check calls out, then re-check before assigning
-tool-dependent work. Pass the chosen route on to the relevant specialist in the delegation brief.
+selected target ids). On first setup add production languages to that question
+(`productionLanguages` on `oc_doctor_apply`); later check installed capabilities, prepare only
+what's missing — never re-ask or reinstall. Only you, the coordinator, have this tool; specialists
+report missing tools back to you. Let the user handle any Windows UAC prompt or application restart
+the check calls out, then re-check before assigning tool-dependent work. Pass the chosen route
+on to the relevant specialist in the delegation brief.
 
 ## Working principles
 

@@ -1,6 +1,8 @@
+import { normalizeProductionLanguages } from "../language-config.js";
 import { applyDoctor } from "./doctor-installers.js";
+import { readProductionLanguages, saveProductionLanguages } from "./doctor-languages.js";
 import { runDoctor } from "./doctor-probes-env.js";
-import { DOCTOR_SCOPES, DOCTOR_TARGET_IDS, createDoctorDeps } from "./doctor-types.js";
+import { DOCTOR_OPTIONAL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, createDoctorDeps } from "./doctor-types.js";
 import type {
   DoctorApplyResult,
   DoctorDeps,
@@ -10,6 +12,25 @@ import type {
 
 export const OC_DOCTOR_TOOL_NAME = "oc_doctor";
 export const OC_DOCTOR_APPLY_TOOL_NAME = "oc_doctor_apply";
+
+const MAX_PRODUCTION_LANGUAGES = 12;
+const EXPLICIT_ONLY = ["repo-update", "oc-studio-models", ...DOCTOR_OPTIONAL_TARGETS];
+const EXPLICIT_ONLY_TEXT = `${EXPLICIT_ONLY.slice(0, -1).join(", ")}, and ${EXPLICIT_ONLY.at(-1)}`;
+const STRINGS = { type: "array", items: { type: "string" } } as const;
+const OBJECTS = { type: "array", items: { type: "object" } } as const;
+const LANGUAGE_PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    configured: { type: "boolean" }, languages: STRINGS, recommendedTargets: STRINGS, deferredTargets: STRINGS,
+    alreadyInstalled: STRINGS, ocrLanguages: STRINGS, notes: STRINGS, upfrontDownloads: OBJECTS, firstUseDownloads: OBJECTS,
+  },
+  required: ["configured", "languages", "recommendedTargets"],
+} as const;
+const SAVED_LANGUAGES_SCHEMA = {
+  type: "object",
+  properties: { status: { type: "string", enum: ["saved", "unchanged"] }, path: { type: "string" }, languages: STRINGS, effective: STRINGS },
+  required: ["status", "path", "languages", "effective"],
+} as const;
 
 const REPORT_ITEM_SCHEMA = {
   type: "object",
@@ -73,19 +94,14 @@ const REPORT_SCHEMA = {
             whisperThreads: { type: "number" },
             hyperframesConcurrency: { type: "number" },
           },
-          required: [
-            "videoEncoder",
-            "realesrganTileSize",
-            "maxHeavyConcurrentJobs",
-            "whisperThreads",
-            "hyperframesConcurrency",
-          ],
+          required: ["videoEncoder", "realesrganTileSize", "maxHeavyConcurrentJobs", "whisperThreads", "hyperframesConcurrency"],
         },
         notes: { type: "array", items: { type: "string" } },
         warnings: { type: "array", items: { type: "string" } },
       },
       required: ["tier", "tierSource", "recommendations"],
     },
+    languagePlan: LANGUAGE_PLAN_SCHEMA,
   },
   required: ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"],
 } as const;
@@ -134,7 +150,14 @@ export const OC_DOCTOR_APPLY_INPUT_SCHEMA = {
       type: "array",
       minItems: 1,
       items: { type: "string", enum: ["all", ...DOCTOR_TARGET_IDS] },
-      description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update, oc-studio-models, tesseract, ema-lightning, seslen-tts, and antv-infographic.",
+      description: `One or more target ids, or "all" for every missing/outdated target except explicit-only ${EXPLICIT_ONLY_TEXT}.`,
+    },
+    productionLanguages: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAX_PRODUCTION_LANGUAGES,
+      items: { type: "string" },
+      description: "Full list of production languages to save (ISO 639 codes such as tr, en, de; or other, undecided). Replaces the saved list.",
     },
     scope: {
       type: "string",
@@ -142,7 +165,7 @@ export const OC_DOCTOR_APPLY_INPUT_SCHEMA = {
       description: "Which OpenCode config scope opencode-config may patch: all, project, or global.",
     },
   },
-  required: ["confirm", "targets"],
+  required: ["confirm"],
   additionalProperties: false,
 } as const;
 
@@ -164,6 +187,7 @@ export const OC_DOCTOR_APPLY_OUTPUT_SCHEMA = {
       },
       required: ["fixed", "remaining", "regressed"],
     },
+    productionLanguages: SAVED_LANGUAGES_SCHEMA,
   },
   required: ["ok", "scope", "requested", "actions", "before", "after", "diff"],
 } as const;
@@ -192,6 +216,7 @@ export interface DoctorToolEditorLike {
   get?(id: string): unknown;
 }
 export interface DoctorToolHostContextLike {
+  options?: unknown;
   mcp?: {
     list?: () => Promise<unknown> | unknown;
     reload?: () => Promise<void> | void;
@@ -233,26 +258,41 @@ function validateDoctorInput(input: unknown): { scope: DoctorScope; section: "al
   return { scope: validateScope(input.scope), section };
 }
 
-function validateApplyInput(input: unknown): { targets: string[]; scope: DoctorScope } {
-  if (!isRecord(input)) {
-    throw new TypeError("confirmation-required: oc_doctor_apply requires confirm: true.");
+/** Rejects any unrecognized entry: the list replaces the saved one, so dropping entries would lose data. */
+function validateLanguages(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  const warnings: string[] = [];
+  const languages = Array.isArray(value) && value.length <= MAX_PRODUCTION_LANGUAGES
+    ? normalizeProductionLanguages(value, warnings, "the requested languages")
+    : undefined;
+  if (languages === undefined || warnings.length > 0) {
+    throw new TypeError(`invalid-languages: productionLanguages must be 1 to ${MAX_PRODUCTION_LANGUAGES} ISO 639 codes, "other" or "undecided".`);
   }
-  if (input.confirm !== true) {
+  return languages;
+}
+
+function validateApplyInput(input: unknown): { targets: string[]; scope: DoctorScope; productionLanguages?: string[] } {
+  if (!isRecord(input) || input.confirm !== true) {
     throw new TypeError("confirmation-required: oc_doctor_apply requires confirm: true.");
   }
   const allowed = new Set<string>(["all", ...DOCTOR_TARGET_IDS]);
-  if (!Array.isArray(input.targets) || input.targets.length === 0) {
+  const productionLanguages = validateLanguages(input.productionLanguages);
+  const targets = input.targets === undefined && productionLanguages ? [] : input.targets;
+  if (!Array.isArray(targets) || (targets.length === 0 && !productionLanguages)) {
     throw new TypeError("invalid-targets: targets must be a non-empty array of target ids or \"all\".");
   }
-  for (const target of input.targets) {
+  for (const target of targets) {
     if (typeof target !== "string" || !allowed.has(target)) {
       throw new TypeError(`invalid-targets: unknown target ${String(target)}`);
     }
   }
-  return {
-    targets: [...new Set(input.targets as string[])],
-    scope: validateScope(input.scope),
-  };
+  return { targets: [...new Set(targets as string[])], scope: validateScope(input.scope), ...(productionLanguages ? { productionLanguages } : {}) };
+}
+
+/** A save with no targets installs nothing, so one probe serves as both `before` and `after`. */
+function saveOnlyResult(scope: DoctorScope, report: DoctorReport): DoctorApplyResult {
+  const diff = { fixed: [], remaining: [], regressed: [] };
+  return { ok: true, scope, requested: [], actions: [], before: report, after: report, diff };
 }
 
 /** Formats a doctor report for tool content and synthetic command turns. */
@@ -271,6 +311,16 @@ export function formatDoctorReport(report: DoctorReport): string {
   for (const note of [...(report.hardware?.notes ?? []), ...(report.hardware?.warnings ?? [])]) {
     lines.push(`hardware note: ${note}`);
   }
+  const plan = report.languagePlan;
+  if (plan) lines.push(`production languages: ${plan.configured ? plan.languages.join(", ") : "not set"}`);
+  if (plan?.configured) {
+    lines.push(`languagePlan.recommendedTargets: ${plan.recommendedTargets.join(", ") || "(none)"}`);
+    for (const [phase, downloads] of [["install", plan.upfrontDownloads], ["first-use", plan.firstUseDownloads]] as const) {
+      const sizes = downloads.map((entry) => `${entry.label} (${entry.approxMB === null ? "size not measured" : `~${entry.approxMB} MB`})`);
+      if (sizes.length > 0) lines.push(`${phase} downloads: ${sizes.join("; ")}`);
+    }
+    for (const note of plan.notes) lines.push(`language note: ${note}`);
+  }
   if (report.missing.length > 0) lines.push(`missing targets: ${report.missing.join(", ")}`);
   if (report.outdated.length > 0) lines.push(`outdated/unsupported targets: ${report.outdated.join(", ")}`);
   if (report.warnings.length > 0) lines.push(`warnings: ${report.warnings.join(" | ")}`);
@@ -283,6 +333,13 @@ export function formatDoctorApplyResult(result: DoctorApplyResult): string {
     `oc_doctor_apply (scope=${result.scope}): ${result.ok ? "ok" : "completed with issues"}`,
     `requested: ${result.requested.join(", ") || "(none)"}`,
   ];
+  const saved = result.productionLanguages;
+  if (saved) {
+    lines.push(`production languages ${saved.status}: ${saved.languages.join(", ")} (${saved.path})`);
+    if (saved.effective.join() !== saved.languages.join()) {
+      lines.push(`effective production languages: ${saved.effective.join(", ")} (overridden by another config layer)`);
+    }
+  }
   for (const action of result.actions) {
     lines.push(`- [${action.status}] ${action.target}: ${action.message}`);
   }
@@ -290,13 +347,7 @@ export function formatDoctorApplyResult(result: DoctorApplyResult): string {
   lines.push(`remaining: ${result.diff.remaining.join(", ") || "(none)"}`);
   lines.push(`regressed: ${result.diff.regressed.join(", ") || "(none)"}`);
   const restart = result.actions.filter((action) => action.restartRequired === true);
-  if (restart.length > 0) {
-    lines.push(
-      `restart required: ${restart
-        .map((action) => `${action.target} (${action.message})`)
-        .join("; ")}`,
-    );
-  }
+  if (restart.length > 0) lines.push(`restart required: ${restart.map((action) => `${action.target} (${action.message})`).join("; ")}`);
   lines.push(`after: ${result.after.ok ? "environment OK" : "issues remain"}`);
   return lines.join("\n");
 }
@@ -327,6 +378,7 @@ export function registerDoctorTools(
   const baseOverrides: Partial<DoctorDeps> = {
     workspaceDir: options.workspaceDir,
     packageRoot: options.packageRoot,
+    ...(isRecord(host?.options) ? { pluginOptions: host.options } : {}),
     ...(host?.mcp && typeof host.mcp.list === "function"
       ? { mcpList: () => host.mcp!.list!() }
       : {}),
@@ -354,7 +406,7 @@ export function registerDoctorTools(
     {
       name: OC_DOCTOR_TOOL_NAME,
       description:
-        "Read-only environment doctor for oc-studio. Checks Inkscape, GIMP 3, Krita 5+, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), Edge TTS (multilingual voiceover & captions), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, optional Tesseract OCR, EMA Lightning and Seslen Turkish TTS, AntV Infographic, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files. Before the first video encode or upscale, call once with section: \"hardware\" for verified FFmpeg encoder arguments and tile size/concurrency limits.",
+        "Read-only environment doctor for oc-studio. Checks Inkscape, GIMP 3, Krita 5+, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, the CMUdict pronunciation dictionary, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), Edge TTS (multilingual voiceover & captions), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, optional Tesseract OCR, EMA Lightning and Seslen Turkish TTS, AntV Infographic, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files. Before the first video encode or upscale, call once with section: \"hardware\" for verified FFmpeg encoder arguments and tile size/concurrency limits.",
       input: OC_DOCTOR_INPUT_SCHEMA,
       output: OC_DOCTOR_OUTPUT_SCHEMA,
       options: { codemode: { idempotent: true } },
@@ -372,19 +424,27 @@ export function registerDoctorTools(
     {
       name: OC_DOCTOR_APPLY_TOOL_NAME,
       description:
-        "Install or fix selected oc-studio environment targets silently after explicit user approval. Requires confirm: true and targets (target ids or \"all\"; \"all\" excludes explicit-only repo-update, oc-studio-models, tesseract, ema-lightning, seslen-tts, and antv-infographic). Runs targets sequentially, then re-probes and returns before/after diff.",
+        `Install or fix selected oc-studio environment targets silently after explicit user approval, and/or save the production languages. Requires confirm: true plus targets (target ids or "all"; "all" excludes explicit-only ${EXPLICIT_ONLY_TEXT}) and/or productionLanguages (saved before any install). Runs targets sequentially, then re-probes and returns before/after diff.`,
       input: OC_DOCTOR_APPLY_INPUT_SCHEMA,
       output: OC_DOCTOR_APPLY_OUTPUT_SCHEMA,
       options: { codemode: false },
       execute: async (input: unknown, context?: DoctorToolContextLike) => {
         const parsed = validateApplyInput(input);
         const deps = depsFor(context);
-        const result = await applyDoctor(deps, {
-          confirm: true,
-          targets: parsed.targets,
-          scope: parsed.scope,
-          ...(context?.signal ? { signal: context.signal } : {}),
-        });
+        // Saved first so language-dependent installs see the new list.
+        const saved = parsed.productionLanguages
+          ? saveProductionLanguages(deps, parsed.scope, parsed.productionLanguages)
+          : undefined;
+        const applied = parsed.targets.length === 0
+          ? saveOnlyResult(parsed.scope, await runDoctor(deps, { scope: parsed.scope }))
+          : await applyDoctor(deps, {
+              confirm: true, targets: parsed.targets, scope: parsed.scope,
+              ...(context?.signal ? { signal: context.signal } : {}),
+            });
+        // Re-read: an install such as oc-studio-models can change what the loader resolves.
+        const result = saved
+          ? { ...applied, productionLanguages: { ...saved, effective: readProductionLanguages(deps) ?? saved.languages } }
+          : applied;
         return { content: formatDoctorApplyResult(result), output: result };
       },
     },

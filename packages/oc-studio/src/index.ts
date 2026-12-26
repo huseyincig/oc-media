@@ -538,7 +538,7 @@ export default Plugin.define({
             ctx: ctx as unknown as DoctorCommandContextLike,
             workspaceDir,
             packageRoot,
-            deps: { listModels: listDoctorModels, hardwareConfig: () => getConfig().global.hardware },
+            deps: { listModels: listDoctorModels, hardwareConfig: () => getConfig().global.hardware, pluginOptions: ctx.options },
           });
           registerInitClientCommand(editor, {
             ctx: ctx as unknown as InitClientCommandContextLike,

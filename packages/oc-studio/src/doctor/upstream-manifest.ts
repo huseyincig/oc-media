@@ -45,6 +45,7 @@ export interface UpstreamComponents {
   realesrgan: ArtifactComponent<"win32" | "darwin" | "linux"> & { releasePage: string };
   tessdata: ArtifactComponent<"tur" | "deu" | "eng"> & { baseUrl: string };
   "whisper-model": { policy: "artifact"; assets: { "ggml-small": Required<UpstreamAsset> } };
+  cmudict: { policy: "artifact"; assets: Record<"dict" | "license", Required<UpstreamAsset>> };
   node: FloorComponent;
   "node-makemyclip": FloorComponent;
   inkscape: FloorComponent;
@@ -70,6 +71,8 @@ interface Requirement {
   policy: UpstreamPolicy;
   fields?: readonly string[];
   assets?: readonly string[];
+  /** Every asset must also declare its exact size. */
+  bytes?: true;
 }
 
 const PINNED_FIELDS = ["version", "spec", "source"] as const;
@@ -88,7 +91,8 @@ const REQUIRED: Record<keyof UpstreamComponents, Requirement> = {
   },
   realesrgan: { policy: "artifact", fields: ["version", "source", "releasePage"], assets: ["win32", "darwin", "linux"] },
   tessdata: { policy: "artifact", fields: ["version", "source", "baseUrl"], assets: ["tur", "deu", "eng"] },
-  "whisper-model": { policy: "artifact", assets: ["ggml-small"] },
+  "whisper-model": { policy: "artifact", assets: ["ggml-small"], bytes: true },
+  cmudict: { policy: "artifact", assets: ["dict", "license"], bytes: true },
   node: FLOOR,
   "node-makemyclip": FLOOR,
   inkscape: FLOOR,
@@ -224,7 +228,7 @@ function validateComponent(id: string, raw: unknown, required: Requirement): unk
       const asset = record(assets[key], assetPath);
       httpsUrl(asset.url, `${assetPath}.url`);
       if (!/^[0-9a-f]{64}$/i.test(text(asset.sha256, `${assetPath}.sha256`))) invalid(`${assetPath}.sha256`);
-      if (id === "whisper-model" && !(Number.isSafeInteger(asset.bytes) && (asset.bytes as number) > 0)) {
+      if (required.bytes && !(Number.isSafeInteger(asset.bytes) && (asset.bytes as number) > 0)) {
         invalid(`${assetPath}.bytes`);
       }
     }

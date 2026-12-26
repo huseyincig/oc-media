@@ -15,7 +15,8 @@ const REQUIRED = {
     },
     realesrgan: { policy: "artifact", fields: ["version", "source", "releasePage"], assets: ["win32", "darwin", "linux"] },
     tessdata: { policy: "artifact", fields: ["version", "source", "baseUrl"], assets: ["tur", "deu", "eng"] },
-    "whisper-model": { policy: "artifact", assets: ["ggml-small"] },
+    "whisper-model": { policy: "artifact", assets: ["ggml-small"], bytes: true },
+    cmudict: { policy: "artifact", assets: ["dict", "license"], bytes: true },
     node: FLOOR,
     "node-makemyclip": FLOOR,
     inkscape: FLOOR,
@@ -162,7 +163,7 @@ function validateComponent(id, raw, required) {
             httpsUrl(asset.url, `${assetPath}.url`);
             if (!/^[0-9a-f]{64}$/i.test(text(asset.sha256, `${assetPath}.sha256`)))
                 invalid(`${assetPath}.sha256`);
-            if (id === "whisper-model" && !(Number.isSafeInteger(asset.bytes) && asset.bytes > 0)) {
+            if (required.bytes && !(Number.isSafeInteger(asset.bytes) && asset.bytes > 0)) {
                 invalid(`${assetPath}.bytes`);
             }
         }

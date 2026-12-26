@@ -276,13 +276,22 @@ auto-launches Krita in the background once the PyKrita plugin is installed and e
 it is already open while updating the bridge plugin or if auto-launch fails. Re-check with
 `oc_doctor` before starting tool-dependent work.
 
+On first setup that one question also asks — as a multi-select — which languages you produce in
+and tunes recommendations to your hardware profile (see `global.hardware` below); the choice is
+saved as `global.productionLanguages` in `oc-studio.json`. It is an optimization, never a
+restriction: later work in another language reuses installed engines (including the single
+shared central `ggml-small.bin`) and prepares only what is missing. Install plans list upfront
+downloads separately from first-use weights (for example Seslen voice/recognizer models fetched
+on first run, unless already cached).
+
 Doctor-managed local CLI targets also include `yt-dlp` (public metadata and authorized client pulls),
 `realesrgan` (`realesrgan-ncnn-vulkan` upscaling), `rembg` (isolated CPU/ONNX background removal via
 `uv tool` / `pipx` / managed venv, never global system or app-embedded Python),
 `scenedetect-headless` (CPU-only PySceneDetect in an isolated Python environment), central
 `whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24).
-`edge-tts` is the doctor-managed online TTS CLI. The optional explicit-only targets `tesseract`,
-`ema-lightning`, `seslen-tts` (primary Turkish TTS), and `antv-infographic` are installed only when
+`edge-tts` is the doctor-managed online TTS CLI. The five optional explicit-only targets
+`tesseract`, `ema-lightning`, `seslen-tts` (primary Turkish TTS), `cmudict` (CMUdict English
+pronunciation dictionary for Turkish TTS), and `antv-infographic` are installed only when
 selected by name, never via `"all"`. If a local image CLI is missing, fall back to GIMP 3 masks and
 LoHalo/NoHalo scaling; if `scenedetect` is
 missing, `oc-scene-analysis` falls back to FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
@@ -314,7 +323,7 @@ options.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
 `assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`, optional
-`creativeLab`) and `roles`,
+`productionLanguages`, optional `creativeLab`) and `roles`,
 an object keyed by role ID (not an array).
 `assetDirs` defaults to `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`.
 `global.sharedLibraryDir` is optional (`~` expansion is resolved in `getState`); it is exposed as

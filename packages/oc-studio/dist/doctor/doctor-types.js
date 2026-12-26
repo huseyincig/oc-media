@@ -19,6 +19,7 @@ export const DOCTOR_TARGET_IDS = [
     "tesseract",
     "ema-lightning",
     "seslen-tts",
+    "cmudict",
     "antv-infographic",
     "scenedetect",
     "makemyclip",
@@ -30,7 +31,7 @@ export const DOCTOR_TARGET_IDS = [
     "repo-update",
 ];
 /** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
-export const DOCTOR_OPTIONAL_TARGETS = ["tesseract", "ema-lightning", "seslen-tts", "antv-infographic"];
+export const DOCTOR_OPTIONAL_TARGETS = ["tesseract", "ema-lightning", "seslen-tts", "cmudict", "antv-infographic"];
 /** Targets expanded from `"all"`: every actionable target except the explicit-only ones. */
 export const DOCTOR_ALL_TARGETS = DOCTOR_TARGET_IDS.filter((id) => id !== "repo-update" && id !== "oc-studio-models" && !DOCTOR_OPTIONAL_TARGETS.includes(id));
 /** Which OpenCode config file(s) a doctor run inspects or patches. */
@@ -99,6 +100,9 @@ export function createDoctorDeps(overrides = {}) {
         ...(overrides.reloadAgent ? { reloadAgent: overrides.reloadAgent } : {}),
         ...(overrides.hardwareConfig ? { hardwareConfig: overrides.hardwareConfig } : {}),
         ...(overrides.system ? { system: overrides.system } : {}),
+        ...(typeof overrides.pluginOptions === "object" && overrides.pluginOptions !== null
+            ? { pluginOptions: overrides.pluginOptions }
+            : {}),
     };
 }
 /** Returns the canonical label for a target, used in reports, prompts, and messages. */
@@ -118,6 +122,7 @@ export function doctorTargetTitle(target) {
         tesseract: "Tesseract OCR + tessdata (optional)",
         "ema-lightning": "EMA Lightning offline Turkish TTS (optional)",
         "seslen-tts": "Seslen TTS expressive Turkish voiceover (optional)",
+        cmudict: "CMUdict English pronunciation dictionary",
         "antv-infographic": "AntV Infographic (@antv/infographic)",
         scenedetect: "PySceneDetect (scenedetect-headless)",
         makemyclip: "MakeMyClip Editor CLI & MCP",

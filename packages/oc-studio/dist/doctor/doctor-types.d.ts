@@ -1,7 +1,7 @@
 import type { HardwareConfig } from "../hardware-config.js";
 import type { HardwareReport } from "./hardware-profile.js";
 /** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
-export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "tesseract", "ema-lightning", "seslen-tts", "antv-infographic", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
+export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "tesseract", "ema-lightning", "seslen-tts", "cmudict", "antv-infographic", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
 /** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
 export declare const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[];
@@ -26,6 +26,22 @@ export interface DoctorItem {
     errorCode?: DoctorErrorCode;
     installCommand?: string;
 }
+export interface LanguageDownloadEstimate {
+    target: DoctorTargetId;
+    label: string;
+    approxMB: number | null;
+}
+export interface LanguageInstallPlan {
+    configured: boolean;
+    languages: string[];
+    recommendedTargets: DoctorTargetId[];
+    deferredTargets: DoctorTargetId[];
+    alreadyInstalled: DoctorTargetId[];
+    ocrLanguages: string[];
+    upfrontDownloads: LanguageDownloadEstimate[];
+    firstUseDownloads: LanguageDownloadEstimate[];
+    notes: string[];
+}
 export interface DoctorReport {
     ok: boolean;
     platform: NodeJS.Platform;
@@ -38,6 +54,7 @@ export interface DoctorReport {
     /** Set when only the hardware fast path ran. */
     section?: "hardware";
     hardware?: HardwareReport;
+    languagePlan?: LanguageInstallPlan;
 }
 export type DoctorApplyActionStatus = "installed" | "fixed" | "already_ok" | "failed" | "skipped";
 export interface DoctorApplyAction {
@@ -62,6 +79,12 @@ export interface DoctorApplyResult {
     before: DoctorReport;
     after: DoctorReport;
     diff: DoctorApplyDiff;
+    productionLanguages?: {
+        status: "saved" | "unchanged";
+        path: string;
+        languages: string[];
+        effective: string[];
+    };
 }
 export interface DoctorExecOptions {
     timeoutMs?: number;
@@ -105,6 +128,8 @@ export interface DoctorDeps {
     reloadSkill?: () => Promise<void> | void;
     reloadAgent?: () => Promise<void>;
     hardwareConfig?: () => HardwareConfig | undefined;
+    /** The host's plugin options, the last config layer `loadConfig` applies. */
+    pluginOptions?: Record<string, unknown>;
     system?: () => {
         cpuModel: string;
         threads: number;

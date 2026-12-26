@@ -38,7 +38,8 @@ Always prepare the speech text first, then synthesize with the exact `seslen-tts
 
 ```bash
 node "<skill-dir>/scripts/prepare-tts-text.mjs" script.txt --out vo_tr \
-  --map brand/pronunciation.json --python "<managed venv python>"
+  --map brand/pronunciation.json --python "<managed venv python>" \
+  --cmudict "<cmudict path from oc_doctor>"
 "<seslen-tts path from oc_doctor>" "$(cat vo_tr.tts.txt)" -s nehir -o vo_tr.wav
 ```
 
@@ -47,6 +48,8 @@ node "<skill-dir>/scripts/prepare-tts-text.mjs" script.txt --out vo_tr \
 - The managed Python sits beside the reported `seslen-tts` CLI — `python` on macOS/Linux,
   `python.exe` on Windows — after resolving symlinks on the CLI path. Pass that interpreter with
   `--python` so preparation uses the same managed environment as synthesis.
+- `--cmudict` is optional: pass the CMUdict path reported by `oc_doctor`, or omit it to
+  auto-discover the OC-Studio managed cache when installed (see §2 step 7).
 - Keep `<base>.caption.txt` (for example `vo_tr.caption.txt`) beside the script: it is the frozen
   approved display text used to restore caption cues in §3. The `.tts.txt` output is speech-only
   and must never become caption, cover, or description copy.
@@ -93,6 +96,10 @@ edge-tts --voice tr-TR-EmelNeural --text "Onaylanmış metin." \
 - Isolated installs: `/oc-doctor` installs `edge-tts` in an isolated environment. Recognize the
   central `whisper.cpp` runtime (`whisper-cli` plus the single shared `ggml-small.bin`, read from
   `oc_doctor`'s `whisper-model` item) as the only Whisper model; never download a duplicate.
+- **Production language preferences** are a setup optimization, never a restriction: when a
+  different language is requested, verify existing engines (`edge-tts`, the shared
+  `whisper.cpp` `ggml-small.bin`, or `seslen-tts` + `cmudict` for Turkish) and prepare only
+  missing dependencies via `oc_doctor_apply` — never re-ask preferences or reinstall existing tools.
 
 ## 2. Turkish pronunciation resolution order
 
@@ -109,8 +116,17 @@ in the script copy, and never let respellings reach the display script (step 1).
    and dotted versions such as `1.2.3` alone.
 6. **Leave words already covered by `turkce_normalize.telaffuz.VARSAYILAN_SOZLUK`** (the upstream
    native dictionary) untouched; do not add map entries that fight the built-in dictionary.
-7. **Split remaining CamelCase brand/product names** before synthesis, for example
-   `OpenCode` -> `Open Code`.
+7. **Resolve CamelCase and foreign terms with CMUdict** (`prepare-tts-text.mjs` +
+   `cmudict-tr.mjs`): split CamelCase brand/product names part by part (for example
+   `OpenCode` -> `Open Code`) and respell foreign-signal terms from CMUdict. Preserve Turkish
+   words and homographs, upstream `VARSAYILAN_SOZLUK` entries, and Turkish apostrophe
+   suffixes; blocked obscenity respellings stay unrespelled and are reported unresolved.
+   Research ONLY terms reported in `unresolvedTerms` (trusted dictionary/brand sources or a
+   free lookup when online; never send confidential full scripts to third parties). Even a
+   single confidential client or brand codename in `unresolvedTerms` requires user approval
+   before looking it up on an external third-party service. Test a
+   short clip on the target voice/speed, and save only persistent brand-unique exceptions to
+   `pronunciation.json`.
 8. **Let `seslen-tts` normalize once.** Its `turkce-vurgu[tam]` + `turkce-normalize` pipeline
    handles numbers, dates, times, money, percentages, phones, and acronyms. NEVER double-normalize:
    do not pre-spell those values in the script and do not run a second normalizer over its output.
@@ -118,9 +134,7 @@ in the script copy, and never let respellings reach the display script (step 1).
    `--denetim` or the central `whisper-cli`, and listen when audio playback is available.
 10. **Fix remaining defects at the source.** Prefer copy rewording or punctuation (with
     script-author approval) or a single project/brand map entry tested on that exact voice and
-    speed. Only look up external dictionaries (for example Cambridge, Wiktionary, or a free
-    dictionary API) for single unknown terms when online; never send confidential full scripts to
-    third parties. Never auto-substitute meaning-changing synonyms, and never corrupt Turkish
+    speed. Never auto-substitute meaning-changing synonyms, and never corrupt Turkish
     `ı/i`, `ö/o`, `ü/u`, `ğ`, `ş`, `ç` distinctions or blanket-circumflex text to please the voice.
 
 **Regression guidance:** specifically check `hafıza` for model-side syllable drops and `OpenCode V2`
@@ -247,6 +261,8 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 - **`seslen-tts` licensing:** code is MIT; model weights and the `turkce-vurgu` lexicon are
   **CC BY-SA 4.0** (attribution / share-alike). Record the engine, voice, and license in the
   delivery notes, and honor share-alike terms for redistributed audio or weights.
+- **CMUdict licensing:** BSD-2-Clause (`cmusphinx/cmudict`, Copyright 1993–2015 Carnegie
+  Mellon University); keep its attribution with redistributed dictionary data.
 - **AI-voice disclosure (mandatory):** synthetic or cloned speech must be disclosed to listeners
   (in the video description, captions, or spoken/end-card notice as the platform requires). A
   delivery without the disclosure note is incomplete.
@@ -266,8 +282,9 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 - Engine chosen per §1 (Turkish: `seslen-tts` when installed, else permitted `edge-tts` or a
   compact offline fallback); synthesis run through the prepared `.tts.txt`, never raw script copy.
 - Turkish text prepared in the §2 order: caption source frozen, tags stripped, project map before
-  brand map, `V1`-`V5` expanded, built-in dictionary respected, CamelCase split, numbers and
-  acronyms normalized once by the engine only — no hand-built phonetic word table in display copy.
+  brand map, `V1`-`V5` expanded, built-in dictionary respected, CamelCase/foreign terms resolved
+  via CMUdict (`unresolvedTerms` researched only), numbers and acronyms normalized once by the
+  engine only — no hand-built phonetic word table in display copy.
 - Short risky-term check synthesized on the target voice/speed and verified (`--denetim` or
   central `whisper-cli`); `hafıza` and `OpenCode V2` regressions explicitly checked.
 - Resource limits respected: `--denetimsiz` and one synthesis at a time on <=4 GB RAM machines,

@@ -54,6 +54,7 @@ export interface GlobalConfig {
     hardware?: HardwareConfig;
     /** Optional Creative Lab council settings. */
     creativeLab?: CreativeLabConfig;
+    productionLanguages?: string[];
 }
 /** The full layered `oc-studio.json` configuration shape. */
 export interface OcStudioConfig {

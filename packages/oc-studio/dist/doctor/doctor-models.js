@@ -1,5 +1,6 @@
 import { lstatSync } from "node:fs";
-import { getGlobalConfigPath, isEffortMode, loadConfig } from "../config.js";
+import { resolveGlobalConfigFile } from "../config-paths.js";
+import { isEffortMode, loadConfig } from "../config.js";
 import { getAvailableVariantIds, loadModelCatalog, parseModelRef, } from "../variants.js";
 import { writeFileAtomicSync } from "./doctor-config-patch.js";
 import { isProjectConfigPathConfined } from "./doctor-opencode-config.js";
@@ -20,11 +21,24 @@ function nonEmptyString(value) {
 function hasExplicitModel(value) {
     return nonEmptyString(value) !== undefined;
 }
-function globalConfigPathFor(deps) {
-    return getGlobalConfigPath(undefined, deps.env, deps.platform, deps.homeDir);
+/**
+ * The one `oc-studio.json` a doctor write targets. Both layers pick the file `loadConfig`
+ * reads, so a legacy `%APPDATA%` or root project file is never shadowed.
+ */
+export function studioConfigPath(deps, layer) {
+    if (layer === "global")
+        return resolveGlobalConfigFile(undefined, deps.env, deps.platform, deps.homeDir);
+    const api = pathApiFor(deps.platform, deps.workspaceDir);
+    const preferred = api.join(deps.workspaceDir, ".opencode", "oc-studio.json");
+    const root = api.join(deps.workspaceDir, "oc-studio.json");
+    return !deps.existsSync(preferred) && deps.existsSync(root) ? root : preferred;
+}
+/** Without a `global` object the loader reads top-level settings; adding one would silence them. */
+export function isFlatConfigDoc(doc) {
+    return doc.global === undefined && Object.keys(doc).some((key) => key !== "roles");
 }
 function effectiveConfigFor(deps) {
-    const globalPath = globalConfigPathFor(deps);
+    const globalPath = studioConfigPath(deps, "global");
     const api = pathApiFor(deps.platform, globalPath);
     return loadConfig({
         workspaceDir: deps.workspaceDir,
@@ -33,10 +47,7 @@ function effectiveConfigFor(deps) {
     });
 }
 function targetConfigPathFor(deps, scope) {
-    if (scope === "global")
-        return globalConfigPathFor(deps);
-    const api = pathApiFor(deps.platform, deps.workspaceDir);
-    return api.join(deps.workspaceDir, ".opencode", "oc-studio.json");
+    return studioConfigPath(deps, scope === "global" ? "global" : "project");
 }
 function presetPathFor(deps) {
     const api = pathApiFor(deps.platform, deps.packageRoot);
@@ -212,7 +223,7 @@ function isSymlink(candidatePath) {
     }
 }
 /** Refuses a project target reached through a symlink, including one that stays inside the workspace. */
-function unsafeProjectTarget(deps, scope, targetPath) {
+export function unsafeProjectTarget(deps, scope, targetPath) {
     if (scope === "global")
         return undefined;
     const directory = pathApiFor(deps.platform, deps.workspaceDir).dirname(targetPath);
@@ -223,7 +234,7 @@ function unsafeProjectTarget(deps, scope, targetPath) {
     }
     return failedModelAction(`config-io-error: refusing to use a symlinked or out-of-workspace project config path: ${targetPath}.`, "config-io-error");
 }
-function readTargetDocument(deps, targetPath) {
+export function readTargetDocument(deps, targetPath) {
     let exists = false;
     try {
         exists = deps.existsSync(targetPath);
@@ -317,8 +328,10 @@ export async function applyOcStudioModels(deps, scope = "all") {
     if (matched.length === 0) {
         return failedModelAction("not-found: none of the preset models are available in the active OpenCode catalog; no file was written. See examples/oc-studio.example.json for manual role model configuration.", "not-found");
     }
-    const nextDoc = { ...loaded.doc };
-    if (!isRecord(nextDoc.global) && preset.global) {
+    const flat = isFlatConfigDoc(loaded.doc);
+    // A flat file takes the preset settings it lacks at top level instead of a `global` object.
+    const nextDoc = flat ? { ...preset.global, ...loaded.doc } : { ...loaded.doc };
+    if (!flat && !isRecord(nextDoc.global) && preset.global) {
         nextDoc.global = { ...preset.global };
     }
     const nextRoles = { ...targetRoles };

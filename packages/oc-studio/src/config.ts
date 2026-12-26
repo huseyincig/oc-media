@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { resolveGlobalConfigFile } from "./config-paths.js";
 import { CREATIVE_LAB_SEAT_ID, normalizeCreativeLabConfig } from "./creative-lab-config.js";
 import type { CreativeLabConfig } from "./creative-lab-config.js";
+import { applyProductionLanguages } from "./language-config.js";
 import { isSafePromptFile } from "./path-containment.js";
 import { normalizeHardwareConfig } from "./hardware-config.js";
 import type { HardwareConfig } from "./hardware-config.js";
@@ -70,6 +71,7 @@ export interface GlobalConfig {
   hardware?: HardwareConfig;
   /** Optional Creative Lab council settings. */
   creativeLab?: CreativeLabConfig;
+  productionLanguages?: string[];
 }
 
 /** The full layered `oc-studio.json` configuration shape. */
@@ -355,6 +357,7 @@ function applyLayer(
     } else if (globalRaw.sharedLibraryDir !== undefined) {
       warnings.push("Ignoring invalid sharedLibraryDir in global config.");
     }
+    if (globalRaw.productionLanguages !== undefined) applyProductionLanguages(config.global, globalRaw.productionLanguages, warnings, source);
     if (globalRaw.watchdog !== undefined) {
       const base = config.global.watchdog ?? { ...DEFAULT_WATCHDOG_CONFIG };
       config.global.watchdog = normalizeWatchdogConfig(

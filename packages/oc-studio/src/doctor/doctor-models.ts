@@ -1,5 +1,6 @@
 import { lstatSync } from "node:fs";
-import { getGlobalConfigPath, isEffortMode, loadConfig } from "../config.js";
+import { resolveGlobalConfigFile } from "../config-paths.js";
+import { isEffortMode, loadConfig } from "../config.js";
 import type { EffortMode, EffortTier, VariantsByEffort } from "../config.js";
 import {
   getAvailableVariantIds,
@@ -67,12 +68,25 @@ function hasExplicitModel(value: unknown): boolean {
   return nonEmptyString(value) !== undefined;
 }
 
-function globalConfigPathFor(deps: DoctorDeps): string {
-  return getGlobalConfigPath(undefined, deps.env, deps.platform, deps.homeDir);
+/**
+ * The one `oc-studio.json` a doctor write targets. Both layers pick the file `loadConfig`
+ * reads, so a legacy `%APPDATA%` or root project file is never shadowed.
+ */
+export function studioConfigPath(deps: DoctorDeps, layer: "global" | "project"): string {
+  if (layer === "global") return resolveGlobalConfigFile(undefined, deps.env, deps.platform, deps.homeDir);
+  const api = pathApiFor(deps.platform, deps.workspaceDir);
+  const preferred = api.join(deps.workspaceDir, ".opencode", "oc-studio.json");
+  const root = api.join(deps.workspaceDir, "oc-studio.json");
+  return !deps.existsSync(preferred) && deps.existsSync(root) ? root : preferred;
+}
+
+/** Without a `global` object the loader reads top-level settings; adding one would silence them. */
+export function isFlatConfigDoc(doc: Record<string, unknown>): boolean {
+  return doc.global === undefined && Object.keys(doc).some((key) => key !== "roles");
 }
 
 function effectiveConfigFor(deps: DoctorDeps) {
-  const globalPath = globalConfigPathFor(deps);
+  const globalPath = studioConfigPath(deps, "global");
   const api = pathApiFor(deps.platform, globalPath);
   return loadConfig({
     workspaceDir: deps.workspaceDir,
@@ -82,9 +96,7 @@ function effectiveConfigFor(deps: DoctorDeps) {
 }
 
 function targetConfigPathFor(deps: DoctorDeps, scope: DoctorScope): string {
-  if (scope === "global") return globalConfigPathFor(deps);
-  const api = pathApiFor(deps.platform, deps.workspaceDir);
-  return api.join(deps.workspaceDir, ".opencode", "oc-studio.json");
+  return studioConfigPath(deps, scope === "global" ? "global" : "project");
 }
 
 function presetPathFor(deps: DoctorDeps): string {
@@ -279,7 +291,7 @@ function isSymlink(candidatePath: string): boolean {
 }
 
 /** Refuses a project target reached through a symlink, including one that stays inside the workspace. */
-function unsafeProjectTarget(
+export function unsafeProjectTarget(
   deps: DoctorDeps,
   scope: DoctorScope,
   targetPath: string,
@@ -303,7 +315,7 @@ type TargetDocumentResult =
   | { ok: true; doc: Record<string, unknown> }
   | { ok: false; action: DoctorApplyAction };
 
-function readTargetDocument(deps: DoctorDeps, targetPath: string): TargetDocumentResult {
+export function readTargetDocument(deps: DoctorDeps, targetPath: string): TargetDocumentResult {
   let exists = false;
   try {
     exists = deps.existsSync(targetPath);
@@ -418,8 +430,10 @@ export async function applyOcStudioModels(
       "not-found",
     );
   }
-  const nextDoc: Record<string, unknown> = { ...loaded.doc };
-  if (!isRecord(nextDoc.global) && preset.global) {
+  const flat = isFlatConfigDoc(loaded.doc);
+  // A flat file takes the preset settings it lacks at top level instead of a `global` object.
+  const nextDoc: Record<string, unknown> = flat ? { ...preset.global, ...loaded.doc } : { ...loaded.doc };
+  if (!flat && !isRecord(nextDoc.global) && preset.global) {
     nextDoc.global = { ...preset.global };
   }
   const nextRoles: Record<string, unknown> = { ...targetRoles };

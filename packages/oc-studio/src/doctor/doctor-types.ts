@@ -22,6 +22,7 @@ export const DOCTOR_TARGET_IDS = [
   "tesseract",
   "ema-lightning",
   "seslen-tts",
+  "cmudict",
   "antv-infographic",
   "scenedetect",
   "makemyclip",
@@ -36,7 +37,7 @@ export const DOCTOR_TARGET_IDS = [
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
 
 /** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
-export const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[] = ["tesseract", "ema-lightning", "seslen-tts", "antv-infographic"];
+export const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[] = ["tesseract", "ema-lightning", "seslen-tts", "cmudict", "antv-infographic"];
 
 /** Targets expanded from `"all"`: every actionable target except the explicit-only ones. */
 export const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[] = DOCTOR_TARGET_IDS.filter(
@@ -88,6 +89,24 @@ export interface DoctorItem {
   installCommand?: string;
 }
 
+export interface LanguageDownloadEstimate {
+  target: DoctorTargetId;
+  label: string;
+  approxMB: number | null;
+}
+
+export interface LanguageInstallPlan {
+  configured: boolean;
+  languages: string[];
+  recommendedTargets: DoctorTargetId[];
+  deferredTargets: DoctorTargetId[];
+  alreadyInstalled: DoctorTargetId[];
+  ocrLanguages: string[];
+  upfrontDownloads: LanguageDownloadEstimate[];
+  firstUseDownloads: LanguageDownloadEstimate[];
+  notes: string[];
+}
+
 export interface DoctorReport {
   ok: boolean;
   platform: NodeJS.Platform;
@@ -100,6 +119,7 @@ export interface DoctorReport {
   /** Set when only the hardware fast path ran. */
   section?: "hardware";
   hardware?: HardwareReport;
+  languagePlan?: LanguageInstallPlan;
 }
 
 export type DoctorApplyActionStatus =
@@ -133,6 +153,12 @@ export interface DoctorApplyResult {
   before: DoctorReport;
   after: DoctorReport;
   diff: DoctorApplyDiff;
+  productionLanguages?: {
+    status: "saved" | "unchanged";
+    path: string;
+    languages: string[];
+    effective: string[];
+  };
 }
 
 export interface DoctorExecOptions {
@@ -184,6 +210,8 @@ export interface DoctorDeps {
   reloadSkill?: () => Promise<void> | void;
   reloadAgent?: () => Promise<void>;
   hardwareConfig?: () => HardwareConfig | undefined;
+  /** The host's plugin options, the last config layer `loadConfig` applies. */
+  pluginOptions?: Record<string, unknown>;
   system?: () => { cpuModel: string; threads: number; totalMemBytes: number };
 }
 
@@ -255,6 +283,9 @@ export function createDoctorDeps(overrides: Partial<DoctorDeps> = {}): DoctorDep
     ...(overrides.reloadAgent ? { reloadAgent: overrides.reloadAgent } : {}),
     ...(overrides.hardwareConfig ? { hardwareConfig: overrides.hardwareConfig } : {}),
     ...(overrides.system ? { system: overrides.system } : {}),
+    ...(typeof overrides.pluginOptions === "object" && overrides.pluginOptions !== null
+      ? { pluginOptions: overrides.pluginOptions }
+      : {}),
   };
 }
 
@@ -275,6 +306,7 @@ export function doctorTargetTitle(target: DoctorTargetId): string {
     tesseract: "Tesseract OCR + tessdata (optional)",
     "ema-lightning": "EMA Lightning offline Turkish TTS (optional)",
     "seslen-tts": "Seslen TTS expressive Turkish voiceover (optional)",
+    cmudict: "CMUdict English pronunciation dictionary",
     "antv-infographic": "AntV Infographic (@antv/infographic)",
     scenedetect: "PySceneDetect (scenedetect-headless)",
     makemyclip: "MakeMyClip Editor CLI & MCP",

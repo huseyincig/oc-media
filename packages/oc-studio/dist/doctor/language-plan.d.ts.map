@@ -1,0 +1,1 @@
+{"version":3,"file":"language-plan.d.ts","sources":["../../src/doctor/language-plan.ts"],"names":[],"mappings":"AAEA,OAAO,KAAK,EAAE,UAAU,EAA4C,mBAAmB,EAAE,MAAM,mBAAmB,CAAC;AACnH,OAAO,KAAK,EAAE,cAAc,EAAE,MAAM,uBAAuB,CAAC;AA8B5D,wBAAgB,wBAAwB,CACtC,SAAS,EAAE,MAAM,EAAE,GAAG,SAAS,EAC/B,QAAQ,EAAE,cAAc,GAAG,SAAS,EACpC,KAAK,EAAE,UAAU,EAAE,GAClB,mBAAmB,CAiErB"}

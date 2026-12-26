@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,8 +31,15 @@ const put = (name: string, content: string): string => {
 const read = (name: string): string => readFileSync(join(work, name), "utf8");
 const written = (): boolean => existsSync(join(work, "vo.caption.txt")) || existsSync(join(work, "vo.tts.txt"));
 
+/** Keeps a real managed cache on this machine out of every run. */
 function run(...args: string[]) {
-  return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: work, encoding: "utf8" });
+  return runWith({}, ...args);
+}
+
+function runWith(extra: NodeJS.ProcessEnv, ...args: string[]) {
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: root, USERPROFILE: root, XDG_DATA_HOME: root, LOCALAPPDATA: root };
+  delete env["OC_STUDIO_CMUDICT_PATH"];
+  return spawnSync(process.execPath, [SCRIPT, ...args], { cwd: work, encoding: "utf8", env: { ...env, ...extra } });
 }
 
 function prepare(text: string, ...extra: string[]) {
@@ -43,6 +50,8 @@ function prepare(text: string, ...extra: string[]) {
     ttsFile: string;
     changes: Array<{ rule: string; from: string; to: string }>;
     warnings: string[];
+    unresolvedTerms: string[];
+    cmudict: string | null;
   };
   return { report, caption: read("vo.caption.txt"), tts: read("vo.tts.txt") };
 }
@@ -147,6 +156,14 @@ describe("prepare-tts-text", () => {
     expect(report.warnings.join(" ")).toMatch(/V8.*V60/);
   });
 
+  it("scans a long dotted token in linear time", () => {
+    const text = "a.".repeat(25000);
+    const started = performance.now();
+    const { tts } = prepare(text);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(tts).toBe(`${text}\n`);
+  });
+
   it("lets later maps win, prefers longer keys and respects token boundaries", () => {
     const brand = put("brand/pronunciation.json", JSON.stringify({ OpenCode: "marka", "OpenCode Studio": "Opın Kod Stüdyo", Kod: "YANLIŞ" }));
     const project = put("projects/a/pronunciation.json", JSON.stringify({ OpenCode: "Kod" }));
@@ -243,6 +260,90 @@ describe("prepare-tts-text", () => {
   });
 });
 
+describe("prepare-tts-text with CMUdict", () => {
+  const DICT = "workflow W ER1 K F L OW2\nopen OW1 P AH0 N\ncode K OW1 D\n";
+  const cached = (): string => join(root, ".local", "share", "oc-studio", "cache", "cmudict", "cmudict.dict");
+  const putCache = (content: string): void => {
+    mkdirSync(dirname(cached()), { recursive: true });
+    writeFileSync(cached(), content);
+  };
+
+  it("reports no dictionary without warning when the cache is absent", () => {
+    const { report, tts } = prepare("Yeni workflow hazır.");
+    expect(tts).toBe("Yeni workflow hazır.\n");
+    expect(report.cmudict).toBeNull();
+    expect(report.unresolvedTerms).toEqual([]);
+    expect(report.warnings).toEqual([]);
+  });
+
+  it.runIf(POSIX)("discovers the managed cache", () => {
+    putCache(DICT);
+    const { report, tts } = prepare("Yeni workflow'u aç.", "--python", fakePython([]));
+    expect(tts).toBe("Yeni vörkflov'u aç.\n");
+    expect(report.cmudict).toBe(realpathSync(cached()));
+    expect(report.changes).toEqual([{ rule: "cmudict", from: "workflow", to: "vörkflov" }]);
+  });
+
+  it.runIf(POSIX)("prefers --cmudict over the environment variable over the cache", () => {
+    putCache("workflow K OW1 D\n");
+    put("env.dict", "workflow M EY1 K\n");
+    put("flag.dict", DICT);
+    put("script.txt", "workflow");
+    const env = { OC_STUDIO_CMUDICT_PATH: join(work, "env.dict") };
+    const args = ["script.txt", "--out", "vo", "--python", fakePython([])];
+    expect(runWith(env, ...args).status).toBe(0);
+    expect(read("vo.tts.txt")).toBe("meyk\n");
+    expect(runWith(env, ...args, "--cmudict", "flag.dict").status).toBe(0);
+    expect(read("vo.tts.txt")).toBe("vörkflov\n");
+  });
+
+  it.runIf(POSIX)("keeps map and version rules ahead of the dictionary", () => {
+    put("d.dict", DICT);
+    const map = put("map.json", JSON.stringify({ workflow: "iş akışı" }));
+    const { tts } = prepare("workflow V2", "--map", map, "--cmudict", "d.dict", "--python", fakePython([]));
+    expect(tts).toBe("iş akışı versiyon 2\n");
+  });
+
+  it.each([[[]], [["--python", "./missing-python"]]])("skips both stages with one warning without python %j", (extra) => {
+    put("d.dict", DICT);
+    const { report, tts } = prepare("OpenCode workflow", "--cmudict", "d.dict", ...extra);
+    expect(tts).toBe("OpenCode workflow\n");
+    expect(report.warnings).toHaveLength(1);
+    expect(report.warnings[0]).toMatch(/CamelCase/);
+    expect(report.changes).toEqual([]);
+  });
+
+  it.each(["missing.dict", "empty.dict", "."])("exits 2 for an unusable explicit --cmudict: %s", (path) => {
+    put("empty.dict", "");
+    const result = run(put("script.txt", "Merhaba"), "--out", "vo", "--cmudict", path);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/cmudict/i);
+    expect(written()).toBe(false);
+  });
+
+  it("warns and continues when a discovered dictionary is unusable", () => {
+    putCache("");
+    const { report } = prepare("Merhaba");
+    expect(report.cmudict).toBeNull();
+    expect(report.warnings).toHaveLength(1);
+    expect(report.warnings[0]).toMatch(/CMUdict/);
+  });
+
+  it("never overwrites the dictionary", () => {
+    put("vo.tts.txt", DICT);
+    put("script.txt", "Merhaba");
+    expect(run("script.txt", "--out", "vo", "--cmudict", "vo.tts.txt").status).toBe(2);
+    linkSync(join(work, "vo.tts.txt"), join(work, "hard.caption.txt"));
+    expect(runWith({ OC_STUDIO_CMUDICT_PATH: join(work, "vo.tts.txt") }, "script.txt", "--out", "hard").status).toBe(2);
+    expect(read("vo.tts.txt")).toBe(DICT);
+  });
+
+  it("does not accept --cmudict with --check-srt", () => {
+    put("vo.caption.txt", "a");
+    expect(run("--check-srt", "vo.caption.txt", "--caption", "vo.caption.txt", "--cmudict", "x").status).toBe(2);
+  });
+});
+
 describe("oc-voiceover-captions/SKILL.md", () => {
   it("documents the Turkish TTS preparation, leak gate, licensing and disclosure contract", () => {
     const voiceover = readFileSync(join(dirname(SCRIPT), "..", "SKILL.md"), "utf8");
@@ -251,5 +352,11 @@ describe("oc-voiceover-captions/SKILL.md", () => {
     }
     expect(voiceover).toMatch(/ai[- ]generated|ai[- ]voice/i);
     expect(voiceover).not.toContain("vörkflov");
+    expect(voiceover).toMatch(/single confidential client or brand codename[\s\S]{0,200}user approval[\s\S]{0,100}third-party/);
+  });
+
+  it("asks once to add a missing OCR language pack", () => {
+    const guardian = readFileSync(join(dirname(SCRIPT), "../../oc-brand-guardian-qa/SKILL.md"), "utf8");
+    expect(guardian).toMatch(/one approval[\s\S]{0,100}`productionLanguages`[\s\S]{0,150}`targets: \["tesseract"\]`[\s\S]{0,50}`oc_doctor_apply`/);
   });
 });

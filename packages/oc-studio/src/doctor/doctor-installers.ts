@@ -1,4 +1,6 @@
 import { mkdirSync } from "node:fs";
+import { classifyExecFailure, failedAction, failureDetail } from "./doctor-apply-results.js";
+import { applyCmudictInstall } from "./doctor-cmudict.js";
 import { applyOpenCodeConfigPatch, repoRootOf } from "./doctor-config-patch.js";
 import { isGitMonorepoCheckout } from "./doctor-repo-probe.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
@@ -20,7 +22,7 @@ import {
   DOCTOR_ALL_TARGETS, DOCTOR_OPTIONAL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle,
 } from "./doctor-types.js";
 import type {
-  DoctorApplyAction, DoctorApplyResult, DoctorDeps, DoctorErrorCode, DoctorExecResult,
+  DoctorApplyAction, DoctorApplyResult, DoctorDeps, DoctorExecResult,
   DoctorItem, DoctorReport, DoctorScope, DoctorTargetId,
 } from "./doctor-types.js";
 
@@ -32,27 +34,6 @@ export interface DoctorApplyOptions {
   targets: readonly string[];
   scope?: DoctorScope;
   signal?: AbortSignal;
-}
-
-function isPermissionFailure(result: DoctorExecResult): boolean {
-  const text = `${result.stderr}\n${result.stdout}\n${result.error ?? ""}`;
-  return (
-    result.errorCode === "EACCES" ||
-    result.errorCode === "EPERM" ||
-    /permission denied|access is denied|requires elevation|must be run as root|operation not permitted|password is required|terminal is required|no tty present|not allowed to execute|in the sudoers|\bEACCES\b|\bEPERM\b/i.test(text)
-  );
-}
-function classifyExecFailure(result: DoctorExecResult): DoctorErrorCode {
-  if (result.aborted) return "aborted";
-  if (result.timedOut) return "timeout";
-  if (isPermissionFailure(result)) return "permission-denied";
-  if (result.errorCode === "ENOENT" || result.status === 126 || result.status === 127) return "not-found";
-  return "command-failed";
-}
-function failureDetail(result: DoctorExecResult): string {
-  const output = `${result.stderr}\n${result.stdout}`.trim();
-  const line = output.split(/\r?\n/).find((entry) => entry.trim().length > 0) ?? result.error ?? "command failed";
-  return line.trim().slice(0, 220);
 }
 
 function mergeCommandEnv(base: NodeJS.ProcessEnv, override: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -68,13 +49,6 @@ async function runCommandStep(deps: DoctorDeps, step: DoctorInstallStep, signal?
     ...(step.cwd ? { cwd: step.cwd } : {}),
     ...(signal ? { signal } : {}),
   });
-}
-
-function failedAction(target: DoctorTargetId, message: string, errorCode: DoctorErrorCode, command?: string[], exitCode?: number | null): DoctorApplyAction {
-  return {
-    target, status: "failed", message, errorCode,
-    ...(command ? { command } : {}), ...(typeof exitCode === "number" ? { exitCode } : {}),
-  };
 }
 
 const step = (file: string, args: string[], timeoutMs: number, cwd?: string): DoctorInstallStep =>
@@ -373,6 +347,7 @@ async function applyInstallTarget(
   if (target === "tesseract" && deps.platform === "win32") return applyWindowsTesseract(deps, signal, executedOnce);
   if (target === "whisper-cpp") return applyWhisperCppInstall(deps, signal);
   if (target === "whisper-model") return applyWhisperModelInstall(deps, signal);
+  if (target === "cmudict") return applyCmudictInstall(deps, signal);
   if (target === "makemyclip") {
     const gate = makeMyClipNodeGate(before);
     if (gate) return gate;

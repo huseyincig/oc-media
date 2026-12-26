@@ -3,7 +3,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { posix, win32 } from "node:path";
+import { tesseractLangsFor } from "../language-config.js";
 import type { DoctorInstallStep } from "./doctor-install-catalog.js";
+import { readProductionLanguages } from "./doctor-languages.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import {
   extraPathDirs, managedNpmPrefixDir, parseVersionParts, probeBinary, windowsLocations,
@@ -15,6 +17,10 @@ import { downloadBufferWithPolicy } from "./doctor-video-download.js";
 import { installSpec, isOlderVersion, newerThanTestedNote, upstream } from "./upstream-manifest.js";
 
 export const TESSERACT_LANGS = ["tur", "deu", "eng"] as const;
+type TesseractLang = (typeof TESSERACT_LANGS)[number];
+/** The pinned packs the saved production languages call for. */
+const requiredLangs = (deps: DoctorDeps): TesseractLang[] =>
+  tesseractLangsFor(readProductionLanguages(deps)) as TesseractLang[];
 export const TESSDATA_FAST_BASE_URL = upstream.tessdata.baseUrl;
 export const TESSDATA_SHA256: Readonly<Record<(typeof TESSERACT_LANGS)[number], string>> = {
   tur: upstream.tessdata.assets.tur.sha256,
@@ -116,7 +122,8 @@ export async function inspectTesseract(deps: DoctorDeps): Promise<TesseractState
         .filter((line) => /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z0-9_]+)?$/.test(line));
     }
   }
-  const missingFrom = (langs: string[]): string[] => TESSERACT_LANGS.filter((lang) => !langs.includes(lang));
+  const required = requiredLangs(deps);
+  const missingFrom = (langs: string[]): string[] => required.filter((lang) => !langs.includes(lang));
   const useUserDir = missingFrom(systemLangs).length > 0 && missingFrom(userLangs).length === 0;
   return {
     ...(found ? { path: found.path } : {}),
@@ -130,7 +137,7 @@ export async function inspectTesseract(deps: DoctorDeps): Promise<TesseractState
 
 /** Optional items stay `ok` so they never fail the report; `fixable` marks them installable. */
 export function optionalItem(
-  target: "tesseract" | "ema-lightning" | "seslen-tts" | "antv-infographic",
+  target: "tesseract" | "ema-lightning" | "seslen-tts" | "cmudict" | "antv-infographic",
   fields: Pick<DoctorItem, "summary" | "fixable"> & Partial<DoctorItem>,
 ): DoctorItem {
   return { id: target, target, title: doctorTargetTitle(target), status: "ok", ...fields };
@@ -153,10 +160,12 @@ export async function probeTesseract(deps: DoctorDeps): Promise<DoctorItem> {
       summary: `${label} is installed but lacks OCR languages: ${state.missingLangs.join(", ")}. Add them with oc_doctor_apply targets: ["tesseract"].`,
     });
   }
+  // Every pinned pack on disk, so a narrower saved list never hides what is installed.
+  const available = state.useUserDir ? state.userLangs : state.systemLangs;
   return optionalItem("tesseract", {
     ...found,
     fixable: false,
-    summary: `${label} is installed with ${TESSERACT_LANGS.join(", ")}.`,
+    summary: `${label} is installed with ${TESSERACT_LANGS.filter((lang) => available.includes(lang)).join(", ")}.`,
     ...(state.useUserDir ? { detail: `Pass --tessdata-dir ${tessdataUserDir(deps)}` } : {}),
   });
 }
@@ -231,7 +240,7 @@ export function planAntvInfographicInstall(deps: DoctorDeps): { steps: DoctorIns
 }
 
 /**
- * Downloads tur/deu/eng tessdata_fast models into the managed directory (atomic, size capped,
+ * Downloads the required tessdata_fast models into the managed directory (atomic, size capped,
  * SHA-256 verified). `expected` is overridable for tests only.
  */
 export async function downloadTessdata(
@@ -242,7 +251,7 @@ export async function downloadTessdata(
   mkdirSync(dir, { recursive: true });
   const present = new Set(deps.readDir(dir));
   const written: string[] = [];
-  for (const lang of TESSERACT_LANGS) {
+  for (const lang of requiredLangs(deps)) {
     const fileName = `${lang}.traineddata`;
     if (present.has(fileName)) continue;
     const data = await downloadBufferWithPolicy(deps.fetchImpl, `${TESSDATA_FAST_BASE_URL}${fileName}`, {
@@ -269,7 +278,7 @@ export async function downloadTessdata(
   return written;
 }
 
-/** Adds Windows language models when the system tessdata cannot serve tur/deu. */
+/** Adds Windows language models when the system tessdata cannot serve the required ones. */
 export async function completeWindowsTesseract(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction> {
   const target = "tesseract" as const;
   const state = await inspectTesseract(deps);
@@ -291,7 +300,7 @@ export async function completeWindowsTesseract(deps: DoctorDeps, signal?: AbortS
     return {
       target,
       status: "failed",
-      message: `tessdata_fast download failed: ${detail}. Download tur, deu and eng from ${TESSDATA_FAST_BASE_URL} into ${tessdataUserDir(deps)}.`,
+      message: `tessdata_fast download failed: ${detail}. Download ${requiredLangs(deps).join(", ")} from ${TESSDATA_FAST_BASE_URL} into ${tessdataUserDir(deps)}.`,
       errorCode: "command-failed",
     };
   }

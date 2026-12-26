@@ -141,7 +141,12 @@ Treat a broken codec, `pix_fmt`, aspect ratio, audio track, or clipped caption a
   (chosen moments), `--sbs` (side by side), `--json`, and `--hide`. Confirm syntax with `--help`.
 - **Tesseract OCR (optional, doctor target `"tesseract"`):** an **advisory** deterministic check on
   extracted frames or stills for prices, phone numbers, URLs, and `İ/ı/ğ/ş/ß` glyphs:
-  `tesseract <image> stdout -l tur+deu+eng --oem 1 --psm 3` (needs those language packs).
+  `tesseract <image> stdout -l <packs> --oem 1 --psm 3`, where `<packs>` joins with `+` only the
+  copy's language pack(s) that `oc_doctor` reports installed — never assume all three packs
+  (`tur`/`deu`/`eng`) are present when the user selected a subset. If `oc_doctor` shows the copy's
+  language pack is missing, request one approval to extend `productionLanguages` (saved languages
+  plus the new one) alongside `targets: ["tesseract"]` on `oc_doctor_apply`, so `tesseract`
+  installs the newly needed pack.
   Check the `oc_doctor` report first (or request it) and call the reported `tesseract` executable
   path; on Windows it may be `%ProgramFiles%\Tesseract-OCR\tesseract.exe`, outside `PATH`. When the
   report names a managed tessdata directory, add `--tessdata-dir <dir>`.

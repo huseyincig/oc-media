@@ -28,7 +28,7 @@ export interface TesseractState {
 }
 export declare function inspectTesseract(deps: DoctorDeps): Promise<TesseractState>;
 /** Optional items stay `ok` so they never fail the report; `fixable` marks them installable. */
-export declare function optionalItem(target: "tesseract" | "ema-lightning" | "seslen-tts" | "antv-infographic", fields: Pick<DoctorItem, "summary" | "fixable"> & Partial<DoctorItem>): DoctorItem;
+export declare function optionalItem(target: "tesseract" | "ema-lightning" | "seslen-tts" | "cmudict" | "antv-infographic", fields: Pick<DoctorItem, "summary" | "fixable"> & Partial<DoctorItem>): DoctorItem;
 export declare function probeTesseract(deps: DoctorDeps): Promise<DoctorItem>;
 export interface AntvInfographicInstall {
     dir: string;
@@ -44,11 +44,11 @@ export declare function planAntvInfographicInstall(deps: DoctorDeps): {
     manualCommand: string;
 };
 /**
- * Downloads tur/deu/eng tessdata_fast models into the managed directory (atomic, size capped,
+ * Downloads the required tessdata_fast models into the managed directory (atomic, size capped,
  * SHA-256 verified). `expected` is overridable for tests only.
  */
 export declare function downloadTessdata(deps: DoctorDeps, signal?: AbortSignal, expected?: typeof TESSDATA_SHA256): Promise<string[]>;
-/** Adds Windows language models when the system tessdata cannot serve tur/deu. */
+/** Adds Windows language models when the system tessdata cannot serve the required ones. */
 export declare function completeWindowsTesseract(deps: DoctorDeps, signal?: AbortSignal): Promise<DoctorApplyAction>;
 export declare function probeEmaLightning(deps: DoctorDeps): Promise<DoctorItem>;
 /** Finds a Python 3.11 to 3.14 interpreter (the `py` launcher is included on Windows). */

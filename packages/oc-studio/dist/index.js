@@ -201,7 +201,7 @@ export default Plugin.define({
                     ctx: ctx,
                     workspaceDir,
                     packageRoot,
-                    deps: { listModels: listDoctorModels, hardwareConfig: () => getConfig().global.hardware },
+                    deps: { listModels: listDoctorModels, hardwareConfig: () => getConfig().global.hardware, pluginOptions: ctx.options },
                 });
                 registerInitClientCommand(editor, {
                     ctx: ctx,

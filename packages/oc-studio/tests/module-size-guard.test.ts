@@ -10,7 +10,7 @@ const LIMIT = 500;
 const DEBT: Record<string, number> = {
   "mcps/oc-krita/src/krita-runner.ts": 508,
   "packages/oc-studio/src/doctor/doctor-config-patch.ts": 634,
-  "packages/oc-studio/src/doctor/doctor-installers.ts": 559,
+  "packages/oc-studio/src/doctor/doctor-installers.ts": 534,
   "packages/oc-studio/src/doctor/doctor-krita-bridge.ts": 590,
   "packages/oc-studio/src/doctor/doctor-local-tools.ts": 648,
   "packages/oc-studio/src/doctor/doctor-opencode-config.ts": 536,

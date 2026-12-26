@@ -147,8 +147,32 @@ describe("manifest validation", () => {
       m.components["whisper-model"].assets["ggml-small"].bytes = -1;
     }],
     ["components.hyperframes.spec", (m) => { m.components.hyperframes.spec = "hyperframes@{tag}"; }],
+    ["components.cmudict", (m) => { delete m.components.cmudict; }],
+    ["components.cmudict.assets.license", (m) => { delete m.components.cmudict.assets.license; }],
+    ["components.cmudict.assets.dict.sha256", (m) => { m.components.cmudict.assets.dict.sha256 = "abc"; }],
+    ["components.cmudict.assets.dict.bytes", (m) => { delete m.components.cmudict.assets.dict.bytes; }],
+    ["components.cmudict.assets.license.bytes", (m) => { m.components.cmudict.assets.license.bytes = 1.5; }],
+    ["components.cmudict.assets.license.url", (m) => {
+      m.components.cmudict.assets.license.url = "http://example.com/LICENSE";
+    }],
   ])("rejects an invalid %s", (path, mutate) => {
     expect(() => loadUpstreamManifest(mutated(mutate))).toThrow(`upstream-manifest-invalid: ${path}`);
+  });
+
+  it("pins the CMUdict dictionary and license to one commit", () => {
+    const base = "https://raw.githubusercontent.com/cmusphinx/cmudict/74790861f652b15e4ac49015a90074ad62a27690/";
+    expect(upstream.cmudict.assets).toEqual({
+      dict: {
+        url: `${base}cmudict.dict`,
+        sha256: "81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22",
+        bytes: 3618488,
+      },
+      license: {
+        url: `${base}LICENSE`,
+        sha256: "bd4ce8e44170a5f9f481310ca85c51de3c4f851a65e679b40e603b143bd3542a",
+        bytes: 1754,
+      },
+    });
   });
 
   const setAt = (path: string, value: unknown) => mutated((manifest) => {

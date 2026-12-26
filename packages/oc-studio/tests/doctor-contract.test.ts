@@ -11,6 +11,12 @@ import {
   registerDoctorTools,
 } from "../src/doctor/doctor-tools.js";
 import type { DoctorToolDefinitionLike } from "../src/doctor/doctor-tools.js";
+import {
+  DOCTOR_ALL_TARGETS,
+  DOCTOR_OPTIONAL_TARGETS,
+  DOCTOR_TARGET_IDS,
+  doctorTargetTitle,
+} from "../src/doctor/doctor-types.js";
 import plugin from "../src/index.js";
 import { cleanupTempDirs, failExec, makeRepoFixture } from "./doctor-fixtures.js";
 import { makeHostMock } from "./host-mock.js";
@@ -75,6 +81,15 @@ function validateSchema(value: unknown, schema: Record<string, unknown>, path = 
   }
   return errors;
 }
+
+describe("cmudict doctor target", () => {
+  it("is registered after seslen-tts as a titled, explicit-only optional target", () => {
+    expect(DOCTOR_TARGET_IDS.indexOf("cmudict")).toBe(DOCTOR_TARGET_IDS.indexOf("seslen-tts") + 1);
+    expect(DOCTOR_OPTIONAL_TARGETS).toContain("cmudict");
+    expect(DOCTOR_ALL_TARGETS).not.toContain("cmudict");
+    expect(doctorTargetTitle("cmudict")).toBe("CMUdict English pronunciation dictionary");
+  });
+});
 
 describe("review regression: command contract and tool schemas", () => {
   it("wires live ctx.mcp.list status into /oc-doctor through makeHostMock", async () => {

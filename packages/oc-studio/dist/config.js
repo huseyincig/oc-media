@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveGlobalConfigFile } from "./config-paths.js";
 import { CREATIVE_LAB_SEAT_ID, normalizeCreativeLabConfig } from "./creative-lab-config.js";
+import { applyProductionLanguages } from "./language-config.js";
 import { isSafePromptFile } from "./path-containment.js";
 import { normalizeHardwareConfig } from "./hardware-config.js";
 import { DEFAULT_WATCHDOG_CONFIG, normalizeWatchdogConfig } from "./watchdog-config.js";
@@ -229,6 +230,8 @@ function applyLayer(raw, config, warnings, source, promptRoots) {
         else if (globalRaw.sharedLibraryDir !== undefined) {
             warnings.push("Ignoring invalid sharedLibraryDir in global config.");
         }
+        if (globalRaw.productionLanguages !== undefined)
+            applyProductionLanguages(config.global, globalRaw.productionLanguages, warnings, source);
         if (globalRaw.watchdog !== undefined) {
             const base = config.global.watchdog ?? { ...DEFAULT_WATCHDOG_CONFIG };
             config.global.watchdog = normalizeWatchdogConfig(globalRaw.watchdog, base, warnings, `watchdog in ${source}`);

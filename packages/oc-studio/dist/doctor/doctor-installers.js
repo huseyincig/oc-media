@@ -1,4 +1,6 @@
 import { mkdirSync } from "node:fs";
+import { classifyExecFailure, failedAction, failureDetail } from "./doctor-apply-results.js";
+import { applyCmudictInstall } from "./doctor-cmudict.js";
 import { applyOpenCodeConfigPatch, repoRootOf } from "./doctor-config-patch.js";
 import { isGitMonorepoCheckout } from "./doctor-repo-probe.js";
 import { installKritaBridge } from "./doctor-krita-bridge.js";
@@ -17,28 +19,6 @@ import { isMakeMyClipInstalled, probeMakeMyClip } from "./doctor-video-tools.js"
 import { compareVersions, installSpec, shortVersion, upstream } from "./upstream-manifest.js";
 import { DOCTOR_ALL_TARGETS, DOCTOR_OPTIONAL_TARGETS, DOCTOR_SCOPES, DOCTOR_TARGET_IDS, doctorTargetTitle, } from "./doctor-types.js";
 export { planInstallTarget } from "./doctor-install-catalog.js";
-function isPermissionFailure(result) {
-    const text = `${result.stderr}\n${result.stdout}\n${result.error ?? ""}`;
-    return (result.errorCode === "EACCES" ||
-        result.errorCode === "EPERM" ||
-        /permission denied|access is denied|requires elevation|must be run as root|operation not permitted|password is required|terminal is required|no tty present|not allowed to execute|in the sudoers|\bEACCES\b|\bEPERM\b/i.test(text));
-}
-function classifyExecFailure(result) {
-    if (result.aborted)
-        return "aborted";
-    if (result.timedOut)
-        return "timeout";
-    if (isPermissionFailure(result))
-        return "permission-denied";
-    if (result.errorCode === "ENOENT" || result.status === 126 || result.status === 127)
-        return "not-found";
-    return "command-failed";
-}
-function failureDetail(result) {
-    const output = `${result.stderr}\n${result.stdout}`.trim();
-    const line = output.split(/\r?\n/).find((entry) => entry.trim().length > 0) ?? result.error ?? "command failed";
-    return line.trim().slice(0, 220);
-}
 function mergeCommandEnv(base, override) {
     const keys = new Set(Object.keys(override).map((key) => key.toLowerCase()));
     const merged = Object.fromEntries(Object.entries(base).filter(([key]) => !keys.has(key.toLowerCase())));
@@ -51,12 +31,6 @@ async function runCommandStep(deps, step, signal) {
         ...(step.cwd ? { cwd: step.cwd } : {}),
         ...(signal ? { signal } : {}),
     });
-}
-function failedAction(target, message, errorCode, command, exitCode) {
-    return {
-        target, status: "failed", message, errorCode,
-        ...(command ? { command } : {}), ...(typeof exitCode === "number" ? { exitCode } : {}),
-    };
 }
 const step = (file, args, timeoutMs, cwd) => ({ file, args, timeoutMs, ...(cwd ? { cwd } : {}) });
 async function applyRepoUpdate(deps, signal) {
@@ -310,6 +284,8 @@ async function applyInstallTarget(deps, target, before, scope, signal, executedO
         return applyWhisperCppInstall(deps, signal);
     if (target === "whisper-model")
         return applyWhisperModelInstall(deps, signal);
+    if (target === "cmudict")
+        return applyCmudictInstall(deps, signal);
     if (target === "makemyclip") {
         const gate = makeMyClipNodeGate(before);
         if (gate)

@@ -551,7 +551,7 @@ describe("OpenCode status, tools, and /oc-doctor", () => {
     expect(applyTool.options).toEqual({ codemode: false });
     expect(doctorTool.output).toBeDefined(); expect(applyTool.output).toBeDefined();
     expect((doctorTool.output as { required: string[] }).required).toContain("items");
-    expect((applyTool.input as { required: string[] }).required).toEqual(["confirm", "targets"]);
+    expect((applyTool.input as { required: string[] }).required).toEqual(["confirm"]);
 
     const reportResult = await doctorTool.execute({}, {} as DoctorToolContextLike);
     const report = reportResult.output as DoctorReport;

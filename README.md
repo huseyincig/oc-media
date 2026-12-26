@@ -260,6 +260,14 @@ items in the user's language and asks **once** whether to install/fix all of the
 targets. After that single choice, `oc_doctor_apply` (`confirm: true`) performs the batch
 install/fix without further per-item prompts and automatically re-verifies the environment.
 
+On first setup that one question also asks — as a multi-select — which languages you produce in
+and tunes recommendations to your hardware profile; the choice is saved as
+`global.productionLanguages` in `oc-studio.json`. It is an optimization, never a restriction:
+later work in another language reuses installed engines (including the single shared central
+`ggml-small.bin`) and prepares only what is missing. Install plans list upfront downloads
+separately from first-use weights (for example Seslen voice/recognizer models fetched on first
+run, unless already cached).
+
 Caveats worth stating honestly: on Windows an installer may trigger a UAC elevation prompt, a
 newly installed CLI may require a PATH refresh or new session before it is visible, and a live
 `oc-krita` bridge operation auto-launches Krita silently in the background once the PyKrita plugin
@@ -277,10 +285,10 @@ synced subtitles), central `whisper.cpp` (`whisper-cli` + single `ggml-small.bin
 masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
-Four optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA),
+Five optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA),
 `ema-lightning` (offline Turkish TTS in an isolated CPU-only venv), `seslen-tts` (primary Turkish
-TTS in an isolated venv), and `antv-infographic` (for `oc_infographic`); none is included in
-`"all"`. AntV output carries HTML text in SVG `<foreignObject>`, so it is rendered by
+TTS in an isolated venv), `cmudict` (CMUdict English pronunciation dictionary for Turkish TTS),
+and `antv-infographic` (for `oc_infographic`); none is included in `"all"`. AntV output carries HTML text in SVG `<foreignObject>`, so it is rendered by
 HyperFrames or a browser, offline with local Lucide SVGs and fonts; use `oc-inkscape` for editable
 SVG.
 

@@ -199,6 +199,63 @@ export declare const OC_DOCTOR_OUTPUT_SCHEMA: {
             };
             readonly required: readonly ["tier", "tierSource", "recommendations"];
         };
+        readonly languagePlan: {
+            readonly type: "object";
+            readonly properties: {
+                readonly configured: {
+                    readonly type: "boolean";
+                };
+                readonly languages: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly recommendedTargets: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly deferredTargets: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly alreadyInstalled: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly ocrLanguages: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly notes: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly upfrontDownloads: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "object";
+                    };
+                };
+                readonly firstUseDownloads: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "object";
+                    };
+                };
+            };
+            readonly required: readonly ["configured", "languages", "recommendedTargets"];
+        };
     };
     readonly required: readonly ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"];
 };
@@ -214,9 +271,18 @@ export declare const OC_DOCTOR_APPLY_INPUT_SCHEMA: {
             readonly minItems: 1;
             readonly items: {
                 readonly type: "string";
-                readonly enum: readonly ["all", "inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "tesseract", "ema-lightning", "seslen-tts", "antv-infographic", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
+                readonly enum: readonly ["all", "inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "tesseract", "ema-lightning", "seslen-tts", "cmudict", "antv-infographic", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
             };
-            readonly description: "One or more target ids, or \"all\" for every missing/outdated target except explicit-only repo-update, oc-studio-models, tesseract, ema-lightning, seslen-tts, and antv-infographic.";
+            readonly description: `One or more target ids, or "all" for every missing/outdated target except explicit-only ${string}.`;
+        };
+        readonly productionLanguages: {
+            readonly type: "array";
+            readonly minItems: 1;
+            readonly maxItems: 12;
+            readonly items: {
+                readonly type: "string";
+            };
+            readonly description: "Full list of production languages to save (ISO 639 codes such as tr, en, de; or other, undecided). Replaces the saved list.";
         };
         readonly scope: {
             readonly type: "string";
@@ -224,7 +290,7 @@ export declare const OC_DOCTOR_APPLY_INPUT_SCHEMA: {
             readonly description: "Which OpenCode config scope opencode-config may patch: all, project, or global.";
         };
     };
-    readonly required: readonly ["confirm", "targets"];
+    readonly required: readonly ["confirm"];
     readonly additionalProperties: false;
 };
 export declare const OC_DOCTOR_APPLY_OUTPUT_SCHEMA: {
@@ -459,6 +525,63 @@ export declare const OC_DOCTOR_APPLY_OUTPUT_SCHEMA: {
                     };
                     readonly required: readonly ["tier", "tierSource", "recommendations"];
                 };
+                readonly languagePlan: {
+                    readonly type: "object";
+                    readonly properties: {
+                        readonly configured: {
+                            readonly type: "boolean";
+                        };
+                        readonly languages: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly recommendedTargets: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly deferredTargets: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly alreadyInstalled: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly ocrLanguages: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly notes: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly upfrontDownloads: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                        readonly firstUseDownloads: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                    };
+                    readonly required: readonly ["configured", "languages", "recommendedTargets"];
+                };
             };
             readonly required: readonly ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"];
         };
@@ -644,6 +767,63 @@ export declare const OC_DOCTOR_APPLY_OUTPUT_SCHEMA: {
                     };
                     readonly required: readonly ["tier", "tierSource", "recommendations"];
                 };
+                readonly languagePlan: {
+                    readonly type: "object";
+                    readonly properties: {
+                        readonly configured: {
+                            readonly type: "boolean";
+                        };
+                        readonly languages: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly recommendedTargets: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly deferredTargets: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly alreadyInstalled: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly ocrLanguages: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly notes: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly upfrontDownloads: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                        readonly firstUseDownloads: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                    };
+                    readonly required: readonly ["configured", "languages", "recommendedTargets"];
+                };
             };
             readonly required: readonly ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"];
         };
@@ -670,6 +850,31 @@ export declare const OC_DOCTOR_APPLY_OUTPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["fixed", "remaining", "regressed"];
+        };
+        readonly productionLanguages: {
+            readonly type: "object";
+            readonly properties: {
+                readonly status: {
+                    readonly type: "string";
+                    readonly enum: readonly ["saved", "unchanged"];
+                };
+                readonly path: {
+                    readonly type: "string";
+                };
+                readonly languages: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly effective: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+            };
+            readonly required: readonly ["status", "path", "languages", "effective"];
         };
     };
     readonly required: readonly ["ok", "scope", "requested", "actions", "before", "after", "diff"];
@@ -703,6 +908,7 @@ export interface DoctorToolEditorLike {
     get?(id: string): unknown;
 }
 export interface DoctorToolHostContextLike {
+    options?: unknown;
     mcp?: {
         list?: () => Promise<unknown> | unknown;
         reload?: () => Promise<void> | void;

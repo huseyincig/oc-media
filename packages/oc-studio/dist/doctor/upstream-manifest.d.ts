@@ -55,6 +55,10 @@ export interface UpstreamComponents {
             "ggml-small": Required<UpstreamAsset>;
         };
     };
+    cmudict: {
+        policy: "artifact";
+        assets: Record<"dict" | "license", Required<UpstreamAsset>>;
+    };
     node: FloorComponent;
     "node-makemyclip": FloorComponent;
     inkscape: FloorComponent;

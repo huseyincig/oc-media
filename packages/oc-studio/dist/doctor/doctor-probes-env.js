@@ -1,5 +1,9 @@
 import { isEffortMode } from "../config.js";
 import { normalizeHardwareConfig } from "../hardware-config.js";
+import { normalizeProductionLanguages } from "../language-config.js";
+import { probeCmudict } from "./doctor-cmudict.js";
+import { readProductionLanguages } from "./doctor-languages.js";
+import { buildLanguageInstallPlan } from "./language-plan.js";
 import { probeHardwareFacts } from "./doctor-hardware.js";
 import { buildHardwareReport, formatHardwareSummary } from "./hardware-profile.js";
 import { OPENCODE_MCP_SERVERS } from "./doctor-config-patch.js";
@@ -218,6 +222,9 @@ export function probeOcStudioConfig(deps) {
             warnings.push(`${candidate}: invalid global.defaultEffort.`);
         }
         normalizeHardwareConfig(global.hardware, {}, warnings, `${candidate}: global.hardware`);
+        if (global.productionLanguages !== undefined) {
+            normalizeProductionLanguages(global.productionLanguages, warnings, `${candidate}: global.productionLanguages`);
+        }
         const roles = isRecord(parsed.roles) ? parsed.roles : {};
         const directorId = isRecord(parsed.global) && typeof parsed.global.directorId === "string"
             ? parsed.global.directorId
@@ -332,6 +339,7 @@ export async function runDoctor(deps, options = {}) {
         await probeScenedetect(deps),
         await probeEdgeTts(deps),
         await probeSeslenTts(deps),
+        probeCmudict(deps),
         await probeTesseract(deps),
         await probeEmaLightning(deps),
         await probeAntvInfographic(deps),
@@ -341,7 +349,9 @@ export async function runDoctor(deps, options = {}) {
         await probeOcStudioModels(deps, scope),
     ];
     const { item, hardware } = await probeHardware(deps, ffmpeg);
-    return { ...buildReport(deps, scope, [...items, item]), hardware };
+    const report = buildReport(deps, scope, [...items, item]);
+    const languagePlan = buildLanguageInstallPlan(readProductionLanguages(deps), hardware, report.items);
+    return { ...report, hardware, languagePlan };
 }
 function buildReport(deps, scope, items) {
     const missing = [];

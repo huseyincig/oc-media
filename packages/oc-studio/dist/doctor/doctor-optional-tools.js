@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { posix, win32 } from "node:path";
+import { tesseractLangsFor } from "../language-config.js";
+import { readProductionLanguages } from "./doctor-languages.js";
 import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { extraPathDirs, managedNpmPrefixDir, parseVersionParts, probeBinary, windowsLocations, } from "./doctor-probe-helper.js";
 import { findOnPath, getEnvValue } from "./doctor-proc.js";
@@ -10,6 +12,8 @@ import { doctorTargetTitle } from "./doctor-types.js";
 import { downloadBufferWithPolicy } from "./doctor-video-download.js";
 import { installSpec, isOlderVersion, newerThanTestedNote, upstream } from "./upstream-manifest.js";
 export const TESSERACT_LANGS = ["tur", "deu", "eng"];
+/** The pinned packs the saved production languages call for. */
+const requiredLangs = (deps) => tesseractLangsFor(readProductionLanguages(deps));
 export const TESSDATA_FAST_BASE_URL = upstream.tessdata.baseUrl;
 export const TESSDATA_SHA256 = {
     tur: upstream.tessdata.assets.tur.sha256,
@@ -99,7 +103,8 @@ export async function inspectTesseract(deps) {
                 .filter((line) => /^[A-Za-z][A-Za-z0-9_]*(?:\/[A-Za-z0-9_]+)?$/.test(line));
         }
     }
-    const missingFrom = (langs) => TESSERACT_LANGS.filter((lang) => !langs.includes(lang));
+    const required = requiredLangs(deps);
+    const missingFrom = (langs) => required.filter((lang) => !langs.includes(lang));
     const useUserDir = missingFrom(systemLangs).length > 0 && missingFrom(userLangs).length === 0;
     return {
         ...(found ? { path: found.path } : {}),
@@ -131,10 +136,12 @@ export async function probeTesseract(deps) {
             summary: `${label} is installed but lacks OCR languages: ${state.missingLangs.join(", ")}. Add them with oc_doctor_apply targets: ["tesseract"].`,
         });
     }
+    // Every pinned pack on disk, so a narrower saved list never hides what is installed.
+    const available = state.useUserDir ? state.userLangs : state.systemLangs;
     return optionalItem("tesseract", {
         ...found,
         fixable: false,
-        summary: `${label} is installed with ${TESSERACT_LANGS.join(", ")}.`,
+        summary: `${label} is installed with ${TESSERACT_LANGS.filter((lang) => available.includes(lang)).join(", ")}.`,
         ...(state.useUserDir ? { detail: `Pass --tessdata-dir ${tessdataUserDir(deps)}` } : {}),
     });
 }
@@ -201,7 +208,7 @@ export function planAntvInfographicInstall(deps) {
     };
 }
 /**
- * Downloads tur/deu/eng tessdata_fast models into the managed directory (atomic, size capped,
+ * Downloads the required tessdata_fast models into the managed directory (atomic, size capped,
  * SHA-256 verified). `expected` is overridable for tests only.
  */
 export async function downloadTessdata(deps, signal, expected = TESSDATA_SHA256) {
@@ -210,7 +217,7 @@ export async function downloadTessdata(deps, signal, expected = TESSDATA_SHA256)
     mkdirSync(dir, { recursive: true });
     const present = new Set(deps.readDir(dir));
     const written = [];
-    for (const lang of TESSERACT_LANGS) {
+    for (const lang of requiredLangs(deps)) {
         const fileName = `${lang}.traineddata`;
         if (present.has(fileName))
             continue;
@@ -241,7 +248,7 @@ export async function downloadTessdata(deps, signal, expected = TESSDATA_SHA256)
     }
     return written;
 }
-/** Adds Windows language models when the system tessdata cannot serve tur/deu. */
+/** Adds Windows language models when the system tessdata cannot serve the required ones. */
 export async function completeWindowsTesseract(deps, signal) {
     const target = "tesseract";
     const state = await inspectTesseract(deps);
@@ -265,7 +272,7 @@ export async function completeWindowsTesseract(deps, signal) {
         return {
             target,
             status: "failed",
-            message: `tessdata_fast download failed: ${detail}. Download tur, deu and eng from ${TESSDATA_FAST_BASE_URL} into ${tessdataUserDir(deps)}.`,
+            message: `tessdata_fast download failed: ${detail}. Download ${requiredLangs(deps).join(", ")} from ${TESSDATA_FAST_BASE_URL} into ${tessdataUserDir(deps)}.`,
             errorCode: "command-failed",
         };
     }

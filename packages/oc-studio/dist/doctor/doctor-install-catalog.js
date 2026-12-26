@@ -1,10 +1,12 @@
 import { tmpdir } from "node:os";
+import { tesseractLangsFor } from "../language-config.js";
+import { readProductionLanguages } from "./doctor-languages.js";
 import { pathApiFor } from "./doctor-path.js";
 import { extraPathDirs } from "./doctor-probe-helper.js";
 import { findOnPath } from "./doctor-proc.js";
 import { findHyperframesBinary } from "./doctor-probes-apps.js";
 import { REALESRGAN_RELEASE_PAGE_URL, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
-import { planAntvInfographicInstall, planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
+import { planAntvInfographicInstall, planEmaLightningInstall } from "./doctor-optional-tools.js";
 import { planSeslenTtsInstall } from "./doctor-seslen-tts.js";
 import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
 import { WHISPER_CPP_RELEASE_PAGE_URL, WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
@@ -33,10 +35,11 @@ const LINUX_PACKAGE_NAMES = {
     ffmpeg: "ffmpeg",
     "yt-dlp": "yt-dlp",
 };
+/** Base package and language-pack prefix per package manager. */
 const TESSERACT_PACKAGES = {
-    "apt-get": ["tesseract-ocr", ...TESSERACT_LANGS.map((lang) => `tesseract-ocr-${lang}`)],
-    dnf: ["tesseract", ...TESSERACT_LANGS.map((lang) => `tesseract-langpack-${lang}`)],
-    pacman: ["tesseract", ...TESSERACT_LANGS.map((lang) => `tesseract-data-${lang}`)],
+    "apt-get": ["tesseract-ocr", "tesseract-ocr"],
+    dnf: ["tesseract", "tesseract-langpack"],
+    pacman: ["tesseract", "tesseract-data"],
 };
 const STEP_TIMEOUT_MS = 600_000;
 export const FLATHUB_REPO_URL = "https://flathub.org/repo/flathub.flatpakrepo";
@@ -222,6 +225,10 @@ export async function planInstallTarget(target, deps) {
             manualCommand: `Download Real-ESRGAN NCNN Vulkan from ${REALESRGAN_RELEASE_PAGE_URL} and extract it into the managed tools directory.`,
         };
     }
+    if (target === "cmudict") {
+        const { url, sha256 } = upstream.cmudict.assets.dict;
+        return { target, kind: "internal", steps: [], manualCommand: `Download ${url} into the managed CMUdict cache (SHA-256 ${sha256}).` };
+    }
     if (target === "rembg") {
         const plan = await planRembgInstall(deps);
         return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
@@ -265,10 +272,12 @@ export async function planInstallTarget(target, deps) {
                 : { target, kind: "command", steps: [], manualCommand: `Homebrew is not installed. Install Homebrew from https://brew.sh and run: ${command}` };
         }
         const resolved = await detectLinuxPackageManager(deps, ["apt-get", "dnf", "pacman"]);
+        const [base, pack] = TESSERACT_PACKAGES[resolved?.manager ?? "apt-get"];
+        const packages = [base, ...tesseractLangsFor(readProductionLanguages(deps)).map((lang) => `${pack}-${lang}`)];
         if (!resolved) {
-            return { target, kind: "command", steps: [], manualCommand: `Install these packages: ${TESSERACT_PACKAGES["apt-get"].join(" ")}` };
+            return { target, kind: "command", steps: [], manualCommand: `Install these packages: ${packages.join(" ")}` };
         }
-        const native = await nativeInstallPlan(deps, resolved, TESSERACT_PACKAGES[resolved.manager]);
+        const native = await nativeInstallPlan(deps, resolved, packages);
         return { target, kind: "command", steps: native.steps, manualCommand: native.manualCommand };
     }
     if (target === "scenedetect") {
