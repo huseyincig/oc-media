@@ -8,13 +8,22 @@ artwork in Inkscape.
 The module does not install Inkscape or bundle fonts. It operates only on files you authorize, and
 `skills/` contains guidance only — no executable code.
 
+This server is **bundled inside the single `oc-studio` npm package** — it is not published as a
+separate npm package (never fetch it as a standalone npx package). For npm users the primary setup is
+installing `oc-studio` and running `/oc-doctor`, which wires
+`node_modules/oc-studio/mcps/oc-inkscape/dist/index.js` and its skill directory automatically.
+The manual registration snippets below use checkout paths (`mcps/oc-inkscape/dist/index.js`) for
+contributor/development setups.
+
 ## Prerequisites
 
 - **Inkscape** installed locally. Windows 11 with Inkscape 1.4.x is the primary tested target;
   Linux and macOS with Inkscape 1.4.x or 1.5+ use the same tool surface, but verify host-specific
   CLI behavior with `inkscape_status`.
 - **OpenCode Desktop / V2 2.6.x** (the workspace targets host 2.6.7).
-- **Node.js >= 20** with npm if you build the local MCP server or run tests.
+- **Node.js >= 20 on `PATH`** — runtime prerequisite: the bundled server is invoked via `node`
+  (`node_modules/oc-studio/mcps/oc-inkscape/dist/index.js` for npm installs); npm is additionally
+  needed only if you build the local MCP server or run tests.
 - Fonts for the client's target language installed on the host (see font verification below).
 
 ## Setup (Windows 11)
@@ -59,8 +68,9 @@ The module does not install Inkscape or bundle fonts. It operates only on files 
    tools may be surfaced through `execute` and `search()` instead of direct tool names; set
    `"codemode": false` on the server entry when you want the 14 tools listed directly as
    `oc-inkscape_<tool>`, or call them through `execute`/`search()` in Code Mode. If the package is
-   installed from npm instead of a local checkout, point `command` at `["npx", "-y", "oc-inkscape"]`
-   and keep the `skills` path pointing at your local skill directory.
+   installed from npm instead of a local checkout, there is no separate `oc-inkscape` npm package
+   to fetch: run `/oc-doctor` (it wires `node_modules/oc-studio/mcps/oc-inkscape/dist/index.js`
+   and the bundled skills), or register that bundled `dist/index.js` path manually.
 
 4. Reload OpenCode Desktop and confirm the 14 tools appear as `oc-inkscape_<tool>` in a session.
 5. Run a non-destructive smoke check: call `oc-inkscape_inkscape_status`, then `oc-inkscape_doc_create`

@@ -1,25 +1,39 @@
 # oc-krita
 
-`oc-krita` is an optional, zero-dependency module that connects OpenCode V2 to a local Krita 5.x
+`oc-krita` is an optional, zero-dependency module that connects OpenCode V2 to a local Krita
 installation through 14 MCP tools and 5 modular, role-agnostic digital painting skills. It is
 intended for any agent creating illustrations, concept art, editable vector text on artwork,
 frame-by-frame 2D animation, and web or print raster exports in Krita.
+
+**Version floor:** Krita **5+** (`major >= 5`) is the minimum supported version for the offline
+`.kra` path, CLI previews/exports, and the PyKrita bridge. Krita **6+** is required only for the
+live-verified native-stroke experiments (`Node.paintLine` with a `preset` brush; see
+[Native and raster strokes](#native-and-raster-strokes)) — raster strokes work on 5+.
 
 The module does not install Krita or bundle fonts. It operates only on files you authorize, and
 `skills/` contains guidance only — no executable code. Tool names and type contracts are grounded
 in `src/types.ts`; build the server to produce `dist/index.js`.
 
+This server is **bundled inside the single `oc-studio` npm package** — it is not published as a
+separate npm package. For npm users the primary setup is installing `oc-studio` and running
+`/oc-doctor`, which wires `node_modules/oc-studio/mcps/oc-krita/dist/index.js` and its skill
+directory automatically. The manual registration snippets below use checkout paths
+(`mcps/oc-krita/dist/index.js`) for contributor/development setups.
+
 ## Prerequisites
 
-- **Krita 5.x** installed locally. Windows 11 with Krita 5.x is the primary target; Linux and macOS
-  expose the same 14-tool surface, but verify host paths and bridge discovery with `krita_status`.
+- **Krita 5+** (`major >= 5`) installed locally. Windows 11 with Krita 5.x is the primary target;
+  Linux and macOS expose the same 14-tool surface, but verify host paths and bridge discovery
+  with `krita_status`. Krita 6+ is needed only for the live-verified native-stroke experiments.
 - **OpenCode V2 2.6.x** (the workspace targets host 2.6.7).
-- **Node.js >= 20** with npm if you build the local MCP server or run tests.
+- **Node.js >= 20 on `PATH`** — runtime prerequisite: the bundled server is invoked via `node`
+  (`node_modules/oc-studio/mcps/oc-krita/dist/index.js` for npm installs); npm is additionally
+  needed only if you build the local MCP server or run tests.
 - Fonts for the client's target language installed on the host (see font verification below).
 
 ## Setup (Windows 11)
 
-1. Install Krita 5.x and confirm it launches from the same user account that runs OpenCode Desktop.
+1. Install Krita 5+ and confirm it launches from the same user account that runs OpenCode Desktop.
 2. Build the local server if `dist/index.js` is not present:
 
    ```powershell
@@ -102,7 +116,7 @@ coverage with `doc_inspect { checkFonts: true, glyphSet }` before setting type.
 
 - **Offline path (no bridge required):** `.kra` `doc_open`/`doc_inspect`/`doc_save`, `doc_history`
   snapshot management, font/cmap discovery, offline merged-image preview extraction with region and
-  downscale support, plus CLI previews and exports when Krita 5.x is installed. `doc_render_export`
+  downscale support, plus CLI previews and exports when Krita 5+ is installed. `doc_render_export`
   offline previews work directly from `.kra`; supplying an explicit `filter` to
   `add_filter_layer`/`add_filter_mask` uses the fixed `gaussian blur` and `unsharp` libkis IDs.
 - **Live PyKrita bridge path:** brush presets and strokes, live layer/namespace operations, editable
@@ -112,10 +126,10 @@ coverage with `doc_inspect { checkFonts: true, glyphSet }` before setting type.
   local discovery file. The bridge uses explicit Krita Python API calls — **no `eval`** of arbitrary
   code — and documents are **never closed programmatically** (upstream Qt timer crash).
 
-### Missing Krita 5.x — mandatory workflow
+### Missing Krita 5+ — mandatory workflow
 
 If `krita_status` returns `installed: false`, proactively inform the user that offline `.kra` and
-font inspection still works while painting, previews, and exports require Krita 5.x. Offer to
+font inspection still works while painting, previews, and exports require Krita 5+. Offer to
 install via `installGuidance.recommendedCommand` (`winget install --id KDE.Krita -e` on Windows)
 **only after explicit user approval**, never silently; you may also share
 `installGuidance.downloadUrl`. After installation, call `krita_status { refresh: true }`.

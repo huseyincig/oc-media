@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="318" viewBox="0 0 1200 318" role="img" aria-labelledby="title desc">
+  <title id="title">OC-Studio v0.1.0 release verification</title>
+  <desc id="desc">Automated tests: 2,487 pass, 5 workspaces, 130 files, 0 failed. Package targets: 27 of 27 pass (exports, bin, files, 4 MCPs, GUI entry). Cross-OS doctor: 3 of 3 pass on Ubuntu, macOS and Windows. OpenCode V2 and Rune: v2.6.7 pass on a live host with GUI contract 1.23.</desc>
+
+  <rect x="0.5" y="0.5" width="1199" height="317" rx="14" fill="#111619" stroke="#353e42"/>
+  <path d="M0 102.5H1200M300.5 103V318M600.5 103V318M900.5 103V318" fill="none" stroke="#353e42"/>
+
+  <!-- Studio frame with checkmark -->
+  <g fill="none" stroke="#72d9ad" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 42V35Q34 29 40 29H47M67 29H74Q80 29 80 35V42M80 61V68Q80 74 74 74H67M47 74H40Q34 74 34 68V61"/>
+    <path d="M45 52L54 61L70 43"/>
+  </g>
+
+  <g font-family="Inter, Segoe UI, Arial, sans-serif">
+    <text x="98" y="50" fill="#f2f5f4" font-size="28" font-weight="700" letter-spacing="1">OC-STUDIO</text>
+    <text x="98" y="77" fill="#94a6a1" font-size="16">v0.1.0 Release Verification • Native OpenCode V2 + Rune Desktop</text>
+
+    <g transform="translate(32 0)">
+      <text x="0" y="143" fill="#94a6a1" font-size="14" font-weight="600" letter-spacing="1.2">AUTOMATED TESTS</text>
+      <text x="0" y="211" fill="#f2f5f4" font-size="52" font-weight="700">2,487</text>
+      <text x="0" y="250" fill="#72d9ad" font-size="17" font-weight="700" letter-spacing="1.5">PASS</text>
+      <text x="0" y="283" fill="#94a6a1" font-size="14">5 workspaces · 130 files · 0 failed</text>
+    </g>
+
+    <g transform="translate(332 0)">
+      <text x="0" y="143" fill="#94a6a1" font-size="14" font-weight="600" letter-spacing="1.2">PACKAGE TARGETS</text>
+      <text x="0" y="211" fill="#f2f5f4" font-size="52" font-weight="700">27 / 27</text>
+      <text x="0" y="250" fill="#72d9ad" font-size="17" font-weight="700" letter-spacing="1.5">PASS</text>
+      <text x="0" y="283" fill="#94a6a1" font-size="14">Exports, bin, files, 4 MCPs, GUI entry</text>
+    </g>
+
+    <g transform="translate(632 0)">
+      <text x="0" y="143" fill="#94a6a1" font-size="14" font-weight="600" letter-spacing="1.2">CROSS-OS DOCTOR</text>
+      <text x="0" y="211" fill="#f2f5f4" font-size="52" font-weight="700">3 / 3</text>
+      <text x="0" y="250" fill="#72d9ad" font-size="17" font-weight="700" letter-spacing="1.5">PASS</text>
+      <text x="0" y="283" fill="#94a6a1" font-size="14">Ubuntu, macOS &amp; Windows verified</text>
+    </g>
+
+    <g transform="translate(932 0)">
+      <text x="0" y="143" fill="#94a6a1" font-size="14" font-weight="600" letter-spacing="1.2">OPENCODE V2 + RUNE</text>
+      <text x="0" y="211" fill="#f2f5f4" font-size="52" font-weight="700">v2.6.7</text>
+      <text x="0" y="250" fill="#72d9ad" font-size="17" font-weight="700" letter-spacing="1.5">PASS</text>
+      <text x="0" y="283" fill="#94a6a1" font-size="14">Live host · GUI contract 1.23</text>
+    </g>
+  </g>
+</svg>

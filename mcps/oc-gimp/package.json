@@ -1,6 +1,7 @@
 {
   "name": "oc-gimp",
   "version": "0.1.0",
+  "private": true,
   "description": "Zero-dependency Windows-first GIMP 3.x MCP server and modular agency photo/raster skills for OC-Studio",
   "type": "module",
   "license": "MIT",

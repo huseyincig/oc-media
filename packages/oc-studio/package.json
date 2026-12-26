@@ -4,9 +4,14 @@
   "description": "Pure OpenCode V2 AI creative agency orchestration plugin, Rune Desktop Studio, and bundled local media MCP servers",
   "type": "module",
   "license": "MIT",
+  "author": "Hüseyin Hadi Çığ (https://github.com/huseyincig)",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/huseyincig/oc-studio.git"
+    "url": "https://github.com/huseyincig/oc-studio.git",
+    "directory": "packages/oc-studio"
   },
   "homepage": "https://github.com/huseyincig/oc-studio#readme",
   "bugs": {
@@ -55,6 +60,7 @@
     "gui-experimental",
     "upstream-manifest.json",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {

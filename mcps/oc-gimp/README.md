@@ -9,6 +9,12 @@ The module does not install GIMP or bundle fonts. It operates only on files you 
 `skills/` contains guidance only — no executable code. Tool names and type contracts are grounded
 in `src/types.ts`; build the server to produce `dist/index.js`.
 
+This server is **bundled inside the single `oc-studio` npm package** — it is not published as a
+separate npm package. For npm users the primary setup is installing `oc-studio` and running
+`/oc-doctor`, which wires `node_modules/oc-studio/mcps/oc-gimp/dist/index.js` and its skill
+directory automatically. The manual registration snippets below use checkout paths
+(`mcps/oc-gimp/dist/index.js`) for contributor/development setups.
+
 ## Prerequisites
 
 - **GIMP 3.0+** installed locally. Windows 11 with GIMP 3.x is the primary target; headless batch
@@ -16,7 +22,9 @@ in `src/types.ts`; build the server to produce `dist/index.js`.
   Linux and macOS with GIMP 3.x expose the same 14-tool surface, but verify host paths with
   `gimp_status`.
 - **OpenCode V2 2.6.x** (the workspace targets host 2.6.7).
-- **Node.js >= 20** with npm if you build the local MCP server or run tests.
+- **Node.js >= 20 on `PATH`** — runtime prerequisite: the bundled server is invoked via `node`
+  (`node_modules/oc-studio/mcps/oc-gimp/dist/index.js` for npm installs); npm is additionally
+  needed only if you build the local MCP server or run tests.
 - Fonts for the client's target language installed on the host (see font verification below).
 
 ## Setup (Windows 11)

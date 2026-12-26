@@ -19,12 +19,13 @@
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "typecheck:gui": "npm run typecheck:gui --workspace=packages/oc-studio",
-    "verify": "npm run typecheck && npm run typecheck:gui && npm run build && npm run test && npm run check:prompts && npm run check:package && npm run check:secrets && npm run check:repo"
+    "verify": "npm run typecheck && npm run typecheck:gui && npm run build && npm run test && npm run check:prompts && npm run check:package && npm run check:secrets && npm run check:repo",
+    "release:check": "npm run verify && npm pack --dry-run --workspace=packages/oc-studio"
   },
   "devDependencies": {
-    "@opencode/plugin": "latest",
-    "@types/node": "latest",
-    "typescript": "latest",
-    "vitest": "latest"
+    "@opencode/plugin": "^2.6.7",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }

@@ -31,7 +31,7 @@ only through the `isMainModule()` guard, so importing the module has no side eff
 1. Choose a lowercase, hyphenated `<module-name>` and copy the folder to `mcps/<module-name>/`.
 2. Update `package.json` (`name`, `description`, `bin`, scripts) and set `SERVER_NAME` /
    `SERVER_VERSION` in `src/index.ts` to the same `<module-name>` identity, replacing the
-   `@oc-studio/mcp-template` / `oc-studio-mcp-template` placeholder package and bin names.
+   `oc-template` placeholder package and bin names (see `mcps/_template/package.json`).
 3. Build the server (`npm run build --workspace=<module-name>`) and implement or configure the MCP
    tools for the local tool's operations.
 4. Replace `skills/example-tool/` with a directory named for your tool and write a focused

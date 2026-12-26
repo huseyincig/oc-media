@@ -1,337 +1,157 @@
-# OC-Studio
+# <img src="docs/assets/logo.svg" alt="OC-Studio" width="36" align="absmiddle" /> OC-Studio
 
-OC-Studio, OpenCode Desktop içinde rol tabanlı kreatif işbirliğini koordine eden saf bir OpenCode
-V2 AI ajans çalışma alanıdır; ayrıca çalışma sunumunu, karşılaştırmayı ve incelemeyi kolaylaştıran
-Rune Desktop Studio sağlar. Tek `oc-studio` npm paketi orkestrasyon eklentisini, Rune Desktop Studio
-arayüzünü, altı ajans rolünü, `oc-creative-lab` dahil on iki paketlenmiş yöntem becerisini, dört
-bağımlılıksız yerel MCP sunucusunu (`oc-inkscape`, `oc-gimp`, `oc-krita`, `oc-pixabay`) ve bunların
-becerileri ile Krita PyKrita köprü kaynağını birlikte içerir. Harici medya/tasarım uygulamaları
-isteğe bağlı yerel kurulumlar olarak kalır.
+[![npm version](https://img.shields.io/npm/v/oc-studio?color=cb3837&logo=npm&logoColor=white)](https://www.npmjs.com/package/oc-studio)
+[![npm downloads](https://img.shields.io/npm/dm/oc-studio?color=blue&logo=npm&logoColor=white)](https://www.npmjs.com/package/oc-studio)
+[![OpenCode: V2 (>=2.6.0)](https://img.shields.io/badge/OpenCode-V2%20(%3E%3D2.6.0)-10b981?logo=terminal&logoColor=white)](https://opencode.ai)
+[![Host baseline: v2.6.7 verified](https://img.shields.io/badge/Host%20baseline-v2.6.7%20verified-10b981?logo=checkmarx&logoColor=white)](#-doğrulama-ve-canlı-kabul)
+[![Rune GUI: contract 1.23](https://img.shields.io/badge/Rune%20GUI-contract%201.23-8b5cf6)](packages/oc-studio/gui-experimental/plugin.toml)
+[![Tests: 2487 Passing](https://img.shields.io/badge/Tests-2487%20Passing-339933?logo=githubactions&logoColor=white)](#-doğrulama-ve-canlı-kabul)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D20-339933?logo=nodedotjs&logoColor=white)](packages/oc-studio/package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.x-3178c6?logo=typescript&logoColor=white)](packages/oc-studio/tsconfig.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-İngilizce kaynak belge: [README.md](README.md).
+[Doğrulama ve Canlı Kabul](#-doğrulama-ve-canlı-kabul) · [Öne Çıkanlar](#-öne-çıkanlar) · [Kurulum](#-kurulum) · [Rune Desktop Studio](#-rune-desktop-studio) · [Roller ve Beceriler](#-ajans-rolleri-kreatif-lab-ve-beceriler) · [MCP Sunucuları ve Araçlar](#-paketlenmiş-yerel-mcp-sunucuları-ve-üretim-araçları) · [Mimari](#-mimari-ve-üretim-yaşam-döngüsü) · [Yapılandırma ve Güvenlik](#-yapılandırma-ve-güvenlik) · [Doğrulama ve Paketleme](#-doğrulama-test-ve-paketleme) · [Lisans](#-lisans) · [English](README.md) · [Değişiklik Günlüğü](CHANGELOG.md)
 
-## Hızlı başlangıç (tek npm paketi)
+OC-Studio, tek bir npm paketi (`oc-studio`) olarak sunulan yerli bir OpenCode V2 çok ajanlı medya üretim stüdyosudur: Kreatif Direktör koordinasyonundaki altı ajans rolü, açık uçlu brief'ler için bağımsız Kreatif Lab konseyi, kampanya çalışmalarını önizlemek ve karşılaştırmak için yerli Rune Desktop Studio, 14 paketlenmiş yöntem becerisi ve 16 MCP becerisi içeren 4 paketlenmiş yerel MCP sunucusu (`oc-inkscape`, `oc-gimp`, `oc-krita`, `oc-pixabay`). Harici medya ve tasarım uygulamaları, `/oc-doctor` ile bağlanan isteğe bağlı yerel kurulumlar olarak kalır.
 
-Ön koşul: OpenCode Desktop / ana sistem v2.6.x. Ayrı MCP npm paketleri gerekmez.
+4 GB VRAM özellikli makineler için tasarlanmıştır: özgün ve ücretsiz/yerel araçlar birinci sınıftır, yerel LLM veya ücretli dış medya API'si asla zorunlu değildir; ağır veya isteğe bağlı araçlar (`tesseract`, `ema-lightning`, `seslen-tts`, `antv-infographic`) açıkça seçilen seçenekler olarak kalır. Donanıma ve dile duyarlı kurulum, bildirimsel upstream sabitlemeleri ve yerel CMUdict telaffuz sözlüğü içeren Türkçe seslendirme hattı; tekrarlanabilir brief'ten teslimata iş akışını Windows, Linux ve macOS üzerinde sürdürülebilir kılar.
 
-1. Eklentiyi projenin `.opencode/opencode.json` veya genel `~/.config/opencode/opencode.json`
-   (`XDG_CONFIG_HOME` ayarlıysa ona uyulur) dosyasına ekleyin:
+## 📊 Doğrulama ve Canlı Kabul
 
-   ```json
-   {
-     "$schema": "https://opencode.ai/config.json",
-     "plugins": ["oc-studio"]
-   }
-   ```
+![OC-Studio v0.1.0 doğrulama ve çapraz işletim sistemi kabul sonuçları](docs/assets/verification-overview.svg)
 
-2. OpenCode Desktop'ı yeniden yükleyin (**Settings › Extensions › Plugins** içinde
-   `gui-experimental` onayı istenirse verin), ardından bir oturumda `/oc-doctor` çalıştırın.
-   `/oc-doctor` yerel araçları denetler; paketlenmiş `oc-inkscape`, `oc-gimp`, `oc-krita` ve
-   `oc-pixabay` MCP sunucu yolları ile beceri dizinlerini `opencode.json` içine bağlar, Krita'nın
-   paketlenmiş PyKrita köprüsünü kurar ve eksik uygulamalar için tek onaylı toplu düzeltme
-   (`oc_doctor_apply`) sunar. Kurulum sonrası ortamı doğrulamak için `/oc-doctor` yeniden çalıştırın.
+> **26 Aralık 2026 tarihinde doğrulandı** — OpenCode `v2.6.7` üzerinde, Rune Desktop GUI `contract = "1.23"` sözleşmesiyle: **5 çalışma alanında 130 dosyada 2.487 otomatik test**, çapraz işletim sistemi Doctor doğrulaması (Ubuntu, macOS, Windows), canlı Windows Desktop `v2.6.7` ekran görüntüleri ve canlı macOS `seslen-tts` + CMUdict + `whisper-cli` doğrulaması. Bu sürüm için dürüstçe **NOT_RUN** olarak bildirilenler: her işletim sistemi/GUI bileşiminde kapsamlı canlı Desktop yerleşim gerileme denetimi, ücretli bulut TTS/medya API'leri (yalnızca açık opt-in; asla zorunlu değil) ve üçüncü taraf stok varlıklarının ticari kullanım onayı (kullanıcı sorumluluğundadır). Tüm sürüm geçmişi: [CHANGELOG.md](CHANGELOG.md).
 
-Kaynaktan git kopyasıyla geliştirme için bkz.
-[Yerel git kopyasıyla geliştirme](#yerel-git-kopyasıyla-geliştirme-windows-linux-macos).
+## ✨ Öne Çıkanlar
 
-## Kime yönelik
+- **Tek npm paketi** — `oc-studio@0.1.0`; sunucu eklentisi, RPC yüzeyi, Rune Desktop Studio, 6 rol, 14 beceri ve 4 MCP sunucusu (50 araç) birlikte gelir. Ayrı MCP npm paketleri yoktur.
+- **Kreatif Lab konseyi** — kör çok modelli fikir üretimi, anonim eleştiri ve üretim öncesi Pareto `concepts.md` kısa listesi; kesinleşmiş istekler konseyi atlar.
+- **Yerli Rune Studio** — Önizleme, Öncesi/Sonrası perdesi ile Karşılaştırma, Varlıklar, Ekip, İncele ve canlı HyperFrames/MakeMyClip düzenleyicileri; EN/TR yerelleştirme eşitliği (470 anahtar).
+- **Yerel öncelikli araç zinciri** — Inkscape, GIMP 3, Krita 5+, Pixabay, HyperFrames (sabitlenmiş upstream), MakeMyClip, FFmpeg/ffprobe, PySceneDetect ve merkezi `whisper.cpp`; 4 GB VRAM dostu, temel yolda API anahtarı gerekmez.
+- **Donanım ve dil duyarlı `/oc-doctor`** — tek onaylı toplu düzeltme, SHA-256 doğrulamalı bildirimsel `upstream-manifest.json` sabitlemeleri, sessiz arka plan güncelleme yoktur.
+- **Türkçe seslendirme** — `seslen-tts` / `edge-tts` zinciri, merkezi `whisper.cpp` altyazı hattı ve yerel CMUdict telaffuz sözlüğü. Beş isteğe bağlı doctor hedefi açıkça seçilir (`tesseract`, `ema-lightning`, `seslen-tts`, `cmudict`, `antv-infographic`) ve `"all"` içine asla girmez.
+- **Güvenli delege etme** — gerçek ilerleme/döngü tespiti yapan Worker Watchdog, tek basamaklı model yedeği ve efor kilitleri (`/oc-low`, `/oc-balanced`, `/oc-deep`, `/oc-auto`).
 
-- Windows üzerinde OpenCode Desktop ile kampanya yürüten kreatif ekipler ve tek kişilik operatörler.
-- Tekrarlanabilir brief'ten teslimata iş akışı kuran stüdyo sorumluları.
-- Yeni yerel araç entegrasyonunu bağımsız bir MCP modülü olarak ekleyen katkıda bulunanlar.
+## 📦 Kurulum
 
-## Depo düzeni
+**Ön koşullar:** OpenCode V2 (`>=2.6.0 <3`; doğrulanan `v2.6.7`, eş bağımlılık `@opencode/plugin >=2.6.0 <3`) ve **PATH üzerinde Node.js `>=20`** — `/oc-doctor` dört paketlenmiş MCP sunucusunu `node` ile çalıştırdığı için bu bir çalışma zamanı ön koşuludur. Harici uygulamalar (Inkscape, GIMP, Krita vb.) doctor'ın kurmayı önerebileceği yerel kurulumlardır.
 
-```text
-oc-studio/
-|-- package.json                  # npm workspaces kökü ve doğrulama betikleri
-|-- tsconfig.base.json            # paylaşılan TypeScript ayarları
-|-- packages/
-|   `-- oc-studio/                 # çekirdek OpenCode V2 eklentisi ve Desktop Studio
-|       |-- prompts/              # altı ajans rol istemi
-|       |-- skills/               # on iki paketlenmiş, rolden bağımsız yöntem becerisi
-|       |-- gui-experimental/     # Rune Desktop Studio manifesti ve arayüzü
-|       |-- src/                  # eklenti kaynağı, RPC ve yapılandırma
-|       `-- tests/                # vitest test paketi
-|-- mcps/
-|   |-- README.md                 # modül sözleşmesi ve kayıt kılavuzu
-|   `-- oc-*/                     # dört bağımlılıksız yerel MCP sunucusu + beceriler + PyKrita köprüsü
-`-- README.md / README.tr.md      # İngilizce ve Türkçe genel bakış
+### 1. npm üzerinden kurulum (önerilen)
+
+Eklentiyi `opencode plugin add oc-studio` ile ekleyin ya da `~/.config/opencode/opencode.json` (`XDG_CONFIG_HOME` ayarlıysa ona uyulur) veya projenin `.opencode/opencode.json` dosyasına bildirin — en güncel sürüm için düz `"oc-studio"`, sabitlenmiş sürüm için `"oc-studio@0.1.0"`:
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": ["oc-studio"]
+}
 ```
 
-Kök `package.json`, `packages/*` ve `mcps/*` için workspaces tanımlar (`mcps/_template` hariç).
-Kök betikler: `npm run build`, `npm run typecheck`, `npm run typecheck:gui`, `npm run test` ve
-`npm run verify` (typecheck, GUI typecheck, build ve test sırayla).
+OpenCode Desktop'ı yeniden yükleyin (**Settings › Extensions › Plugins** içinde `gui-experimental` onayı istenirse verin), ardından oturumda `/oc-doctor` çalıştırın: donanımınızı ve üretim dillerinizi algılar, paketlenmiş `oc-inkscape` / `oc-gimp` / `oc-krita` / `oc-pixabay` sunucularını (npm kurulumlarında `node_modules/oc-studio/mcps/oc-<adı>/dist/index.js`) ve beceri dizinlerini `opencode.json` içine bağlar, Krita'nın paketlenmiş PyKrita köprüsünü kurar ve eksik yerel araçlar için tek onaylı toplu düzeltme (`oc_doctor_apply`) sunar. Kurulum sonrası, araç gerektiren işlerden önce `/oc-doctor` yeniden çalıştırın.
 
-## Mimari
+Kurulumu `opencode plugin list`, `opencode plugin check` (npm güncellemelerini denetler; yerel yolları ve kesin sabitlemeleri atlar) ve `opencode plugin update` komutlarıyla yönetin.
 
-### Çekirdek eklenti (`packages/oc-studio`)
+### 2. Geliştirme kopyası (katkıda bulunanlar)
 
-`.` (ve `./server` takma adı), `./rpc` ve `./gui-experimental` dışa aktarılır. Sunucu eklentisi
-ajans rolleri, yapılandırma, delege etme ve önizlemeleri yönetir; RPC yüzeyi Desktop Studio ile
-ana sistem arasında çalışır; GUI yüzeyi `plugin.toml` (contract `1.23`) manifestiyle
-`./gui-experimental` altında yüklenir ve `oc-studio.studio.v1` (yedek `oc-studio.studio`)
-çapraz eklenti sözleşmesini sunar. Eş bağımlılık `@opencode/plugin >=2.6.0 <3`; kilit dosyası
-`@opencode/plugin@2.6.7` çözer.
+```bash
+git clone https://github.com/huseyincig/oc-studio
+cd oc-studio
+npm ci && npm run verify
+```
 
-### Ajans rolleri
+Bunun yerine yerel paketi `file:///` URL'si ile kaydedin (Windows'ta eğik çizgiler ileri yönlü), örneğin `"plugins": ["file:///C:/path/to/oc-studio/packages/oc-studio"]`; `src/` düzenledikten sonra `npm run build --workspace=packages/oc-studio` derleyip sunucuyu yeniden yükleyin. Önceden derlenmiş `packages/oc-studio/dist/` yapıtları git'te izlenir; taze kopya doğrudan yüklenir.
 
-| İstem | Görev |
+## 🎨 Rune Desktop Studio
+
+Yerli Rune Desktop Studio (`gui-experimental/`, `plugin.toml` `contract = "1.23"`), OpenCode Desktop içinde kampanya çalışmalarının inceleme yüzeyidir:
+
+- **Önizleme** — tek teslimatı amaçlanan en-boy oranında inceleme, hızlı devir için oturum medyası.
+- **Karşılaştırma** — iki sürümün Bölünmüş Karşılaştırması (ya da teslimatın brief/referans ile) ve revizyon farkı için Öncesi/Sonrası perdesi.
+- **Varlıklar** — projeye göre çalışma alanı varlıkları; Research yakalamaları ve ikon rozetleri; `projects/<id>/sources/` içindeki asıllar dışa aktarımlarıyla otomatik eşleşir.
+- **Ekip** — yapılandırılmış ajansın genel görünümü: Genel Bakış Donut'u, Canvas Akış Grafiği, Yatay Zaman Çizelgesi, Kreatif Lab durumu ve görev Kuyruğu.
+- **İncele** — varlık/çalışan/sekme başına oturum sahipli durum ayrıntıları.
+- **Canlı Düzenleyiciler** — HyperFrames kompozisyonları ve MakeMyClip zaman çizelgeleri, dışa aktarımdan önce yerinde (Desktop yan Browser) önizlenir.
+- **EN/TR eşitliği** — `locales/en.json` ve `locales/tr.json` aynı anahtar kümelerini korur (470 anahtar); her durum ve sayaç gerçek arka uç/dosya durumunu yansıtır.
+
+## 🎯 Ajans Rolleri, Kreatif Lab ve Beceriler
+
+| Rol | Görev |
 | --- | --- |
-| `creative-director.md` | Birincil koordinatör: brief analizi, `oc_delegate` planlaması ve sentez, önizleme |
-| `brand-strategist.md` | Müşteri ve rakip araştırması, hedef kitle içgörüsü, kreatif brief |
-| `copywriter.md` | Kampanya fikirleri, sloganlar, reklamlar, sosyal gönderiler ve karuseller, kısa video metinleri |
-| `art-director.md` | Görsel yön, sosyal gönderiler, hikâyeler, reklamlar, grafik tasarım, fotoğraf düzenleme, referans uyarlama |
-| `motion-designer.md` | Reels, kısa tanıtım videoları, animasyon ve hareketli grafikler |
-| `brand-guardian.md` | Teslimat öncesi tutarlılık, tipografi, oran, güvenli alan ve uyum incelemesi |
+| `creative-director` | Birincil koordinatör: brief alımı, `oc_delegate` planlaması (sıralı/paralel, açık efor), Kreatif Lab başkanlığı, sentez, önizlemeler |
+| `brand-strategist` | Müşteri/rakip/sosyal araştırma, hedef kitle içgörüsü, marka belleği, kampanya stratejisi, kreatif brief |
+| `copywriter` | Kancalar, metinler, reklam yazıları, başlıklar, sosyal gönderiler ve karuseller, marka sesi |
+| `art-director` | Statik tasarım, Inkscape/GIMP/Krita görselleri, karuseller, fotoğraf düzenleme, infografikler |
+| `motion-designer` | HyperFrames hareketli grafikler, MakeMyClip/FFmpeg kurgusu, ses ve seslendirme |
+| `brand-guardian` | Görsel/metin/marka/teknik kalite denetimi ve teslimat onayı |
 
-Yetkili metin için `packages/oc-studio/prompts/` dizinine, rol ve komut açıklamaları için
-`packages/oc-studio/README.md` dosyasına bakın.
+Altı rolün tümü `balanced` varsayılan efora sahiptir (`low` / `balanced` / `deep` delege başına seçilir; oturum kilitleri ve `#variant` sabitleri önceliklidir). Her rol birincil model ve tek basamaklı `fallback` yedeğini destekler; kullanıcı sahipli atamalar, özel roller ve efor kilitleri sessizce değiştirilmez. `oc_delegate`, delege başına en fazla 5 `skills` kabul eder.
 
-### 3 Katmanlı ajans çalışma alanı
+**Kreatif Lab (bağımsız konsey).** Açık uçlu brief'lerde Kreatif Direktör kör, paralel koltuklara başkanlık eder (salt okunur `creative-lab-seat`; son üretim yapmaz): klişe yasak listesiyle bağımsız fikir üretimi, mekanizma tekilleştirme, anonim eleştiri ve `projects/YYYY-MM-DD-slug/concepts.md` içinde Pareto kısa listesi; ardından onay adımı ve `storyboard.md` devri gelir. Yeter sayı en az 2 kullanılabilir koltuktur; 2 farklı modelin altında konsey, çok modelli konsey iddiası yerine etiketli tek modelli ıraksak fikir turu çalıştırır. Kesinleşmiş üretim istekleri konseyi atlar. Yöntem: `oc-creative-lab`, `oc-creative-ideation`, `oc-creative-critique`.
 
-Rol istemleri ve paketlenmiş beceriler çok müşterili çalışma için üç katman düzenler (basit/eski
-çalışma alanlarında üst düzey `assets/`, `exports/` ve `deliverables/` kabul edilmeye devam eder):
+**14 paketlenmiş beceri** (`packages/oc-studio/skills/`, rolden bağımsız): `oc-creative-direction`, `oc-creative-lab`, `oc-creative-ideation`, `oc-creative-critique`, `oc-brand-strategy-research`, `oc-social-growth-research`, `oc-scene-analysis`, `oc-advertising-copywriting`, `oc-art-direction-design`, `oc-local-image-prep`, `oc-motion-video-production`, `oc-ffmpeg-production`, `oc-voiceover-captions`, `oc-brand-guardian-qa`.
 
-| Katman | Yol | Açıklama |
-| --- | --- | --- |
-| 1. İsteğe bağlı Paylaşımlı Medya Kütüphanesi | `global.sharedLibraryDir` (ör. `~/OC-Studio-Workspace/shared-assets/{images,videos,music,sfx,fonts,templates}`) | Salt okunur, müşteriler arası kaynak havuzu; `getState` içinde yalnızca bilgilendirici meta veri olarak çözülür, `assetDirs` veya MCP yazma sınırlarına eklenmez ve çalışma alanı medyası olarak taranmaz. `oc_fonts` ayrıca `<sharedLibraryDir>/fonts` dizinini okur. Kullanılan varlık atıfla birlikte aktif kampanyanın `assets/` dizinine **kopyalanır**; harici bağlantı verilmez ve `oc-pixabay` (`~/.oc-pixabay/library/`) ile yinelenen stok arşivi oluşturulmaz |
-| 2. Müşteri / Kişisel Kanal | Aktif oturum çalışma alanı kökü (ör. `clients/<client>/` veya `personal/<channel>/`) | Kalıcı onaylı marka belleği doğrudan kökte: `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md`; yeniden kullanılabilir varlıklar üst düzey `assets/` altında (`logos/`, `products/`, `images/`, `videos/`, `templates/`). Kampanya brief'leri, rakip araştırması ve taslaklar `brand/` içine yazılmaz |
-| 3. Kampanya Projesi | `projects/YYYY-MM-DD-slug/` | Tarih önekli, ASCII uyumlu, kronolojik ve çapraz platform güvenli slug; içerik UTF-8 (DE/TR/EN). Alt dizinler yalnızca gerektikçe oluşturulur: `brief.md`, `research/`, `assets/`, `sources/`, `exports/`, `deliverables/` |
+Çalışma, 3 katmanlı çalışma alanında düzenlenir: isteğe bağlı salt okunur `global.sharedLibraryDir` → müşteri/kanal oturum çalışma alanı (kalıcı `brand/` belleği kökte; kampanya alt dizinini değil bu kökü açın) → kampanya başına `projects/YYYY-MM-DD-slug/`. Basit tek seferlik görevler iskele gerektirmez; `/oc-init-client` başlangıç düzenini ezmeden oluşturur.
 
-`/oc-init-client` ile mevcut dosyaları ezmeden `brand/`, `assets/` alt dizinleri ve `projects/`
-için başlangıç iskeleti oluşturulabilir; ya da müşteri/proje doğal dilde tarif edilip gerekli
-dizinler otomatik açılır.
+## 🔧 Paketlenmiş Yerel MCP Sunucuları ve Üretim Araçları
 
-**OpenCode oturum çalışma alanı:** oturum, `brand/` ve `projects/` içeren **müşteri/marka köküne**
-(ör. `clients/acme/`) işaret etmelidir; `projects/<id>/` alt dizinine değil. Alt dizin açılması
-`brand/` dosyalarını gizler ve yalnızca kökte `projects/<id>/` bulunduğunda görünen Studio proje
-seçicisini kaldırır. Studio, `location.directory` kökünü kullanır ve `global.assetDirs` (varsayılan
-`["assets", "outputs", "exports", "deliverables", "brand", "projects"]`) altındaki dosyaları
-keşfeder; `__brand__` kapsamı yalnızca üst düzey `brand/` ve `assets/` içini filtreler. Ayrıntılar
-için [eklenti paket kılavuzu](packages/oc-studio/README.md) ve
-[Studio uzantı sözleşmesi](packages/oc-studio/docs/studio-extension-contract.md) belgelerine bakın.
+Dört MCP sunucusu **tek `oc-studio` npm paketi içinde paketlenmiştir** — ayrı npm paketleri değildir. `/oc-doctor` bunları otomatik bağlar (npm kurulumlarında `node_modules/oc-studio/mcps/oc-<adı>/dist/index.js`, kopyada `mcps/oc-<adı>/dist/index.js`); çalıştıran araç PATH üzerinde Node.js `>=20`'dir.
 
-### Paketlenmiş yöntem becerileri
+| Sunucu | Araç | MCP becerileri | Yerel araç |
+| --- | --- | --- | --- |
+| `oc-inkscape` | 14 | 5 (temel döngü, sosyal/reklam, logo/marka, tipografi, görsel cila) | Inkscape 1.4.x/1.5+ (vektör, logo, baskı, PDF) |
+| `oc-gimp` | 14 | 5 (temel döngü, maske/kompozisyon, renk/rötuş, tipografi/sosyal, dışa aktarma eleştirisi) | GIMP 3.x (fotoğraf rötuşu, kompozisyon, maskeler) |
+| `oc-krita` | 14 | 5 (temel döngü, illüstrasyon/resim, konsept sanat, vektör metin, animasyon/renk) | Krita 5+ (`major >= 5`; canlı doğrulanan yerli fırça deneyleri için 6+), çevrimdışı `.kra` + kimlik doğrulamalı loopback PyKrita köprüsü |
+| `oc-pixabay` | 8 | 1 (`oc-pixabay-stock`) | Pixabay API (stok fotoğraf/illüstrasyon/vektör/B-roll, 24 saatlik önbellek, atıf defteri) |
 
-`packages/oc-studio/skills/` altındaki on iki rolden bağımsız beceri; **Kreatif Lab Konseyi**
-(`oc-creative-lab`), kreatif yön, marka stratejisi araştırması, sosyal büyüme araştırması, reklam
-metin yazımı, görsel yön ve tasarım, yerel görsel hazırlığı, sahne analizi, hareketli video
-üretimi, FFmpeg üretimi ve teslimat, seslendirme ve senkron altyazı, teslimat öncesi kalite
-incelemesini kapsar. `oc-creative-lab` (**Kreatif Lab Konseyi**) açık uçlu brief'lerde farklı
-modellerle kör paralel fikir üretimi, klişe yasak listesi, mekanizma bazlı tekilleştirme, anonim
-eleştirme ve Pareto kısa listesini `projects/YYYY-MM-DD-slug/concepts.md` dosyasına yazar; onay
-adımının ardından `storyboard.md` devriyle tamamlanır. Kesinleşmiş üretim taleplerinde konsey
-atlanır. Yerel araç zinciri: OpenCode Desktop
-Browser + `yt-dlp`, `%100` yerel görsel büyütme (`realesrgan-ncnn-vulkan`) ve arka plan kaldırma
-(`rembg`), CPU tabanlı PySceneDetect (`scenedetect-headless`), MakeMyClip Editor
-(`@makemyclip/editor`), merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), MCP'ler,
-sürümü `packages/oc-studio/upstream-manifest.json` içinde sabitlenmiş HyperFrames, FFmpeg ve
-yerel öncelikli seslendirme (`hyperframes tts`, `edge-tts`,
-isteğe bağlı `seslen-tts`).
-Beceriler somut ajans rol adı veya harici uygulama kodu/iç yükleyici içermez.
+Toplam: **50 MCP aracı + 16 MCP becerisi**, sıfır çalışma zamanı bağımlılığı.
 
-### Paketlenmiş yerel MCP modülleri (`mcps/*`)
+Eklenti üretim araçları: `oc_delegate` (efor ve becerilerle rol delege etme), `oc_doctor` / `oc_doctor_apply` (salt okunur ortam denetimi / açık onaylı toplu düzeltmeler), `oc_fonts` (gerçek `checkText` glif kontrollü, anahtarsız font arama/kurulumu), `oc_icons` (anahtarsız Lucide SVG), `oc_infographic` (çevrimdışı AntV infografikleri) ve `oc_qa_check` (SHA-256 kanıtlı teknik teslimat denetimi). Eğik çizgi komutları: `/oc-doctor`, `/oc-init-client`, `/oc-auto`, `/oc-low`, `/oc-balanced`, `/oc-deep`.
 
-`mcps/oc-inkscape`, `mcps/oc-gimp`, `mcps/oc-krita` ve `mcps/oc-pixabay`, kendi becerilerini (ve
-Krita için `mcps/oc-krita/pykrita` köprü kaynağını) içeren dört bağımlılıksız yerel MCP
-sunucusudur. `scripts/bundle-mcps.mjs` bunları paketleme sırasında `packages/oc-studio/mcps/`
-altına kopyalar; böylece tek `oc-studio` npm paketi tümünü içerir ve `/oc-doctor` yollarını
-`opencode.json` içine bağlar. Harici uygulamalar ise yerel kurulum olarak kalır. Modül sözleşmesi
-ve Windows kayıt örnekleri için `mcps/README.md` dosyasına bakın.
+Upstream araçlar çatallanmadan doğrudan kullanılır: HyperFrames (`upstream-manifest.json` içinde sabitlenmiş sürüm; `npx hyperframes skills update` ile yenilenir), MakeMyClip Editor (`@makemyclip/editor`, Node >= 24; sistem FFmpeg ve merkezi `whisper.cpp` yeniden kullanılır) ve `oc-ffmpeg-production` ile yönlendirilen sistem FFmpeg/ffprobe. PySceneDetect (`scenedetect-headless`) ve `rembg`, doctor tarafından yönetilen izole ortamlarda yalnızca CPU ile çalışır; `realesrgan-ncnn-vulkan` ise Vulkan GPU (`<= 4 GB VRAM`) kullanır ve GIMP ölçeklendirme yedeğine sahiptir.
 
-## Araç zinciri ve ortam kurulumu
+## 🧱 Mimari ve Üretim Yaşam Döngüsü
 
-### Hangi iş için hangi araç
+```mermaid
+flowchart LR
+  U[Kullanıcı] --> CD[Kreatif Direktör]
+  CD --> CL[Kreatif Lab Konseyi - kör koltuklar]
+  CD --> SP[Uzmanlar - stratejist, metin yazarı, sanat yönetmeni, hareket tasarımcısı, koruyucu]
+  SP --> MCP[Paketlenmiş MCP'ler - 50 araç]
+  SP --> LT[Yerel Araçlar - HyperFrames, MakeMyClip, FFmpeg]
+  MCP --> APP[Yerel uygulamalar - Inkscape, GIMP, Krita, Pixabay, Browser]
+  CD --> GUI[Rune Desktop Studio - contract 1.23]
+  GUI --> U
+```
 
-| Gereksinim | Araç / entegrasyon |
-| --- | --- |
-| Vektör grafik, logo, baskı, PDF | Inkscape 1.4.x/1.5+ (paketlenmiş `oc-inkscape` MCP) |
-| Veri, süreç ve karşılaştırma infografikleri (statik veya sabit kare tutan zamanlı HyperFrames kompozisyonu; GSAP hareketi ayrıca oluşturulur) | `oc_infographic` (AntV Infographic, çevrimdışı), HyperFrames veya Desktop Browser ile üretilir; Inkscape ile değil |
-| Fotoğraf rötuş, kompozisyon, maske | GIMP 3.x (paketlenmiş `oc-gimp` MCP) |
-| Dijital resim, illüstrasyon, konsept sanat, 2B kare animasyonu | Krita 5+ (paketlenmiş `oc-krita` MCP + PyKrita köprüsü) |
-| Stok fotoğraf, illüstrasyon, vektör, B-roll video | Pixabay (paketlenmiş `oc-pixabay` MCP; 24 saatlik önbellek, çalışma alanına indirme, atıf) |
-| Kurgu öncesi sahne sınırları, çekim ritmi, referans anahtar kareler | CPU tabanlı PySceneDetect (`scenedetect-headless`), `oc-scene-analysis`; `research/scenes/<video-slug>/` veya `assets/scenes/<video-slug>/` (`hyperframes keyframes` yalnızca oluşturulmuş HyperFrames kompozisyonları içindir) |
-| Röportaj / çok kaynaklı kurgu, transkript kurgusu, sessizlik/tekrar silme, J/L kesimleri, kelime vurgulu altyazı, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` becerisi / `makemyclip-editor` MCP, Node >= 24), `clip ui` tarayıcı zaman çizelgesi |
-| Programlanabilir hareketli grafik, kinetik tipografi, Reels sahneleri, yerel beat/audio analizi, yerel TTS | HyperFrames CLI (sürüm `packages/oc-studio/upstream-manifest.json` içinde sabittir) + izinli upstream becerileri (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`; çatallanmaz) |
-| Seslendirme, anlatım, konuşan Reels, senkron altyazı, TR/DE/EN transkripsiyon | Türkçe için birincil motor, `oc_doctor` kurulu bildirdiğinde isteğe bağlı doctor hedefi `"seslen-tts"` (`seslen-tts`), değilse `edge-tts`; diğer diller için `edge-tts` (çevrimiçi sesler, API anahtarsız); çevrimdışı seçenekler: `hyperframes tts` (Kokoro-82M) ve EMA Lightning (Türkçe, tek ses); Azure/ElevenLabs bulut TTS yalnızca açıkça istenirse. Merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), `oc-voiceover-captions` |
-| Özel filtreler (`blackdetect`/`freezedetect`), bağımsız ses miksajı, transkodlama, `ffprobe` QC | Sistem FFmpeg/ffprobe CLI, `oc-ffmpeg-production` |
-| Hibrit sosyal/video keşfi, marka belleği, Reels/Shorts/Carousel/YouTube formatları, uzun video dönüştürme | OpenCode Desktop yan Browser (`tools.browser.*`) + `yt-dlp`, `oc-social-growth-research` |
-| Yerel 4x büyütme ve ürün arka plan kaldırma (API anahtarı yok, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` ardından `rembg`, `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
-| Her dil/yazı için font (anahtarsız arama, sınırlı kurulum, gerçek `checkText` glif kontrolü) | `oc_fonts` (`list` / `search` / `install`; çağrı başına 1 aile, en fazla 4 ağırlık) |
-| Lucide SVG ikonları (anahtarsız, talep üzerine) | `oc_icons`; `assets/icons/lucide/` ve `shared-assets/icons/lucide/` altında önbelleğe alınır |
-| Müşteri ve rakip siteleri, canlı HTML veya hareket önizlemeleri | Desktop yan Browser (`tools.browser.*`) |
-| Teslimat incelemesi, Bölünmüş Karşılaştırma | `oc_studio_preview` |
+Sunucu eklentisi (`.` / `./server`), RPC yüzeyi (`./rpc`) ve Rune GUI (`./gui-experimental`; `oc-studio.studio.v1` sözleşmesini, yedek `oc-studio.studio` ile sunar) ayrı giriş noktalarıdır; sınırlı yaşam döngüsü ve tek sahiplik korunur. Üretim brief → araştırma/marka belleği → (açık uçlu işlerde) Kreatif Lab → MCP'ler ve yerel araçlarla uzman üretimi → `oc_qa_check` ve Brand Guardian incelemesi → Studio önizlemesi ve teslimat onayı zincirini izler.
 
-### Temiz upstream stratejisi
+Depo düzeni (katkıda bulunanlar): kök `package.json` (npm çalışma alanları `packages/*` + `mcps/*`, `mcps/_template` hariç), `packages/oc-studio/` (`src/`, `prompts/`, `skills/`, `gui-experimental/`, `tests/`), `mcps/` (`README.md` sözleşme, `_template/` başlangıç şablonu, `oc-inkscape|oc-gimp|oc-krita|oc-pixabay` sunucuları + beceriler) ve [CHANGELOG.md](CHANGELOG.md).
 
-- **Inkscape, GIMP 3, Krita 5+, Pixabay:** `oc-studio` içinde paketlenen dört bağımlılıksız MCP
-  sunucusuyla (`oc-inkscape`, `oc-gimp`, `oc-krita`, `oc-pixabay`) bağlanır; yollarını `/oc-doctor`
-  bağlar ve ayrı MCP npm paketi gerekmez. PyKrita eklentisi kurulu ve etkinse `oc-krita` canlı
-  işlemlerde arka planda sessizce yönetilen bir Krita başlatır (`autoLaunchBridge` /
-  `backgroundBridgeActive`, 10 dakikalık boşta durma; `OC_KRITA_AUTO_LAUNCH=0` ile devre dışı).
-- **PySceneDetect (`scenedetect-headless`):** `/oc-doctor` tarafından yönetilen izole Python
-  ortamında CPU tabanlı sahne/çekim tespiti (global pip veya GIMP/Krita Python'u asla kullanılmaz;
-  GPU/API/LLM gereksinimi yoktur). Raw müşteri görüntüsü ve rakip videolarının sahne tespiti ve
-  referans anahtar kareleri bu yönteme aittir.
-- **MakeMyClip Editor (`@makemyclip/editor`):** upstream `editor` becerisi ve
-  `makemyclip-editor` MCP üzerinden doğrudan kullanılır (Node >= 24; `clip ui` zaman çizelgesi
-  Desktop sağ Browser bölmesinde önizlenebilir). Sistem FFmpeg'ini `MAKEMYCLIP_FFMPEG_PATH`, tek
-  merkezi `whisper.cpp` çalışma zamanını `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL`
-  üzerinden yeniden kullanır (değişkenler MCP sunucu ortamında ayarlanır, ajans kabuğunda değil).
-  `oc_doctor` `whisper-model` öğesi tek model yolunu bildirir: Linux/macOS'ta
-  `~/.cache/oc-studio/whisper/ggml-small.bin`, Windows'ta
-  `%LOCALAPPDATA%\oc-studio\cache\whisper\ggml-small.bin` (~466 MiB, çok dilli TR/DE/EN, CPU
-  dostu, GPU/API maliyeti yok); doğrudan `whisper-cli` komutlarında bu mutlak yol kullanılır ve
-  yinelenen Whisper modeli indirilmez. Zaman çizelgeleri ve NLE XML `sources/`, taslaklar
-  `exports/`, onaylı finaller `deliverables/` altında tutulur.
-- **HyperFrames (sürüm `packages/oc-studio/upstream-manifest.json` içinde sabitlenmiştir):**
-  `heygen-com/hyperframes` kaynağından CLI ve upstream becerileriyle doğrudan kullanılır;
-  `npx hyperframes skills update` ile güncellenir, asla çatallanmaz. Yerleşik
-  yerel komutlar: `beats <audio> --json` ve
-  `audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`
-  (`%100` yerel beat senkronu ve enerji/drop analizi; açıkça `--quality=local`, bulut/HeyGen
-  yüklemesi asla değil, Librosa gerekmez), `audio --place-at`, `tts` (Kokoro-82M; dokuz yerel),
-  `normalize-audio`, `catalog` / `add` (~450 düzenlenebilir kayıt bloğu), `check`, `compare`,
-  `grade-compare`, `keyframes` (yalnızca oluşturulmuş kompozisyonlar) ve `snapshot`.
-  **Upstream temel beceriler:** HyperFrames'in tüm temel beceri setini (`hyperframes`,
-  `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`)
-  olduğu gibi koruyun (silinmez; böylece `hyperframes` eksik core skill hatası vermez). Yerel
-  iş akışlarını (`oc-pixabay`, `oc-scene-analysis`, `oc-voiceover-captions`, yerel miksaj/SFX/LUT)
-  tercih edin; kullanıcı açıkça anahtar/kredi sağlamadıkça ücretli bulut üretim komutlarını
-  çağırmayın.
-- **FFmpeg / ffprobe:** sistem CLI'leri olarak doğrudan kullanılır (`oc-ffmpeg-production`):
-  H.264/AAC profilleri, bağımsız sidechain ducking, UTF-8 ASS/SRT altyazı gömme,
-  `blackdetect`/`freezedetect` ve teslimat doğrulaması. **Tek ses seviyesi sahibi:**
-  `hyperframes normalize-audio` yalnızca tek tek kliplerin sesini ayarlar; final miksajın ses
-  seviyesi yalnızca MakeMyClip zaman çizelgelerinde MakeMyClip'e (-14 LUFS), diğer durumlarda
-  iki geçişli `ffmpeg loudnorm` işlemine (-14 LUFS, <= -1.0 dBTP) aittir — ikisi asla birlikte
-  kullanılmaz, aynı miksaj çift normalize edilmez. Auto-Editor lisans sınırları nedeniyle bilinçli
-  olarak hariç tutulur; FFmpeg yerel filtreleri ve MakeMyClip sessizlik/tekrar silme aynı işi
-  karşılar.
+## 🧰 Yapılandırma ve Güvenlik
 
-### `/oc-init-client`
+`oc-studio.json` katmanlar halinde çözülür (sonraki katman öncekini geçersiz kılar): paketlenmiş varsayılanlar (`src/config.ts`) → kullanıcı düzeyi (`$XDG_CONFIG_HOME/opencode/oc-studio.json` ya da `~/.config/opencode/oc-studio.json`; Windows `%APPDATA%` yedeği yalnızca birincil dosya yoksa) → proje (`.opencode/oc-studio.json`, yoksa `<workspace>/oc-studio.json`) → eklenti seçenekleri. İki üst düzey nesne: `global` ve rol kimliğiyle anahtarlanan `roles` (dizi değil).
 
-`/oc-init-client`, aktif oturum çalışma alanında kayıtlı bir slash komutudur. Eksik `brand/`,
-`assets/` (`logos/`, `products/`, `images/`, `videos/`, `templates/`) ve `projects/` dizinleri ile
-başlangıç `brand/profile.md`, `brand/brand-kit.json`, `brand/brand-voice.md` dosyalarını oluşturur;
-mevcut girdileri atlar ve asla ezmez. Müşteri ve kampanyalar doğal dilde de oluşturulabilir.
+- `global` anahtarları: `defaultEffort` (genelde `auto`; her rol varsayılanı `balanced`), `directorId`, `assetDirs` (varsayılan `["assets","outputs","exports","deliverables","brand","projects"]`), `sharedLibraryDir` (isteğe bağlı, salt okunur meta veri — asla taranmaz, asla MCP yazma sınırı değildir), `productionLanguages`, `hardware` (`profile`, `preferredVideoEncoder`, `realesrganTileSize` ve `maxHeavyConcurrentJobs` 1–8, `whisperThreads` 1–32, `hyperframesConcurrency` 1–8 geçersiz kılmaları), `watchdog` (`enabled`, `checkIntervalMs`, `silentWarnMs`, `graceAfterNudgeMs`, `activeToolMultiplier`, `maxIdenticalToolCalls`, `maxRepeatedClauses`, `maxInterruptAttempts` 1–5, `maxAlternationRepeats` 2–10), `creativeLab` (`models`, `variantsByModel`), `toolSurfaces` (başlatma/listeleme zaman aşımı, `maxManagedClipProcesses`), `qa` (`totalTimeoutMs`), `fallback` (hız sınırı/geçici/eski model soğuma süreleri).
+- `roles.*` anahtarları: `mode`, `model`, `defaultEffort`, `variantsByEffort`, `fallback` (tek basamak `{model, variantsByEffort}` ya da `null`; birincil model yoksa/soğumadaysa kullanılır, kimlik doğrulama/kota/ödeme hatalarından sonra asla kullanılmaz), `promptFile`, `defaultSkills`, `disabled`, `permissions` ve isteğe bağlı `name`, `description`, `instructions`. MCP modülleri burada değil, `opencode.json` altında `mcp` bölümünde kaydedilir.
+- **OpenCode Go ön ayarı:** [`examples/oc-studio.opencode-go.json`](packages/oc-studio/examples/oc-studio.opencode-go.json) doğrudan kopyalanabilir önerilen ön ayardır (ayrıca açıkça seçilen `oc-studio-models` doctor hedefi tarafından sunulur). Taşıma notu: modeli zaten olan roller otomatik yükseltilmez — `model` / `variantsByEffort` / `fallback` / `global.creativeLab` alanlarını ön ayardan elle kopyalayın ya da bu anahtarları kaldırıp `oc-studio-models` yeniden uygulayın. Tam varsayılanlar: [`examples/oc-studio.example.json`](packages/oc-studio/examples/oc-studio.example.json).
 
-### `/oc-doctor`, `oc_doctor` ve `oc_doctor_apply`
+Güven sınırları: her dosya yolunda symlink kaçış korumalı çalışma alanı kapsayıcılığı; `shell: false` ve açık `argv` ile alt süreçler; ana makine izin listesi, bayt sınırları, yönlendirme sınırları ve SHA-256 doğrulaması içeren yalnızca HTTPS indirmeleri (`GITHUB_TOKEN` yalnızca `api.github.com` adresine gönderilir); Kreatif Lab koltukları salt okunur ve üretim dosyalarına kördür; gizli değerler araç çıktısından ayıklanır; kimlik doğrulama/kota/izin hataları güvenli şekilde kapanır (yedek model yok, sessiz kurulum yok). Ayrıntılar: [packages/oc-studio/README.md](packages/oc-studio/README.md), [mcps/README.md](mcps/README.md).
 
-Kurulum, eksik yerel uygulama/MCP ve araç güncellemeleri için `/oc-doctor` ya da **salt okunur**
-`oc_doctor` kullanılır. Koordinatör eksik/eski öğeleri kullanıcının dilinde sunar ve tümünü veya
-seçilenleri kurmak için **bir kez** sorar; tek `oc_doctor_apply` (`confirm: true`) çağrısı toplu
-kurulumu yapıp ortamı yeniden doğrular. Windows'ta UAC istemi veya yeni CLI için PATH yenilemesi
-gerekebilir; Krita köprüsü canlı işlemde arka planda sessizce başlatılır. Kurulum sonrası
-`oc_doctor` ile yeniden kontrol edin.
+## ✅ Doğrulama, Test ve Paketleme
 
-Doctor tarafından yönetilen yerel CLI hedefleri ayrıca `yt-dlp`, `realesrgan`,
-`rembg`, `scenedetect-headless`, `edge-tts` (Türkçe'de yedek; EN/DE ve diğer dillerde varsayılan
-ve hızlı senkron altyazı için izole ortamda `/oc-doctor` tarafından kurulan ve denetlenen yerel
-TTS CLI), merkezi `whisper.cpp` ve
-`@makemyclip/editor` (Node >= 24) içerir; `rembg`, `scenedetect-headless` ve `edge-tts` izole
-`uv tool` / `pipx` / yönetilen venv ile kurulur. Yerel görsel CLI yoksa GIMP 3 maskelerine ve
-LoHalo/NoHalo ölçeklemeye; `scenedetect` yoksa FFmpeg `select='gt(scene,0.3)'` anahtar kare
-düşmesine geçilir.
+`npm run verify` aşağıdaki 8 denetimi sırayla çalıştırır:
 
-`tesseract`, `ema-lightning`, `seslen-tts` (birincil Türkçe TTS), `antv-infographic`,
-`oc-studio-models` ve `repo-update` yalnızca açıkça seçilen doctor hedefleridir; `targets: ["all"]`
-içine asla girmezler. `repo-update` yalnızca temiz çalışma ağacına sahip yerel git kopyalarında
-`git pull --ff-only`, `npm install` ve `npm run build` çalıştırır.
+1. `typecheck` — çalışma alanlarında TypeScript
+2. `typecheck:gui` — Rune Desktop Studio yüzeyi
+3. `build` — çalışma alanı derlemeleri ve 4 MCP paketi
+4. `test` — tüm çalışma alanı test takımları (`0.1.0` için 2.487 test / 130 dosya)
+5. `check:prompts` — istem bütçeleri
+6. `check:package` — bildirilen dışa aktarımlar/dosyalar doğru paketlenir
+7. `check:secrets` — gizli değer hijyeni
+8. `check:repo` — depo hijyeni, terminoloji, EN/TR yerelleştirme eşitliği
 
-## Yerel git kopyasıyla geliştirme (Windows, Linux, macOS)
+Ayrıca `npm run check:upstream` ile manifest sürüklenmesini, yayın öncesi `npm run release:check` / `npm pack --dry-run --workspace=packages/oc-studio` ile paketleme kapısını çalıştırın (bkz. [CHANGELOG.md](CHANGELOG.md)). `packages/oc-studio/src/`, `packages/oc-studio/gui-experimental/`, `mcps/*/src/` ve `scripts/` altındaki kaynak modülleri en fazla 500 satırdır; derlenmiş `dist/` git'te izlenir ve senkron tutulur. Birim/mock testlerin geçmesi canlı Desktop yerleşimini kanıtlamaz — çalıştırılmayan canlı denetimler `NOT_RUN` olarak bildirilir.
 
-Kaynaktan çalışmak için `https://github.com/huseyincig/oc-studio` adresini kopyalayıp
-`packages/oc-studio` dizinini doğrudan kaydedin. Ön koşul: OpenCode Desktop v2.6.x (hedef ana
-sistem 2.6.7). TypeScript kaynağını düzenlemek veya test süitesini çalıştırmak için npm'li
-Node.js gerekir; önceden derlenmiş `packages/oc-studio/dist/` yapıtları git'te izlenir.
+## 📄 Lisans
 
-1. Eklentiyi projenin `.opencode/opencode.json` veya genel V2 yapılandırması
-   (`~/.config/opencode/opencode.json`, `XDG_CONFIG_HOME` ayarlıysa ona uyulur) içinde, eğik
-   çizgili `file:///` URL'siyle kaydedin:
-
-   ```json
-   {
-     "$schema": "https://opencode.ai/config.json",
-     "plugins": ["file:///C:/path/to/oc-studio/packages/oc-studio"]
-   }
-   ```
-
-   Bu biçim `packages/oc-studio` yerel git kopyasını yükler; tek npm paketi için yukarıdaki
-   Hızlı başlangıç'taki `"plugins": ["oc-studio"]` kullanılır. Kaydı `opencode plugin list` ile
-   doğrulayabilirsiniz.
-
-2. **Desktop GUI onayı:** **OC-Studio** paneli ve GUI kaynaklı `oc_studio_preview` aracı
-   için **Settings › Extensions › Plugins** içinde `gui-experimental` bölümünü onaylamanız
-   gerekebilir.
-
-3. **Kaynağı yerel değiştiriyorsanız:** `npm install` ve `npm run verify` çalıştırın. `src/`
-   altını değiştirdikten sonra `npm run build --workspace=packages/oc-studio` ile derleyip sunucuyu
-   yeniden yükleyin; `prompts/*.md`, `skills/oc-*/SKILL.md` veya `oc-studio.json` değişiklikleri
-   için de sunucuyu yeniden yükleyin.
-
-## Katmanlı `oc-studio.json` yapılandırması
-
-`oc-studio.json` katmanlar halinde çözülür (sonraki katman öncekini geçersiz kılar): paketlenmiş
-varsayılanlar (`packages/oc-studio/src/config.ts`), kullanıcı düzeyi
-(`$XDG_CONFIG_HOME/opencode/oc-studio.json` veya `~/.config/opencode/oc-studio.json`; Windows'ta
-yalnızca birincil dosya yoksa `%APPDATA%\opencode\oc-studio.json`), çalışma alanı/proje düzeyi
-(`.opencode/oc-studio.json`, yoksa `<workspace>/oc-studio.json`) ve eklenti seçenekleri.
-
-Uygulanan şekil iki üst düzey nesneden oluşur: `global` (`defaultEffort`, `directorId`,
-`assetDirs`, isteğe bağlı `sharedLibraryDir`, isteğe bağlı `watchdog`) ve rol kimliğiyle
-anahtarlanan `roles` nesnesi (dizi değil). `assetDirs` varsayılanı
-`["assets", "outputs", "exports", "deliverables", "brand", "projects"]` şeklindedir. Rol
-girdileri `mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`,
-`disabled`, `permissions` (ve isteğe bağlı `name`, `description`, `instructions`) alanlarını kabul
-eder. İsteğe bağlı MCP modülleri `oc-studio.json` içinde değil, `opencode.json` altındaki `mcp`
-bölümünde kaydedilir. Tam altı rollü varsayılan yapılandırma
-[`packages/oc-studio/examples/oc-studio.example.json`](packages/oc-studio/examples/oc-studio.example.json)
-dosyasındadır.
-
-`global.watchdog` Worker Watchdog'u yapılandırır: `enabled`, `checkIntervalMs`, `silentWarnMs`,
-`graceAfterNudgeMs`, `activeToolMultiplier`, `maxIdenticalToolCalls` ve `maxRepeatedClauses`.
-Kör duvar saati sınırları yerine delege edilen alt oturumların **gerçek ilerlemesini** (akışkan
-muhakeme/çıktı farkları, araç/kabuk etkinliği) ve tekrar/araç döngülerini denetler: etkin ilerleme
-uzmanı ayakta tutar, sessiz çalışan önce uyarılır ve araç etkinken `activeToolMultiplier` ile
-uzatılan hoşgörü penceresinden sonra kesilir; aynı araç çağrıları veya yinelenen cümleler döngü
-olarak algılanır. Donmuş ya da döngüye girmiş çalışan kesildiğinde `oc-studio-worker-recovery` notu
-ve telemetrisi (`reason`, `phase`, `reasoningChars`, `toolCount`, `lastTool`) eklenir; Kreatif
-Direktör yalnızca bir kez yeni alt oturumda yeniden dener, sağlıklı ilerleyen uzmanı kesmez.
-
-## Uyumlu efor: Düşük / Dengeli / Derin
-
-Efor, `oc_delegate` ile işin riskine göre seçilir: `low` (hızlı taslak, tek format kontrolü),
-`balanced` (standart kampanya varlığı, tek revizyon döngüsü), `deep` (marka belirleyici iş, çok
-formatlı kampanya, yeni pazar). `/oc-low`, `/oc-balanced`, `/oc-deep` ve `/oc-auto` oturum kilitleri
-delegasyon başına `effort` değerinden önceliklidir; `/oc-auto` kilidi kaldırır.
-
-## Masaüstü yetenekleri
-
-- **Yan Browser (`tools.browser.*`):** müşteri ve rakip siteleri, herkese açık sosyal sayfalar, canlı
-  HTML/SVG/hareket önizlemeleri.
-- **`open_file` / `Session media`:** üretilen dosyaları açma, görsel veya video materyali inceleme.
-- **`oc_studio_preview`:** Studio Preview, Split Compare veya Browser modunda sunum.
-- **`oc_delegate`:** açık efor düzeyiyle rollere sıralı veya paralel görev atama.
-- **`oc_fonts`:** gerçek `checkText` glif kontrollü, anahtarsız açık kaynak font arama/kurulumu.
-- **`oc_icons`:** Lucide SVG ikonlarını API anahtarı olmadan getirir ve önbelleğe alır.
-- **`oc_infographic`:** AntV şablonlarını listeler; çevrimdışı infografikleri statik olarak veya
-  sabit kare tutan zamanlı bir HyperFrames kompozisyonu olarak üretir (GSAP hareketi ayrıca
-  oluşturulur).
-- **`oc_qa_check`:** bitmiş dosyalarda otomatik teknik kalite denetimi (akışlar, siyah/donuk/sessiz
-  aralıklar, beklenen boyut/süre) ve `qa-report.json` içinde SHA-256 kanıtları; içerik kalitesini
-  değerlendirmez (yalnızca Kreatif Direktör ve Brand Guardian).
-- **`oc_doctor` / `oc_doctor_apply`:** salt okunur ortam kontrolü ve onaylı toplu düzeltmeler.
-
-## Dosya başına 500 satır sınırı
-
-Bu çalışma alanındaki her dosya **en fazla 500 satırdır**.
-
-## Ek okuma
-
-- [İngilizce genel bakış](README.md)
-- [Eklenti paket kılavuzu](packages/oc-studio/README.md)
-- [Rol istemleri](packages/oc-studio/prompts/)
-- [Paketlenmiş beceriler](packages/oc-studio/skills/)
-- [Modüler MCP'ler ve kayıt](mcps/README.md)
+[MIT](LICENSE) — İngilizce kaynak belge: [README.md](README.md).

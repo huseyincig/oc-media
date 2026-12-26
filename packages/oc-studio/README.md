@@ -3,7 +3,14 @@
 Pure OpenCode V2 AI creative agency orchestration plugin, Rune Desktop Studio, and bundled local
 media MCP servers.
 
+Current npm release: **`0.1.0`** (`oc-studio@0.1.0`, npm-only — no GitHub Release). Release history is
+kept in the root [CHANGELOG.md](https://github.com/huseyincig/oc-studio/blob/main/CHANGELOG.md).
+
 ## Quick start (single npm package)
+
+Install from npm with `opencode plugin add oc-studio`, or add bare `"oc-studio"` (latest) or pinned
+`"oc-studio@0.1.0"` to `plugins` as shown below. The four bundled MCP servers run via `node`, so
+**Node.js `>=20` on `PATH` is a runtime prerequisite** for npm installs (not only for building).
 
 Add the plugin to a project's `.opencode/opencode.json` or global
 `~/.config/opencode/opencode.json` (honoring `XDG_CONFIG_HOME` when set):
@@ -32,9 +39,11 @@ The single `oc-studio` package bundles:
 ## Requirements
 
 - OpenCode Desktop / host v2.6.x; peer dependency `@opencode/plugin >=2.6.0 <3` (lockfile: `2.6.7`).
-- Node.js >= 20 with npm for workspace builds and tests; prebuilt `dist/` artifacts are tracked in
-  git for the local checkout. External applications (Inkscape, GIMP, Krita, etc.) are installed
-  separately as local tools, wired by `/oc-doctor`.
+- Node.js >= 20 on `PATH` as a **runtime prerequisite**: the bundled MCP servers are invoked via
+  `node` (`node_modules/oc-studio/mcps/oc-<name>/dist/index.js` for npm installs), so npm users
+  need Node `>=20` even without building from source; npm is also used for workspace builds and
+  tests. Prebuilt `dist/` artifacts are tracked in git for the local checkout. External applications
+  (Inkscape, GIMP, Krita, etc.) are installed separately as local tools, wired by `/oc-doctor`.
 
 ## Package exports
 
@@ -48,9 +57,10 @@ Declared in `package.json`:
 | `./gui-experimental` | `gui-experimental/plugin.toml` | Rune Desktop GUI manifest (contract `1.23`) |
 
 Published package files (`files` in `package.json`) include `dist`, `mcps`, `prompts`, `skills`,
-`examples`, `gui-experimental`, `upstream-manifest.json`, `README.md`, and `LICENSE`. `prepack` runs
-`scripts/bundle-mcps.mjs` to populate `mcps/` with the four built MCP servers, their skills, and
-Krita's PyKrita bridge source. The GUI manifest follows the default-deny capability model: any
+`examples`, `gui-experimental`, `upstream-manifest.json`, `README.md`, `CHANGELOG.md`, and
+`LICENSE`. `prepack` runs `scripts/bundle-mcps.mjs` to populate `mcps/` with the four built MCP
+servers, their skills, and Krita's PyKrita bridge source, and to copy the root `CHANGELOG.md` into
+the package. The GUI manifest follows the default-deny capability model: any
 privileged host capability the Studio needs is declared explicitly in `plugin.toml`, and the GUI
 publishes `oc-studio.studio.v1` (with fallback `oc-studio.studio`) for cross-plugin extensions.
 
@@ -222,6 +232,11 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
   plus starter `brand/profile.md`, `brand/brand-kit.json`, and `brand/brand-voice.md` in the session
   workspace; existing files are preserved. Clients and campaigns can also be created through
   natural-language requests without this command.
+- Slash commands (all six): `/oc-doctor` (environment check and wiring, see below), `/oc-init-client`
+  (above), and the effort locks `/oc-low`, `/oc-balanced`, `/oc-deep`, `/oc-auto`. An effort lock
+  takes precedence over a per-delegation `effort` (and switches the session model variant when
+  available); `/oc-auto` clears the lock. Without a lock, a `#variant` pinned on a role's `model`
+  wins over the delegation's `effort`, which wins over the role's `defaultEffort`.
 
 ### Which tool for which job
 
@@ -463,8 +478,12 @@ npm run build --workspace=packages/oc-studio
 npm run test --workspace=packages/oc-studio
 ```
 
-Or run `npm run verify` to check every workspace at once. All text files in this package follow the
-workspace convention of 500 lines maximum per file.
+Or run `npm run verify` to check every workspace at once (`typecheck`, `typecheck:gui`, `build`,
+`test`, `check:prompts`, `check:package`, `check:secrets`, `check:repo`). The `<= 500 lines` limit
+applies to source modules under `src/`, `gui-experimental/`, `mcps/*/src/`, and `scripts/` — not to
+every text file in the package. Before publishing, the maintainer runs `npm run release:check` and
+`npm pack --dry-run --workspace=packages/oc-studio`; see the root
+[CHANGELOG.md](https://github.com/huseyincig/oc-studio/blob/main/CHANGELOG.md).
 
 ### Local git-checkout development and live updates
 

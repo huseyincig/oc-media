@@ -6,6 +6,7 @@
  */
 import {
   chmodSync,
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -93,6 +94,12 @@ for (const server of BUNDLED_MCPS) {
       // Best-effort executable bit on POSIX.
     }
   }
+}
+
+// npm only packs files inside the package directory.
+const changelog = join(repoRoot, "CHANGELOG.md");
+if (existsSync(changelog)) {
+  copyFileSync(changelog, join(repoRoot, "packages", "oc-studio", "CHANGELOG.md"));
 }
 
 console.log(

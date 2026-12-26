@@ -7,6 +7,7 @@ Engineering contract for **OC-Studio** (`/opt/hhc-workspace/oc-media`, `huseyinc
 | Area | Canonical authority |
 |---|---|
 | Product overview, setup, workflows | [README.md](README.md) and [packages/oc-studio/README.md](packages/oc-studio/README.md) |
+| Release history (`0.1.0`, npm-only) | [CHANGELOG.md](CHANGELOG.md) |
 | Server plugin, delegation, watchdog, RPC | `packages/oc-studio/src/` (`index.ts`, `delegation*.ts`, `worker-watchdog*.ts`, `watchdog/`, `rpc*.ts`) |
 | Rune Desktop GUI (contract `1.23`) | `packages/oc-studio/gui-experimental/` (`plugin.toml`, `shell/`, `modules/`, `locales/`) |
 | Roles, prompts, skills | `packages/oc-studio/prompts/`, `packages/oc-studio/skills/` |
@@ -32,13 +33,14 @@ OC-Studio is a native OpenCode V2 multi-agent media production studio shipped as
 | `packages/oc-studio/gui-experimental/` | Zero-build CommonJS Rune Desktop Studio (`shell/`, `modules/`, `locales/en.json`, `locales/tr.json`) |
 | `packages/oc-studio/prompts/`, `skills/` | Agency role prompts and role-agnostic methodology/MCP skills |
 | `mcps/oc-{inkscape,gimp,krita,pixabay}/` | Local media MCP servers bundled into `packages/oc-studio/mcps/` |
+| `CHANGELOG.md` | Root release history (Keep a Changelog; `0.1.0` is npm-only, no GitHub Release) |
 | `scripts/`, `.github/workflows/` | MCP bundling, upstream drift checker, CI checks |
 
 ## Engineering standards
 
 - **Strict 500-line module limit (MANDATORY):** Every source file under `packages/oc-studio/src/**/*.ts`, `packages/oc-studio/gui-experimental/**/*.js`, `mcps/*/src/**/*.ts`, and `scripts/*.mjs` must be **<= 500 physical lines**.
   - New source files must never exceed 500 lines.
-  - Existing >500-line debt files (e.g. `src/config.ts`) must **never grow** when touched; split responsibilities into cohesive, single-purpose modules before adding behavior.
+  - Existing >500-line debt files (e.g. `src/doctor/doctor-config-patch.ts`; note `src/config.ts` is now under the limit) must **never grow** when touched; split responsibilities into cohesive, single-purpose modules before adding behavior.
   - Zero runtime import cycles and zero TypeScript errors (`typecheck` and `typecheck:gui`).
 - **Declarative single source of truth:** All external tool/model versions, SHA-256 digests, download URLs and version policies live solely in `packages/oc-studio/upstream-manifest.json`. Never hardcode `@latest` or duplicate version/hash literals in `src/doctor/*.ts`. Never perform silent background updates; installs/upgrades require explicit `oc_doctor_apply` (`confirm: true`).
 - **Lean prompts and cache stability:** Keep model-facing prompts and tool descriptions concise and stable. A tool schema/description owns its usage contract; do not duplicate it across role prompts. Keep reusable skills role-agnostic.
@@ -86,9 +88,9 @@ OC-Studio is a native OpenCode V2 multi-agent media production studio shipped as
 
 - **Evidence before claims:** Fix root causes at the owning boundary (never layer band-aid banners or brittle hard caps). Every bug fix requires a regression test that fails before the fix and passes after it; never weaken assertions to get green.
 - **Required checks after changes:**
-  - `npm run verify` (`typecheck`, `typecheck:gui`, workspace builds, 4 MCP bundles, all test suites).
+  - `npm run verify` (all 8 steps in sequence: `typecheck`, `typecheck:gui`, `build` — workspace builds plus the 4 MCP bundles — `test`, `check:prompts`, `check:package`, `check:secrets`, `check:repo`).
   - GUI changes: verify zero `yarat*` matches in `packages/oc-studio/gui-experimental/` and EN/TR locale parity.
   - Doctor / manifest changes: verify `npm run check:upstream` and `npm pack --dry-run --workspace=packages/oc-studio`.
 - **Compiled `dist/` tracking:** Because `packages/oc-studio/dist/` is tracked in Git, keep compiled outputs in sync whenever `packages/oc-studio/src/` changes.
 - **Honest live-host distinction:** Passing unit/mock tests never prove real OpenCode Desktop layout or live V2 runtime behavior; report unrun live checks honestly as `NOT_RUN`.
-- **Release & VM discipline:** Never run `npm publish`. Do not repeatedly reinstall onto the Ubuntu/Windows/macOS test VMs for minor edits; reserve live VM runs for meaningful end-to-end verification.
+- **Release & VM discipline:** The `0.1.0` release is npm-only (package `oc-studio@0.1.0`; no GitHub Release and no GitHub release-tag links in docs — the root [CHANGELOG.md](CHANGELOG.md) links `0.1.0` to npmjs.com). Before publishing, run `npm run release:check` and keep the root `CHANGELOG.md` entry in sync. Agents **never** run `npm publish` — only the human maintainer publishes. Do not repeatedly reinstall onto the Ubuntu/Windows/macOS test VMs for minor edits; reserve live VM runs for meaningful end-to-end verification.

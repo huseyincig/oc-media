@@ -11,10 +11,18 @@ or `projects/YYYY-MM-DD-slug/assets/stock/` with a project-scoped
 `projects/YYYY-MM-DD-slug/assets/stock/ATTRIBUTION.md` ledger (or top-level
 `assets/stock/ATTRIBUTION.md`). It does not hotlink remote URLs.
 
+This server is **bundled inside the single `oc-studio` npm package** — it is not published as a
+separate npm package. For npm users the primary setup is installing `oc-studio` and running
+`/oc-doctor`, which wires `node_modules/oc-studio/mcps/oc-pixabay/dist/index.js` and its skill
+directory automatically. The manual registration snippet below uses a checkout path
+(`mcps/oc-pixabay/dist/index.js`) for contributor/development setups.
+
 ## Prerequisites
 
 - **OpenCode V2 2.6.x** (the workspace targets host 2.6.7).
-- **Node.js >= 20** with npm if you build the local MCP server or run tests.
+- **Node.js >= 20 on `PATH`** — runtime prerequisite: the bundled server is invoked via `node`
+  (`node_modules/oc-studio/mcps/oc-pixabay/dist/index.js` for npm installs); npm is additionally
+  needed only if you build the local MCP server or run tests.
 - A **free Pixabay API key** for reliable quota and production use: request one at
   `https://pixabay.com/api/docs/` and review the API terms at
   `https://pixabay.com/service/about/api/`. A built-in demo key allows limited checks but is shared

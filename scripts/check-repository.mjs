@@ -15,10 +15,17 @@ const TERMINOLOGY_PREFIXES = [
   "packages/oc-studio/prompts/",
   "packages/oc-studio/skills/",
   "packages/oc-studio/src/",
+  "docs/",
   "mcps/",
   "scripts/",
 ];
-const TERMINOLOGY_FILES = new Set(["README.md", "packages/oc-studio/README.md"]);
+const TERMINOLOGY_FILES = new Set([
+  "CHANGELOG.md",
+  "README.md",
+  "README.tr.md",
+  "packages/oc-studio/CHANGELOG.md",
+  "packages/oc-studio/README.md",
+]);
 const TERMINOLOGY_EXCLUDES = new Set(["scripts/check-repository.mjs"]);
 const FORBIDDEN_ROOT = /yarat/;
 
@@ -64,7 +71,7 @@ function isTerminologyTarget(file) {
   if (TERMINOLOGY_EXCLUDES.has(file)) return false;
   if (TERMINOLOGY_FILES.has(file)) return true;
   if (!TERMINOLOGY_PREFIXES.some((dir) => file.startsWith(dir))) return false;
-  if (file.startsWith("mcps/") && !/^mcps\/oc-[^/]+\/src\//.test(file)) return false;
+  if (file.startsWith("mcps/") && !/^mcps\/oc-[^/]+\/src\/|\.md$/.test(file)) return false;
   return true;
 }
 
@@ -72,7 +79,8 @@ export function checkRepository(root = ROOT) {
   const files = listTrackedFiles(root);
   const entries = files
     .filter((file) => isTerminologyTarget(file) && isRegularFile(join(root, file)))
-    .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }));
+    .map((path) => ({ path, text: readFileSync(join(root, path), "utf8") }))
+    .filter(({ text }) => !text.includes("\0"));
   const errors = [...checkPaths(files), ...checkTerminology(entries)];
 
   const locales = ["en", "tr"].map((locale) => {

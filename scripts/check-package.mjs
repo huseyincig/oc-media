@@ -10,6 +10,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const PACKAGE_DIR = fileURLToPath(new URL("../packages/oc-studio/", import.meta.url));
 const BUNDLED_MCPS = ["inkscape", "gimp", "krita", "pixabay"];
 const GLOB = /[*?[\]{}!]/;
+const SEMVER = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const EXAMPLE_CONFIG = "examples/oc-studio.opencode-go.json";
 
 function leaves(value, label) {
   if (value && typeof value === "object") {
@@ -61,6 +63,29 @@ export function checkPackage(packageDir = PACKAGE_DIR) {
     for (const field of ["exports", "bin", "files"]) {
       for (const [label, target] of leaves(pkg[field], field)) requireFile(target, label);
     }
+    if (!SEMVER.test(pkg.version ?? "")) errors.push("package.json: version must be valid SemVer");
+    if (pkg.publishConfig?.access !== "public") errors.push('package.json: publishConfig.access must be "public"');
+    if (pkg.name === "oc-studio" && pkg.repository?.directory !== "packages/oc-studio") {
+      errors.push('package.json: repository.directory must be "packages/oc-studio"');
+    }
+  }
+  readJson(EXAMPLE_CONFIG);
+
+  // Monorepo-only checks: skipped when the sibling files do not exist.
+  requireFile("CHANGELOG.md", "release notes");
+  const rootChangelog = resolve(base, "../../CHANGELOG.md");
+  const changelog = join(base, "CHANGELOG.md");
+  if (existsSync(rootChangelog) && existsSync(changelog)
+    && !readFileSync(rootChangelog).equals(readFileSync(changelog))) {
+    errors.push("CHANGELOG.md: differs from the repository root CHANGELOG.md; run the bundle step");
+  }
+  for (const id of BUNDLED_MCPS) {
+    const file = `../../mcps/oc-${id}/package.json`;
+    if (!existsSync(resolve(base, file))) continue;
+    const mcp = readJson(file);
+    if (!mcp) continue;
+    if (mcp.private !== true) errors.push(`mcps/oc-${id}/package.json: private must be true`);
+    if (mcp.version !== pkg?.version) errors.push(`mcps/oc-${id}/package.json: version must equal the package version`);
   }
   for (const id of BUNDLED_MCPS) requireFile(`mcps/oc-${id}/dist/index.js`, "bundled MCP");
 
@@ -73,7 +98,8 @@ export function checkPackage(packageDir = PACKAGE_DIR) {
   if (toml !== undefined) {
     // Only the keys before the first table belong to the plugin itself.
     const top = toml.split(/^\s*\[/m)[0];
-    for (const [key, value] of [["contract", "1.23"], ["entry", "init.js"]]) {
+    for (const [key, value] of [["contract", "1.23"], ["entry", "init.js"], ["version", pkg?.version]]) {
+      if (value === undefined) continue;
       const declared = new RegExp(`^${key}\\s*=\\s*"([^"]*)"`, "m").exec(top)?.[1];
       if (declared !== value) errors.push(`gui-experimental/plugin.toml: ${key} must be "${value}"`);
     }

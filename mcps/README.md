@@ -1,8 +1,14 @@
 # Modular MCPs and Skills
 
-`mcps/` holds optional, independent integrations for local creative tools. OC-Studio does not
-bundle or install external applications; each module connects to a tool that is already present on
-the user's machine, and is activated only when registered in `opencode.json`.
+`mcps/` holds optional, independent integrations for local creative tools. The four MCP servers
+below are **bundled inside the single `oc-studio` npm package** — they are not published as
+separate npm packages (there is no standalone npx install for any of them). OC-Studio does not bundle or
+install the external applications themselves; each module connects to a tool that is already
+present on the user's machine, and is activated only when registered in `opencode.json`. For npm
+users, `/oc-doctor` is the primary setup: it wires `node_modules/oc-studio/mcps/oc-<name>/dist/index.js`
+and the matching skill directories automatically (Node.js `>=20` on `PATH` is the runtime
+prerequisite — the servers are invoked via `node`). The checkout paths in this guide
+(`mcps/oc-<name>/dist/index.js`) are the contributor/development manual option.
 
 This design keeps the core agency role prompts and methodology skills portable across studios with
 different toolchains. Inkscape, GIMP 3, Krita 5, and Pixabay stock sourcing use modular
@@ -17,7 +23,7 @@ and FFmpeg/ffprobe run directly as system CLIs guided by the bundled
 | --- | --- |
 | Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via `oc-inkscape` |
 | Photo retouching, compositing, masks | GIMP 3.x via `oc-gimp` |
-| Digital painting, illustration, concept art, 2D frame animation | Krita 5.x via `oc-krita` |
+| Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via `oc-krita` (`major >= 5`; 6+ for live-verified native-stroke experiments) |
 | Stock photos, illustrations, vectors, B-roll video | Pixabay via `oc-pixabay` (24h cache, workspace download, attribution) |
 | Programmatic motion graphics, kinetic typography, Reels scenes | HyperFrames CLI + skills |
 | Cuts, 9:16 reframe, audio mix, subtitles, encoding, `ffprobe` QA | System FFmpeg/ffprobe + `oc-ffmpeg-production` |
@@ -68,7 +74,7 @@ The root `package.json` includes `mcps/*` in `workspaces` and excludes `mcps/_te
 | --- | --- |
 | [`oc-inkscape/`](./oc-inkscape/README.md) | Zero-dependency Inkscape 1.4.x/1.5+ MCP server (14 tools) plus 5 role-agnostic vector design skills: core loop, social/ad formats, logo and brand marks, multilingual typography, and visual polish. |
 | [`oc-gimp/`](./oc-gimp/README.md) | Zero-dependency GIMP 3.x headless Python-Fu MCP server (14 tools) plus 5 role-agnostic raster/photo skills: core loop, masks & compositing, color grading & retouch, typography & social, and export critique. |
-| [`oc-krita/`](./oc-krita/README.md) | Zero-dependency Krita 5.x hybrid MCP server (14 tools) + authenticated loopback PyKrita bridge plugin + offline `.kra` inspector plus 5 role-agnostic illustration/animation skills: core loop, illustration & painting, concept art, vector text, and 2D animation & color management. |
+| [`oc-krita/`](./oc-krita/README.md) | Zero-dependency Krita 5+ hybrid MCP server (14 tools) + authenticated loopback PyKrita bridge plugin + offline `.kra` inspector plus 5 role-agnostic illustration/animation skills: core loop, illustration & painting, concept art, vector text, and 2D animation & color management. |
 | [`oc-pixabay/`](./oc-pixabay/README.md) | 8-tool stock sourcing MCP server (photos, illustrations, vectors, B-roll video) + role-agnostic `oc-pixabay-stock` skill: token-lean slim hits, 24h disk cache, free cached pagination/detail, and `workspace_path` downloads into `assets/stock/` or `projects/YYYY-MM-DD-slug/assets/stock/` with project-scoped `ATTRIBUTION.md` compliance. |
 
 See each module's README for OpenCode V2 `mcp.servers` + `skills` registration, multilingual font
@@ -86,7 +92,14 @@ verification, and Windows 11 notes.
 
 See `mcps/_template/README.md` for the template's checklist.
 
-## Windows `opencode.json` registration examples
+## `opencode.json` registration examples
+
+**Primary setup (npm users):** install the single `oc-studio` package (`opencode plugin add
+oc-studio` or `"oc-studio"` / `"oc-studio@0.1.0"` in `plugins`) and run `/oc-doctor` — it wires the
+bundled servers from `node_modules/oc-studio/mcps/oc-<name>/dist/index.js` (and their `skills/`
+directories) into `opencode.json` automatically. **Contributor/development manual option:** the
+checkout snippets below point at `mcps/oc-<name>/dist/index.js` inside a git clone. Node.js `>=20`
+on `PATH` runs all four servers in both cases.
 
 On Windows (OpenCode V2), user configuration lives at `~/.config/opencode/opencode.json` (or
 `opencode.jsonc`, honoring `XDG_CONFIG_HOME` when set), with project-level overrides in
@@ -96,7 +109,10 @@ V2 does not place server names directly under `mcp`, and servers are enabled by 
 
 The snippets below are illustrative templates. Replace each command, script path, and argument with
 the actual installed executable or package for your machine, and confirm the exact MCP server
-package name from its documentation before use.
+package name from its documentation before use. For npm installs the bundled equivalents are
+`node_modules/oc-studio/mcps/oc-inkscape/dist/index.js`, `node_modules/oc-studio/mcps/oc-gimp/dist/index.js`,
+`node_modules/oc-studio/mcps/oc-krita/dist/index.js`, and `node_modules/oc-studio/mcps/oc-pixabay/dist/index.js`
+(with matching `.../skills` directories).
 
 ```json
 {
@@ -162,3 +178,4 @@ command at its entry instead of `src/index.ts`.
 - [Repository overview](../README.md)
 - [Core plugin guide](../packages/oc-studio/README.md)
 - [Template module](./_template/README.md)
+- [CHANGELOG](../CHANGELOG.md)

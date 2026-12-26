@@ -80,13 +80,17 @@ describe("prompt budget gate", () => {
 
 describe("package gate", () => {
   const manifest = {
+    version: "0.1.0",
+    publishConfig: { access: "public" },
     exports: { ".": { types: "./dist/index.d.ts", default: "./dist/index.js" } },
     bin: { tool: "./dist/index.js" },
     files: ["dist"],
   };
-  const toml = 'contract = "1.23"\nentry = "init.js"\n[[stores]]\nname = "x"\n';
+  const toml = 'contract = "1.23"\nentry = "init.js"\nversion = "0.1.0"\n[[stores]]\nname = "x"\n';
   const valid: Record<string, string> = {
     "package.json": JSON.stringify(manifest),
+    "CHANGELOG.md": "",
+    "examples/oc-studio.opencode-go.json": "{}",
     "dist/index.js": "",
     "dist/index.d.ts": "",
     "upstream-manifest.json": '{"schemaVersion":1}',
@@ -229,7 +233,8 @@ describe("repository gate", () => {
       [`${locales}/en.json`]: '{"a":"1","b":"2"}',
       [`${locales}/tr.json`]: '{"a":"1"}',
       "packages/oc-studio/skills/s.md": forbidden,
-      "docs/outside-scope.md": forbidden,
+      "docs/outside-scope.txt": "",
+      "packages/other/outside-scope.md": forbidden,
       "old.bak": "",
       "nested/AGENTS.md": "",
       "untracked.orig": "",
