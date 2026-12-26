@@ -48,7 +48,7 @@ Declared in `package.json`:
 | `./gui-experimental` | `gui-experimental/plugin.toml` | Rune Desktop GUI manifest (contract `1.23`) |
 
 Published package files (`files` in `package.json`) include `dist`, `mcps`, `prompts`, `skills`,
-`examples`, `gui-experimental`, `README.md`, and `LICENSE`. `prepack` runs
+`examples`, `gui-experimental`, `upstream-manifest.json`, `README.md`, and `LICENSE`. `prepack` runs
 `scripts/bundle-mcps.mjs` to populate `mcps/` with the four built MCP servers, their skills, and
 Krita's PyKrita bridge source. The GUI manifest follows the default-deny capability model: any
 privileged host capability the Studio needs is declared explicitly in `plugin.toml`, and the GUI
@@ -264,12 +264,13 @@ zero GPU/API/LLM requirement). Auto-Editor is intentionally excluded: licensing 
 
 ### Environment check and batch fixes
 
-`/oc-doctor` (or `oc_doctor`) runs a read-only check of local applications and MCPs, and wires the
-four bundled `oc-inkscape`, `oc-gimp`, `oc-krita`, and `oc-pixabay` MCP server paths and their
-skill directories into `opencode.json` (`mcp.servers` and `skills`). Missing or outdated items are
-presented in the user's language with one choice: install/fix all or selected targets. A single
-`oc_doctor_apply` (`confirm: true`) then performs the batch install/fix silently (including
-installing Krita's bundled PyKrita bridge source) and automatically re-verifies the environment. On Windows, allow any UAC elevation prompt, expect a
+`/oc-doctor` (or `oc_doctor`) runs a read-only check of local applications and MCPs. Missing or
+outdated items are presented in the user's language with one choice: install/fix all or selected
+targets. A single `oc_doctor_apply` (`confirm: true`) then performs the batch install/fix silently
+(including installing Krita's bundled PyKrita bridge source), wires the four bundled
+`oc-inkscape`, `oc-gimp`, `oc-krita`, and `oc-pixabay` MCP server paths and their skill directories
+into `opencode.json` (`mcp.servers` and `skills`) via the `opencode-config` target, and
+automatically re-verifies the environment. On Windows, allow any UAC elevation prompt, expect a
 PATH refresh or new session for newly installed CLIs. A live `oc-krita` bridge operation silently
 auto-launches Krita in the background once the PyKrita plugin is installed and enabled
 (`autoLaunchBridge` in `krita_status`, `OC_KRITA_AUTO_LAUNCH=0` to disable); only restart Krita if

@@ -2,6 +2,8 @@ const MAX_EXCERPT_CHARS = 2_000;
 /** Control, format (including bidi) and line separator characters, except `\n` and `\t`. */
 export const UNSAFE_CHARS = /(?![\n\t])[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 const PRIVATE_TAG = /<(\/?)(think|thinking|reasoning|analysis)(?=[\s/>])[^<>]*>/gi;
+/** A private tag that is left over after stripping, typically one without a closing `>`. */
+const DANGLING_TAG = /<\/?(?:think|thinking|reasoning|analysis)(?=[\s/>]|$)/i;
 /** Removes private reasoning blocks. Anything that cannot be delimited is dropped, not shown. */
 function stripPrivateBlocks(text) {
     const open = [];
@@ -29,6 +31,10 @@ function stripPrivateBlocks(text) {
     }
     return open.length === 0 ? kept + text.slice(from) : kept;
 }
+function cutAtDanglingTag(text) {
+    const at = text.search(DANGLING_TAG);
+    return at < 0 ? text : text.slice(0, at);
+}
 function unwrapTaskResult(text) {
     const opening = /<task_result\b[^<>]*>/i.exec(text);
     if (!opening)
@@ -44,7 +50,8 @@ export function resultExcerptOf(text) {
     if (typeof text !== "string")
         return undefined;
     // Invisible characters are removed first so they cannot disguise a private tag.
-    const clean = unwrapTaskResult(stripPrivateBlocks(text.replace(UNSAFE_CHARS, ""))).trim();
+    const visible = cutAtDanglingTag(stripPrivateBlocks(text.replace(UNSAFE_CHARS, "")));
+    const clean = unwrapTaskResult(visible).trim();
     const excerpt = clean.slice(0, MAX_EXCERPT_CHARS).replace(/[\uD800-\uDBFF]$/, "").trim();
     return excerpt.length > 0 ? excerpt : undefined;
 }

@@ -126,7 +126,8 @@ If Krita is installed but `bridge.installed` is `false`, explain that live paint
 operations, vector text, filters, and animation use the bundled authenticated `oc_krita_bridge`
 PyKrita plugin. Offer to install it via
 `krita_bridge_setup { action: "install", confirmInstall: true }` **only after explicit user
-approval**, then ask the user to start/restart Krita so the plugin loads, and call
+approval**. The next live bridge call then auto-launches Krita; ask the user to restart Krita only
+if it was already open during the bridge update or if auto-launch fails. After that live call, run
 `krita_status { refresh: true }` to confirm `bridge.installed` and `bridge.running`.
 
 ### Permissions and safe operation

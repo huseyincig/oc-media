@@ -16,9 +16,10 @@ import { registerRoles } from "./roles.js";
 import type { AgentEditorLike, ResolvedPrompts } from "./roles.js";
 import type { ModelInfoLike } from "./variants.js";
 
-const SEAT_TOOLS: ReadonlySet<string> = new Set(["read", "glob", "grep", "list", "skill"]);
+// No grep: searching a directory would return lines of the chair record inside it.
+const SEAT_TOOLS: ReadonlySet<string> = new Set(["read", "glob", "list", "skill"]);
 const SEAT_FIELDS = ["seatModel", "seatRound", "seatLens", "seatLabel"] as const;
-const SEARCH_TOOLS: ReadonlySet<string> = new Set(["read", "glob", "grep", "list"]);
+const SEARCH_TOOLS: ReadonlySet<string> = new Set(["read", "glob", "list"]);
 const PATH_ARGS = ["path", "filePath", "pattern", "file", "dir", "directory", "include"] as const;
 /** The chair's record, which holds rankings and peer syntheses. */
 const CHAIR_RECORD = "concepts.md";

@@ -6,9 +6,10 @@ import { bareModelKey, buildCouncilPool, usableCouncilPool } from "./creative-la
 import { loadCatalogSafe, resolveModelRefParts, resolveTargetBase } from "./delegation-models.js";
 import { isTrackedChildOf, runningSeatModels } from "./delegation-workers.js";
 import { registerRoles } from "./roles.js";
-const SEAT_TOOLS = new Set(["read", "glob", "grep", "list", "skill"]);
+// No grep: searching a directory would return lines of the chair record inside it.
+const SEAT_TOOLS = new Set(["read", "glob", "list", "skill"]);
 const SEAT_FIELDS = ["seatModel", "seatRound", "seatLens", "seatLabel"];
-const SEARCH_TOOLS = new Set(["read", "glob", "grep", "list"]);
+const SEARCH_TOOLS = new Set(["read", "glob", "list"]);
 const PATH_ARGS = ["path", "filePath", "pattern", "file", "dir", "directory", "include"];
 /** The chair's record, which holds rankings and peer syntheses. */
 const CHAIR_RECORD = "concepts.md";

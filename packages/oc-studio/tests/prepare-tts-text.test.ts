@@ -157,11 +157,54 @@ describe("prepare-tts-text", () => {
   });
 
   it("scans a long dotted token in linear time", () => {
-    const text = "a.".repeat(25000);
+    const text = "a.".repeat(100_000);
     const started = performance.now();
     const { tts } = prepare(text);
-    expect(performance.now() - started).toBeLessThan(500);
+    // Generous for loaded CI and Node startup; quadratic backtracking takes far longer.
+    expect(performance.now() - started).toBeLessThan(2000);
     expect(tts).toBe(`${text}\n`);
+  });
+
+  it("removes bidi and other invisible characters from the script", () => {
+    const { caption, tts } = prepare("Mer\u202Ehaba\u2066 dün\u200Bya\u009B.\u2028\n\tSon\u0000.\r\n");
+    expect(caption).toBe("Merhaba dünya.\nSon.\n");
+    expect(tts).toBe(caption);
+  });
+
+  it("turns line and page separators into spaces instead of fusing words", () => {
+    const { caption, tts } = prepare("Merhaba\u2028Dünya\u2029Yeni\vSatır\fSon\u0085Kelime");
+    expect(caption).toBe("Merhaba Dünya Yeni Satır Son Kelime\n");
+    expect(tts).toBe(caption);
+    const invisible = prepare("Mer\u202Eha\u2066ba\u200B dün\u009Bya\u0000.");
+    expect(invisible.caption).toBe("Merhaba dünya.\n");
+    expect(invisible.tts).toBe(invisible.caption);
+  });
+
+  it.each(["\u202E", "\\u202e", "\\u2066", "\\u0000", "\\t"])("rejects an invisible character in a map value: %j", (char) => {
+    const map = put("map.json", `{"a": "x${char}y"}`);
+    const result = run(put("script.txt", "a"), "--out", "vo", "--map", map);
+    expect(result.status).toBe(1);
+    expect(written()).toBe(false);
+  });
+
+  it("still fails an SRT that carries an invisible character", () => {
+    put("vo.caption.txt", "Merhaba.\n");
+    put("vo.srt", "1\n00:00:00,000 --> 00:00:01,000\nMer\u202Ehaba.\n");
+    expect(run("--check-srt", "vo.srt", "--caption", "vo.caption.txt").status).toBe(1);
+  });
+
+  it("scans a long run of spaces in linear time", () => {
+    const script = put("script.txt", `a${" ".repeat(200_000)}b`);
+    const started = performance.now();
+    const result = run(script, "--out", "vo");
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(result.status, result.stderr).toBe(0);
+    expect(read("vo.caption.txt")).toBe("a b\n");
+  });
+
+  it("keeps punctuation spacing around adjacent and stacked tags", () => {
+    const { caption } = prepare("Bir[notr]iki [notr] , üç [notr] [neseli]. Dört [notr][neseli] beş");
+    expect(caption).toBe("Bir iki, üç. Dört beş\n");
   });
 
   it("lets later maps win, prefers longer keys and respects token boundaries", () => {

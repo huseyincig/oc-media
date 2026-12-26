@@ -5,7 +5,7 @@ collaboration inside OpenCode Desktop and provides a Rune Desktop Studio for pre
 and presenting campaign work.
 
 The single `oc-studio` npm package ships everything needed for the workflow: the orchestration
-plugin, the Rune Desktop Studio GUI, six agency roles, twelve bundled methodology skills
+plugin, the Rune Desktop Studio GUI, six agency roles, fourteen bundled methodology skills
 (including `oc-creative-lab`), four zero-dependency local MCP servers (`oc-inkscape`, `oc-gimp`,
 `oc-krita`, `oc-pixabay`) with their skills, and Krita's PyKrita bridge source. External creative
 applications remain optional local installs.
@@ -49,7 +49,7 @@ oc-studio/
 |-- packages/
 |   `-- oc-studio/                 # core OpenCode V2 plugin and Desktop Studio
 |       |-- prompts/              # six agency role prompts
-|       |-- skills/               # twelve bundled, role-agnostic methodology skills
+|       |-- skills/               # fourteen bundled, role-agnostic methodology skills
 |       |-- gui-experimental/     # Rune Desktop Studio manifest and UI
 |       |-- src/                  # plugin source, RPC, and configuration
 |       `-- tests/                # vitest suite
@@ -127,8 +127,9 @@ campaign subfolder hides `brand/` and removes Studio's project selector, which a
 
 ### Bundled methodology skills
 
-Twelve role-agnostic skills under `packages/oc-studio/skills/` teach reusable craft: **Creative Lab
-Council** (`oc-creative-lab`), creative direction, brand strategy research, social growth research,
+Fourteen role-agnostic skills under `packages/oc-studio/skills/` teach reusable craft: **Creative Lab
+Council** (`oc-creative-lab`), `oc-creative-ideation` (creative ideation), `oc-creative-critique`
+(creative critique), creative direction, brand strategy research, social growth research,
 advertising copywriting, art direction and design, local image preparation, scene analysis, motion
 and video production, FFmpeg production and delivery, voiceover and synced captions, and
 pre-delivery quality review. `oc-creative-lab` (**Creative Lab Council**) handles open-ended briefs
@@ -369,8 +370,10 @@ directly.
 4. Plugin options passed to the plugin.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
-`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`) and `roles`, an object keyed by role
-ID rather than an array. `assetDirs` defaults to
+`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`, optional
+`productionLanguages`, optional `creativeLab`) and `roles`, an object keyed by role ID rather than
+an array. See the [Configuration schema](packages/oc-studio/README.md#configuration-schema) in
+`packages/oc-studio/README.md`. `assetDirs` defaults to
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `global.sharedLibraryDir`
 is optional (`~` expansion is resolved in `getState`); it is read-only Studio metadata and is never
 added to `assetDirs` or MCP write boundaries, while `oc_fonts` reads `<sharedLibraryDir>/fonts` and

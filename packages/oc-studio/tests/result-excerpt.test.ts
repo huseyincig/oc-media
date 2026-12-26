@@ -37,6 +37,23 @@ describe("resultExcerptOf", () => {
     expect(resultExcerptOf("<think>a</analysis>secret</think>LEAK")).toBeUndefined();
   });
 
+  it.each([
+    "ok <think\nSECRET",
+    'ok <reasoning attr="<" secret',
+    "ok <analysis",
+    "ok <ThInKiNg/ SECRET",
+    'ok <think a="<"> SECRET',
+    "ok <thi<think></think>nk SECRET",
+    "<task_result>ok <think\nSECRET",
+  ])("fails closed at a private tag that never closes: %j", (input) => {
+    expect(resultExcerptOf(input)).toBe("ok");
+  });
+
+  it("keeps lookalike tags and text after a delimited block", () => {
+    expect(resultExcerptOf("use <thinker and <analysis-tool")).toBe("use <thinker and <analysis-tool");
+    expect(resultExcerptOf('<reasoning attr="<">SECRET</reasoning>ok')).toBe("ok");
+  });
+
   it("strips bidi, format and line separator characters", () => {
     expect(resultExcerptOf("a\u202Eb\u2066c\u200Bd\u2028e\u2029f\uFEFF\n\tg")).toBe("abcdef\n\tg");
     expect(resultExcerptOf("<th\u200Bink>SECRET</think>ok")).toBe("ok");

@@ -11,6 +11,10 @@ const MAX_BYTES = 1024 * 1024;
 const TONES = "yavaş yavas hızlı hizli duraklama notr nötr neseli neşeli heyecan uyari uyarı merak ozur özür uzgun üzgün kizgin kızgın fisilti fısıltı";
 const STUDIO_TAGS = new Set(TONES.split(" "));
 const NUMBERED_TAG = /^(?:hız|hiz|duraklama) \d+(?:[.,]\d+)?$/;
+// Control, format (including bidi) and line separator characters.
+const UNSAFE_CHAR = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+const LINE_SEP_IN_TEXT = /[\v\f\u0085\u2028\u2029]/g;
+const UNSAFE_IN_TEXT = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
 // Imports only the normalizer's pronunciation module; seslen_tts could start a model download.
 const PY_SCRIPT = [
   "import json",
@@ -49,23 +53,29 @@ function contained(path) {
   return real;
 }
 
-function readInput(path) {
+/** `keepUnsafe` is for inputs that are validated or compared rather than copied to an output. */
+function readInput(path, { keepUnsafe = false } = {}) {
   const real = contained(path);
   const stats = statSync(real);
   if (!stats.isFile() || stats.size > MAX_BYTES) throw new Failure(`Input must be a regular file of at most 1 MB: ${path}`);
-  return { stats, text: readFileSync(real, "utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n") };
+  const text = readFileSync(real, "utf8").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  return { stats, text: keepUnsafe ? text : text.replace(LINE_SEP_IN_TEXT, " ").replace(UNSAFE_IN_TEXT, "") };
 }
 
 function stripStudioTags(text, changes, warnings) {
   const lines = text.split("\n").flatMap((line) => {
-    const stripped = line.replace(/[^\S\n]*\[([^[\]]*)\][^\S\n]*/g, (match, name, at) => {
+    // Removed tags become NUL, which readInput guarantees is not in the text.
+    const marked = line.replace(/\[([^[\]]*)\]/g, (match, name) => {
       const known = [name.toLowerCase(), name.toLocaleLowerCase("tr")].some((tag) => STUDIO_TAGS.has(tag) || NUMBERED_TAG.test(tag));
       if (!known) return match;
       changes.push({ rule: "studio-tag", from: `[${name}]`, to: "" });
       warnings.push(`Stripped studio tag [${name}]`);
-      return /^[.,!?;:…]/.test(line.slice(at + match.length)) ? "" : " ";
+      return "\0";
     });
-    const tidy = stripped.replace(/[^\S\n]+/g, " ").trim();
+    const tidy = marked
+      .replace(/[^\S\n]+/g, " ")
+      .replace(/(?: ?\0)+ ?/g, (run, at, all) => (/[.,!?;:…]/.test(all.charAt(at + run.length)) ? "" : " "))
+      .trim();
     return !tidy && line.trim() ? [] : [tidy];
   });
   const result = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -77,14 +87,14 @@ function stripStudioTags(text, changes, warnings) {
 function loadMaps(paths, inputs) {
   const merged = new Map();
   for (const path of paths) {
-    const { stats, text } = readInput(path);
+    const { stats, text } = readInput(path, { keepUnsafe: true });
     inputs.push(stats);
     let map;
     try { map = JSON.parse(text); } catch { throw new Failure(`Invalid JSON in map: ${path}`, 1); }
     if (!map || typeof map !== "object" || Array.isArray(map)) throw new Failure(`Map must be a flat object: ${path}`, 1);
     for (const [key, value] of Object.entries(map)) {
-      if (!key || typeof value !== "string" || !value.trim() || /[[\]\r\n\u2028\u2029]/.test(value)) {
-        throw new Failure(`Map value for "${key}" must be a non-empty single line without brackets: ${path}`, 1);
+      if (!key || typeof value !== "string" || !value.trim() || /[[\]]/.test(value) || UNSAFE_CHAR.test(value)) {
+        throw new Failure(`Map value for "${key}" must be a non-empty single line without brackets or invisible characters: ${path}`, 1);
       }
       merged.set(key, value);
     }
@@ -170,7 +180,8 @@ function writeAtomic(target, content) {
 }
 
 function checkSrt(srtPath, captionPath) {
-  const lines = readInput(srtPath).text.split("\n").map((line) => line.trim());
+  // The SRT is read as is, so an invisible character in it still fails the comparison.
+  const lines = readInput(srtPath, { keepUnsafe: true }).text.split("\n").map((line) => line.trim());
   const caption = readInput(captionPath).text;
   const timing = /^\d{2,}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2,}:\d{2}:\d{2},\d{3}/;
   if (!lines.some((line) => timing.test(line))) throw new Failure(`No SRT cues found: ${srtPath}`, 1);

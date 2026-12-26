@@ -100,8 +100,8 @@ describe("seat agent registration", () => {
 });
 
 describe("seat tool allowlist", () => {
-  const forbidden = ["subagent", "oc_delegate", "shell", "edit", "write", "execute", "webfetch", "gimp_open"];
-  const allowed = ["read", "glob", "grep", "list", "skill"];
+  const forbidden = ["subagent", "oc_delegate", "shell", "edit", "write", "execute", "webfetch", "gimp_open", "grep"];
+  const allowed = ["read", "glob", "list", "skill"];
 
   it("removes every other tool from the seat context", () => {
     const event = { agent: SEAT, tools: Object.fromEntries([...allowed, ...forbidden].map((name) => [name, {}])) };
@@ -180,11 +180,17 @@ describe("seat blindness", () => {
     ["read", { filePath: "projects\\p\\Concepts.MD" }],
     ["glob", { pattern: "projects/p/concepts.md" }],
     ["glob", { pattern: "**/{brief.md,concepts.md}" }],
-    ["grep", { pattern: "Seat", path: "projects/p/concepts.md" }],
-    ["grep", { pattern: "Seat", include: "concepts.md" }],
     ["list", { directory: "projects/p/concepts.md" }],
   ])("rejects %s of the chair record (%o)", async (tool, input) => {
     await expect(call(tool, input)).rejects.toThrow(/blind/);
+  });
+
+  it.each([
+    { pattern: "Seat", path: "projects/p" },
+    { pattern: "Seat", include: "*.md" },
+    { pattern: "Seat" },
+  ])("denies grep, which could read the chair record through its directory (%o)", async (input) => {
+    await expect(call("grep", input)).rejects.toThrow(/read-only/);
   });
 
   it("allows other files, and the chair record for other agents", async () => {
