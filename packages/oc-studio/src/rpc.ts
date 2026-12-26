@@ -151,6 +151,7 @@ const activitySchema = {
     label: stringSchema,
     path: stringSchema,
     roleId: stringSchema,
+    workerId: stringSchema,
     status: stringSchema,
     failureClass: stringSchema,
     timestamp: stringSchema,

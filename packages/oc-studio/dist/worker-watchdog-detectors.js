@@ -276,9 +276,39 @@ function hasLexicalContent(value) {
     return false;
 }
 /**
+ * Longest periodic run of one 48-character block: occurrences separated by
+ * identical text. A shared prefix followed by distinct suffixes (file paths)
+ * recurs without ever being periodic.
+ */
+function longestPeriodicBlockRun(text) {
+    const runs = new Map();
+    let count = 0;
+    let sample;
+    for (let index = 0; index + BLOCK_CHARS <= text.length; index += 1) {
+        const block = text.slice(index, index + BLOCK_CHARS);
+        const run = runs.get(block);
+        if (!run) {
+            runs.set(block, { at: index, gap: 0, count: 1 });
+        }
+        else {
+            const gap = index - run.at;
+            const periodic = gap === run.gap && text.slice(run.at - gap, run.at) === text.slice(run.at, index);
+            run.count = periodic ? run.count + 1 : 2;
+            run.gap = gap;
+            run.at = index;
+        }
+        const current = run?.count ?? 1;
+        if (current > count && hasLexicalContent(block)) {
+            count = current;
+            sample = block;
+        }
+    }
+    return { count, sample };
+}
+/**
  * Detects genuine reasoning/output spin: either the same normalized clause
- * (>= 36 chars) repeats `minRepeats` times, or an identical normalized
- * 48-character block repeats `minRepeats` times in the supplied window.
+ * (>= 36 chars) repeats `minRepeats` times, or a normalized 48-character block
+ * recurs periodically `minRepeats` times in the supplied window.
  */
 export function detectRepetitionLoop(buffer, minRepeats) {
     const text = typeof buffer === "string" ? buffer : "";
@@ -288,7 +318,8 @@ export function detectRepetitionLoop(buffer, minRepeats) {
     let maxCount = 0;
     let clauseSample;
     const clauseCounts = new Map();
-    for (const rawClause of text.split(/[.!?;\r\n。！？]+/)) {
+    // Dots inside a path token do not end a clause.
+    for (const rawClause of text.split(/(?<![/\\]\S*)[.!?;]+|[.!?;]+(?=\s|$)|[\r\n。！？]+/)) {
         const clause = normalizeClause(rawClause);
         if (clause.length < CLAUSE_MIN_CHARS || !hasLexicalContent(clause))
             continue;
@@ -307,20 +338,7 @@ export function detectRepetitionLoop(buffer, minRepeats) {
         }
     }
     const normalized = text.toLowerCase().replace(/\s+/g, " ").trim();
-    let blockMaxCount = 0;
-    let blockSample;
-    if (normalized.length >= BLOCK_CHARS) {
-        const blockCounts = new Map();
-        for (let index = 0; index + BLOCK_CHARS <= normalized.length; index += 1) {
-            const block = normalized.slice(index, index + BLOCK_CHARS);
-            const count = (blockCounts.get(block) ?? 0) + 1;
-            blockCounts.set(block, count);
-            if (count > blockMaxCount && hasLexicalContent(block)) {
-                blockMaxCount = count;
-                blockSample = block;
-            }
-        }
-    }
+    const { count: blockMaxCount, sample: blockSample } = longestPeriodicBlockRun(normalized);
     const clauseDetected = maxCount >= repeats;
     const blockDetected = blockMaxCount >= repeats;
     if (clauseDetected || blockDetected) {

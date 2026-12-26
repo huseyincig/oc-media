@@ -108,15 +108,6 @@ function pauseVideoForTab(host, state) {
     if (video && typeof video.Pause === "function") video.Pause(state.videoId);
   } catch (ignored) { /* released */ }
 }
-/** @param {any} host @param {string} name @returns {number | string} */
-function editorVersion(host, name) {
-  var editor = host && host.editors ? host.editors[name] : null;
-  if (!editor || typeof editor.Version !== "function") return 0;
-  try {
-    var value = editor.Version();
-    return typeof value === "number" && Number.isFinite(value) ? value : String(value === undefined || value === null ? 0 : value);
-  } catch (ignored) { return 0; }
-}
 /** @param {any} host @param {string} key @param {any} [args] @returns {string} */
 function safeT(host, key, args) {
   try {
@@ -376,7 +367,8 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
 function renderStudioPanel(view, host, props, registry) {
   var state = host && host.state ? host.state : {};
   var changed = host && host.changed ? host.changed : null;
-  var changedVersion = changed && typeof changed.Version === "function" ? changed.Version() : 0;
+  // Bare call: keeps this render subscribed to the Rune signal.
+  if (changed && typeof changed.Version === "function") changed.Version();
   var rawSessionId = props && props.sessionId ? String(props.sessionId) : "";
   var agency = rawSessionId ? chrome.resolveAgencySession(host && host.svc, rawSessionId) : null;
   var sessionId = agency && agency.id ? agency.id : rawSessionId;
@@ -384,10 +376,6 @@ function renderStudioPanel(view, host, props, registry) {
   var width = props && typeof props.width === "number" && Number.isFinite(props.width) ? props.width : 440;
   var height = props && typeof props.height === "number" && Number.isFinite(props.height) ? props.height : 0;
   var pane = props && props.pane !== undefined && props.pane !== null ? props.pane : undefined;
-  var locale = props && props.locale
-    ? String(props.locale)
-    : (typeof host.locale === "string" ? host.locale : (typeof state.locale === "string" ? state.locale : ""));
-  var dark = Boolean(view && view.dark);
   var layout = {
     sessionId: sessionId,
     directory: directory,
@@ -397,24 +385,9 @@ function renderStudioPanel(view, host, props, registry) {
     isWide: width >= 560,
     isCompact: Boolean(props && props.compact) || width < 380
   };
-  function build() {
-    return buildStudioPanel(view, host, props, registry, layout, state);
-  }
-  // Breadboard invariant: never wrap a live `ui.embed` (tool surface or legacy preview) in view.Memo.
-  if (!state.activeToolSurface && !state.embedId && view && typeof view.Memo === "function") {
-    var version = String(changedVersion) + "|" + sessionId + "|" + String(state.tab || "") +
-      "|" + String(width) + "|" + String(height) + "|" + locale + "|" + String(dark) +
-      "|" + String(pane || "") + "|" + String(editorVersion(host, "search")) +
-      "|" + String(editorVersion(host, "path")) + "|" + String(editorVersion(host, "compareA")) +
-      "|" + String(editorVersion(host, "compareB")) +
-      "|" + String(state.activeProject || "all") +
-      "|" + String(Array.isArray(state.projects) ? state.projects.length : 0);
-    try {
-      var memoized = view.Memo("studio-panel", version, build);
-      if (memoized !== undefined) return memoized;
-    } catch (ignored) { /* fall back to direct render */ }
-  }
-  return build();
+  // Render directly inside the active plugin render() frame: Rune's ui.image,
+  // ui.video and ui.embed cannot execute inside a memoized or deferred tree.
+  return buildStudioPanel(view, host, props, registry, layout, state);
 }
 
 /**

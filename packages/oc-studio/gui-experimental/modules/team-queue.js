@@ -29,14 +29,31 @@ function laneIcon(id) {
   return "check";
 }
 
-/** @param {any} worker @returns {string} */
+/** Live watchdog signal that puts a worker in Attention, or "". @param {any} worker @returns {string} */
+function healthSignal(worker) {
+  var health = String(worker.health || "").toLowerCase();
+  if (/^interrupted/.test(health)) return "interrupted";
+  if (worker.phase === "completed") return "";
+  if (health === "loop_detected") return "loop";
+  return health === "stalled_warning" ? "stalled" : "";
+}
+
+/** @param {any} host @param {string} signal @returns {string} */
+function signalLabel(host, signal) {
+  if (signal === "interrupted") return teamCards.tr(host, "team.worker.interrupted", "Interrupted");
+  if (signal === "loop") return teamCards.tr(host, "team.worker.loopDetected", "Loop detected");
+  return teamCards.tr(host, "team.worker.stalled", "Stalled");
+}
+
+/** Returns "" for idle workers, which belong to no lane. @param {any} worker @returns {string} */
 function workerLane(worker) {
   var role = normRole(worker.roleId || worker.role);
   var status = String(worker.status || "").toLowerCase();
-  if (worker.phase === "failed") return "attention";
+  if (worker.phase === "failed" || healthSignal(worker)) return "attention";
   if (worker.phase === "completed") return "done";
+  if (worker.phase === "idle") return "";
   if (role === "brandguardian" || role === "brandqa" || role === "qa") return "review";
-  if (worker.phase === "idle" || /review|qa|validat|approv|pending|wait/.test(status)) return "review";
+  if (/review|qa|validat|approv|pending|wait/.test(status)) return "review";
   return "running";
 }
 
@@ -46,34 +63,52 @@ function activityLane(item) {
   var role = normRole(item.roleId || item.role);
   var status = String(item.status || "").toLowerCase();
   var text = String(item.text || item.label || item.message || "").toLowerCase();
-  if (/error|fail|block|cancel|attention/.test(kind) || /error|fail|block/.test(status) || /\b(failed|failure|error)\b/.test(text)) return "attention";
+  if (/error|fail|block|cancel|attention|watchdog|stall|loop|interrupt/.test(kind) ||
+      /error|fail|block|stall|interrupt/.test(status) ||
+      /\b(failed|failure|error|watchdog|stalled|loop detected|interrupted|cancelled|canceled)\b/.test(text)) {
+    return "attention";
+  }
+  if (kind === "export" || kind === "deliverable" || kind === "preview" ||
+      /done|complete|pass|success|finish|resolved/.test(status) ||
+      /\b(completed|finished|done|passed|resolved)\b/.test(text)) {
+    return "done";
+  }
   if (kind === "review" || kind === "qa" || kind === "validate" || kind === "validation" || role === "brandguardian" || role === "brandqa" || role === "qa") return "review";
-  if (kind === "export" || kind === "deliverable" || kind === "preview") return "done";
   return "running";
 }
 
-/** @param {any} state @returns {Record<string, any[]>} */
-function collectQueue(state) {
+/** @param {any} state @param {any} [host] @param {string} [sessionId] @returns {Record<string, any[]>} */
+function collectQueue(state, host, sessionId) {
   /** @type {Record<string, any[]>} */
   var lanes = { running: [], review: [], attention: [], done: [] };
   /** @type {Record<string, number>} */
   var workerIds = {};
   /** @type {Record<string, number>} */
   var workerLabels = {};
-  teamCards.mergeWorkers(state).forEach(function (/** @type {any} */ worker) {
+  /** @type {Record<string, number>} */
+  var workerRoles = {};
+  /** @type {Record<string, number>} */
+  var failedRoles = {};
+  teamCards.mergeWorkers(state, host, sessionId).forEach(function (/** @type {any} */ worker) {
     workerIds[String(worker.id || "")] = 1;
     var workerLabel = String(worker.label || "").trim().toLowerCase();
     if (workerLabel) workerLabels[workerLabel] = 1;
+    var roleNorm = normRole(worker.roleId || worker.role);
+    if (roleNorm) workerRoles[roleNorm] = 1;
+    if (roleNorm && (worker.phase === "failed" || healthSignal(worker) === "interrupted")) failedRoles[roleNorm] = 1;
     var lane = workerLane(worker);
+    if (!lane) return;
+    var signal = lane === "attention" ? healthSignal(worker) : "";
     lanes[lane].push({
       key: "worker-" + worker.id, kind: "worker", id: worker.id, workerId: worker.id,
       label: worker.label || worker.roleId || worker.id, role: worker.roleId || "",
-      status: worker.status, statusText: worker.status, phase: worker.phase, lane: lane,
+      status: worker.status, statusText: signal ? signalLabel(host, signal) : worker.status, phase: worker.phase, lane: lane,
+      badge: signal ? (signal === "interrupted" ? "danger" : "warning") : "",
       model: worker.model, variant: worker.variant, durationMs: teamCards.durationFor(worker),
       task: worker.task, path: "", childSessionId: worker.childSessionId
     });
   });
-  var activityTypes = ["export", "preview", "deliverable", "review", "qa", "validate", "validation", "error", "failed", "blocked", "delegation", "worker"];
+  var activityTypes = ["export", "preview", "deliverable", "review", "qa", "validate", "validation", "error", "failed", "blocked", "delegation", "worker", "watchdog"];
   (Array.isArray(state && state.activity) ? state.activity : []).forEach(function (/** @type {any} */ entry, /** @type {number} */ index) {
     if (!entry) return;
     var item = typeof entry === "string" ? { text: entry } : (typeof entry === "object" ? entry : null);
@@ -82,14 +117,22 @@ function collectQueue(state) {
     if (!text) return;
     var kind = String(item.kind || item.type || "info").toLowerCase();
     if (activityTypes.indexOf(kind) < 0) return;
+    // Nudges are history; a still-stuck worker reaches Attention through its own health.
+    if (/^watchdog nudge\b/i.test(text)) return;
     var itemWorkerId = String(item.workerId || item.worker || "").trim();
-    var workerActivity = kind === "worker" || kind === "delegation";
-    if (workerActivity && itemWorkerId && workerIds[itemWorkerId]) return;
-    if (workerActivity && (workerIds[String(item.id || "")] || workerLabels[text.toLowerCase()])) return;
+    if (kind === "worker" || kind === "delegation") {
+      if (itemWorkerId && workerIds[itemWorkerId]) return;
+      if (workerIds[String(item.id || "")] || workerLabels[text.toLowerCase()]) return;
+      var itemRoleNorm = normRole(item.roleId || item.role);
+      var textNorm = normRole(text);
+      // A failure may belong to an evicted row, so only a failed same-role worker can stand in for it.
+      var roles = /fail|error|interrupt|block|cancel/i.test(String(item.status || "")) ? failedRoles : workerRoles;
+      if (itemRoleNorm ? roles[itemRoleNorm] : Object.keys(roles).some(function (r) { return textNorm.indexOf(r) >= 0; })) return;
+    }
+    var lane = activityLane(item);
     var rawPath = String(item.path || item.assetPath || "");
     var path = rawPath ? projectScope.relativizePath(state || {}, rawPath) : "";
     if (path && state && state.activeProject && String(state.activeProject) !== "all" && !projectScope.pathInScope(state, path)) return;
-    var lane = activityLane(item);
     var phase = lane === "attention" ? "failed" : lane === "done" ? "completed" : "running";
     var statusText = String(item.status || (lane === "attention" ? "error" : lane === "done" ? "done" : kind));
     lanes[lane].push({
@@ -111,7 +154,7 @@ function queueRow(host, sessionId, item, index) {
     ui.text(item.label, { key: "queue-label-" + index, size: 12, weight: "medium", color: "text-strong", grow: 1, shrink: true, truncate: true, minW: 0 })
   ];
   if (item.role) head.push(ui.badge({ key: "queue-role-" + index, text: item.role, variant: "accent" }));
-  head.push(ui.badge({ key: "queue-status-" + index, text: item.statusText || item.status || "", variant: look.badge }));
+  head.push(ui.badge({ key: "queue-status-" + index, text: item.statusText || item.status || "", variant: item.badge || look.badge }));
   /** @type {any[]} */
   var children = [ui.row({ key: "queue-head-" + index, gap: 4, align: "center", wrap: true, minW: 0 }, head)];
   /** @type {any[]} */
@@ -162,7 +205,7 @@ function queueRow(host, sessionId, item, index) {
  */
 function renderQueue(host, sessionId, layout) {
   var state = host && host.state ? host.state : {};
-  var lanes = collectQueue(state);
+  var lanes = collectQueue(state, host, sessionId);
   var counts = { running: lanes.running.length, review: lanes.review.length, attention: lanes.attention.length, done: lanes.done.length };
   var total = counts.running + counts.review + counts.attention + counts.done;
   var activeLane = String(state.teamQueueLane || "running").toLowerCase();
@@ -199,7 +242,7 @@ function renderQueue(host, sessionId, layout) {
   if (!items.length) {
     children.push(ui.text(teamCards.tr(host, "team.queue.emptyLane", "Nothing in this lane yet."), { key: "team-queue-empty", size: 12, color: "text-weak" }));
   } else if (typeof ui.virtualList === "function") {
-    var version = activeLane + "|" + items.length + "|" + String(state.refreshedAt || "") + "|" + items.map(function (/** @type {any} */ item) { return item.key; }).join("~");
+    var version = activeLane + "|" + items.length + "|" + String(state.refreshedAt || "") + "|" + items.map(function (/** @type {any} */ item) { return item.key + ":" + item.statusText; }).join("~");
     children.push(ui.virtualList({
       key: "team-queue-list", count: items.length, estimatedRowHeight: 84, version: version, scrollY: true, maxH: 320, gap: 4,
       rowKey: function (/** @type {number} */ index) { var item = items[index]; return item && item.key ? item.key : "queue-item-" + index; },

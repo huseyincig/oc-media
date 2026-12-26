@@ -92,6 +92,17 @@ function sessionContext(host, sessionId, state) {
   };
 }
 
+/** @param {any} worker @returns {boolean} */
+function isTerminal(worker) {
+  return Boolean(worker.endedAt) ||
+    /^(completed|complete|done|success|failed|failure|error|interrupted|cancelled|canceled|superseded)$/i.test(String(worker.status || ""));
+}
+
+/** @param {any} worker @returns {number} */
+function recency(worker) {
+  return Date.parse(String(worker.startedAt || worker.updatedAt || "")) || 0;
+}
+
 /**
  * Apply live session busy state to merged workers and append unrepresented
  * child sessions (parentId === campaign root) from Sessions.Open().
@@ -116,11 +127,17 @@ function reconcileWorkers(workers, host, state, sessionId) {
   var existingById = {};
   /** @type {Record<string, any>} */
   var existingByChild = {};
+  // A reused child session owns several rows; only its newest unfinished one can be live.
+  /** @type {Record<string, any>} */
+  var revivable = {};
   workers.forEach(function (/** @type {any} */ worker) {
     var id = String(worker.id || "");
     var childId = String(worker.childSessionId || "");
     if (id) existingById[id] = worker;
     if (childId) existingByChild[childId] = worker;
+    var key = childId || id;
+    if (!key || isTerminal(worker)) return;
+    if (!revivable[key] || recency(worker) > recency(revivable[key])) revivable[key] = worker;
   });
   /** @param {any} worker @param {any} live @returns {void} */
   function markRunning(worker, live) {
@@ -137,7 +154,7 @@ function reconcileWorkers(workers, host, state, sessionId) {
   /** @param {any} worker @param {any} live @returns {void} */
   function markCompleted(worker, live) {
     if (worker.phase === "running" || worker.phase === "active") worker.phase = "completed";
-    if (worker.status === "running" || worker.status === "active") worker.status = "completed";
+    if (worker.status === "running" || worker.status === "active" || worker.status === "stalled") worker.status = "completed";
     worker.liveRunning = false;
     if (worker.live === true) worker.live = false;
     if (live) {
@@ -149,7 +166,7 @@ function reconcileWorkers(workers, host, state, sessionId) {
     var childId = String(worker.childSessionId || "");
     if (!childId) return;
     var live = sessionGet(sessions, childId) || openById[childId] || null;
-    if (live && live.busy === true) markRunning(worker, live);
+    if (live && live.busy === true) { if (revivable[childId] === worker) markRunning(worker, live); }
     else if (live && live.busy === false) markCompleted(worker, live);
   });
   open.forEach(function (/** @type {any} */ session) {
@@ -160,7 +177,7 @@ function reconcileWorkers(workers, host, state, sessionId) {
     var existing = existingByChild[sid] || existingById[sid] || null;
     if (existing) {
       var live = sessionGet(sessions, sid) || session;
-      if (live && live.busy === true) markRunning(existing, live);
+      if (live && live.busy === true) { if (revivable[sid]) markRunning(revivable[sid], live); }
       else if (live && live.busy === false) markCompleted(existing, live);
       return;
     }

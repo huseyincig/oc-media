@@ -350,7 +350,7 @@ describe("GUI studio panel shell regressions", () => {
     };
     const props = { sessionId: "s1", directory: "/ws", width: 600, height: 400, locale: "en", pane: "split" };
     const wide = panel.renderStudioPanel(view, host, props, registry);
-    expect(memoCalls[0]).toEqual({ key: "studio-panel", version: "7|s1|board|600|400|en|true|split|0|0|0|0|all|0" });
+    expect(memoCalls).toEqual([]);
     expect(seenLayout).toMatchObject({ width: 600, height: 400, pane: "split", isWide: true, isCompact: false });
     expect(findNode(wide, (n: any) => n.kind === "tabs").props.items.map((i: any) => i.id)).toEqual(["board"]);
     expect(findNode(wide, (n: any) => n.props.key === "board-body").props.text).toBe("board-s1-s1");
@@ -362,7 +362,7 @@ describe("GUI studio panel shell regressions", () => {
     expect(findNode(wide, (n: any) => n.props.key === "studio-scroll-board").props).toMatchObject({ w: "full", grow: 1, minH: 0, scrollY: true });
     expect(findNode(wide, (n: any) => n.props.key === "studio-body").props).toMatchObject({ w: "full", shrink: false, px: 12, py: 12 });
     searchVersion = 1; panel.renderStudioPanel(view, host, props, registry);
-    expect(memoCalls[1].version).toBe("7|s1|board|600|400|en|true|split|1|0|0|0|all|0");
+    expect(memoCalls).toEqual([]);
     const compact = panel.renderStudioPanel(view, host, { ...props, width: 320 }, registry);
     expect(findNode(compact, (n: any) => n.props.key === "studio-chrome").props.px).toBe(6);
     expect(findNode(compact, (n: any) => n.props.key === "studio-body").props.px).toBe(6);
@@ -476,9 +476,9 @@ describe("GUI absolute-path, scope sanitization and mixed-version regressions", 
       { path: "projects/p1/outputs/cut.svg", kind: "image", label: "Output SVG" }, { path: "projects/p1/sources/source.svg", kind: "image", label: "Source SVG", assetRole: "master" },
       { path: "notes/sketch.svg", kind: "image", label: "Sketch SVG" } ] };
     const host: any = { state, t: (key: string) => key, fire: () => undefined, svc: () => ({}), editors: { search: fakeEditor("") } };
-    const list = findNode(mod.renderAssets({}, host, "s1", { width: 800 }), (n: any) => n.kind === "virtualList");
-    for (let i = 0; i < 3; i += 1) expect(findNode(list.props.renderRow(i), (n: any) => n.props.key === "asset-role-badge")).toBeUndefined();
-    expect(findNode(list.props.renderRow(3), (n: any) => n.props.key === "asset-role-badge").props.text).toBe("Master"); expect(findNode(list.props.renderRow(4), (n: any) => n.props.key === "asset-role-badge").props.text).toBe("Master");
+    const rows = findNode(mod.renderAssets({}, host, "s1", { width: 800 }), (n: any) => n.props.key === "assets-list").children.filter((c: any) => c.kind !== "divider");
+    for (let i = 0; i < 3; i += 1) expect(findNode(rows[i], (n: any) => n.props.key === "asset-role-badge")).toBeUndefined();
+    expect(findNode(rows[3], (n: any) => n.props.key === "asset-role-badge").props.text).toBe("Master"); expect(findNode(rows[4], (n: any) => n.props.key === "asset-role-badge").props.text).toBe("Master");
   });
   it("retries listAssets without project for older servers and filters client-side", async () => {
     const cache = new Map<string, unknown>(), refresh = loadGui("shell/studio-refresh.js", {}, cache), helpers = loadGui("rpc-helpers.js", {}, cache);

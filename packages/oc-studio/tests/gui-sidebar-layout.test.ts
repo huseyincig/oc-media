@@ -211,8 +211,8 @@ describe("OC-Studio narrow sidebar layout", () => {
     const assetsMod = env.load("modules/assets-module.js");
     const assets = assetsMod.renderAssets({}, env.host, "s1", layout);
     expect(byKey(assets, "assets-filter").props.showLabels).toBe(false);
-    const rendered = byKey(assets, "assets-vlist").props.renderRow(0);
-    const row = findAll(rendered, (n) => Array.isArray(n.children) && n.children.some((child: any) => child?.props?.key === "asset-meta"))[0];
+    expect(byKey(assets, "assets-vlist")).toBeUndefined();
+    const row = findAll(assets, (n) => Array.isArray(n.children) && n.children.some((child: any) => child?.props?.key === "asset-meta"))[0];
     expect(row.props).toMatchObject({ w: "full", minW: 0, clip: true });
     expect(byKey(row, "asset-meta").props).toMatchObject({ minW: 0, shrink: true, clip: true });
     const rowComp = byKey(row, "asset-companion");

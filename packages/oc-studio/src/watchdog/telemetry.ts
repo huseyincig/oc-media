@@ -11,10 +11,12 @@ export function recordWatchdogActivity(
   label: string,
   now: number,
 ): void {
+  const workerId = state.workerKey ?? state.fallbackWorkerKey;
   safeCall(() =>
     rt.effortState?.recordActivity?.(state.rootSessionID, {
       kind: "delegation",
       label,
+      ...(workerId ? { workerId } : {}),
       roleId: state.agent,
       status: state.health,
       timestamp: iso(now),

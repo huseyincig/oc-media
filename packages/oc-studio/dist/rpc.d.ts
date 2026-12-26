@@ -626,6 +626,9 @@ export declare const OcStudioRpc: {
                                 readonly roleId: {
                                     readonly type: "string";
                                 };
+                                readonly workerId: {
+                                    readonly type: "string";
+                                };
                                 readonly status: {
                                     readonly type: "string";
                                 };

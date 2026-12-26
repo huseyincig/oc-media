@@ -112,6 +112,7 @@ export function trackDelegatedWorker(
             kind: "delegation",
             label: `Delegated to ${agent}`,
             roleId: agent,
+            workerId: workerKey,
             status: "running",
             timestamp: startedAt,
           })
@@ -254,6 +255,7 @@ function releaseEntry(
             kind: "delegation",
             label: `Delegation ${outcome}: ${entry.agent}${summary}`,
             roleId: entry.agent,
+            workerId: entry.workerKey,
             status: outcome,
             ...(failureClass ? { failureClass } : {}),
             timestamp: endedAt,

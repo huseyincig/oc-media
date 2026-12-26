@@ -70,6 +70,13 @@ export function triggerNudge(rt, state, kind, detail, now, silentElapsedMs, loop
 export function clearWarning(rt, state, now) {
     if (state.nudgeSentAt === undefined || state.interrupted)
         return;
+    if (state.nudgeReason === "repetition") {
+        state.reasoningTail = "";
+        state.textTail = "";
+        state.lastReasoningLoop = undefined;
+        state.lastTextLoop = undefined;
+        state.postNudgeLoopHits = 0;
+    }
     state.nudgeSentAt = undefined;
     state.nudgeProgressAt = undefined;
     state.nudgeReason = undefined;

@@ -277,28 +277,24 @@ describe("OC-Studio visual upgrade", () => {
     expect(host.state.assetView).toBe("list");
     const listTree = render();
     expect(findNode(listTree, (n) => n.kind === "segmented" && n.props.key === "assets-view").props.value).toBe("list");
-    const list = findNode(listTree, (n) => n.kind === "virtualList");
-    expect(list.props.count).toBe(3);
-    expect(findNode(list.props.renderRow(0), (n) => n.props.key === "asset-row").props).toMatchObject({
+    expect(findNode(listTree, (n) => n.kind === "virtualList")).toBeUndefined();
+    const listRows = findAll(listTree, (n) => n.props.key === "asset-row");
+    expect(listRows).toHaveLength(3);
+    expect(listRows[0].props).toMatchObject({
       fill: "surface-1", border: "border-weak", radius: 8, pad: 8, hover: "surface-hover"
     });
     delete host.state.assetView;
     const compactTree = render({ width: 320, height: 500, isCompact: true });
     expect(findNode(compactTree, (n) => n.kind === "segmented" && n.props.key === "assets-view").props.value).toBe("list");
-    expect(findNode(compactTree, (n) => n.kind === "virtualList").props.count).toBe(3);
+    expect(findAll(compactTree, (n) => n.props.key === "asset-row")).toHaveLength(3);
     host.state.assetView = "grid";
     host.state.assets = Array.from({ length: 30 }, (_, index) => ({ path: "exports/img-" + index + ".png", kind: "image", label: "Img " + index }));
     const bounded = render();
     expect(findNode(bounded, (n) => n.props.key === "assets-grid").children).toHaveLength(24);
-    const showAll = findNode(bounded, (n) => n.kind === "button" && n.props.key === "assets-grid-show-all");
-    showAll.props.onPress();
-    expect(host.state.assetShowAll).toBe(true);
-    const virtualGrid = render();
-    expect(findNode(virtualGrid, (n) => n.props.key === "assets-grid")).toBeUndefined();
-    const gridList = findNode(virtualGrid, (n) => n.props.key === "assets-grid-vlist");
-    expect(gridList.kind).toBe("virtualList");
-    expect(gridList.props.count).toBe(10);
-    expect(findNode(gridList.props.renderRow(0), (n) => n.props.key === "assets-grid-row-0").children).toHaveLength(3);
+    findNode(bounded, (n) => n.kind === "button" && n.props.key === "assets-page-next").props.onPress();
+    const nextPage = render();
+    expect(findNode(nextPage, (n) => n.kind === "virtualList")).toBeUndefined();
+    expect(findNode(nextPage, (n) => n.props.key === "assets-grid").children).toHaveLength(6);
   });
 
   it("renders Preview quick-pick cards in the empty state and a framed stage when active", async () => {
@@ -409,7 +405,7 @@ describe("OC-Studio visual upgrade", () => {
     const required = [
       "sidebar.ready", "sidebar.assetsCount", "sidebar.openStudio",
       "kpi.assets", "kpi.projects", "kpi.specialists", "kpi.effort",
-      "assets.view.grid", "assets.view.list", "assets.showAll", "assets.showingFirst", "assets.switchToList",
+      "assets.view.grid", "assets.view.list", "assets.pageOf", "assets.showingFirst", "assets.switchToList",
       "preview.latestDeliverables", "compare.hint"
     ];
     for (const key of required) {

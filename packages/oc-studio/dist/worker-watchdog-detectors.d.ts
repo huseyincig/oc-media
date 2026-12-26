@@ -46,8 +46,8 @@ export declare function updateToolCallOutcome(history: ToolCallHistory | ToolCal
 export declare function appendBoundedTail(current: string, delta: string, maxChars?: number): string;
 /**
  * Detects genuine reasoning/output spin: either the same normalized clause
- * (>= 36 chars) repeats `minRepeats` times, or an identical normalized
- * 48-character block repeats `minRepeats` times in the supplied window.
+ * (>= 36 chars) repeats `minRepeats` times, or a normalized 48-character block
+ * recurs periodically `minRepeats` times in the supplied window.
  */
 export declare function detectRepetitionLoop(buffer: string, minRepeats: number): RepetitionLoopResult;
 //# sourceMappingURL=worker-watchdog-detectors.d.ts.map

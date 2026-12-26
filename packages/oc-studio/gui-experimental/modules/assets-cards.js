@@ -7,9 +7,9 @@
 var ui = require("@opencode/ui");
 var projectScope = require("../shell/project-scope.js");
 var brandColors = require("./brand-colors.js");
+var pager = require("./assets-pager.js");
 
 var HEX_COLOR_RE = brandColors.HEX_COLOR_RE;
-var GRID_PAGE_SIZE = 24;
 /** @type {Record<string, [string, string]>} */
 var ROLE_FALLBACK = {
   master: ["assets.role.master", "Master"],
@@ -390,29 +390,27 @@ function renderAssetVisualCard(host, sessionId, asset, ops) {
     onContextMenu: function (/** @type {any} */ event) { return ops.openAssetMenu(host, sessionId, asset, event); }
   }, [ui.dragItem({ key: "asset-card-drag-" + path, group: ops.ASSET_GROUP, data: path, label: title }, [card])]);
 }
-/** Render the Cards gallery: responsive 2/1 columns, or a virtual list past 12 rows. @param {any} host @param {string} sessionId @param {any[]} assets @param {any} layout @param {any} ops @param {string} [versionToken] @returns {any} */
-function renderAssetCards(host, sessionId, assets, layout, ops, versionToken) {
+/** Render the Cards gallery: one page window in responsive 2/1 columns built directly in render(). @param {any} host @param {string} sessionId @param {any[]} assets @param {any} layout @param {any} ops @returns {any} */
+function renderAssetCards(host, sessionId, assets, layout, ops) {
+  var state = host && host.state ? host.state : {};
   var list = Array.isArray(assets) ? assets : [];
   var width = layout && typeof layout.width === "number" ? layout.width : 0;
   var compact = Boolean(layout && layout.isCompact);
   var cols = compact ? 1 : (width >= 860 ? 2 : 1);
-  if (list.length > 12 && typeof ui.virtualList === "function") {
-    var version = [String(list.length), cols, String(versionToken || "")].join("|");
-    return ui.col({ key: "assets-cards-wrap", w: "full", minW: 0, gap: 8 }, [ui.virtualList({
-      key: "assets-cards-vlist", w: "full", minW: 0, count: list.length, estimatedRowHeight: 320, scrollY: false, gap: 8, version: version,
-      rowKey: function (/** @type {number} */ index) { return ops.assetPath(list[index]) || "asset-card-" + index; },
-      renderRow: function (/** @type {number} */ index) { return list[index] ? renderAssetVisualCard(host, sessionId, list[index], ops) : ui.text("", { key: "asset-card-empty-" + index }); }
-    })]);
-  }
-  return ui.col({ key: "assets-cards-wrap", w: "full", minW: 0, gap: 8 }, [
-    ui.box({ key: "assets-cards-grid", w: "full", cols: cols, gap: 8, minW: 0 }, list.map(function (/** @type {any} */ asset) {
+  var view = pager.pageWindow(state, "cards", ops.query, list);
+  /** @type {any[]} */
+  var children = [
+    ui.box({ key: "assets-cards-grid", w: "full", cols: cols, gap: 8, minW: 0 }, view.items.map(function (/** @type {any} */ asset) {
       return renderAssetVisualCard(host, sessionId, asset, ops);
     }))
-  ]);
+  ];
+  var footer = pager.renderPager(host, view, list.length, ops.assetTotal, label);
+  if (footer) children.push(footer);
+  return ui.col({ key: "assets-cards-wrap", w: "full", minW: 0, gap: 8 }, children);
 }
 
 /**
- * Render the bounded responsive Assets card grid and its show-all/list footer.
+ * Render one page window of the responsive Assets card grid.
  * @param {any} host
  * @param {string} sessionId
  * @param {any[]} assets
@@ -426,68 +424,24 @@ function renderAssetGrid(host, sessionId, assets, layout, ops) {
   var width = layout && typeof layout.width === "number" ? layout.width : 0;
   var compact = Boolean(layout && layout.isCompact);
   var collections = (compact || (width > 0 && width < 520)) ? 1 : (layout && layout.isWide && (width === 0 || width >= 860) ? 3 : 2);
-  var total = Math.max(list.length, typeof ops.assetTotal === "number" ? ops.assetTotal : 0);
-  var gridLimit = Math.max(GRID_PAGE_SIZE, Number(state.assetGridLimit) || GRID_PAGE_SIZE);
-  var useVirtual = state.assetShowAll && list.length > GRID_PAGE_SIZE && typeof ui.virtualList === "function";
-  var shownCount = state.assetShowAll ? (useVirtual ? list.length : Math.min(list.length, gridLimit)) : Math.min(list.length, GRID_PAGE_SIZE);
+  var view = pager.pageWindow(state, "grid", ops.query, list);
+  var cards = view.items.map(function (/** @type {any} */ asset) {
+    return renderAssetCard(host, sessionId, asset, ops);
+  });
   /** @type {any[]} */
-  var gridChildren = [];
-  if (useVirtual) {
-    /** @type {any[][]} */
-    var rows = [];
-    for (var i = 0; i < list.length; i += collections) rows.push(list.slice(i, i + collections));
-    var version = [String(list.length), collections, String(ops.gridVersion || ""), list.map(ops.assetPath).join("|")].join("|");
-    gridChildren.push(ui.virtualList({
-      key: "assets-grid-vlist", w: "full", minW: 0, count: rows.length, estimatedRowHeight: 250, scrollY: false, gap: 8, version: version,
-      rowKey: function (/** @type {number} */ index) { return (rows[index] && ops.assetPath(rows[index][0])) || "assets-grid-row-" + index; },
-      renderRow: function (/** @type {number} */ index) {
-        var row = rows[index] || [];
-        return ui.box({ key: "assets-grid-row-" + index, w: "full", minW: 0, cols: collections, gap: 8 }, row.map(function (/** @type {any} */ asset) {
-          return renderAssetCard(host, sessionId, asset, ops);
-        }));
-      }
-    }));
-  } else {
-    var shown = list.slice(0, shownCount);
-    var cards = shown.map(function (/** @type {any} */ asset) {
-      return renderAssetCard(host, sessionId, asset, ops);
-    });
-    gridChildren.push(ui.box({ key: "assets-grid", w: "full", minW: 0, cols: collections, gap: 8 }, cards));
-  }
-  /** @type {any[]} */
-  var children = gridChildren;
-  if (list.length > GRID_PAGE_SIZE || total > list.length) {
-    /** @type {any[]} */
-    var footer = [
-      ui.text(label(host, "assets.showingFirst", "Showing first {{shown}} of {{total}} assets", {
-        shown: shownCount,
-        total: total
-      }), { key: "assets-grid-count", size: 11, color: "text-weak", truncate: true, grow: 1 })
-    ];
-    if (!state.assetShowAll) {
-      footer.push(ops.btn("assets-grid-show-all", label(host, "assets.showAll", "Show all"), "expand", function () {
-        state.assetShowAll = true;
-        state.assetGridLimit = GRID_PAGE_SIZE;
-        ops.safeFire(host);
-      }));
-    } else if (!useVirtual && shownCount < list.length) {
-      footer.push(ops.btn("assets-grid-show-more", label(host, "assets.showAll", "Show all"), "expand", function () {
-        state.assetGridLimit = gridLimit + GRID_PAGE_SIZE;
-        ops.safeFire(host);
-      }));
-    }
-    footer.push(ops.btn("assets-grid-list-switch", label(host, "assets.switchToList", "List view"), "bullet-list", function () {
+  var children = [ui.box({ key: "assets-grid", w: "full", minW: 0, cols: collections, gap: 8 }, cards)];
+  var footer = pager.renderPager(host, view, list.length, ops.assetTotal, label, [
+    ops.btn("assets-grid-list-switch", label(host, "assets.switchToList", "List view"), "bullet-list", function () {
       state.assetView = "list";
       ops.safeFire(host);
-    }));
-    children.push(ui.row({ key: "assets-grid-footer", w: "full", minW: 0, gap: 6, align: "center", wrap: true }, footer));
-  }
+    })
+  ]);
+  if (footer) children.push(footer);
   return ui.col({ key: "assets-grid-wrap", w: "full", minW: 0, gap: 8 }, children);
 }
 
 module.exports = {
   HEX_COLOR_RE: HEX_COLOR_RE,
-  GRID_PAGE_SIZE: GRID_PAGE_SIZE,
   isValidHexColor: isValidHexColor,
   isValidBrandColor: brandColors.isValidBrandColor,
   swatchChips: swatchChips,

@@ -68,6 +68,7 @@ export interface ActivityEntry {
     label: string;
     path?: string;
     roleId?: string;
+    workerId?: string;
     status?: string;
     failureClass?: string;
     timestamp: string;

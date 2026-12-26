@@ -3,9 +3,11 @@ import { createWorkerKey } from "../delegation-workers-model.js";
 import { WORKER_DETAIL_EMIT_INTERVAL_MS } from "./types.js";
 import { iso, safeCall } from "./util.js";
 export function recordWatchdogActivity(rt, state, label, now) {
+    const workerId = state.workerKey ?? state.fallbackWorkerKey;
     safeCall(() => rt.effortState?.recordActivity?.(state.rootSessionID, {
         kind: "delegation",
         label,
+        ...(workerId ? { workerId } : {}),
         roleId: state.agent,
         status: state.health,
         timestamp: iso(now),

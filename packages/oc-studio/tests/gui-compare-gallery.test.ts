@@ -348,7 +348,8 @@ describe("Pro Creative Review — Nyx-grade Assets gallery", () => {
     expect(findNode(mod.renderAssets({}, host, "s1", { width: 700, isWide: true }), (n) => n.props.key === "assets-grid").props.cols).toBe(2);
     expect(findNode(mod.renderAssets({}, host, "s1", { width: 440, isWide: false }), (n) => n.props.key === "assets-grid").props.cols).toBe(1);
     const compactTree = mod.renderAssets({}, host, "s1", { width: 960, isCompact: true });
-    expect(findNode(compactTree, (n) => n.kind === "virtualList" && n.props.key === "assets-vlist").props.count).toBe(2);
+    expect(findNode(compactTree, (n) => n.kind === "virtualList")).toBeUndefined();
+    expect(findAll(compactTree, (n) => n.props.key === "asset-row")).toHaveLength(2);
     const segmented = findNode(gridWide, (n) => n.kind === "segmented" && n.props.key === "assets-view");
     expect(segmented.props.items.map((item: any) => item.id)).toEqual(["grid", "cards", "list"]);
     segmented.props.onChange({ value: "cards" });
@@ -359,20 +360,23 @@ describe("Pro Creative Review — Nyx-grade Assets gallery", () => {
     expect(kinds.props.items.every((item: any) => Boolean(item.icon))).toBe(true);
   });
 
-  it("uses virtualList for Cards past 12 items and for List", () => {
+  it("paginates Cards past 12 items and List directly in render() without virtualList around ui.image", () => {
     const assets = Array.from({ length: 13 }, (_, index) => ({
       path: `assets/shot-${index}.png`, kind: "image", label: `Shot ${index}`,
     }));
     const env = makeHost({ state: { assetView: "cards", assets, activeProject: "all", assetFolder: "all", assetKind: "all" } });
     const mod = env.load("modules/assets-module.js");
     const tree = mod.renderAssets({}, env.host, "s1", { width: 960, isWide: true });
-    const cardsList = findNode(tree, (n) => n.kind === "virtualList" && n.props.key === "assets-cards-vlist");
-    expect(cardsList.props.count).toBe(13);
-    const row = cardsList.props.renderRow(5);
-    expect(findNode(row, (n) => n.kind === "image").props).toMatchObject({ fit: "contain", h: 148 });
+    expect(findNode(tree, (n) => n.kind === "virtualList")).toBeUndefined();
+    const cardsGrid = findNode(tree, (n) => n.props.key === "assets-cards-grid");
+    expect(cardsGrid.children).toHaveLength(12);
+    expect(findNode(cardsGrid.children[5], (n) => n.kind === "image").props).toMatchObject({ fit: "contain", h: 148 });
+    findNode(tree, (n) => n.props.key === "assets-page-next").props.onPress();
+    expect(findNode(mod.renderAssets({}, env.host, "s1", { width: 960, isWide: true }), (n) => n.props.key === "assets-cards-grid").children).toHaveLength(1);
     env.state.assetView = "list";
-    const list = findNode(mod.renderAssets({}, env.host, "s1", { width: 960, isWide: true }), (n) => n.kind === "virtualList" && n.props.key === "assets-vlist");
-    expect(list.props.count).toBe(13);
+    const listTree = mod.renderAssets({}, env.host, "s1", { width: 960, isWide: true });
+    expect(findNode(listTree, (n) => n.kind === "virtualList")).toBeUndefined();
+    expect(findAll(listTree, (n) => n.props.key === "asset-row")).toHaveLength(13);
   });
 
   it("shows honest active-worker shimmer unless reducedMotion is enabled", () => {

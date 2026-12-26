@@ -10,6 +10,7 @@ import {
   resolveWatchdogConfig,
 } from "../src/config.js";
 import type { WatchdogConfig } from "../src/config.js";
+import { releaseDelegatedWorker, trackDelegatedWorker } from "../src/delegation-workers.js";
 import { EffortStateManager } from "../src/effort-state.js";
 import { SESSION_LIFECYCLE_EVENT_TYPES, watchSessionLifecycle } from "../src/lifecycle.js";
 import {
@@ -1802,5 +1803,112 @@ describe("watchdog failure classification", () => {
     await interruptChild(harness, third);
     await settle();
     expect(JSON.stringify(harness.puts.at(-1)?.value)).toContain("Start at most 1 fresh delegation");
+  });
+});
+
+describe("watchdog frame review and worker identity regressions", () => {
+  const framePath = (index: number, root = "/opt/projects/2026-12-25-video/research/frames"): string =>
+    `${root}/f_${String(index).padStart(3, "0")}.jpg`;
+
+  it("does not treat a shared long path prefix with distinct suffixes as a repetition loop", async () => {
+    for (const root of [undefined, "/home/studio/client-acme-corporation/campaign-v1.2/frames"]) {
+      for (const separator of ["\n", " ", ", "]) {
+        const listing = Array.from({ length: 12 }, (_, index) => framePath(index + 1, root)).join(separator);
+        expect(detectRepetitionLoop(listing, 4).detected).toBe(false);
+      }
+    }
+    const harness = createHarness();
+    const child = await startChild(harness);
+    for (let index = 1; index <= 8; index += 1) {
+      harness.clock.now += 2_000;
+      await emit(harness, "session.text.delta", { sessionID: child, delta: `${framePath(index)}\n` });
+    }
+    expect(harness.prompts).toHaveLength(0);
+    expect(harness.effortState.getWorkerDetails("root-1")[0]).toMatchObject({ health: "healthy" });
+    // The same path spinning verbatim is still a loop.
+    expect(detectRepetitionLoop(`${framePath(1)} `.repeat(4), 4).detected).toBe(true);
+  });
+
+  it("does not re-fire a cleared repetition warning from the stale tail", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    const clause = "The same caption line is being drafted over and over without any new detail. ";
+    for (let repeat = 0; repeat < 4; repeat += 1) {
+      harness.clock.now += 2_000;
+      await emit(harness, "session.text.delta", { sessionID: child, delta: clause });
+    }
+    expect(harness.prompts).toHaveLength(1);
+    // Too small and too soon to be scanned before the tool call clears the warning.
+    await emit(harness, "session.text.delta", { sessionID: child, delta: clause });
+    await emit(harness, "session.tool.called", {
+      sessionID: child,
+      id: "call-read",
+      tool: "read",
+      input: { filePath: framePath(1) },
+    });
+    expect(harness.effortState.getWorkerDetails("root-1")[0]).toMatchObject({ health: "healthy" });
+    harness.clock.now += 2_000;
+    await emit(harness, "session.text.delta", { sessionID: child, delta: distinctReasoning(7) });
+    expect(harness.prompts).toHaveLength(1);
+    expect(harness.effortState.getWorkerDetails("root-1")[0]).toMatchObject({ health: "healthy" });
+  });
+
+  it("records tool.called after an early tool.progress and ignores only true duplicates", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    for (let index = 1; index <= 37; index += 1) {
+      harness.clock.now += 150;
+      const id = `frame-${index}`;
+      const called = { sessionID: child, id, input: { filePath: framePath(index) }, executed: false };
+      await emit(harness, "session.tool.input.started", { sessionID: child, id, name: "read" });
+      await emit(harness, "session.tool.progress", { sessionID: child, id, metadata: {} });
+      await emit(harness, "session.tool.called", called);
+      await emit(harness, "session.tool.called", { ...called, executed: true });
+      await emit(harness, "session.tool.success", { sessionID: child, id });
+    }
+    expect(harness.prompts).toHaveLength(0);
+    expect(harness.interrupts).toHaveLength(0);
+    expect(harness.effortState.getWorkerDetails("root-1")[0]).toMatchObject({
+      status: "running",
+      health: "healthy",
+      toolCount: 37,
+      lastTool: "read",
+    });
+
+    for (let index = 1; index <= 4; index += 1) {
+      const id = `same-${index}`;
+      await emit(harness, "session.tool.input.started", { sessionID: child, id, name: "read" });
+      await emit(harness, "session.tool.progress", { sessionID: child, id, metadata: {} });
+      await emit(harness, "session.tool.called", { sessionID: child, id, input: { filePath: framePath(1) } });
+    }
+    expect(harness.prompts).toHaveLength(1);
+    expect(harness.prompts[0]!.text).toContain("identical tool call");
+  });
+
+  it("tags delegation and watchdog activity entries with the worker id", async () => {
+    const harness = createHarness();
+    const workerKey = trackDelegatedWorker(
+      harness.effortState,
+      { sessionID: "root-1", callID: "delegate-1" },
+      "copywriter",
+      "child-1",
+    );
+    const child = await startChild(harness);
+    await emit(harness, "session.reasoning.started", { sessionID: child });
+    harness.clock.now += 90_000;
+    harness.watchdog.check();
+    releaseDelegatedWorker(harness.effortState, {
+      sessionID: "root-1",
+      callID: "delegate-1",
+      status: "completed",
+    });
+    const entries = harness.effortState.getActivity("root-1").filter((entry) => entry.kind === "delegation");
+    expect(entries.map((entry) => entry.label)).toEqual([
+      "Delegation completed: copywriter",
+      "Watchdog nudge (silent stall): copywriter",
+      "Delegated to copywriter",
+    ]);
+    expect(workerKey).toBeTruthy();
+    expect(entries.map((entry) => entry.workerId)).toEqual([workerKey, workerKey, workerKey]);
   });
 });

@@ -99,6 +99,13 @@ export function triggerNudge(
 
 export function clearWarning(rt: WatchdogRuntime, state: WatchdogState, now: number): void {
   if (state.nudgeSentAt === undefined || state.interrupted) return;
+  if (state.nudgeReason === "repetition") {
+    state.reasoningTail = "";
+    state.textTail = "";
+    state.lastReasoningLoop = undefined;
+    state.lastTextLoop = undefined;
+    state.postNudgeLoopHits = 0;
+  }
   state.nudgeSentAt = undefined;
   state.nudgeProgressAt = undefined;
   state.nudgeReason = undefined;

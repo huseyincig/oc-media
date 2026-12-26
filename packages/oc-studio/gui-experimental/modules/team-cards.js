@@ -197,9 +197,10 @@ function formatDuration(ms) {
 function workerPhase(status, worker) {
   if (worker && (worker.error || worker.failed === true)) return "failed";
   var lower = String(status || "").toLowerCase();
-  if (/error|fail|block|cancel|attention|stalled|denied|timeout/.test(lower)) return "failed";
+  if (/error|fail|block|cancel|attention|interrupt|denied|timeout/.test(lower)) return "failed";
   if (/done|complete|pass|success|finish|closed|resolved|\bok\b/.test(lower)) return "completed";
-  if (/active|running|working|progress|busy|start|queued|delegat|pending|waiting|review|qa|validat/.test(lower)) return "running";
+  // A stalled worker is nudged but still running; its warning comes from `health`.
+  if (/active|running|working|progress|busy|start|queued|delegat|pending|waiting|review|qa|validat|stalled/.test(lower)) return "running";
   return "idle";
 }
 
@@ -240,7 +241,9 @@ function formatCharCount(value) {
  */
 function telemetryOf(worker) {
   var item = worker && typeof worker === "object" ? worker : {};
-  var phase = typeof item.phase === "string" ? item.phase.trim() : "";
+  var phase = typeof item.telemetryPhase === "string"
+    ? item.telemetryPhase.trim()
+    : (typeof item.phase === "string" && !/^(running|completed|failed)$/.test(item.phase.trim().toLowerCase()) ? item.phase.trim() : "");
   var health = typeof item.health === "string" ? item.health.trim() : "";
   var stallReason = typeof item.stallReason === "string" ? item.stallReason.trim() : "";
   var reasoningChars = typeof item.reasoningChars === "number" && Number.isFinite(item.reasoningChars) && item.reasoningChars > 0 ? item.reasoningChars : 0;
@@ -281,7 +284,7 @@ function workerTelemetryRow(host, worker, index) {
   var parts = [];
   var phaseLower = t.phase.toLowerCase();
   var toolShown = false;
-  if (t.phase) {
+  if (t.phase && phaseLower !== "idle") {
     if (phaseLower === "tool" && t.lastTool) {
       parts.push(tr(host, "team.worker.tool", "tool: {{tool}}", { tool: t.lastTool }));
       toolShown = true;
@@ -336,8 +339,6 @@ function mergeWorkers(state, host, sessionId) {
   var out = [];
   /** @type {Record<string, number>} */
   var seen = {};
-  /** @type {{ row: any, phase: string }[]} */
-  var phaseSnapshots = [];
   /** @param {any} entry @param {string} source @returns {void} */
   function addRow(entry, source) {
     var item = entry && typeof entry === "object" ? entry : { id: String(entry || ""), label: String(entry || "") };
@@ -347,6 +348,8 @@ function mergeWorkers(state, host, sessionId) {
     var dedupe = id || label;
     if (seen[dedupe]) return;
     seen[dedupe] = 1;
+    // Retired watchdog fallback rows; marked seen so a later bare id cannot revive them.
+    if (String(item.status || item.state || "").toLowerCase() === "superseded") return;
     var roleId = String(item.roleId || item.role || item.agent || "").trim();
     var status = String(item.status || item.state || "active");
     var startedAt = String(item.startedAt || item.updatedAt || item.lastActivityAt || "");
@@ -355,14 +358,15 @@ function mergeWorkers(state, host, sessionId) {
     var durationMs = typeof item.durationMs === "number" && Number.isFinite(item.durationMs) && item.durationMs >= 0
       ? Math.round(item.durationMs) : 0;
     var telemetry = telemetryOf(item);
-    var telemetryPhase = typeof item.phase === "string" ? item.phase.trim() : "";
+    var lifecyclePhase = workerPhase(status, item);
     var row = {
       id: id || label,
       label: label || id,
       roleId: roleId,
       role: roleId,
       status: status,
-      phase: telemetryPhase || workerPhase(status, item),
+      phase: lifecyclePhase,
+      telemetryPhase: telemetry.phase,
       health: telemetry.health,
       stallReason: telemetry.stallReason,
       reasoningChars: telemetry.reasoningChars,
@@ -385,13 +389,11 @@ function mergeWorkers(state, host, sessionId) {
       raw: item
     };
     out.push(row);
-    if (telemetryPhase) phaseSnapshots.push({ row: row, phase: telemetryPhase });
   }
   (Array.isArray(state && state.workerDetails) ? state.workerDetails : []).forEach(function (/** @type {any} */ row) { addRow(row, "details"); });
   (Array.isArray(state && state.workerHistory) ? state.workerHistory : []).forEach(function (/** @type {any} */ row) { addRow(row, "history"); });
   (Array.isArray(state && state.activeWorkers) ? state.activeWorkers : []).forEach(function (/** @type {any} */ row) { addRow(row, "active"); });
   if (host) teamSessions.reconcileWorkers(out, host, state, sessionId);
-  phaseSnapshots.forEach(function (/** @type {{ row: any, phase: string }} */ snap) { snap.row.phase = snap.phase; });
   return out;
 }
 

@@ -149,6 +149,7 @@ export function finishWorker(rt, state, now, outcome, failure) {
                 kind: "delegation",
                 label: `${state.agent} failed: ${failure.summary}`,
                 roleId: state.agent,
+                workerId: key,
                 status: "failed",
                 failureClass: failure.failureClass,
             }));

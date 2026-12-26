@@ -345,20 +345,22 @@ describe("browser-fallback embed URL guard", () => {
   });
 });
 
-describe("assets grid virtualList cache", () => {
-  it("changes version and row keys when a same-sized filter swaps the visible assets", () => {
+describe("assets grid direct render updates", () => {
+  it("updates visible cards immediately when a same-sized filter swaps assets without virtualList", () => {
     const env = makeEnv();
-    env.host.state.assetShowAll = true;
     env.host.state.assetView = "grid";
     const assets = env.load("modules/assets-module.js");
     const render = (prefix: string) => {
       env.host.state.assets = Array.from({ length: 30 }, (_, index) => ({ path: `assets/${prefix}-${index}.png`, kind: "image" }));
-      return findKey(assets.renderAssets({}, env.host, "s1", { width: 700, isWide: true }), "assets-grid-vlist").props;
+      const tree = assets.renderAssets({}, env.host, "s1", { width: 700, isWide: true });
+      expect(findKey(tree, "assets-grid-vlist")).toBeUndefined();
+      return findKey(tree, "assets-grid");
     };
     const first = render("a"), second = render("b");
-    expect(second.version).not.toBe(first.version);
-    expect(first.rowKey(0)).toBe("assets/a-0.png");
-    expect(second.rowKey(0)).toBe("assets/b-0.png");
+    expect(first.children).toHaveLength(24);
+    expect(second.children).toHaveLength(24);
+    expect(first.children[0].props.key).toBe("asset-card-ctx-assets/a-0.png");
+    expect(second.children[0].props.key).toBe("asset-card-ctx-assets/b-0.png");
   });
 });
 

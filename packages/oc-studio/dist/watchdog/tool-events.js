@@ -90,7 +90,14 @@ function handleToolLoopResult(rt, state, result, tool, distinctFromPrevious, now
 }
 export function handleToolCalled(rt, state, data, now) {
     state.executionStarted = true;
-    const callId = toolCallIdOf(data) ?? `call-${state.toolCount + 1}`;
+    const explicitCallId = toolCallIdOf(data);
+    // A progress placeholder for this call is not a duplicate.
+    if (explicitCallId && state.pendingTools.get(explicitCallId)?.called) {
+        touch(state, now, true);
+        maybePublishDetail(rt, state, now);
+        return;
+    }
+    const callId = explicitCallId ?? `call-${state.toolCount + 1}`;
     const tool = toolNameFor(data, callId, state);
     const inputHash = inputHashFor(data);
     const previousLast = state.toolHistory.entries[state.toolHistory.entries.length - 1];
@@ -111,6 +118,7 @@ export function handleToolCalled(rt, state, data, now) {
         inputHash,
         activeId: callId,
         distinctFromPrevious,
+        called: true,
     });
     addActiveToolId(state, callId);
     state.toolCount += 1;

@@ -9,6 +9,7 @@ var helpers = require("../rpc-helpers.js");
 var mediaCache = require("../media-cache.js");
 var projectScope = require("../shell/project-scope.js");
 var assetsCards = require("./assets-cards.js");
+var pager = require("./assets-pager.js");
 var ASSET_GROUP = "oc-studio-assets";
 /** @type {Record<string, number>} */
 var IMAGE_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, svg: 1, avif: 1, bmp: 1, ico: 1, tif: 1, tiff: 1, heic: 1, heif: 1 };
@@ -327,9 +328,10 @@ function renderAssets(view, host, sessionId, layout) {
   var state = host && host.state ? host.state : {};
   var lay = layout && typeof layout === "object" ? layout : {};
   var compact = Boolean(lay.isCompact); var wide = Boolean(lay.isWide);
-  var query = ""; var searchVersion = 0; var searchEditor = host && host.editors ? host.editors.search : null;
-  if (searchEditor) { try { if (typeof searchEditor.Version === "function") searchVersion = searchEditor.Version(); if (typeof searchEditor.Text === "function") query = String(searchEditor.Text() || ""); } catch (ignored) { /* no editor */ } }
-  var changedVersion = 0; try { if (host && host.changed && typeof host.changed.Version === "function") changedVersion = host.changed.Version(); } catch (ignored) { /* no signal */ }
+  var query = ""; var searchEditor = host && host.editors ? host.editors.search : null;
+  // The bare Version() calls keep this render subscribed to the Rune signals.
+  if (searchEditor) { try { if (typeof searchEditor.Version === "function") searchEditor.Version(); if (typeof searchEditor.Text === "function") query = String(searchEditor.Text() || ""); } catch (ignored) { /* no editor */ } }
+  try { if (host && host.changed && typeof host.changed.Version === "function") host.changed.Version(); } catch (ignored) { /* no signal */ }
   var visible = filterAssets(Array.isArray(state.assets) ? state.assets : [], state, query);
   var defaultView = compact ? "list" : "grid";
   var viewMode = state.assetView === "cards" || state.assetView === "grid" || state.assetView === "list" ? state.assetView : defaultView;
@@ -407,7 +409,7 @@ function renderAssets(view, host, sessionId, layout) {
     },
     ASSET_GROUP: ASSET_GROUP,
     assetTotal: localFilter ? visible.length : count,
-    gridVersion: changedVersion + "|" + String(state.assetsTotalCount || 0),
+    query: query,
     btn: btn,
     safeFire: safeFire,
     openAssetMenu: openAssetMenu,
@@ -418,22 +420,22 @@ function renderAssets(view, host, sessionId, layout) {
   if (!visible.length) {
     rows.push(ui.text(label(host, "assets.empty", "No assets match this filter yet. Deliverables produced by the team appear here."), { key: "assets-empty", size: 13, color: "text-weak" }));
   } else if (viewMode === "cards") {
-    var cardsVersion = [changedVersion, searchVersion, query, state.assetKind || "", state.assetFolder || "", state.activeProject || "all", state.compareA || "", state.compareB || "", wide ? "w" : "n", compact ? "c" : "r", layout && layout.width ? String(layout.width) : "", String(visible.length)].join("|");
-    rows.push(assetsCards.renderAssetCards(host, sid, visible, lay, cardOps, cardsVersion));
+    rows.push(assetsCards.renderAssetCards(host, sid, visible, lay, cardOps));
   } else if (viewMode === "grid") {
     rows.push(assetsCards.renderAssetGrid(host, sid, visible, lay, cardOps));
-  } else if (typeof ui.virtualList === "function") {
-    var signature = visible.map(function (/** @type {any} */ asset) { return [assetPath(asset), asset.label || "", asset.kind || "", roleOf(asset), companionPathOf(asset), String(asset.project || "")].join("~"); }).join("|");
-    var version = [changedVersion, searchVersion, query, state.assetKind || "", state.assetFolder || "", state.activeProject || "all", state.compareA || "", state.compareB || "", wide ? "w" : "n", compact ? "c" : "r", layout && layout.width ? String(layout.width) : "", String(visible.length), signature, viewMode].join("|");
-    rows.push(ui.virtualList({
-      key: "assets-vlist", w: "full", minW: 0, count: visible.length, estimatedRowHeight: 78, version: version, scrollY: false,
-      rowKey: function (/** @type {number} */ index) { return assetPath(visible[index]) || "asset-row-" + index; },
-      renderRow: function (/** @type {number} */ index) { return visible[index] ? assetsCards.renderAssetRow(host, sid, visible[index], cardOps) : ui.text("", { key: "asset-row-empty-" + index }); }
-    }));
   } else {
+    // Render rows directly during render() instead of ui.virtualList.renderRow:
+    // Rune's ui.image throws outside an active plugin render() call.
+    var page = pager.pageWindow(state, "list", query, visible);
+    var shownList = page.items;
     /** @type {any[]} */
     var listChildren = [];
-    visible.forEach(function (/** @type {any} */ asset, /** @type {number} */ index) { listChildren.push(assetsCards.renderAssetRow(host, sid, asset, cardOps)); if (index < visible.length - 1) listChildren.push(ui.divider({ key: "asset-divider-" + index })); });
+    shownList.forEach(function (/** @type {any} */ asset, /** @type {number} */ index) {
+      listChildren.push(assetsCards.renderAssetRow(host, sid, asset, cardOps));
+      if (index < shownList.length - 1) listChildren.push(ui.divider({ key: "asset-divider-" + index }));
+    });
+    var footer = pager.renderPager(host, page, visible.length, cardOps.assetTotal, label);
+    if (footer) listChildren.push(footer);
     rows.push(ui.col({ key: "assets-list", w: "full", minW: 0, gap: 4 }, listChildren));
   }
   return ui.col({ key: "assets-root-col", w: "full", minW: 0, shrink: false, gap: gap, pad: 0 }, rows);

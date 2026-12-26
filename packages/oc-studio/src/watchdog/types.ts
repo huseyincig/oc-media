@@ -181,6 +181,8 @@ export interface PendingTool {
   inputHash: string;
   activeId: string;
   distinctFromPrevious: boolean;
+  /** Set by `tool.called`; an early `tool.progress` only leaves a placeholder. */
+  called?: boolean;
 }
 
 export interface WatchdogState {

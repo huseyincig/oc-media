@@ -362,14 +362,14 @@ describe("embed toolbar, fallback and memoization invariant", () => {
     const view = { Memo: (_key: string, _version: string, build: () => any) => { memoCalls += 1; return build(); } };
 
     const emptyTree = panel.renderStudioPanel(view, host, props, host.registry);
-    expect(memoCalls).toBe(1);
+    expect(memoCalls).toBe(0);
     expect(byKey(emptyTree, "studio-tools-bar")).toBeUndefined();
 
     host.state.toolSurfaces = [{ ...HF_SURFACE }];
     host.state.toolEmbeds = { hyperframes: "emb-1" };
     host.state.activeToolSurface = "hyperframes";
     const tree = panel.renderStudioPanel(view, host, props, host.registry);
-    expect(memoCalls).toBe(1);
+    expect(memoCalls).toBe(0);
     expect(byKey(tree, "studio-tools-bar")).toBeTruthy();
     const embedNode = findNode(tree, (n: any) => n.kind === "embed");
     expect(embedNode.props.key).toBe("tool-embed-hyperframes");
@@ -378,7 +378,7 @@ describe("embed toolbar, fallback and memoization invariant", () => {
     host.state.activeToolSurface = "";
     host.state.embedId = "legacy-embed";
     panel.renderStudioPanel(view, host, props, host.registry);
-    expect(memoCalls).toBe(1);
+    expect(memoCalls).toBe(0);
   });
 
   it("releases image and safe-zone caches on panel close", () => {

@@ -74,6 +74,7 @@ export interface ActivityEntry {
   label: string;
   path?: string;
   roleId?: string;
+  workerId?: string;
   status?: string;
   failureClass?: string;
   timestamp: string;
@@ -179,6 +180,7 @@ function normalizeActivity(input: ActivityEntryInput): ActivityEntry | undefined
   if (!kind || !ACTIVITY_KINDS.has(kind)) return undefined;
   const path = nonEmpty(input.path);
   const roleId = nonEmpty(input.roleId);
+  const workerId = nonEmpty(input.workerId);
   const status = nonEmpty(input.status);
   const failureClass = nonEmpty(input.failureClass);
   return {
@@ -187,6 +189,7 @@ function normalizeActivity(input: ActivityEntryInput): ActivityEntry | undefined
     label: nonEmpty(input.label) ?? kind,
     ...(path ? { path } : {}),
     ...(roleId ? { roleId } : {}),
+    ...(workerId ? { workerId } : {}),
     ...(status ? { status } : {}),
     ...(failureClass ? { failureClass } : {}),
     timestamp: nonEmpty(input.timestamp) ?? new Date().toISOString(),

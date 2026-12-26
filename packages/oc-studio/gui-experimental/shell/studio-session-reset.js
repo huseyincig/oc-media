@@ -58,8 +58,8 @@ function resetSessionFields(state, editors) {
   state.inspectOpen = false;
   state.assetFolder = "all";
   state.assetKind = "all";
-  state.assetShowAll = false;
-  state.assetGridLimit = 24;
+  state.assetPage = 0;
+  state.assetPageKey = "";
   state.audioPlaying = false;
   state.audioPath = "";
   state.audioTimer = null;

@@ -34,9 +34,9 @@ function statusRank(status) {
 function workerFlowStatus(item) {
   var phase = String(item.phase || "").toLowerCase();
   var status = String(item.status || item.state || "active").toLowerCase();
-  if (/error|failed|blocked/.test(phase) || /error|failed|blocked/.test(status)) return "error";
-  if (phase === "running" || /running|active|busy|working/.test(status)) return "active";
+  if (/error|failed|blocked|interrupted/.test(phase) || /error|failed|blocked|interrupted/.test(status)) return "error";
   if (phase === "completed" || /done|complete|passed|ok/.test(status)) return "done";
+  if (/^(running|active|tool|reasoning|thinking|streaming|shell|compacting|starting)$/.test(phase) || /running|active|busy|working|stalled/.test(status)) return "active";
   if (phase === "idle") return "idle";
   return status ? "active" : "idle";
 }

@@ -437,7 +437,7 @@ describe("OC-Studio Agency Command Center — production trajectory", () => {
     expect(findKey(selectedTree, "team-trajectory-detail-range").props.text).toBe("Running → Running");
   });
 
-  it("overrides a completed worker while its child is busy and downgrades it when busy flips false", () => {
+  it("overrides an unfinished worker while its child is busy and downgrades it when busy flips false", () => {
     let childBusy = true;
     const sessions = {
       Routed: () => ({ id: "root-1", busy: false }),
@@ -449,8 +449,8 @@ describe("OC-Studio Agency Command Center — production trajectory", () => {
     const env = makeHost({
       sessionId: "root-1",
       workerDetails: [{
-        id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "completed",
-        childSessionId: "child-busy", startedAt: "2026-12-25T09:00:00Z", endedAt: "2026-12-25T09:00:20Z", durationMs: 20000
+        id: "w-copy", label: "Copy Bot", roleId: "copywriter", status: "running",
+        childSessionId: "child-busy", startedAt: "2026-12-25T09:00:00Z", durationMs: 20000
       }],
       workerHistory: [],
       activeWorkers: []
@@ -810,12 +810,52 @@ describe("OC-Studio Agency Command Center — worker liveness telemetry", () => 
     const cards = env.load("modules/team-cards.js");
     const merged = cards.mergeWorkers(env.host.state, env.host, "s1");
     expect(merged.find((worker: any) => worker.id === "w-think")).toMatchObject({
-      phase: "thinking", health: "healthy", stallReason: "",
+      phase: "running", telemetryPhase: "thinking", health: "healthy", stallReason: "",
       reasoningChars: 12400, outputChars: 0, toolCount: 0, lastTool: "", lastEventAt: "2026-12-25T09:05:00Z"
     });
     expect(merged.find((worker: any) => worker.id === "w-tool")).toMatchObject({
-      phase: "tool", lastTool: "oc_gimp", toolCount: 5
+      phase: "running", telemetryPhase: "tool", lastTool: "oc_gimp", toolCount: 5
     });
+  });
+
+  it("keeps Graph and Queue statuses accurate when watchdog telemetry phase is idle or tool", () => {
+    const state = {
+      sessionId: "s1",
+      activeProject: "all",
+      workerDetails: [
+        {
+          id: "w-motion", label: "Motion Designer", roleId: "motion-designer", status: "running",
+          phase: "tool", lastTool: "read", toolCount: 37, taskSummary: "Reference video analysis",
+          startedAt: "2026-12-25T09:06:51Z", updatedAt: "2026-12-25T09:07:10Z"
+        }
+      ],
+      workerHistory: [
+        {
+          id: "w-strategy", label: "Brand Strategist", roleId: "brand-strategist", status: "completed",
+          phase: "idle", startedAt: "2026-12-25T09:05:00Z", endedAt: "2026-12-25T09:06:23Z", durationMs: 83000
+        }
+      ],
+      activeWorkers: ["w-motion"],
+      activity: [
+        { id: "a1", kind: "delegation", label: "Delegated to brand-strategist: research", timestamp: "2026-12-25T09:05:00Z" },
+        { id: "a2", kind: "delegation", label: "Delegation completed: brand-strategist", timestamp: "2026-12-25T09:06:23Z" },
+        { id: "a3", kind: "delegation", label: "Delegated to motion-designer: video analysis", timestamp: "2026-12-25T09:06:51Z" },
+        { id: "a4", kind: "worker", label: "Watchdog nudge (loop detected): motion-designer", timestamp: "2026-12-25T09:06:56Z" },
+        { id: "a5", kind: "worker", label: "Watchdog nudge (loop detected): motion-designer", timestamp: "2026-12-25T09:06:57Z" }
+      ]
+    };
+    const env = makeHost(state);
+    const graphTree = env.load("modules/team-taskgraph.js").renderTaskGraph(env.host, "s1", { width: 640 });
+    expect(findKey(graphTree, "team-graph-node-brand-strategist-status").props.text).toBe("Completed");
+    expect(findKey(graphTree, "team-graph-node-motion-designer-status").props.text).toBe("Running");
+    expect(findKey(graphTree, "team-graph-active-summary").props.text).toBe("1 active");
+
+    const queue = env.load("modules/team-queue.js");
+    const lanes = queue.collectQueue(env.host.state, env.host, "s1");
+    expect(lanes.running.map((i: any) => i.id)).toEqual(["w-motion"]);
+    expect(lanes.review).toHaveLength(0);
+    expect(lanes.attention).toHaveLength(0);
+    expect(lanes.done.map((i: any) => i.id)).toEqual(["w-strategy"]);
   });
 
   it("shows Stalled, Loop detected and Interrupted badges with stall reasons and semantic status variants", () => {

@@ -91,6 +91,7 @@ function normalizeActivity(input) {
         return undefined;
     const path = nonEmpty(input.path);
     const roleId = nonEmpty(input.roleId);
+    const workerId = nonEmpty(input.workerId);
     const status = nonEmpty(input.status);
     const failureClass = nonEmpty(input.failureClass);
     return {
@@ -99,6 +100,7 @@ function normalizeActivity(input) {
         label: nonEmpty(input.label) ?? kind,
         ...(path ? { path } : {}),
         ...(roleId ? { roleId } : {}),
+        ...(workerId ? { workerId } : {}),
         ...(status ? { status } : {}),
         ...(failureClass ? { failureClass } : {}),
         timestamp: nonEmpty(input.timestamp) ?? new Date().toISOString(),
