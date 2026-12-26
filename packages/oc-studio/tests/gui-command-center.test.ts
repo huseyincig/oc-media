@@ -417,11 +417,13 @@ describe("OC-Studio Agency Command Center — production trajectory", () => {
     expect(findKey(graphTree, "team-graph-node-motion-designer-status").props.text).toBe("Running");
     expect(findKey(graphTree, "team-graph-node-motion-designer-worker").props.text).toBe("Live Motion");
     expect(findKey(graphTree, "team-graph-node-copywriter-status").props.text).toBe("Completed");
-    expect(findAll(graphTree, (node: any) => node.props && node.props.text === "Done Copy").length).toBeGreaterThan(0);
+    expect(findKey(graphTree, "team-graph-attempts-copywriter").props.text).toBe("2×");
+    expect(findKey(graphTree, "team-graph-node-custom-0")).toBeUndefined();
     expect(findAll(graphTree, (node: any) => node.props && node.props.text === "Other Campaign")).toHaveLength(0);
 
     const trajectory = env.load("modules/team-trajectory.js");
     const ganttTree = trajectory.renderTrajectory(env.host, "root-1", { width: 640 });
+    expect(findKey(ganttTree, "team-trajectory-label-worker-child-done").props.text).toBe("Done Copy");
     expect(findKey(ganttTree, "team-trajectory-bar-worker-child-live")).toBeUndefined();
     const liveCard = findKey(ganttTree, "team-trajectory-event-worker-child-live");
     expect(liveCard.props).toMatchObject({ focusable: true, role: "button" });

@@ -125,7 +125,57 @@ describe("worker lifecycle phase", () => {
   });
 });
 
+describe("graph attempts per canonical role", () => {
+  const attempt = (id: string, roleId: string, status: string, minute: number) =>
+    ({ id, label: roleId, roleId, status, startedAt: `2026-12-25T09:0${minute}:00Z` });
+  const graph = (state: Record<string, any>) => {
+    const env = makeEnv(state);
+    return env.load("modules/team-taskgraph.js").renderTaskGraph(env.host, "s1", { width: 640 });
+  };
+  const nodeKeys = (tree: any) => findAll(tree, (n) => /^team-graph-node-.*-status$/.test(String(n.props?.key)))
+    .map((n) => n.props.key.slice("team-graph-node-".length, -"-status".length));
+
+  it("renders one node per canonical role with an attempt count, keeping custom roles", () => {
+    const tree = graph({
+      workerHistory: [
+        attempt("copy-1", "copywriter", "interrupted", 1), attempt("motion-1", "motion-designer", "completed", 2),
+        attempt("qa-1", "brand-guardian", "failed", 3),
+      ],
+      workerDetails: [
+        attempt("copy-2", "copywriter", "completed", 4), attempt("motion-2", "motion-designer", "running", 5),
+        attempt("qa-2", "brand-guardian", "completed", 6), attempt("sound", "sound-lead", "running", 7),
+      ],
+    });
+    expect(nodeKeys(tree)).toEqual(["director", "brand-strategist", "copywriter", "art-director", "motion-designer", "custom-0", "brand-guardian"]);
+    for (const [role, status] of [["copywriter", "Completed"], ["motion-designer", "Running"], ["brand-guardian", "Completed"]]) {
+      expect([role, byKey(tree, `team-graph-node-${role}-status`).props.text]).toEqual([role, status]);
+      expect(byKey(tree, `team-graph-attempts-${role}`).props).toMatchObject({ text: "2×", variant: "subtle" });
+    }
+    expect(byKey(tree, "team-graph-node-custom-0-role").props.text).toBe("sound-lead");
+    expect(byKey(tree, "team-graph-attempts-custom-0")).toBeUndefined();
+    expect(byKey(tree, "team-graph-attempts-art-director")).toBeUndefined();
+  });
+
+  it("shows the newest finished attempt, and a running one over anything newer", () => {
+    const failedLast = graph({ workerHistory: [attempt("a", "copywriter", "completed", 1), attempt("b", "copywriter", "failed", 2)] });
+    expect(byKey(failedLast, "team-graph-node-copywriter-status").props.text).toBe("Failed");
+    const stillRunning = graph({ workerDetails: [attempt("a", "copywriter", "running", 1), attempt("b", "copywriter", "completed", 2)] });
+    expect(byKey(stillRunning, "team-graph-node-copywriter-status").props.text).toBe("Running");
+  });
+});
+
 describe("queue lane honesty", () => {
+  it.each([
+    ["copywriter", "completed", "healthy", "done"], ["copywriter", "failed", "healthy", "attention"],
+    ["copywriter", "interrupted", "healthy", "attention"], ["copywriter", "stalled", "stalled_warning", "attention"],
+    ["brand-guardian", "running", "healthy", "review"], ["brand-guardian", "completed", "healthy", "done"],
+    ["brand-guardian", "failed", "healthy", "attention"], ["brand-guardian", "interrupted", "healthy", "attention"],
+  ])("files a %s with status %s and health %s under %s only", (roleId, status, health, lane) => {
+    const env = makeEnv({ workerDetails: [{ id: "w", roleId, status, health }] });
+    const lanes = env.load("modules/team-queue.js").collectQueue(env.host.state);
+    expect(Object.keys(lanes).filter((name) => lanes[name].length)).toEqual([lane]);
+  });
+
   const lanesFor = (state: Record<string, any>) => {
     const env = makeEnv(state);
     return env.load("modules/team-queue.js").collectQueue(env.host.state);

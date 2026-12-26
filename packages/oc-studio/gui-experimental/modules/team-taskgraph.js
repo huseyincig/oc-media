@@ -68,14 +68,13 @@ function statusLabelFor(host, phase) {
   return teamCards.tr(host, "team.graph.status.idle", "Idle");
 }
 
-/** @param {any} workers @param {string} roleId @returns {any} */
-function pickCanonical(workers, roleId) {
-  var matches = workers.filter(function (/** @type {any} */ worker) { return hasRole(worker, roleId); });
+/** A running attempt wins, then the newest finished one; idle rows come last. @param {any[]} matches @returns {any} */
+function pickCanonical(matches) {
   if (!matches.length) return null;
   var best = matches[0], bestRank = 3, bestTime = NaN;
   matches.forEach(function (/** @type {any} */ worker) {
-    var rank = worker.phase === "running" ? 0 : worker.phase === "failed" ? 1 : worker.phase === "completed" ? 2 : 3;
-    var ts = teamCards.parseTimestamp(worker.updatedAt || worker.startedAt);
+    var rank = worker.phase === "running" ? 0 : worker.phase === "failed" || worker.phase === "completed" ? 1 : 2;
+    var ts = teamCards.parseTimestamp(worker.updatedAt || worker.endedAt || worker.startedAt);
     if (rank < bestRank || (rank === bestRank && Number.isFinite(ts) && (!Number.isFinite(bestTime) || ts > bestTime))) {
       best = worker; bestRank = rank; bestTime = ts;
     }
@@ -101,8 +100,13 @@ function buildGraph(host, state, sessionId) {
   /** @type {Record<string, number>} */
   var used = {};
   var activeCount = workers.filter(function (/** @type {any} */ worker) { return worker.phase === "running"; }).length;
-  var directorWorker = pickCanonical(workers, DIRECTOR_ROLE);
-  if (directorWorker) used[directorWorker.id] = 1;
+  /** @param {string} roleId @returns {any[]} every attempt of a role; none of them becomes a custom node */
+  function claim(roleId) {
+    var matches = workers.filter(function (/** @type {any} */ worker) { return hasRole(worker, roleId); });
+    matches.forEach(function (/** @type {any} */ worker) { used[worker.id] = 1; });
+    return matches;
+  }
+  var directorWorker = pickCanonical(claim(DIRECTOR_ROLE));
   function makeNode(/** @type {string} */ key, /** @type {string} */ roleId, /** @type {string} */ label, /** @type {string} */ icon, /** @type {any} */ worker, /** @type {boolean} */ custom) {
     var phase = worker ? worker.phase : "idle";
     return {
@@ -111,16 +115,18 @@ function buildGraph(host, state, sessionId) {
     };
   }
   var specialists = SPECIALISTS.map(function (/** @type {any} */ spec) {
-    var worker = pickCanonical(workers, spec.id);
-    if (worker) used[worker.id] = 1;
-    return makeNode(spec.id, spec.id, specialistLabel(host, spec.id), spec.icon, worker, false);
+    var attempts = claim(spec.id);
+    var node = makeNode(spec.id, spec.id, specialistLabel(host, spec.id), spec.icon, pickCanonical(attempts), false);
+    return Object.assign(node, { attemptCount: attempts.length });
   });
-  var qaWorker = pickCanonical(workers, QA_ROLE);
-  if (qaWorker) used[qaWorker.id] = 1;
-  var qa = makeNode(QA_ROLE, QA_ROLE, teamCards.tr(host, "team.graph.qa", "Brand QA"), "check", qaWorker, false);
+  var qaAttempts = claim(QA_ROLE);
+  var qa = Object.assign(
+    makeNode(QA_ROLE, QA_ROLE, teamCards.tr(host, "team.graph.qa", "Brand QA"), "check", pickCanonical(qaAttempts), false),
+    { attemptCount: qaAttempts.length }
+  );
   var customNodes = /** @type {any[]} */ ([]);
   workers.forEach(function (/** @type {any} */ worker) {
-    if (used[worker.id] || hasRole(worker, DIRECTOR_ROLE)) return;
+    if (used[worker.id]) return;
     used[worker.id] = 1;
     var label = worker.label || worker.roleId || teamCards.tr(host, "team.graph.custom", "Custom");
     var roleId = worker.roleId || "custom";
@@ -197,6 +203,7 @@ function nodeCard(host, node, compact) {
   var effort = worker && worker.effort ? worker.effort : node.effort;
   /** @type {any[]} */
   var meta = [ui.badge({ key: key + "-status", text: node.statusLabel, variant: look.badge, icon: look.icon })];
+  if (node.attemptCount > 1) meta.push(ui.badge({ key: "team-graph-attempts-" + node.key, text: node.attemptCount + "×", variant: "subtle", mono: true }));
   if (node.custom && node.roleId) meta.push(ui.badge({ key: key + "-role", text: node.roleId, variant: "subtle" }));
   if (effort) meta.push(ui.badge({ key: "team-graph-effort-" + node.key, text: teamCards.tr(host, "effort.label", "Effort") + ": " + effort, variant: "subtle" }));
   if (model) meta.push(ui.badge({ key: "team-graph-model-" + node.key, text: model, variant: "subtle", mono: true }));
