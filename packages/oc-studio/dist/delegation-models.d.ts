@@ -33,6 +33,8 @@ export declare function resolveTargetBase(ctx: DelegationContextLike, config: Oc
 export declare function modelMetadata(resolvedModelRef: string | undefined, base: ModelRefParts | undefined, effort: string | undefined, parentId: string | undefined): Pick<WorkerTrackingOptions, "model" | "variant" | "effort" | "parentId">;
 export declare function parentIdOf(input: Record<string, unknown>): string | undefined;
 export declare function effectiveTierForDelegate(sessionLock: string | undefined, inputEffort: unknown, role: RoleConfig | undefined, fallbackMode?: string): EffortTier;
+/** A variant pinned on a model ref, unless it only names the default or is unsafe to emit. */
+export declare function pinnedVariantOf(variant: string | undefined): string | undefined;
 export declare function resolveDelegatedModelRef(base: ModelRefParts, catalog: readonly ModelInfoLike[], tier: EffortTier, variantsByEffort?: RoleConfig["variantsByEffort"]): string | undefined;
 export {};
 //# sourceMappingURL=delegation-models.d.ts.map

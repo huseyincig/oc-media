@@ -1,3 +1,6 @@
+import { mergeClampedNumbers } from "./runtime-config.js";
+import type { NumericLimits } from "./runtime-config.js";
+
 /** Hardware capability class that drives local render and upscale defaults. */
 export type HardwareTier = "compact" | "standard" | "workstation";
 
@@ -21,7 +24,18 @@ export interface HardwareConfig {
   preferredVideoEncoder?: string;
   /** 0 lets Real-ESRGAN pick; otherwise 32..1024. */
   realesrganTileSize?: number;
+  maxHeavyConcurrentJobs?: number;
+  whisperThreads?: number;
+  hyperframesConcurrency?: number;
 }
+
+const CONCURRENCY_LIMITS: NumericLimits<
+  Pick<HardwareConfig, "maxHeavyConcurrentJobs" | "whisperThreads" | "hyperframesConcurrency">
+> = {
+  maxHeavyConcurrentJobs: [1, 8],
+  whisperThreads: [1, 32],
+  hyperframesConcurrency: [1, 8],
+};
 
 const PROFILES: readonly string[] = ["auto", "compact", "standard", "workstation"];
 
@@ -59,5 +73,6 @@ export function normalizeHardwareConfig(
     if (isTileSize(record.realesrganTileSize)) next.realesrganTileSize = record.realesrganTileSize;
     else reject("realesrganTileSize");
   }
+  mergeClampedNumbers(record, next, CONCURRENCY_LIMITS, "hardware", warnings);
   return next;
 }

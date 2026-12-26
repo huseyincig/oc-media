@@ -7,6 +7,10 @@ export interface WatchdogConfig {
     activeToolMultiplier: number;
     maxIdenticalToolCalls: number;
     maxRepeatedClauses: number;
+    /** Failed `session.interrupt` calls tolerated per worker turn. */
+    maxInterruptAttempts: number;
+    /** Cap on A-B repeats before an alternating cycle counts; `maxIdenticalToolCalls` applies below it. */
+    maxAlternationRepeats: number;
 }
 /** Validated Worker Watchdog defaults. */
 export declare const DEFAULT_WATCHDOG_CONFIG: Readonly<WatchdogConfig>;

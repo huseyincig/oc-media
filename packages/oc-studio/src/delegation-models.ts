@@ -1,6 +1,6 @@
 import { isEffortTier } from "./config.js";
 import type { EffortTier, OcStudioConfig, RoleConfig } from "./config.js";
-import { formatModelRef, isPersistentVariant, parseModelRef, resolveVariantForModel } from "./variants.js";
+import { formatModelRef, isPersistentVariant, parseModelRef, resolveEffortVariant } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { DelegationContextLike, DelegationEffortStateLike } from "./delegation.js";
 import type { WorkerTrackingOptions } from "./delegation-workers-model.js";
@@ -202,6 +202,14 @@ export function effectiveTierForDelegate(
   return "balanced";
 }
 
+const UNSAFE_VARIANT = /[\p{Cc}\p{Cf}\s#;]/u;
+
+/** A variant pinned on a model ref, unless it only names the default or is unsafe to emit. */
+export function pinnedVariantOf(variant: string | undefined): string | undefined {
+  if (!variant || isPersistentVariant(variant) || UNSAFE_VARIANT.test(variant)) return undefined;
+  return variant;
+}
+
 export function resolveDelegatedModelRef(
   base: ModelRefParts,
   catalog: readonly ModelInfoLike[],
@@ -214,7 +222,6 @@ export function resolveDelegatedModelRef(
   const providerID = catalogProvider.length > 0 ? catalogProvider : base.providerID.trim();
   if (providerID.length === 0) return undefined;
   // A variant still present on `base` is pinned and wins over the tier.
-  const pinned = isPersistentVariant(base.variant) ? undefined : base.variant;
-  const variant = pinned ?? resolveVariantForModel(info, tier, variantsByEffort);
+  const variant = pinnedVariantOf(base.variant) ?? resolveEffortVariant(info, tier, variantsByEffort);
   return formatModelRef(providerID, base.modelID, variant);
 }

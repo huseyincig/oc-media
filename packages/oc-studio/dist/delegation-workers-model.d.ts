@@ -51,6 +51,7 @@ export interface PendingWorker {
     /** Set when the host launched the child asynchronously; its own terminal event releases it. */
     background?: boolean;
     model?: string;
+    effort?: string;
     seatRound?: string;
 }
 export interface WorkerTracker {

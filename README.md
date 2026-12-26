@@ -298,8 +298,13 @@ When the live model catalog supports the recommended models, `/oc-doctor` can su
 declarative role model & variant preset in
 [`packages/oc-studio/examples/oc-studio.opencode-go.json`](packages/oc-studio/examples/oc-studio.opencode-go.json)
 and ask whether to apply it to project (`.opencode/oc-studio.json`) or global
-(`~/.config/opencode/oc-studio.json`) `oc-studio.json`; existing role model assignments and custom
-roles are preserved, and unsupported variants are filtered out.
+(`~/.config/opencode/oc-studio.json`) `oc-studio.json`; existing role model assignments, fallbacks,
+Creative Lab settings, and custom roles are preserved, and unavailable models and unsupported variants
+are filtered out.
+
+Existing preset users are not upgraded automatically, because roles that already have a model are left
+alone. See the migration note under
+[Commands and desktop capabilities](packages/oc-studio/README.md#commands-and-desktop-capabilities).
 
 `repo-update` is a second explicit-only doctor target (`oc_doctor_apply` with
 `targets: ["repo-update"], confirm: true`), never included in `"all"`. It applies only to local git
@@ -371,8 +376,8 @@ directly.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
 `assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`, optional
-`productionLanguages`, optional `creativeLab`) and `roles`, an object keyed by role ID rather than
-an array. See the [Configuration schema](packages/oc-studio/README.md#configuration-schema) in
+`productionLanguages`, optional `creativeLab`, optional `toolSurfaces`, optional `qa`, optional
+`fallback`) and `roles`, an object keyed by role ID rather than an array. See the [Configuration schema](packages/oc-studio/README.md#configuration-schema) in
 `packages/oc-studio/README.md`. `assetDirs` defaults to
 `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`. `global.sharedLibraryDir`
 is optional (`~` expansion is resolved in `getState`); it is read-only Studio metadata and is never
@@ -380,7 +385,7 @@ added to `assetDirs` or MCP write boundaries, while `oc_fonts` reads `<sharedLib
 optionally mirrors installed fonts there when the directory exists. `oc_icons` also mirrors freshly
 downloaded pinned Lucide SVGs into `<sharedLibraryDir>/icons/lucide/`, never promoting custom client
 workspace SVGs. Each role entry accepts
-`mode`, `model`, `defaultEffort`, `variantsByEffort`, `promptFile`, `defaultSkills`, `disabled`, and
+`mode`, `model`, `defaultEffort`, `variantsByEffort`, `fallback`, `promptFile`, `defaultSkills`, `disabled`, and
 `permissions` (plus optional `name`, `description`, and `instructions`). Optional MCP modules are
 registered in `opencode.json` under `mcp`, not in `oc-studio.json`.
 
@@ -393,6 +398,13 @@ identical tool calls or repeated clauses trigger loop detection. When a genuinel
 worker is interrupted, the watchdog injects an `oc-studio-worker-recovery` note with telemetry
 (`reason`, `phase`, `reasoningChars`, `toolCount`, `lastTool`) so the Creative Director can retry
 once in a fresh child session.
+
+All six bundled roles default to `"balanced"` effort. `roles.<id>.fallback` names a single backup model
+(with its own `variantsByEffort`) for when the primary is unavailable or cooling down, and
+`global.creativeLab.variantsByModel` sets per-tier variants for council seats. The optional, clamped
+limits in `global.watchdog`, `global.hardware`, `global.toolSurfaces`, `global.qa`, and
+`global.fallback` are listed under
+[Optional limits](packages/oc-studio/README.md#optional-limits).
 
 The snippet below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
 The full six-role default configuration is in

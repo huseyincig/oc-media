@@ -1,5 +1,5 @@
 import { isEffortTier } from "./config.js";
-import { formatModelRef, isPersistentVariant, parseModelRef, resolveVariantForModel } from "./variants.js";
+import { formatModelRef, isPersistentVariant, parseModelRef, resolveEffortVariant } from "./variants.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -159,6 +159,13 @@ export function effectiveTierForDelegate(sessionLock, inputEffort, role, fallbac
         return fallbackMode;
     return "balanced";
 }
+const UNSAFE_VARIANT = /[\p{Cc}\p{Cf}\s#;]/u;
+/** A variant pinned on a model ref, unless it only names the default or is unsafe to emit. */
+export function pinnedVariantOf(variant) {
+    if (!variant || isPersistentVariant(variant) || UNSAFE_VARIANT.test(variant))
+        return undefined;
+    return variant;
+}
 export function resolveDelegatedModelRef(base, catalog, tier, variantsByEffort) {
     const info = findModelInfo(catalog, base);
     const catalogProvider = typeof info?.providerID === "string" ? info.providerID.trim() : "";
@@ -166,8 +173,7 @@ export function resolveDelegatedModelRef(base, catalog, tier, variantsByEffort) 
     if (providerID.length === 0)
         return undefined;
     // A variant still present on `base` is pinned and wins over the tier.
-    const pinned = isPersistentVariant(base.variant) ? undefined : base.variant;
-    const variant = pinned ?? resolveVariantForModel(info, tier, variantsByEffort);
+    const variant = pinnedVariantOf(base.variant) ?? resolveEffortVariant(info, tier, variantsByEffort);
     return formatModelRef(providerID, base.modelID, variant);
 }
 //# sourceMappingURL=delegation-models.js.map

@@ -23,11 +23,24 @@ interface PresetRole {
   model: string;
   defaultEffort?: string;
   variantsByEffort?: Record<string, string>;
+  fallback?: { model: string; variantsByEffort?: Record<string, string> };
 }
 
 interface PresetShape {
-  global?: Record<string, unknown>;
+  global: {
+    defaultEffort: string;
+    directorId: string;
+    creativeLab: { models: string[]; variantsByModel: Record<string, Record<string, string>> };
+  };
   roles: Record<string, PresetRole>;
+}
+
+interface WrittenDoc {
+  global?: Record<string, unknown>;
+  creativeLab?: unknown;
+  defaultEffort?: string;
+  directorId?: string;
+  roles: Record<string, Record<string, unknown>>;
 }
 
 const preset = JSON.parse(readFileSync(presetPath, "utf8")) as PresetShape;
@@ -35,42 +48,69 @@ const ADVERTISED_VARIANTS = ["low", "medium", "high", "xhigh", "max"];
 const NO_OVERRIDES_SUMMARY =
   "No role-specific model overrides configured; roles inherit the active session model.";
 
+const MUSE = "opencode-go/muse-ember-1.1";
+const DEEPSEEK = "opencode-go/deepseek-v4.1-flash";
+const HY4 = "opencode-go/hy4-flash";
+const MIMO = "opencode-go/mimo-v2.6-flash";
+
+/** Variant lists shaped like the four OpenCode Go models; MiMo advertises none. */
+const LIVE_VARIANTS: Record<string, string[]> = {
+  [MUSE]: ["low", "medium", "high", "xhigh", "max"],
+  [DEEPSEEK]: ["low", "high", "max"],
+  [HY4]: ["none", "low", "high"],
+  [MIMO]: [],
+};
+
 afterEach(cleanupTempDirs);
 
-function splitModelRef(ref: string): { providerID: string; modelID: string } {
+function catalogEntry(ref: string, variants: readonly string[]): ModelInfoLike {
   const slash = ref.indexOf("/");
-  if (slash === -1) return { providerID: "", modelID: ref };
-  return { providerID: ref.slice(0, slash), modelID: ref.slice(slash + 1) };
+  const providerID = ref.slice(0, slash);
+  const modelID = ref.slice(slash + 1);
+  return { providerID, id: modelID, modelID, variants: variants.map((id) => ({ id })) };
 }
 
-function buildCatalog(variants: readonly string[]): ModelInfoLike[] {
-  const seen = new Set<string>();
-  const entries: ModelInfoLike[] = [];
-  for (const role of Object.values(preset.roles)) {
-    if (seen.has(role.model)) continue;
-    seen.add(role.model);
-    const { providerID, modelID } = splitModelRef(role.model);
-    entries.push({
-      providerID,
-      id: modelID,
-      modelID,
-      variants: variants.map((id) => ({ id })),
-    });
-  }
-  return entries;
-}
+const liveCatalog = (refs: readonly string[] = Object.keys(LIVE_VARIANTS)): ModelInfoLike[] =>
+  refs.map((ref) => catalogEntry(ref, LIVE_VARIANTS[ref]!));
 
-function expectedVariants(
-  roleId: string,
+const buildCatalog = (variants: readonly string[]): ModelInfoLike[] =>
+  Object.keys(LIVE_VARIANTS).map((ref) => catalogEntry(ref, variants));
+
+function filterTiers(
+  raw: Record<string, string> | undefined,
   variants: readonly string[],
 ): Record<string, string> | undefined {
-  const raw = preset.roles[roleId]?.variantsByEffort ?? {};
   const filtered: Record<string, string> = {};
   for (const tier of ["low", "balanced", "deep"]) {
-    const value = raw[tier];
+    const value = raw?.[tier];
     if (value && variants.includes(value)) filtered[tier] = value;
   }
   return Object.keys(filtered).length > 0 ? filtered : undefined;
+}
+
+function expectedRole(roleId: string, variants: readonly string[]): Record<string, unknown> {
+  const role = preset.roles[roleId]!;
+  const own = filterTiers(role.variantsByEffort, variants);
+  const backup = filterTiers(role.fallback?.variantsByEffort, variants);
+  return {
+    model: role.model,
+    defaultEffort: role.defaultEffort,
+    ...(own ? { variantsByEffort: own } : {}),
+    ...(role.fallback
+      ? { fallback: { model: role.fallback.model, ...(backup ? { variantsByEffort: backup } : {}) } }
+      : {}),
+  };
+}
+
+function expectedLab(variants: readonly string[]) {
+  const entries = Object.entries(preset.global.creativeLab.variantsByModel).flatMap(([key, raw]) => {
+    const filtered = filterTiers(raw, variants);
+    return filtered ? [[key, filtered] as const] : [];
+  });
+  return {
+    models: preset.global.creativeLab.models,
+    ...(entries.length > 0 ? { variantsByModel: Object.fromEntries(entries) } : {}),
+  };
 }
 
 function makeModelsFixture(
@@ -106,6 +146,25 @@ function makeModelsFixture(
   return { fx, projectPath, globalPath };
 }
 
+async function applyTo(
+  options: { catalog?: ModelInfoLike[]; existingProject?: unknown; existingGlobal?: unknown } = {},
+) {
+  const catalog = options.catalog ?? liveCatalog();
+  const fixture = makeModelsFixture({
+    listModels: async () => catalog,
+    existingProject: options.existingProject,
+  });
+  if (options.existingGlobal !== undefined) {
+    mkdirSync(dirname(fixture.globalPath), { recursive: true });
+    writeFileSync(fixture.globalPath, JSON.stringify(options.existingGlobal), "utf8");
+  }
+  const apply = () =>
+    applyDoctor(fixture.fx.deps, { confirm: true, targets: ["oc-studio-models"], scope: "project" });
+  const result = await apply();
+  const read = () => JSON.parse(readFileSync(fixture.projectPath, "utf8")) as WrittenDoc;
+  return { ...fixture, apply, result, read };
+}
+
 describe("declarative role model preset", () => {
   it("parses cleanly through loadConfig with zero warnings and syncs example skills", () => {
     const fx = makeRepoFixture();
@@ -118,12 +177,19 @@ describe("declarative role model preset", () => {
     expect(loaded.warnings).toEqual([]);
     for (const [roleId, role] of Object.entries(preset.roles)) {
       expect(loaded.config.roles[roleId]?.model).toBe(role.model);
-      expect(loaded.config.roles[roleId]?.defaultEffort).toBe(role.defaultEffort);
+      expect(loaded.config.roles[roleId]?.defaultEffort).toBe("balanced");
+      expect(loaded.config.roles[roleId]?.fallback).toEqual(role.fallback);
     }
-    expect(preset.roles["brand-guardian"]?.defaultEffort).toBe("low");
+    expect(loaded.config.global.creativeLab).toEqual(preset.global.creativeLab);
     const example = JSON.parse(readFileSync(examplePath, "utf8")) as {
-      roles: Record<string, { defaultSkills?: string[] }>;
+      global: { creativeLab: Record<string, unknown> };
+      roles: Record<string, { defaultSkills?: string[]; defaultEffort?: string; fallback?: unknown }>;
     };
+    expect(example.global.creativeLab).toEqual({ models: [], variantsByModel: {} });
+    for (const role of Object.values(example.roles)) {
+      expect(role.defaultEffort).toBe("balanced");
+      expect(role.fallback).toBeNull();
+    }
     for (const roleId of ["motion-designer", "brand-guardian"]) {
       expect(example.roles[roleId]?.defaultSkills).toContain("oc-ffmpeg-production");
       expect(example.roles[roleId]?.defaultSkills).toContain("oc-voiceover-captions");
@@ -132,6 +198,38 @@ describe("declarative role model preset", () => {
       expect(example.roles[roleId]?.defaultSkills).toContain("oc-social-growth-research");
     }
     expect(example.roles["art-director"]?.defaultSkills).toContain("oc-local-image-prep");
+  });
+
+  it("pins the recommended model distribution", () => {
+    const tiers = { low: "low", balanced: "high", deep: "max" };
+    const museBackup = { model: MUSE, variantsByEffort: tiers };
+    const deepseekBackup = { model: DEEPSEEK, variantsByEffort: tiers };
+    const role = (model: string, extra: Record<string, unknown>) => ({ model, defaultEffort: "balanced", ...extra });
+    expect(preset).toEqual({
+      global: {
+        defaultEffort: "auto",
+        directorId: "creative-director",
+        creativeLab: {
+          models: [MUSE, DEEPSEEK, MIMO, HY4],
+          variantsByModel: {
+            [MUSE]: tiers,
+            [DEEPSEEK]: tiers,
+            [HY4]: { low: "none", balanced: "high", deep: "high" },
+          },
+        },
+      },
+      roles: {
+        "creative-director": role(MUSE, { variantsByEffort: tiers, fallback: deepseekBackup }),
+        "brand-strategist": role(MIMO, { fallback: museBackup }),
+        copywriter: role(HY4, {
+          variantsByEffort: { low: "none", balanced: "none", deep: "high" },
+          fallback: museBackup,
+        }),
+        "art-director": role(MUSE, { variantsByEffort: tiers, fallback: deepseekBackup }),
+        "motion-designer": role(DEEPSEEK, { variantsByEffort: tiers, fallback: { model: MIMO } }),
+        "brand-guardian": role(MIMO, { fallback: museBackup }),
+      },
+    });
   });
 });
 
@@ -193,7 +291,9 @@ describe("oc-studio-models doctor target", () => {
     expect(item?.detail).toContain(
       `creative-director -> ${preset.roles["creative-director"]!.model}`,
     );
-    expect(item?.detail).toContain("low=medium");
+    expect(item?.detail).toContain("low=low");
+    expect(item?.detail).toContain(`fallback ${DEEPSEEK}`);
+    expect(item?.detail).toContain("creativeLab ->");
     expect(item?.detail).not.toContain(`${preservedRoleId} ->`);
     expect(item?.hint).toContain("explicit-only");
     expect(item?.hint).toContain("oc_doctor_apply");
@@ -217,15 +317,13 @@ describe("oc-studio-models doctor target", () => {
     expect(existsSync(projectPath)).toBe(true);
     expect(listTree(fx.workspaceDir).some((entry) => entry.includes(".bak") || entry.endsWith(".tmp"))).toBe(false);
 
-    const written = JSON.parse(readFileSync(projectPath, "utf8")) as {
-      global: Record<string, unknown>;
-      roles: Record<string, Record<string, unknown>>;
-    };
+    const written = JSON.parse(readFileSync(projectPath, "utf8")) as WrittenDoc;
     expect(written.global).toEqual({
       defaultEffort: "deep",
       directorId: "creative-director",
       assetDirs: ["assets", "custom-dir"],
       extraSetting: true,
+      creativeLab: expectedLab(ADVERTISED_VARIANTS),
     });
     expect(written.roles[preservedRoleId]).toMatchObject({
       model: preservedModel,
@@ -233,29 +331,15 @@ describe("oc-studio-models doctor target", () => {
       disabled: true,
       customField: "keep",
     });
+    expect(written.roles[preservedRoleId]).not.toHaveProperty("fallback");
     expect(written.roles[customRoleName]).toMatchObject({
       model: "example-vendor/custom-role",
       defaultEffort: "balanced",
     });
-    expect(written.roles.copywriter).toEqual({
-      model: preset.roles.copywriter!.model,
-      defaultEffort: preset.roles.copywriter!.defaultEffort,
-      variantsByEffort: expectedVariants("copywriter", ADVERTISED_VARIANTS),
-    });
-    const copywriterVariants = written.roles.copywriter?.variantsByEffort as
-      | Record<string, string>
-      | undefined;
-    expect(copywriterVariants?.low).toBeUndefined();
-    expect(written.roles["creative-director"]).toEqual({
-      model: preset.roles["creative-director"]!.model,
-      defaultEffort: preset.roles["creative-director"]!.defaultEffort,
-      variantsByEffort: expectedVariants("creative-director", ADVERTISED_VARIANTS),
-    });
-    expect(written.roles["brand-guardian"]).toEqual({
-      model: preset.roles["brand-guardian"]!.model,
-      defaultEffort: preset.roles["brand-guardian"]!.defaultEffort,
-      variantsByEffort: expectedVariants("brand-guardian", ADVERTISED_VARIANTS),
-    });
+    for (const roleId of ["copywriter", "creative-director", "brand-guardian"]) {
+      expect(written.roles[roleId]).toEqual(expectedRole(roleId, ADVERTISED_VARIANTS));
+    }
+    expect((written.roles.copywriter?.variantsByEffort as Record<string, string>).low).toBeUndefined();
 
     const after = await runDoctor(fx.deps, { scope: "project" });
     const afterItem = after.items.find((entry) => entry.target === "oc-studio-models");
@@ -284,17 +368,14 @@ describe("oc-studio-models doctor target", () => {
     expect(result.actions[0]?.message).toContain(globalPath);
     expect(existsSync(globalPath)).toBe(true);
     expect(existsSync(projectPath)).toBe(false);
-    const written = JSON.parse(readFileSync(globalPath, "utf8")) as {
-      global: Record<string, unknown>;
-      roles: Record<string, Record<string, unknown>>;
-    };
-    expect(written.global).toEqual(preset.global);
-    for (const [roleId, role] of Object.entries(preset.roles)) {
-      expect(written.roles[roleId]?.model).toBe(role.model);
-      expect(written.roles[roleId]?.defaultEffort).toBe(role.defaultEffort);
-      const variants = expectedVariants(roleId, ADVERTISED_VARIANTS);
-      if (variants) expect(written.roles[roleId]?.variantsByEffort).toEqual(variants);
-      else expect(written.roles[roleId]?.variantsByEffort).toBeUndefined();
+    const written = JSON.parse(readFileSync(globalPath, "utf8")) as WrittenDoc;
+    expect(written.global).toEqual({
+      defaultEffort: "auto",
+      directorId: "creative-director",
+      creativeLab: expectedLab(ADVERTISED_VARIANTS),
+    });
+    for (const roleId of Object.keys(preset.roles)) {
+      expect(written.roles[roleId]).toEqual(expectedRole(roleId, ADVERTISED_VARIANTS));
     }
     const again = await applyDoctor(fx.deps, {
       confirm: true,
@@ -371,19 +452,18 @@ describe("oc-studio-models doctor target", () => {
       scope: "project",
     });
     expect(result.actions[0]).toMatchObject({ target: "oc-studio-models", status: "fixed" });
-    const written = JSON.parse(readFileSync(projectPath, "utf8")) as {
-      roles: Record<string, Record<string, unknown>>;
-    };
+    const written = JSON.parse(readFileSync(projectPath, "utf8")) as WrittenDoc;
     expect(written.roles.copywriter).toEqual({
       model: preset.roles.copywriter!.model,
       defaultEffort: "low",
       variantsByEffort: { deep: "custom-high" },
       instructions: "keep",
+      fallback: expectedRole("copywriter", ADVERTISED_VARIANTS).fallback,
     });
     expect(written.roles["art-director"]?.model).toBe(preset.roles["art-director"]!.model);
     expect(written.roles["art-director"]?.defaultEffort).toBe("deep");
     expect(written.roles["art-director"]?.variantsByEffort).toEqual(
-      expectedVariants("art-director", ADVERTISED_VARIANTS),
+      expectedRole("art-director", ADVERTISED_VARIANTS).variantsByEffort,
     );
   });
 
@@ -416,5 +496,146 @@ describe("oc-studio-models doctor target", () => {
       errorCode: "config-invalid",
     });
     expect(readFileSync(second.projectPath, "utf8")).toBe(nonObject);
+  });
+});
+
+describe("oc-studio-models fallback and Creative Lab", () => {
+  it("writes the exact preset for the live OpenCode Go variant lists and stays idempotent", async () => {
+    const env = await applyTo();
+    const tiers = { low: "low", balanced: "high", deep: "max" };
+    const written = env.read();
+    expect(written.roles["brand-strategist"]).toEqual({
+      model: MIMO,
+      defaultEffort: "balanced",
+      fallback: { model: MUSE, variantsByEffort: tiers },
+    });
+    expect(written.roles.copywriter?.variantsByEffort).toEqual({ low: "none", balanced: "none", deep: "high" });
+    expect(written.roles["motion-designer"]?.fallback).toEqual({ model: MIMO });
+    expect(written.global?.creativeLab).toEqual(preset.global.creativeLab);
+    const loaded = loadConfig({
+      workspaceDir: env.fx.workspaceDir,
+      packageRoot: env.fx.packageRoot,
+      userConfigDir: dirname(env.globalPath),
+    });
+    expect(loaded.warnings).toEqual([]);
+
+    const before = readFileSync(env.projectPath, "utf8");
+    expect((await env.apply()).actions[0]?.status).toBe("already_ok");
+    expect(readFileSync(env.projectPath, "utf8")).toBe(before);
+  });
+
+  it("omits a missing fallback and never promotes a fallback to primary", async () => {
+    const env = await applyTo({ catalog: liveCatalog([MUSE, HY4, MIMO]) });
+    const written = env.read();
+    expect(written.roles["creative-director"]?.model).toBe(MUSE);
+    expect(written.roles["creative-director"]).not.toHaveProperty("fallback");
+    expect(written.roles["motion-designer"]).toBeUndefined();
+    expect(written.global?.creativeLab).toEqual({
+      models: [MUSE, MIMO, HY4],
+      variantsByModel: {
+        [MUSE]: preset.global.creativeLab.variantsByModel[MUSE],
+        [HY4]: preset.global.creativeLab.variantsByModel[HY4],
+      },
+    });
+  });
+
+  it("does not take a fallback from another provider", async () => {
+    const catalog = [...liveCatalog([MUSE]), catalogEntry("elsewhere/deepseek-v4.1-flash", ["low", "high", "max"])];
+    const env = await applyTo({ catalog });
+    expect(env.read().roles["creative-director"]).not.toHaveProperty("fallback");
+  });
+
+  it("filters fallback variants to the advertised ones", async () => {
+    const env = await applyTo({ catalog: [...liveCatalog([MIMO]), catalogEntry(MUSE, ["high"])] });
+    expect(env.read().roles["brand-guardian"]?.fallback).toEqual({
+      model: MUSE,
+      variantsByEffort: { balanced: "high" },
+    });
+  });
+
+  it("preserves a user fallback, including null, from the target and the global layer", async () => {
+    const custom = { model: "example-vendor/backup" };
+    const env = await applyTo({
+      existingProject: { roles: { copywriter: { fallback: null }, "art-director": { fallback: custom } } },
+      existingGlobal: { roles: { "brand-guardian": { fallback: null } } },
+    });
+    const written = env.read();
+    expect(written.roles.copywriter?.fallback).toBeNull();
+    expect(written.roles["art-director"]?.fallback).toEqual(custom);
+    expect(written.roles["brand-guardian"]?.model).toBe(MIMO);
+    expect(written.roles["brand-guardian"]).not.toHaveProperty("fallback");
+  });
+
+  it("respects roles, fallback and Creative Lab set only in plugin options", async () => {
+    const { fx, projectPath } = makeModelsFixture({ listModels: async () => liveCatalog() });
+    const deps = {
+      ...fx.deps,
+      pluginOptions: {
+        global: { creativeLab: { models: [] } },
+        roles: {
+          copywriter: { model: "example-vendor/custom" },
+          "art-director": { fallback: { model: "example-vendor/backup" } },
+          "brand-guardian": { fallback: null },
+        },
+      },
+    };
+    const item = await probeOcStudioModels(deps, "project");
+    expect(item.detail).not.toContain("copywriter ->");
+    expect(item.detail).not.toContain("creativeLab ->");
+    expect(item.detail).toContain(`brand-guardian -> ${MIMO}`);
+    expect(item.detail?.split("\n").find((line) => line.startsWith("art-director"))).not.toContain("fallback");
+    expect(item.detail?.split("\n").find((line) => line.startsWith("brand-guardian"))).not.toContain("fallback");
+
+    const result = await applyDoctor(deps, { confirm: true, targets: ["oc-studio-models"], scope: "project" });
+    expect(result.actions[0]?.status).toBe("fixed");
+    const written = JSON.parse(readFileSync(projectPath, "utf8")) as WrittenDoc;
+    expect(written.roles.copywriter).toBeUndefined();
+    expect(written.roles["art-director"]).not.toHaveProperty("fallback");
+    expect(written.roles["brand-guardian"]).not.toHaveProperty("fallback");
+    expect(written.global).not.toHaveProperty("creativeLab");
+  });
+
+  it("never overwrites a malformed fallback in the target file", async () => {
+    const existingProject = { roles: { copywriter: { fallback: "example-vendor/backup" } } };
+    const { fx } = makeModelsFixture({ listModels: async () => liveCatalog(), existingProject });
+    const item = await probeOcStudioModels(fx.deps, "project");
+    const line = item.detail?.split("\n").find((entry) => entry.startsWith("copywriter"));
+    expect(line).toBeDefined();
+    expect(line).not.toContain("fallback");
+    const env = await applyTo({ existingProject });
+    expect(env.read().roles.copywriter).toMatchObject({ model: HY4, fallback: "example-vendor/backup" });
+  });
+
+  it.each([
+    ["the target", { existingProject: { global: { creativeLab: { models: [] } } } }, { models: [] }],
+    ["the global layer", { existingGlobal: { global: { creativeLab: { models: [] } } } }, undefined],
+  ])("keeps a Creative Lab already defined by %s", async (_name, options, expected) => {
+    const env = await applyTo(options);
+    expect(env.result.actions[0]?.status).toBe("fixed");
+    expect(env.read().global?.creativeLab).toEqual(expected);
+  });
+
+  it("skips the Creative Lab when fewer than two models are in the catalog", async () => {
+    const env = await applyTo({ catalog: liveCatalog([MUSE]) });
+    expect(env.read().global).toEqual({ defaultEffort: "auto", directorId: "creative-director" });
+  });
+
+  it("keeps a flat config flat and writes only the filtered Creative Lab", async () => {
+    const env = await applyTo({ catalog: liveCatalog([MUSE, MIMO]), existingProject: { defaultEffort: "deep" } });
+    const written = env.read();
+    expect(written.global).toBeUndefined();
+    expect(written.defaultEffort).toBe("deep");
+    expect(written.directorId).toBe("creative-director");
+    expect(written.creativeLab).toEqual({
+      models: [MUSE, MIMO],
+      variantsByModel: { [MUSE]: preset.global.creativeLab.variantsByModel[MUSE] },
+    });
+  });
+
+  it("preserves a flat Creative Lab and writes none when too few models match", async () => {
+    const kept = await applyTo({ existingProject: { creativeLab: { models: [] } } });
+    expect(kept.read().creativeLab).toEqual({ models: [] });
+    const skipped = await applyTo({ catalog: liveCatalog([MUSE]), existingProject: { defaultEffort: "deep" } });
+    expect(skipped.read()).not.toHaveProperty("creativeLab");
   });
 });

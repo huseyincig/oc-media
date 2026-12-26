@@ -19,7 +19,7 @@ const DEBT: Record<string, number> = {
   "packages/oc-studio/src/fonts/fonts-install.ts": 732,
   "packages/oc-studio/src/index.ts": 612,
   "packages/oc-studio/src/rpc-tool-surfaces.ts": 533,
-  "packages/oc-studio/src/tool-surfaces.ts": 675,
+  "packages/oc-studio/src/tool-surfaces.ts": 674,
 };
 
 /**

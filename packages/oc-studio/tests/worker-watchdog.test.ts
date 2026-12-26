@@ -107,6 +107,7 @@ async function settle(rounds = 12): Promise<void> {
 function createHarness(
   configOverrides: Partial<WatchdogConfig> = {},
   signal?: AbortSignal,
+  getRoleHasFallback?: (roleId: string) => boolean,
 ): Harness {
   const clock = { now: 1_000_000 };
   const prompts: PromptCall[] = [];
@@ -188,6 +189,7 @@ function createHarness(
     effortState,
     now: () => clock.now,
     ...(signal ? { signal } : {}),
+    ...(getRoleHasFallback ? { getRoleHasFallback } : {}),
     onWorkerChange: (event) => {
       updates.push(event);
     },
@@ -348,6 +350,8 @@ describe("watchdog config", () => {
       activeToolMultiplier: 4,
       maxIdenticalToolCalls: 4,
       maxRepeatedClauses: 4,
+      maxInterruptAttempts: 2,
+      maxAlternationRepeats: 5,
     });
     expect(createDefaultConfig().global.watchdog).toBeUndefined();
     expect(resolveWatchdogConfig(undefined)).toEqual(DEFAULT_WATCHDOG_CONFIG);
@@ -401,6 +405,8 @@ describe("watchdog config", () => {
       activeToolMultiplier: 1,
       maxIdenticalToolCalls: 2,
       maxRepeatedClauses: 20,
+      maxInterruptAttempts: 2,
+      maxAlternationRepeats: 5,
     });
     expect(loaded.warnings.join(" ")).toContain("watchdog");
     expect(loaded.warnings.join(" ")).toContain("invalid");
@@ -1789,6 +1795,22 @@ describe("watchdog failure classification", () => {
     expect(JSON.stringify(harness.puts.at(-1)?.value)).toContain("Do NOT retry");
     expect(JSON.stringify(harness.puts)).not.toContain("secret-token");
     expect(harness.effortState.getWorkerHistory("root-1")[0]?.failureClass).toBe("auth");
+  });
+
+  it("offers a deprecated model's fallback once per role", async () => {
+    const harness = createHarness({}, undefined, (roleId) => roleId === "copywriter");
+    const error = { status: 410, type: "provider.invalid-request", message: "ModelDeprecated" };
+    const fail = async (child: string, agent = "copywriter") => {
+      await startChild(harness, { child, agent });
+      await emit(harness, "session.execution.failed", { sessionID: child, error });
+      await settle();
+      const value = harness.puts.at(-1)?.value as { childSessionID: string; instruction: string };
+      expect(value.childSessionID).toBe(child);
+      return value.instruction;
+    };
+    expect(await fail("child-1")).toContain("start one fresh oc_delegate call");
+    expect(await fail("child-2")).toContain("Do NOT retry");
+    expect(await fail("child-3", "art-director")).not.toContain("start one fresh oc_delegate call for this role");
   });
 
   it("leaves ordinary failures and the interrupt retry budget alone", async () => {

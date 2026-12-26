@@ -60,6 +60,8 @@ export interface QaToolDeps {
   workspaceDir: string;
   ctx: unknown;
   config: OcStudioConfig;
+  /** Current config, for settings read on every call. */
+  getConfig?: () => OcStudioConfig;
   runner?: Pick<QaRunnerDeps, "exec" | "find">;
 }
 
@@ -128,8 +130,10 @@ export function registerQaTool(editor: unknown, deps: QaToolDeps): void {
       const reportPath = resolveQaReportPath(
         workspaceRoot, request.files.map((file) => workspaceTarget(workspaceRoot, file).path), request.reportPath,
       );
+      const totalTimeoutMs = (deps.getConfig?.() ?? deps.config).global.qa?.totalTimeoutMs;
       const result = await runQaCheck(request, {
         ...deps.runner, workspaceRoot, onProof: seedHashCache, ...(signal ? { signal } : {}),
+        ...(totalTimeoutMs !== undefined ? { totalTimeoutMs } : {}),
       });
       signal?.throwIfAborted();
       const { demotedVerdict, reportStatus } = await writeQaReport(workspaceRoot, reportPath, result, new Date().toISOString());

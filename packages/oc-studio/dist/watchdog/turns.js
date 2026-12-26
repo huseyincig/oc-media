@@ -133,12 +133,23 @@ export function finishWorker(rt, state, now, outcome, failure) {
     state.activeToolIds.clear();
     state.activeShellIds.clear();
     state.compacting = false;
-    // An interrupt note already covers this child and owns the retry budget.
-    if (failure?.userActionable && !state.interrupted) {
-        rt.recovery.recordFailure(state, failure, now);
-    }
     const key = state.workerKey;
     const details = rt.effortState?.getWorkerDetails?.(state.rootSessionID);
+    // Before the recovery note, so a parent acting on it already sees the cooldown.
+    if (outcome === "failed" && (failure?.failureClass === "model-deprecated" || failure?.failureClass === "rate-limit")) {
+        const { failureClass } = failure;
+        // The last step wins over the launch choice: it may already have been the fallback.
+        const ran = state.served?.model ?? state.model ?? details?.find((detail) => detail.id === key)?.model;
+        safeCall(() => rt.onPrimaryFailure?.({ agent: state.agent, ran, failureClass }));
+    }
+    // An interrupt note already covers this child and owns the retry budget.
+    if (failure?.userActionable && !state.interrupted) {
+        let hasFallback = false;
+        safeCall(() => {
+            hasFallback = rt.getRoleHasFallback?.(state.agent) === true;
+        });
+        rt.recovery.recordFailure(state, failure, now, hasFallback);
+    }
     // Never re-create a detail that `execute.after` already released.
     const publish = key && (!details || details.some((detail) => detail.id === key));
     if (publish)

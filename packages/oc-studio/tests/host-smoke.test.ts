@@ -294,7 +294,13 @@ describe("compiled dist artifacts", () => {
     expect(host.tools.has("oc_delegate")).toBe(true);
     expect(host.tools.has("oc_doctor")).toBe(true);
     expect(host.tools.has("oc_doctor_apply")).toBe(true);
-    expect(host.hooks).toEqual(["session:context", "tool:execute.before", "tool:execute.after"]);
+    expect(host.hooks).toEqual([
+      "session:context",
+      "tool:execute.before",
+      "tool:execute.after",
+      "session:retry",
+      "session:experimental.model.resolve",
+    ]);
     expect(host.rpcId).toBe("oc-studio");
 
     const handlers = host.rpcHandlers!;
@@ -323,6 +329,8 @@ describe("compiled dist artifacts", () => {
     await cleanup();
     expect(host.disposed).toEqual([
       "rpc.register",
+      "session.hook:experimental.model.resolve",
+      "session.hook:retry",
       "tool.hook:execute.after",
       "tool.hook:execute.before",
       "session.hook:context",

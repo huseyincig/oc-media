@@ -3,7 +3,7 @@ export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, DEFAULT_WATCHDOG_CONFIG, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, resolveWatchdogConfig, } from "./config.js";
 export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
 export type { InitClientCommandContextLike, InitClientWorkspaceOptions, InitClientWorkspaceResult, RegisterInitClientCommandOptions, WorkspaceProjectSummary, } from "./client-workspace.js";
-export type { EffortMode, EffortTier, GlobalConfig, LoadedConfig, OcStudioConfig, RoleConfig, RolePermission, RolePermissions, VariantsByEffort, WatchdogConfig, } from "./config.js";
+export type { EffortMode, EffortTier, GlobalConfig, LoadedConfig, OcStudioConfig, RoleConfig, RoleFallback, RolePermission, RolePermissions, VariantsByEffort, WatchdogConfig, FallbackConfig, QaConfig, ToolSurfacesConfig, } from "./config.js";
 export { formatModelRef, getAvailableVariantIds, isPersistentVariant, loadModelCatalog, parseModelRef, resolveVariantForModel, } from "./variants.js";
 export type { ModelInfoLike, ParsedModelRef } from "./variants.js";
 export { EffortStateManager, MAX_RECENT_PREVIEWS, createEffortState, effortStorageKey } from "./effort-state.js";

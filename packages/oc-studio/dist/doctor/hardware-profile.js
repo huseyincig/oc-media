@@ -88,9 +88,9 @@ export function buildHardwareReport(facts, config = {}) {
         recommendations: {
             videoEncoder: selectEncoder(facts.encoders, config.preferredVideoEncoder, notes),
             realesrganTileSize: config.realesrganTileSize ?? byTier(compactTile, 400, 0),
-            maxHeavyConcurrentJobs: byTier(1, 2, 3),
-            whisperThreads: clamp(Math.floor(facts.threads / 2), 1, byTier(4, 8, 8)),
-            hyperframesConcurrency: clamp(Math.floor(facts.threads / 4), 1, byTier(1, 2, 4)),
+            maxHeavyConcurrentJobs: config.maxHeavyConcurrentJobs ?? byTier(1, 2, 3),
+            whisperThreads: config.whisperThreads ?? clamp(Math.floor(facts.threads / 2), 1, byTier(4, 8, 8)),
+            hyperframesConcurrency: config.hyperframesConcurrency ?? clamp(Math.floor(facts.threads / 4), 1, byTier(1, 2, 4)),
         },
         notes,
     };

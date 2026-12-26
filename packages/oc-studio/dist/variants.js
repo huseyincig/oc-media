@@ -88,6 +88,27 @@ export function resolveVariantForModel(modelInfo, tier, customMap) {
     }
     return undefined;
 }
+const BINARY_TOGGLES = [
+    ["off", "on"],
+    ["none", "thinking"],
+];
+/**
+ * {@link resolveVariantForModel} for request shaping: an advertised custom
+ * mapping wins, then on/off style models follow the tier (`low` is off), and
+ * everything else uses the ladders.
+ */
+export function resolveEffortVariant(modelInfo, tier, customMap) {
+    const available = getAvailableVariantIds(modelInfo).filter((id) => !isPersistentVariant(id));
+    if (available.length === 0)
+        return undefined;
+    const custom = customMap?.[tier]?.trim();
+    if (custom && available.includes(custom))
+        return custom;
+    const toggle = BINARY_TOGGLES.find((pair) => available.length === pair.length && pair.every((id) => available.includes(id)));
+    if (toggle)
+        return tier === "low" ? toggle[0] : toggle[1];
+    return resolveVariantForModel(modelInfo, tier, customMap);
+}
 /**
  * Parses a model reference in `provider/model#variant` form. The model id may
  * itself contain slashes; only the first slash separates the provider.

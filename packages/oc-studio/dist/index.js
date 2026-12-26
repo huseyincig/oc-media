@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Plugin } from "@opencode/plugin";
-import { loadConfig } from "./config.js";
+import { loadConfig, toolSurfaceOptions } from "./config.js";
 import { WorkerWatchdog } from "./worker-watchdog.js";
 import { registerInitClientCommand } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
@@ -10,6 +10,8 @@ import { registerStudioAgents } from "./creative-lab-seat.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
 import { createAfterExecuteHook, createBeforeExecuteHook, createContextHook } from "./delegation.js";
 import { createSeatModelSource } from "./seat-models.js";
+import { ModelCooldownStore, coolRolePrimary } from "./model-fallback.js";
+import { registerModelFallbackHooks } from "./model-fallback-hooks.js";
 import { registerStudioTools } from "./tool-registration.js";
 import { watchSessionLifecycle } from "./lifecycle.js";
 import { registerCommands } from "./commands.js";
@@ -159,7 +161,7 @@ export default Plugin.define({
             // The manager reports every surface change, including crashes, so the
             // handlers are not given a second emitter.
             toolSurfaces = createToolSurfaceManager({
-                workspaceDir,
+                workspaceDir, ...toolSurfaceOptions(config.global.toolSurfaces),
                 onSurfaceChange: (event) => emitAuxEvent("toolSurface.updated", { ...event }),
             });
             handles.push(await ctx.agent.transform((editor) => {
@@ -209,12 +211,9 @@ export default Plugin.define({
                 });
             }));
             const onWorkerChange = (event) => emitAuxEvent("worker.updated", { ...event });
+            const cooldowns = new ModelCooldownStore();
             const delegationOptions = {
-                ctx,
-                config,
-                getConfig,
-                effortState,
-                getModelCatalog,
+                ctx, config, getConfig, effortState, getModelCatalog, cooldowns,
                 onWorkerChange,
                 getChildReuseState: (id) => watchdog?.getChildReuseState(id),
                 getCouncilModels: seats.councilModels,
@@ -222,6 +221,7 @@ export default Plugin.define({
             handles.push(await ctx.session.hook("context", createContextHook(getConfig)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)));
             handles.push(await ctx.tool.hook("execute.after", createAfterExecuteHook(delegationOptions)));
+            await registerModelFallbackHooks(ctx.session, delegationOptions, handles);
             let invalidateToolHealth;
             const handlers = createServerHandlers({
                 ctx, config, loaded, getConfig, getLoaded: () => currentLoaded,
@@ -234,9 +234,9 @@ export default Plugin.define({
             rpcEmit = async (name, data) => { await emit(name, data); };
             watchdog = new WorkerWatchdog({
                 ctx: ctx,
-                getConfig: () => getConfig().global.watchdog,
-                effortState,
-                signal: controller.signal,
+                getConfig: () => getConfig().global.watchdog, getRoleHasFallback: (id) => !!getConfig().roles[id]?.fallback,
+                onPrimaryFailure: (info) => coolRolePrimary(getConfig(), cooldowns, info),
+                effortState, signal: controller.signal,
                 onWorkerChange,
                 emitState,
             });

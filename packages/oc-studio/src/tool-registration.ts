@@ -48,5 +48,5 @@ export function registerStudioTools(editor: unknown, deps: StudioToolDeps): void
     config,
     ctx: ctx as SessionWorkspaceContextLike,
   });
-  registerQaTool(editor, { workspaceDir, ctx, config });
+  registerQaTool(editor, { workspaceDir, ctx, config, ...(deps.getConfig ? { getConfig: deps.getConfig } : {}) });
 }

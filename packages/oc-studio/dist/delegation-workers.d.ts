@@ -14,6 +14,10 @@ export declare function runningSeatModels(effortState: object, sessionID: string
 export declare function isChildTracked(effortState: object, childSessionID: string): boolean;
 /** True when a pending call or a supervised worker detail binds this child session to `agent`. */
 export declare function isTrackedChildOf(effortState: object, childSessionID: string, agent: string): boolean;
+/** The effort tier a running delegated child was launched with. */
+export declare function delegatedEffortOf(effortState: object, childSessionID: string): string | undefined;
+/** The session that launched a running delegated child. */
+export declare function delegatingSessionOf(effortState: object, childSessionID: string): string | undefined;
 /** Removes the tracked worker for a completed or failed delegated call. */
 export declare function releaseDelegatedWorker(effortState: object, event: DelegationCallEventLike, optionsOrCallback?: WorkerReleaseOptions | WorkerChangeHandler): string | undefined;
 /**

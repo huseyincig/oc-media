@@ -9,6 +9,9 @@ export interface HardwareConfig {
     preferredVideoEncoder?: string;
     /** 0 lets Real-ESRGAN pick; otherwise 32..1024. */
     realesrganTileSize?: number;
+    maxHeavyConcurrentJobs?: number;
+    whisperThreads?: number;
+    hyperframesConcurrency?: number;
 }
 /** Merges one raw layer onto `base` per field; an invalid field warns and keeps the previous value. */
 export declare function normalizeHardwareConfig(raw: unknown, base?: HardwareConfig, warnings?: string[], label?: string): HardwareConfig;

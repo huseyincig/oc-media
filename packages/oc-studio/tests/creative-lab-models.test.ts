@@ -45,6 +45,40 @@ describe("global.creativeLab normalization", () => {
     expect(normalizeCreativeLabConfig({ models: [] }, base, warnings)).toEqual({ models: [] });
   });
 
+  it("merges variantsByModel per model and keeps it across a models-only layer", () => {
+    const warnings: string[] = [];
+    const first = normalizeCreativeLabConfig(
+      { variantsByModel: { " Go/Hy4 ": { balanced: "high", other: "x" }, "go/a": { low: "low" } } },
+      { models: ["p/a"] },
+      warnings,
+    );
+    expect(first).toEqual({
+      models: ["p/a"],
+      variantsByModel: { "go/hy4": { balanced: "high" }, "go/a": { low: "low" } },
+    });
+    const second = normalizeCreativeLabConfig({ variantsByModel: { "GO/A": { deep: "max" } } }, first, warnings);
+    expect(second.variantsByModel).toEqual({ "go/hy4": { balanced: "high" }, "go/a": { deep: "max" } });
+    expect(normalizeCreativeLabConfig({ models: ["p/b"] }, second, warnings)).toEqual({
+      models: ["p/b"],
+      variantsByModel: second.variantsByModel,
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it("warns on invalid variantsByModel entries and caps it at 8 models", () => {
+    const warnings: string[] = [];
+    const base = { variantsByModel: { "p/keep": { low: "low" } } };
+    expect(normalizeCreativeLabConfig({ variantsByModel: [] }, base, warnings)).toEqual(base);
+    expect(normalizeCreativeLabConfig({ variantsByModel: { bare: {}, "p/m#v": {}, "p/n": "high" } }, base, warnings))
+      .toEqual(base);
+    expect(warnings).toHaveLength(4);
+    const many = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`p/m${index}`, { low: "low" }]));
+    warnings.length = 0;
+    const capped = normalizeCreativeLabConfig({ variantsByModel: many }, {}, warnings);
+    expect(Object.keys(capped.variantsByModel!)).toHaveLength(8);
+    expect(warnings).toHaveLength(2);
+  });
+
   it("is wired into loadConfig layering", () => {
     const workspaceDir = mkdtempSync(join(tmpdir(), "oc-lab-config-"));
     const userConfigDir = mkdtempSync(join(tmpdir(), "oc-lab-user-"));

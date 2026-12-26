@@ -28,6 +28,19 @@ const CASES: Array<[unknown, FailureClass]> = [
   [{ status: 403, message: "Permission denied" }, "task"],
   [{ message: "render script exited with code 1" }, "task"],
   [undefined, "task"],
+  [{ status: 410, type: "provider.invalid-request", message: "ModelDeprecated" }, "model-deprecated"],
+  [{ type: "provider.invalid-request", message: "model_not_found" }, "model-deprecated"],
+  [{ _tag: "InvalidRequest", message: "The model x has been retired" }, "model-deprecated"],
+  [{ type: "provider.invalid-request", message: "max_tokens is too large" }, "task"],
+  [{ type: "provider.content-filter", message: "model_not_found" }, "task"],
+  [{ status: 401, type: "provider.invalid-request", message: "ModelDeprecated: unauthorized" }, "auth"],
+  [{ status: 401, type: "provider.invalid-request", message: "ModelDeprecated" }, "auth"],
+  [{ type: "provider.invalid-request", message: "ModelDeprecated: invalid API key" }, "auth"],
+  [{ type: "provider.invalid-request", message: "ModelDeprecated", cause: { type: "provider.auth" } }, "auth"],
+  [{ status: 429, type: "provider.invalid-request", message: "ModelDeprecated" }, "rate-limit"],
+  [{ type: "provider.invalid-request", message: "ModelDeprecated: requests per minute" }, "rate-limit"],
+  [{ type: "provider.invalid-request", message: "ModelDeprecated", cause: { type: "provider.rate-limit" } }, "rate-limit"],
+  [{ status: 429, message: "ModelDeprecated" }, "rate-limit"],
 ];
 
 describe("classifyFailure", () => {
@@ -59,6 +72,17 @@ describe("classifyFailure", () => {
       expect(formatFailureGuidance(classified)).toContain("Do NOT retry");
     }
     expect(classifyFailure({ status: 503 }).userActionable).toBe(false);
+  });
+
+  it("allows one fresh delegation for a deprecated model only when the role has a fallback", () => {
+    const deprecated = classifyFailure({ status: 410, type: "provider.invalid-request", message: "ModelDeprecated" });
+    const blocked = "Do NOT retry or start another delegation; tell the user: the model is no longer available.";
+    expect(formatFailureGuidance(deprecated)).toBe(blocked);
+    expect(formatFailureGuidance(deprecated, { hasFallback: false })).toBe(blocked);
+    expect(formatFailureGuidance(deprecated, { hasFallback: true })).toBe(
+      "The primary model is unavailable; start one fresh oc_delegate call for this role to use its configured fallback, otherwise tell the user.",
+    );
+    expect(formatFailureGuidance(classifyFailure({ status: 401 }), { hasFallback: true })).toContain("Do NOT retry");
   });
 
   it("classifies per-minute quota rate limits as retryable rate-limit and timeout aborts as transient", () => {

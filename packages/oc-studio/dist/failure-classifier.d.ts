@@ -8,5 +8,7 @@ export interface ClassifiedFailure {
     summary: string;
 }
 export declare function classifyFailure(error: unknown): ClassifiedFailure;
-export declare function formatFailureGuidance(classified: ClassifiedFailure): string;
+export declare function formatFailureGuidance(classified: ClassifiedFailure, options?: {
+    hasFallback?: boolean;
+}): string;
 //# sourceMappingURL=failure-classifier.d.ts.map

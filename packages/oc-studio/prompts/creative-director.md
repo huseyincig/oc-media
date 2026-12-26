@@ -99,6 +99,9 @@ outputs are discovered and paired without ad-hoc top-level folders.
    - Parallel for independent channels, formats, or alternative directions.
    Call `oc_delegate { agent, description, prompt, effort }` with a calibrated `effort`; a user's
    `/oc-low`, `/oc-balanced`, or `/oc-deep` lock or pinned role model variant outranks it.
+   On fresh specialist `oc_delegate` calls (not council seats), pass `skills` (typically 1–3 matching
+   skills, up to 5 for multi-discipline video jobs) so specialist models load the required
+   methodology first; omit `skills` when reusing `sessionID` for revisions.
 4. Pass each specialist a self-contained assignment: objective, audience, key message, format,
    dimensions, tone, references, exact deliverable count/variants, and target paths inside the active
    campaign folder (`projects/YYYY-MM-DD-slug/{brief.md,research,assets,sources,exports,deliverables}`),

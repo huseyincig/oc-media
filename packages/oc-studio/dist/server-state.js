@@ -1,6 +1,7 @@
 import { isEffortTier } from "./config.js";
 import { findModelInfo, resolveModelRefParts } from "./delegation.js";
-import { resolveVariantForModel } from "./variants.js";
+import { variantsMapForModel } from "./model-fallback.js";
+import { resolveEffortVariant } from "./variants.js";
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -48,7 +49,8 @@ export async function resolveDirectorVariant(ctx, config, effortState, getModelC
         if (!base)
             return undefined;
         const catalog = await getModelCatalog();
-        return resolveVariantForModel(findModelInfo(catalog, base), tier, director?.variantsByEffort);
+        const map = director ? variantsMapForModel(director, base) : undefined;
+        return resolveEffortVariant(findModelInfo(catalog, base), tier, map);
     }
     catch {
         return undefined;

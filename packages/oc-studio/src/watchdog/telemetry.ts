@@ -150,6 +150,11 @@ function buildWorkerDetail(
     toolCount: state.toolCount,
     lastEventAt: iso(state.lastEventAt),
   };
+  if (state.served) {
+    next.model = state.served.model;
+    if (state.served.variant) next.variant = state.served.variant;
+    else delete next.variant;
+  }
   if (state.lastTool) next.lastTool = state.lastTool;
   else delete next.lastTool;
   if (state.stallReason) next.stallReason = state.stallReason;

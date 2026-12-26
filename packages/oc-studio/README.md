@@ -301,11 +301,19 @@ missing, `oc-scene-analysis` falls back to FFmpeg `select='gt(scene,0.3)'` keyfr
 declarative recommended preset from
 [`examples/oc-studio.opencode-go.json`](examples/oc-studio.opencode-go.json), matches it against the
 live model catalog, and only marks it fixable when at least one unconfigured role's model is
-available (filtering `variantsByEffort` to advertised variants). Apply it explicitly with
+available (filtering `variantsByEffort` to advertised variants). A role `fallback` is written only when
+the same provider offers that model, and is never promoted to primary; `global.creativeLab` is written
+only when no config layer defines it (`{ "models": [] }` counts) and at least two of its models are in
+the catalog. Apply it explicitly with
 `oc_doctor_apply` (`targets: ["oc-studio-models"], confirm: true`) to project
 (`.opencode/oc-studio.json`) or global (`~/.config/opencode/oc-studio.json`) `oc-studio.json`; existing
-global settings, custom roles, and already-configured role models are preserved. `"all"` never
-includes `oc-studio-models`.
+global settings, custom roles, already-configured role models, and any `fallback` (including `null`)
+are preserved. `"all"` never includes `oc-studio-models`.
+
+**Migrating from the earlier preset:** the doctor does not upgrade roles that already have a model; it
+reports `already_ok` when all of them do. To adopt the current distribution, copy `model`,
+`variantsByEffort`, `fallback`, and `global.creativeLab` from the preset into your `oc-studio.json`, or
+remove those keys and apply `oc-studio-models` again.
 
 `repo-update` is a second explicit-only doctor target
 (`oc_doctor_apply` with `targets: ["repo-update"], confirm: true`), never included in `"all"`. For
@@ -324,20 +332,28 @@ options.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
 `assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`, optional
-`productionLanguages`, optional `creativeLab`) and `roles`,
-an object keyed by role ID (not an array).
+`productionLanguages`, optional `creativeLab`, optional `toolSurfaces`, optional `qa`, optional
+`fallback`) and `roles`, an object keyed by role ID (not an array).
 `assetDirs` defaults to `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`.
 `global.sharedLibraryDir` is optional (`~` expansion is resolved in `getState`); it is exposed as
 read-only metadata for Studio and is never added to `assetDirs` or MCP write boundaries, while
 `oc_fonts` reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the
 directory exists. Optional `global.creativeLab.models` is an array of bare model identifiers the
 chair may draw `seatModel` values from for Creative Lab seats; it does not configure production
-roles, and the distinct-model and quorum rules in `oc-creative-lab` still apply. Each role entry
-accepts `mode`, `model`, `defaultEffort`, `variantsByEffort`,
+roles, and the distinct-model and quorum rules in `oc-creative-lab` still apply. Optional
+`global.creativeLab.variantsByModel` maps a bare `provider/model` to per-tier seat variants. Each role
+entry accepts `mode`, `model`, `defaultEffort`, `variantsByEffort`, `fallback`,
 `promptFile`, `defaultSkills`, `disabled`, and `permissions` (plus optional `name`, `description`,
 and `instructions`). Default effort modes are `"auto"`, `"low"`, `"balanced"`, and `"deep"`;
 `variantsByEffort` maps each tier to a model variant such as `"low"`, `"medium"`, or `"high"`.
-Optional MCP modules are registered in `opencode.json` under `mcp`.
+Optional MCP modules are registered in `opencode.json` under `mcp`. All six bundled roles default to
+`"balanced"`.
+
+`roles.<id>.fallback` is `{ "model": "provider/model[#variant]", "variantsByEffort": { ... } }`, or
+`null` to disable it. It is a single hop, used when the role's `model` is missing from the catalog or
+cooling down after a rate limit, a repeated transient error, or a deprecated model (never after quota,
+payment, account, or authentication errors). The fallback uses only its own variant map. Switching a
+running session requires the same provider as `model`; a cross-provider fallback applies to delegations.
 
 `global.hardware` is optional and tunes heavy local work to the machine: `profile` (`"auto"` by
 default, or `"compact"`, `"standard"`, or `"workstation"`), `preferredVideoEncoder` (a verified
@@ -349,7 +365,30 @@ concurrency and automatic tile size, `0`, letting Real-ESRGAN choose). Call `oc_
 first encode or upscale for the fast-path resolved profile — verified
 `ffmpegInputArgs`/`ffmpegVideoArgs`, `maxHeavyConcurrentJobs`, `whisperThreads`,
 `hyperframesConcurrency`, and `realesrganTileSize` — and reuse it for the session; when it is
-unavailable, fall back to `libx264` and one heavy job at a time.
+unavailable, fall back to `libx264` and one heavy job at a time. `maxHeavyConcurrentJobs` (1–8),
+`whisperThreads` (1–32), and `hyperframesConcurrency` (1–8) override the tier-derived values.
+
+### Optional limits
+
+Every key below is optional. Out-of-range numbers are clamped and non-numbers ignored, both with a
+warning.
+
+| Key | Default | Range | Effect |
+| --- | --- | --- | --- |
+| `global.watchdog.maxInterruptAttempts` | `2` | 1–5 | Failed interrupt calls tolerated per worker turn |
+| `global.watchdog.maxAlternationRepeats` | `5` | 2–10 | Cap on A-B repeats before an alternating tool cycle counts; `maxIdenticalToolCalls` applies when lower |
+| `global.hardware.maxHeavyConcurrentJobs` | by tier | 1–8 | Recommended concurrent heavy jobs |
+| `global.hardware.whisperThreads` | by CPU and tier | 1–32 | Recommended `whisper.cpp` threads |
+| `global.hardware.hyperframesConcurrency` | by CPU and tier | 1–8 | Recommended HyperFrames concurrency |
+| `global.toolSurfaces.launchTimeoutMs` | `15000` | 3000–120000 | Preview tool launch timeout |
+| `global.toolSurfaces.listTimeoutMs` | `6000` | 1000–60000 | Tool status, list, and stop command timeout |
+| `global.toolSurfaces.maxManagedClipProcesses` | `4` | 1–8 | Concurrent managed MakeMyClip processes |
+| `global.qa.totalTimeoutMs` | `600000` | 30000–3600000 | Total `oc_qa_check` time budget |
+| `global.fallback.rateLimitCooldownMs` | `300000` | 60000–900000 | Cooldown after a rate limit without a retry-after hint |
+| `global.fallback.transientCooldownMs` | `120000` | 30000–600000 | Cooldown after a repeated transient error |
+| `global.fallback.deprecatedCooldownMs` | `3600000` | 60000–86400000 | Cooldown after a deprecated-model error |
+
+`toolSurfaces` is read when the plugin loads, so reload after changing it.
 
 The JSON below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
 The full six-role default configuration is in

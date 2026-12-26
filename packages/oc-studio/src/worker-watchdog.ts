@@ -94,6 +94,8 @@ export class WorkerWatchdog {
       now: this.now,
       onWorkerChange: options.onWorkerChange,
       emitState: options.emitState,
+      getRoleHasFallback: options.getRoleHasFallback,
+      onPrimaryFailure: options.onPrimaryFailure,
       workers: this.workers,
       sessionMeta: this.sessionMeta,
       recovery: this.recovery,

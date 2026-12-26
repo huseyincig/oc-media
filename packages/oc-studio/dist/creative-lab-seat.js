@@ -6,6 +6,7 @@ import { bareModelKey, buildCouncilPool, usableCouncilPool } from "./creative-la
 import { loadCatalogSafe, resolveModelRefParts, resolveTargetBase } from "./delegation-models.js";
 import { isTrackedChildOf, runningSeatModels } from "./delegation-workers.js";
 import { registerRoles } from "./roles.js";
+import { formatModelRef } from "./variants.js";
 // No grep: searching a directory would return lines of the chair record inside it.
 const SEAT_TOOLS = new Set(["read", "glob", "list", "skill"]);
 const SEAT_FIELDS = ["seatModel", "seatRound", "seatLens", "seatLabel"];
@@ -111,6 +112,9 @@ export function readSeatRequest(input) {
             throw new Error(`${field} is only valid for agent "${CREATIVE_LAB_SEAT_ID}".`);
         return undefined;
     }
+    if (Array.isArray(input.skills) && input.skills.length > 0) {
+        throw new Error(`skills is not valid for ${CREATIVE_LAB_SEAT_ID}; council seats load only their round skill.`);
+    }
     const round = input.seatRound;
     if (round !== "ideation" && round !== "critique") {
         throw new Error('A council seat requires seatRound "ideation" or "critique".');
@@ -150,7 +154,8 @@ export async function resolveSeatTarget(seat, options) {
         base = await resolveTargetBase(options.ctx, options.config, CREATIVE_LAB_SEAT_ID, options.sessionID);
     }
     const catalog = all.filter((entry) => entry.providerID === base?.providerID);
-    return { base, catalog };
+    const key = base ? bareModelKey(formatModelRef(base.providerID, base.modelID)) : "";
+    return { base, catalog, variantsByEffort: config?.global.creativeLab?.variantsByModel?.[key] };
 }
 /** Must run in the same synchronous block as tracking, so parallel calls see each other. */
 export function assertIdeationModelFree(seat, effortState, sessionID, modelRef) {

@@ -31,6 +31,8 @@ export function recoveryKey(state: WatchdogState): string {
   return agent === CREATIVE_LAB_SEAT_ID && state.model ? `${agent}:${state.model}` : agent;
 }
 
+const fallbackKey = (key: string): string => `fallback:${key}`;
+
 /** Kept beside the records so the key is not injected into the root session. */
 const recordKeys = new WeakMap<WorkerRecoveryInstruction, string>();
 
@@ -108,12 +110,21 @@ export class RecoveryLedger {
   }
 
   /** Notes a failed run that a retry cannot fix; this does not consume a retry. */
-  recordFailure(state: WatchdogState, failure: ClassifiedFailure, now: number): void {
+  recordFailure(state: WatchdogState, failure: ClassifiedFailure, now: number, hasFallback = false): void {
     const root = this.rootFor(state.rootSessionID);
     const record = buildRecord(state, now);
     record.reason = failure.summary;
     record.failureClass = failure.failureClass;
-    record.instruction = `Worker ${record.agent} (${state.childID}) failed: ${failure.summary}. ${formatFailureGuidance(failure)}`;
+    let offerFallback = false;
+    if (hasFallback && failure.failureClass === "model-deprecated") {
+      // Offered once: a later turn failing the same way must not loop.
+      const key = fallbackKey(recoveryKey(state));
+      const offered = root.interrupted.get(key);
+      offerFallback = offered === undefined || offered >= state.birth;
+      if (offered === undefined) root.interrupted.set(key, this.stamp());
+    }
+    const guidance = formatFailureGuidance(failure, { hasFallback: offerFallback });
+    record.instruction = `Worker ${record.agent} (${state.childID}) failed: ${failure.summary}. ${guidance}`;
     this.put(state.rootSessionID, root, record);
   }
 
@@ -145,7 +156,9 @@ export class RecoveryLedger {
 
   /** A turn completed, so the retry budget of its recovery key is restored. */
   resetAgent(rootSessionID: string, key: string): void {
-    this.roots.get(rootSessionID)?.interrupted.delete(key);
+    const interrupted = this.roots.get(rootSessionID)?.interrupted;
+    interrupted?.delete(key);
+    interrupted?.delete(fallbackKey(key));
   }
 
   /** The root session is gone. */

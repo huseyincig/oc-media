@@ -14,7 +14,7 @@ export declare class RecoveryLedger {
     /** Notes a worker the watchdog could not stop; this does not consume a retry. */
     recordUninterruptible(state: WatchdogState, now: number): void;
     /** Notes a failed run that a retry cannot fix; this does not consume a retry. */
-    recordFailure(state: WatchdogState, failure: ClassifiedFailure, now: number): void;
+    recordFailure(state: WatchdogState, failure: ClassifiedFailure, now: number, hasFallback?: boolean): void;
     /** Forgets one child, for example when it starts executing again. */
     drop(rootSessionID: string, childSessionID: string): void;
     /** A fresh child with the same recovery key means the earlier guidance was acted on. */

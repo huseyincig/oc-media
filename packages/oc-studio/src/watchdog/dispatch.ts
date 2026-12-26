@@ -1,4 +1,5 @@
 /** Layer 5: applies one in-turn event to a supervised child. */
+import { formatModelRef } from "../variants.js";
 import { appendBoundedTail } from "../worker-watchdog-detectors.js";
 import {
   clearWarning,
@@ -25,6 +26,22 @@ import {
 import { phaseAfterWork, touch } from "./turns.js";
 import { MAX_TOOL_NAMES, TAIL_MAX_CHARS } from "./types.js";
 import type { WatchdogRuntime, WatchdogState } from "./types.js";
+import { isRecord, nonEmpty } from "./util.js";
+
+/** Host metadata reaches the GUI, so it is stripped and capped like seat model refs. */
+function servedSegment(value: unknown): string | undefined {
+  return nonEmpty(nonEmpty(value)?.replace(/[\p{Cc}\p{Cf}\s;]/gu, "").slice(0, 80));
+}
+
+/** The model a step actually ran on, which can be a fallback. */
+function servedModelOf(data: Record<string, unknown>): WatchdogState["served"] {
+  if (!isRecord(data.model)) return undefined;
+  const providerID = servedSegment(data.model.providerID);
+  const id = servedSegment(data.model.id);
+  if (!providerID || !id) return undefined;
+  const variant = servedSegment(data.model.variant);
+  return { model: formatModelRef(providerID, id), ...(variant ? { variant } : {}) };
+}
 
 export function dispatchChildEvent(
   rt: WatchdogRuntime,
@@ -110,7 +127,11 @@ export function dispatchChildEvent(
       if (state.phase === "starting") state.phase = "thinking";
       state.executionStarted = true;
       touch(state, now, true);
-      maybePublishDetail(rt, state, now);
+      const served = servedModelOf(data);
+      const changed =
+        !!served && (served.model !== state.served?.model || served.variant !== state.served?.variant);
+      if (served) state.served = served;
+      maybePublishDetail(rt, state, now, changed);
       return;
     }
     case "session.tool.input.delta": {

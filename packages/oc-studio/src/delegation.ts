@@ -1,5 +1,18 @@
 import { isEffortTier } from "./config.js";
-import type { EffortMode, EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
+import type { EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
+import type {
+  AfterExecuteEventLike,
+  AfterExecuteHook,
+  AfterExecuteHookOptions,
+  BeforeExecuteEventLike,
+  BeforeExecuteHook,
+  BeforeExecuteHookOptions,
+  ContextHook,
+  ContextHookEventLike,
+  DelegatedToolResult,
+  ToolEditorLike,
+} from "./delegation-types.js";
+import { coolRolePrimary, selectRoleModel } from "./model-fallback.js";
 import {
   assertIdeationModelFree,
   assertNotDirectSeatCall,
@@ -10,18 +23,15 @@ import {
   seatPrompt,
   seatTracking,
 } from "./creative-lab-seat.js";
-import { formatModelRef, isPersistentVariant } from "./variants.js";
-import type { ModelInfoLike } from "./variants.js";
+import { formatModelRef } from "./variants.js";
 import {
   attachDelegatedChild,
   releaseDelegatedWorker,
   trackDelegatedWorker,
 } from "./delegation-workers.js";
-import type { WorkerChangeHandler } from "./delegation-workers.js";
 import { classifyFailure } from "./failure-classifier.js";
+import type { FailureClass } from "./failure-classifier.js";
 import { applyReuseDecision, prepareReuseGate } from "./session-reuse-gate.js";
-import type { ChildReuseState } from "./session-reuse-fitness.js";
-import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
@@ -31,6 +41,7 @@ import {
   loadCatalogSafe,
   modelMetadata,
   parentIdOf,
+  pinnedVariantOf,
   readSessionState,
   resolveDelegatedModelRef,
   resolveModelRefParts,
@@ -43,6 +54,7 @@ import { resultExcerptOf } from "./result-excerpt.js";
 
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 export type { ModelRefParts } from "./delegation-models.js";
+export type * from "./delegation-types.js";
 
 /** Tool name registered by this module and hidden from non-director agents. */
 export const DELEGATE_TOOL_NAME = "oc_delegate";
@@ -54,20 +66,12 @@ export const SUBAGENT_TOOL_NAME = "subagent";
 export const OC_DELEGATE_INPUT_SCHEMA = {
   type: "object",
   properties: {
-    agent: { type: "string", minLength: 1, description: "Specialist role ID to delegate to." },
-    description: { type: "string", minLength: 1, description: "Short label for the task." },
+    agent: { type: "string", minLength: 1, description: "Specialist role ID." },
+    description: { type: "string", minLength: 1, description: "Short task label." },
     prompt: { type: "string", minLength: 1, description: "Self-contained assignment." },
-    effort: {
-      type: "string",
-      enum: ["low", "balanced", "deep"],
-      description:
-        "Effort tier for this task. A session lock or a user-pinned role model variant overrides it; omitted uses the role default.",
-    },
-    sessionID: {
-      type: "string",
-      description:
-        "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.",
-    },
+    skills: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 5, description: "Optional skills to load first." },
+    effort: { type: "string", enum: ["low", "balanced", "deep"], description: "Session lock or pinned role variant wins; default: role's." },
+    sessionID: { type: "string", description: "Child to reuse for its own revision; omit for new work or watchdog recovery." },
     seatModel: { type: "string", description: "Seat only: listed council model." },
     seatRound: { type: "string", enum: ["ideation", "critique"], description: "Seat round." },
     seatLens: { type: "string", maxLength: 120, description: "Seat view." },
@@ -77,129 +81,29 @@ export const OC_DELEGATE_INPUT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/** Input accepted by the `oc_delegate` tool. */
-export interface OcDelegateInput {
-  agent: string;
-  description: string;
-  prompt: string;
-  effort?: EffortTier;
-  sessionID?: string;
-  seatModel?: string;
-  seatRound?: "ideation" | "critique";
-  seatLens?: string;
-  seatLabel?: string;
-}
-
-/** Result returned by a Promise tool `execute` function. */
-export interface DelegatedToolResult {
-  content: string;
-  metadata?: Record<string, unknown>;
-}
-
-/** Structural view of one tool definition accepted by the tool editor. */
-export interface DelegatedToolLike {
-  name: string;
-  description: string;
-  input: unknown;
-  options?: { codemode?: boolean };
-  execute: (input: unknown) => Promise<DelegatedToolResult>;
-}
-
-/** Structural view of the host tool editor used during transforms. */
-export interface ToolEditorLike {
-  add(tool: DelegatedToolLike): void;
-  get?(id: string): unknown;
-}
-
-/** Structural view of the session `context` hook event. */
-export interface ContextHookEventLike {
-  agent: string;
-  sessionID?: string;
-  tools: Record<string, { description?: string; input?: unknown }>;
-}
-
-/** Structural view of the tool `execute.before` hook event. */
-export interface BeforeExecuteEventLike {
-  tool: string;
-  sessionID: string;
-  agent?: string;
-  input: unknown;
-  id?: string;
-  callID?: string;
-}
-
-/** Structural view of the tool `execute.after` hook event. */
-export interface AfterExecuteEventLike {
-  tool: string;
-  sessionID: string;
-  agent?: string;
-  input?: unknown;
-  id?: string;
-  callID?: string;
-  status?: "completed" | "error";
-  result?: unknown;
-  error?: unknown;
-}
-
-/** Session context hook callback shape. */
-export type ContextHook = (event: ContextHookEventLike) => void;
-
-/** Tool `execute.before` hook callback shape. */
-export type BeforeExecuteHook = (event: BeforeExecuteEventLike) => Promise<void>;
-
-/** Tool `execute.after` hook callback shape. */
-export type AfterExecuteHook = (event: AfterExecuteEventLike) => Promise<void>;
-
-/** Minimal host surface needed to resolve agent and session models. */
-export interface DelegationContextLike {
-  agent?: {
-    get(input: unknown): Promise<unknown> | unknown;
-  };
-  session?: {
-    get(input: { sessionID: string }): Promise<unknown> | unknown;
-  };
-}
-
-/** Minimal effort-state surface needed by the delegation hook. */
-export interface DelegationEffortStateLike {
-  getEffortSync?(sessionID: string): EffortMode | string;
-  getMode?(sessionID: string): EffortMode | string;
-  getEffort?(sessionID: string): Promise<EffortMode | string>;
-  getExplicitEffortSync?(sessionID: string): EffortMode | string | undefined;
-  getExplicitEffort?(sessionID: string): Promise<EffortMode | string | undefined>;
-  addWorker?(sessionID: string, workerID: string): unknown;
-  trackWorker?(sessionID: string, workerID: string): unknown;
-  removeWorker?(sessionID: string, workerID: string): unknown;
-  upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
-  removeWorkerDetail?(sessionID: string, workerID: string, patch?: WorkerDetailPatch): unknown;
-}
-
-/** Options accepted by {@link createBeforeExecuteHook}. */
-export interface BeforeExecuteHookOptions {
-  ctx: DelegationContextLike;
-  config: OcStudioConfig | LoadedConfig;
-  /** Live config source; takes precedence over `config`. */
-  getConfig?: () => OcStudioConfig | LoadedConfig;
-  effortState: DelegationEffortStateLike;
-  getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
-  onWorkerChange?: WorkerChangeHandler;
-  getChildReuseState?: (childID: string) => ChildReuseState | undefined;
-  /** Council model pool; derived from the config alone when absent. */
-  getCouncilModels?: () => readonly string[];
-}
-
-/** Options accepted by {@link createAfterExecuteHook}. */
-export interface AfterExecuteHookOptions {
-  effortState: DelegationEffortStateLike;
-  ctx?: DelegationContextLike;
-  config?: OcStudioConfig | LoadedConfig;
-  /** Live config source; takes precedence over `config`. */
-  getConfig?: () => OcStudioConfig | LoadedConfig;
-  getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
-  onWorkerChange?: WorkerChangeHandler;
-}
-
 type ConfigLike = OcStudioConfig | LoadedConfig;
+
+const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+const MAX_SKILL_NAME = 128;
+const MAX_TASK_SKILLS = OC_DELEGATE_INPUT_SCHEMA.properties.skills.maxItems;
+
+/** Names are interpolated into the child prompt, so anything but a plain skill id is rejected. */
+function readTaskSkills(value: unknown): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > MAX_TASK_SKILLS) {
+    throw new Error(`skills must be an array of at most ${MAX_TASK_SKILLS} skill names.`);
+  }
+  const names = value.map((entry: unknown, index) => {
+    const name = typeof entry === "string" ? entry.trim() : "";
+    if (name.length > MAX_SKILL_NAME || !SKILL_NAME.test(name)) {
+      throw new Error(
+        `Invalid skill name at skills[${index}]: use at most ${MAX_SKILL_NAME} letters, digits, ".", "_" or "-", optionally ":"-namespaced; each part starts with a letter or digit.`,
+      );
+    }
+    return name;
+  });
+  return [...new Set(names)];
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -363,6 +267,7 @@ export function createBeforeExecuteHook(
       const agent = stringValue(input.agent);
       if (!agent) return;
       const seat = readSeatRequest(input);
+      const skills = readTaskSkills(input.skills);
       const role = config?.roles?.[agent];
       const sessionState = await readSessionState(effortState, sessionID);
       const tier = effectiveTierForDelegate(
@@ -372,18 +277,22 @@ export function createBeforeExecuteHook(
         sessionState.mode,
       );
       const seatTarget = seat && (await resolveSeatTarget(seat, { ...options, config, sessionID }));
-      const base = seatTarget ? seatTarget.base : await resolveTargetBase(ctx, config, agent, sessionID);
+      const catalog = seatTarget?.catalog ?? (await loadCatalogSafe(getModelCatalog));
+      // Seats never fall back: their model is an explicit council choice.
+      const selected = seatTarget ? undefined : selectRoleModel(role, catalog, options.cooldowns);
+      const base = seatTarget
+        ? seatTarget.base
+        : (selected?.base ?? (await resolveTargetBase(ctx, config, agent, sessionID)));
       // Precedence: session lock > user-pinned role variant > director effort > role default.
       const locked = isEffortTier(sessionState.explicit);
-      const pinWins = !locked && !!base?.variant && !isPersistentVariant(base.variant);
+      const pinWins = !locked && !!pinnedVariantOf(base?.variant);
       let resolvedModelRef: string | undefined;
       if (base) {
-        const catalog = seatTarget?.catalog ?? (await loadCatalogSafe(getModelCatalog));
         resolvedModelRef = resolveDelegatedModelRef(
           locked ? withoutVariant(base) : base,
           catalog,
           tier,
-          role?.variantsByEffort,
+          seatTarget ? seatTarget.variantsByEffort : selected ? selected.variantsByEffort : role?.variantsByEffort,
         );
       }
       const requestedChild = stringValue(input.sessionID);
@@ -402,6 +311,10 @@ export function createBeforeExecuteHook(
       event.input = rewritten;
       if (gate) applyReuseDecision(gate(), rewritten, effortState, sessionID, agent);
       const childSessionID = stringValue(rewritten.sessionID);
+      // Revision turns already loaded them; repeating the line would churn the child's context.
+      if (skills.length > 0 && !childSessionID) {
+        rewritten.prompt = `[Task skills] Call the skill tool first for: ${skills.join(", ")}.\n\n${String(rewritten.prompt)}`;
+      }
       trackDelegatedWorker(effortState, event, agent, childSessionID, {
         ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
         ...modelMetadata(resolvedModelRef, base, pinWins ? undefined : tier, parentIdOf(input)),
@@ -424,13 +337,16 @@ export function createBeforeExecuteHook(
       const sessionState = await readSessionState(effortState, sessionID);
       if (isEffortTier(sessionState.explicit)) {
         effort = sessionState.explicit;
-        base = await resolveTargetBase(ctx, config, agent, sessionID);
+        const catalog = await loadCatalogSafe(getModelCatalog);
+        const role = config?.roles?.[agent];
+        const selected = selectRoleModel(role, catalog, options.cooldowns);
+        base = selected?.base ?? (await resolveTargetBase(ctx, config, agent, sessionID));
         if (base) {
           modelRef = resolveDelegatedModelRef(
             withoutVariant(base),
-            await loadCatalogSafe(getModelCatalog),
+            catalog,
             effort,
-            config?.roles?.[agent]?.variantsByEffort,
+            selected ? selected.variantsByEffort : role?.variantsByEffort,
           );
           if (modelRef) input.model = modelRef;
         }
@@ -457,6 +373,23 @@ function backgroundChildOf(event: AfterExecuteEventLike): string | undefined {
   return undefined;
 }
 
+/** Remembers a failing primary so the next delegation takes the role fallback. */
+function coolFailedPrimary(
+  options: AfterExecuteHookOptions,
+  event: AfterExecuteEventLike,
+  failureClass: FailureClass,
+): void {
+  const config = unwrapConfig(options.getConfig?.() ?? options.config);
+  const input = isRecord(event.input) ? event.input : {};
+  const agent = stringValue(input.agent) ?? "";
+  const explicit = resolveModelRefParts(input.model);
+  const ran =
+    input.model === undefined
+      ? (config?.roles?.[agent]?.model ?? undefined)
+      : explicit && formatModelRef(explicit.providerID, explicit.modelID);
+  coolRolePrimary(config, options.cooldowns, { agent, ran, failureClass });
+}
+
 /**
  * Creates the tool `execute.after` hook that removes the active worker
  * recorded for a completed or failed delegated call. Background launches keep
@@ -476,6 +409,7 @@ export function createAfterExecuteHook(
     }
     const failure =
       event.status === "error" ? classifyFailure(event.error ?? event.result) : undefined;
+    if (failure) coolFailedPrimary(options, event, failure.failureClass);
     // Read before the receipt is appended to the reply.
     const resultExcerpt =
       !failure && isRecord(event.result) && !isUnfinished(event.result)

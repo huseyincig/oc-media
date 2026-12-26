@@ -3,12 +3,13 @@
     "defaultEffort": "auto",
     "directorId": "creative-director",
     "assetDirs": ["assets", "outputs", "exports", "deliverables", "brand", "projects"],
-    "creativeLab": { "models": [] }
+    "creativeLab": { "models": [], "variantsByModel": {} }
   },
   "roles": {
     "creative-director": {
       "mode": "primary",
       "model": null,
+      "fallback": null,
       "defaultEffort": "balanced",
       "variantsByEffort": {
         "low": "low",
@@ -23,6 +24,7 @@
     "brand-strategist": {
       "mode": "subagent",
       "model": null,
+      "fallback": null,
       "defaultEffort": "balanced",
       "variantsByEffort": {
         "low": "low",
@@ -37,6 +39,7 @@
     "copywriter": {
       "mode": "subagent",
       "model": null,
+      "fallback": null,
       "defaultEffort": "balanced",
       "variantsByEffort": {
         "low": "low",
@@ -51,6 +54,7 @@
     "art-director": {
       "mode": "subagent",
       "model": null,
+      "fallback": null,
       "defaultEffort": "balanced",
       "variantsByEffort": {
         "low": "low",
@@ -65,7 +69,8 @@
     "motion-designer": {
       "mode": "subagent",
       "model": null,
-      "defaultEffort": "deep",
+      "fallback": null,
+      "defaultEffort": "balanced",
       "variantsByEffort": {
         "low": "low",
         "balanced": "medium",
@@ -85,7 +90,8 @@
     "brand-guardian": {
       "mode": "subagent",
       "model": null,
-      "defaultEffort": "low",
+      "fallback": null,
+      "defaultEffort": "balanced",
       "variantsByEffort": {
         "low": "low",
         "balanced": "medium",

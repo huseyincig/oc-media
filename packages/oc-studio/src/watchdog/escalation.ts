@@ -2,7 +2,6 @@
 import { maybePublishDetail, recordWatchdogActivity } from "./telemetry.js";
 import {
   MAX_INTERRUPTED_TOMBSTONES,
-  MAX_INTERRUPT_ATTEMPTS,
   SILENT_HEAL_MIN_CHARS,
 } from "./types.js";
 import type {
@@ -220,7 +219,7 @@ function completeInterrupt(
   state.pendingInterrupt = undefined;
   if (failure) {
     logWarning(`session.interrupt failed for ${state.childID}: ${errorText(failure.error)}`);
-    if (state.interruptAttempts >= MAX_INTERRUPT_ATTEMPTS) {
+    if (state.interruptAttempts >= rt.config.maxInterruptAttempts) {
       reportInterruptProblem(rt, state, `${state.interruptAttempts} attempts failed`, now);
     }
     return;
@@ -243,7 +242,7 @@ export function triggerInterrupt(
     reportInterruptProblem(rt, state, "session.interrupt is unavailable", now);
     return;
   }
-  if (state.interruptAttempts >= MAX_INTERRUPT_ATTEMPTS) {
+  if (state.interruptAttempts >= rt.config.maxInterruptAttempts) {
     reportInterruptProblem(rt, state, `${state.interruptAttempts} attempts failed`, now);
     return;
   }

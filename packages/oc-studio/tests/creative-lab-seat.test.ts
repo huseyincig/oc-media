@@ -70,6 +70,36 @@ class AgentEditor implements AgentEditorLike {
   }
 }
 
+describe("seat variants by model", () => {
+  const catalog = [{ providerID: "go", id: "hy4", variants: [{ id: "none" }, { id: "high" }] }];
+
+  async function modelFor(input: Record<string, unknown>) {
+    const config = createDefaultConfig();
+    config.global.creativeLab = { variantsByModel: { "go/hy4": { balanced: "high" } } };
+    config.roles.copywriter = {
+      model: "go/hy4",
+      variantsByEffort: { balanced: "none" },
+      fallback: { model: "go/other" },
+    };
+    const hook = createBeforeExecuteHook({
+      ctx: {},
+      config,
+      effortState: new EffortStateManager(),
+      getModelCatalog: async () => [...catalog, { providerID: "go", id: "other", variants: [] }],
+      getCouncilModels: () => ["go/hy4", "go/other"],
+    });
+    const event = seatEvent(input);
+    await hook(event);
+    return inputOf(event).model;
+  }
+
+  it("gives a seat its council variant while the role keeps its own", async () => {
+    expect(await modelFor({ seatModel: "go/hy4" })).toBe("go/hy4#high");
+    const config = { agent: "copywriter", seatRound: undefined, seatModel: undefined };
+    expect(await modelFor(config)).toBe("go/hy4#none");
+  });
+});
+
 describe("seat agent registration", () => {
   const register = (editor: AgentEditor, owned: Set<string>) =>
     registerStudioAgents(editor, createDefaultConfig(), {}, packageRoot, owned);

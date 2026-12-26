@@ -43,6 +43,7 @@ export function trackDelegatedWorker(effortState, event, agent, childSessionID, 
         startedAt,
         ...(resolvedChildSessionID ? { childSessionID: resolvedChildSessionID } : {}),
         ...(tracking.model ? { model: tracking.model } : {}),
+        ...(tracking.effort ? { effort: tracking.effort } : {}),
         ...(tracking.seatRound ? { seatRound: tracking.seatRound } : {}),
     };
     const list = tracker.bySession.get(sessionID) ?? [];
@@ -110,6 +111,29 @@ export function isTrackedChildOf(effortState, childSessionID, agent) {
             return true;
     }
     return false;
+}
+/** The effort tier a running delegated child was launched with. */
+export function delegatedEffortOf(effortState, childSessionID) {
+    const state = effortState;
+    for (const [sessionID, list] of trackers.get(effortState)?.bySession ?? []) {
+        const effort = list.find((entry) => entry.childSessionID === childSessionID)?.effort ??
+            // Foreground children are only bound on the detail, by the watchdog.
+            state.getWorkerDetails?.(sessionID)?.find((detail) => detail.childSessionID === childSessionID)?.effort;
+        if (effort)
+            return effort;
+    }
+    return undefined;
+}
+/** The session that launched a running delegated child. */
+export function delegatingSessionOf(effortState, childSessionID) {
+    const state = effortState;
+    for (const [sessionID, list] of trackers.get(effortState)?.bySession ?? []) {
+        if (list.some((entry) => entry.childSessionID === childSessionID) ||
+            state.getWorkerDetails?.(sessionID)?.some((detail) => detail.childSessionID === childSessionID)) {
+            return sessionID;
+        }
+    }
+    return undefined;
 }
 /** Removes the tracked worker for a completed or failed delegated call. */
 export function releaseDelegatedWorker(effortState, event, optionsOrCallback) {

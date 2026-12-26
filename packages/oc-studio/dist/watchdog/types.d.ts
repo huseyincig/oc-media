@@ -22,7 +22,6 @@ export declare const MAX_PENDING_TOOLS = 64;
 export declare const MAX_TOOL_NAMES = 64;
 export declare const MAX_PARENT_HOPS = 8;
 export declare const MAX_LOOKUP_QUEUE = 32;
-export declare const MAX_INTERRUPT_ATTEMPTS = 2;
 export declare const MAX_INTERRUPTED_TOMBSTONES = 200;
 export declare const LOOP_SCAN_MIN_CHARS = 256;
 export declare const LOOP_SCAN_INTERVAL_MS = 2000;
@@ -114,6 +113,14 @@ export interface WorkerWatchdogOptions {
     /** Live config source; takes precedence over `config` and is re-read on events and ticks. */
     getConfig?: () => Partial<WatchdogConfig> | undefined;
     effortState?: WorkerWatchdogEffortStateLike;
+    /** True when the role has a model fallback a fresh delegation can take. */
+    getRoleHasFallback?: (roleId: string) => boolean;
+    /** A child run failed on a model that may need a cooldown; `ran` is the model it used. */
+    onPrimaryFailure?: (info: {
+        agent: string;
+        ran: string | undefined;
+        failureClass: FailureClass;
+    }) => void;
     now?: () => number;
     signal?: AbortSignal;
     onWorkerChange?: (event: WorkerWatchdogUpdateEvent) => unknown;
@@ -159,6 +166,11 @@ export interface WatchdogState {
     agent: string;
     /** Bare `provider/model` from `session.created`; tells parallel council seats apart. */
     model?: string;
+    /** Model and variant of the latest step, shown instead of the launch choice. */
+    served?: {
+        model: string;
+        variant?: string;
+    };
     workerKey?: string;
     fallbackWorkerKey?: string;
     fallbackDetailRootSessionID?: string;
@@ -226,6 +238,8 @@ export interface WatchdogRuntime {
     readonly now: () => number;
     readonly onWorkerChange: WorkerWatchdogOptions["onWorkerChange"];
     readonly emitState: WorkerWatchdogOptions["emitState"];
+    readonly getRoleHasFallback: WorkerWatchdogOptions["getRoleHasFallback"];
+    readonly onPrimaryFailure: WorkerWatchdogOptions["onPrimaryFailure"];
     readonly workers: Map<string, WatchdogState>;
     readonly sessionMeta: Map<string, SessionMeta>;
     readonly recovery: RecoveryLedger;

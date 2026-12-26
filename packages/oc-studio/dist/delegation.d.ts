@@ -1,10 +1,8 @@
-import type { EffortMode, EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
-import type { ModelInfoLike } from "./variants.js";
-import type { WorkerChangeHandler } from "./delegation-workers.js";
-import type { ChildReuseState } from "./session-reuse-fitness.js";
-import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
+import type { LoadedConfig, OcStudioConfig } from "./config.js";
+import type { AfterExecuteHook, AfterExecuteHookOptions, BeforeExecuteHook, BeforeExecuteHookOptions, ContextHook, ToolEditorLike } from "./delegation-types.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 export type { ModelRefParts } from "./delegation-models.js";
+export type * from "./delegation-types.js";
 /** Tool name registered by this module and hidden from non-director agents. */
 export declare const DELEGATE_TOOL_NAME = "oc_delegate";
 /** Built-in host tool that `oc_delegate` is rewritten to before execution. */
@@ -16,26 +14,35 @@ export declare const OC_DELEGATE_INPUT_SCHEMA: {
         readonly agent: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly description: "Specialist role ID to delegate to.";
+            readonly description: "Specialist role ID.";
         };
         readonly description: {
             readonly type: "string";
             readonly minLength: 1;
-            readonly description: "Short label for the task.";
+            readonly description: "Short task label.";
         };
         readonly prompt: {
             readonly type: "string";
             readonly minLength: 1;
             readonly description: "Self-contained assignment.";
         };
+        readonly skills: {
+            readonly type: "array";
+            readonly items: {
+                readonly type: "string";
+                readonly minLength: 1;
+            };
+            readonly maxItems: 5;
+            readonly description: "Optional skills to load first.";
+        };
         readonly effort: {
             readonly type: "string";
             readonly enum: readonly ["low", "balanced", "deep"];
-            readonly description: "Effort tier for this task. A session lock or a user-pinned role model variant overrides it; omitted uses the role default.";
+            readonly description: "Session lock or pinned role variant wins; default: role's.";
         };
         readonly sessionID: {
             readonly type: "string";
-            readonly description: "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.";
+            readonly description: "Child to reuse for its own revision; omit for new work or watchdog recovery.";
         };
         readonly seatModel: {
             readonly type: "string";
@@ -60,121 +67,6 @@ export declare const OC_DELEGATE_INPUT_SCHEMA: {
     readonly required: readonly ["agent", "description", "prompt"];
     readonly additionalProperties: false;
 };
-/** Input accepted by the `oc_delegate` tool. */
-export interface OcDelegateInput {
-    agent: string;
-    description: string;
-    prompt: string;
-    effort?: EffortTier;
-    sessionID?: string;
-    seatModel?: string;
-    seatRound?: "ideation" | "critique";
-    seatLens?: string;
-    seatLabel?: string;
-}
-/** Result returned by a Promise tool `execute` function. */
-export interface DelegatedToolResult {
-    content: string;
-    metadata?: Record<string, unknown>;
-}
-/** Structural view of one tool definition accepted by the tool editor. */
-export interface DelegatedToolLike {
-    name: string;
-    description: string;
-    input: unknown;
-    options?: {
-        codemode?: boolean;
-    };
-    execute: (input: unknown) => Promise<DelegatedToolResult>;
-}
-/** Structural view of the host tool editor used during transforms. */
-export interface ToolEditorLike {
-    add(tool: DelegatedToolLike): void;
-    get?(id: string): unknown;
-}
-/** Structural view of the session `context` hook event. */
-export interface ContextHookEventLike {
-    agent: string;
-    sessionID?: string;
-    tools: Record<string, {
-        description?: string;
-        input?: unknown;
-    }>;
-}
-/** Structural view of the tool `execute.before` hook event. */
-export interface BeforeExecuteEventLike {
-    tool: string;
-    sessionID: string;
-    agent?: string;
-    input: unknown;
-    id?: string;
-    callID?: string;
-}
-/** Structural view of the tool `execute.after` hook event. */
-export interface AfterExecuteEventLike {
-    tool: string;
-    sessionID: string;
-    agent?: string;
-    input?: unknown;
-    id?: string;
-    callID?: string;
-    status?: "completed" | "error";
-    result?: unknown;
-    error?: unknown;
-}
-/** Session context hook callback shape. */
-export type ContextHook = (event: ContextHookEventLike) => void;
-/** Tool `execute.before` hook callback shape. */
-export type BeforeExecuteHook = (event: BeforeExecuteEventLike) => Promise<void>;
-/** Tool `execute.after` hook callback shape. */
-export type AfterExecuteHook = (event: AfterExecuteEventLike) => Promise<void>;
-/** Minimal host surface needed to resolve agent and session models. */
-export interface DelegationContextLike {
-    agent?: {
-        get(input: unknown): Promise<unknown> | unknown;
-    };
-    session?: {
-        get(input: {
-            sessionID: string;
-        }): Promise<unknown> | unknown;
-    };
-}
-/** Minimal effort-state surface needed by the delegation hook. */
-export interface DelegationEffortStateLike {
-    getEffortSync?(sessionID: string): EffortMode | string;
-    getMode?(sessionID: string): EffortMode | string;
-    getEffort?(sessionID: string): Promise<EffortMode | string>;
-    getExplicitEffortSync?(sessionID: string): EffortMode | string | undefined;
-    getExplicitEffort?(sessionID: string): Promise<EffortMode | string | undefined>;
-    addWorker?(sessionID: string, workerID: string): unknown;
-    trackWorker?(sessionID: string, workerID: string): unknown;
-    removeWorker?(sessionID: string, workerID: string): unknown;
-    upsertWorkerDetail?(sessionID: string, detail: WorkerDetailInput): unknown;
-    removeWorkerDetail?(sessionID: string, workerID: string, patch?: WorkerDetailPatch): unknown;
-}
-/** Options accepted by {@link createBeforeExecuteHook}. */
-export interface BeforeExecuteHookOptions {
-    ctx: DelegationContextLike;
-    config: OcStudioConfig | LoadedConfig;
-    /** Live config source; takes precedence over `config`. */
-    getConfig?: () => OcStudioConfig | LoadedConfig;
-    effortState: DelegationEffortStateLike;
-    getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
-    onWorkerChange?: WorkerChangeHandler;
-    getChildReuseState?: (childID: string) => ChildReuseState | undefined;
-    /** Council model pool; derived from the config alone when absent. */
-    getCouncilModels?: () => readonly string[];
-}
-/** Options accepted by {@link createAfterExecuteHook}. */
-export interface AfterExecuteHookOptions {
-    effortState: DelegationEffortStateLike;
-    ctx?: DelegationContextLike;
-    config?: OcStudioConfig | LoadedConfig;
-    /** Live config source; takes precedence over `config`. */
-    getConfig?: () => OcStudioConfig | LoadedConfig;
-    getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
-    onWorkerChange?: WorkerChangeHandler;
-}
 type ConfigLike = OcStudioConfig | LoadedConfig;
 /**
  * Registers the fallback `oc_delegate` tool. The tool is excluded from Code

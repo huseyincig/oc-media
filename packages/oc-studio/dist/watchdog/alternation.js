@@ -1,10 +1,9 @@
-const MAX_CYCLE_REPEATS = 5;
 function sameCall(a, b) {
     return a.tool === b.tool && a.inputHash === b.inputHash;
 }
-export function detectAlternatingCycle(entries, maxIdentical) {
+export function detectAlternatingCycle(entries, maxIdentical, maxRepeats) {
     const requested = Number.isFinite(maxIdentical) && maxIdentical > 0 ? maxIdentical : 4;
-    const count = Math.max(2, Math.min(Math.floor(requested), MAX_CYCLE_REPEATS));
+    const count = Math.max(2, Math.min(Math.floor(requested), maxRepeats));
     if (entries.length < count * 2)
         return undefined;
     const window = entries.slice(-count * 2);

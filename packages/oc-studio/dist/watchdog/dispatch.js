@@ -1,4 +1,5 @@
 /** Layer 5: applies one in-turn event to a supervised child. */
+import { formatModelRef } from "../variants.js";
 import { appendBoundedTail } from "../worker-watchdog-detectors.js";
 import { clearWarning, hasSubstantialOutputProgressSinceNudge, healSilentAfterWork, } from "./escalation.js";
 import { deltaString, endedTextString, explicitToolName, isMeaningfulDelta, knownToolName, shellIdOf, toolCallIdOf, } from "./payload.js";
@@ -7,6 +8,22 @@ import { maybePublishDetail } from "./telemetry.js";
 import { handleToolCalled, handleToolFailed, handleToolProgress, handleToolSuccess, } from "./tool-events.js";
 import { phaseAfterWork, touch } from "./turns.js";
 import { MAX_TOOL_NAMES, TAIL_MAX_CHARS } from "./types.js";
+import { isRecord, nonEmpty } from "./util.js";
+/** Host metadata reaches the GUI, so it is stripped and capped like seat model refs. */
+function servedSegment(value) {
+    return nonEmpty(nonEmpty(value)?.replace(/[\p{Cc}\p{Cf}\s;]/gu, "").slice(0, 80));
+}
+/** The model a step actually ran on, which can be a fallback. */
+function servedModelOf(data) {
+    if (!isRecord(data.model))
+        return undefined;
+    const providerID = servedSegment(data.model.providerID);
+    const id = servedSegment(data.model.id);
+    if (!providerID || !id)
+        return undefined;
+    const variant = servedSegment(data.model.variant);
+    return { model: formatModelRef(providerID, id), ...(variant ? { variant } : {}) };
+}
 export function dispatchChildEvent(rt, state, type, data, now) {
     switch (type) {
         case "session.reasoning.started": {
@@ -87,7 +104,11 @@ export function dispatchChildEvent(rt, state, type, data, now) {
                 state.phase = "thinking";
             state.executionStarted = true;
             touch(state, now, true);
-            maybePublishDetail(rt, state, now);
+            const served = servedModelOf(data);
+            const changed = !!served && (served.model !== state.served?.model || served.variant !== state.served?.variant);
+            if (served)
+                state.served = served;
+            maybePublishDetail(rt, state, now, changed);
             return;
         }
         case "session.tool.input.delta": {

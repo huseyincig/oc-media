@@ -4,6 +4,7 @@ import {
   getAvailableVariantIds,
   loadModelCatalog,
   parseModelRef,
+  resolveEffortVariant,
   resolveVariantForModel,
 } from "../src/variants.js";
 import type { ModelInfoLike } from "../src/variants.js";
@@ -115,6 +116,33 @@ describe("custom variantsByEffort mapping", () => {
     expect(resolveVariantForModel(model, "balanced", { balanced: "persistent" })).toBe(
       "medium",
     );
+  });
+});
+
+describe("resolveEffortVariant", () => {
+  const tiers = (variants: string[], map?: Record<string, string>) =>
+    (["low", "balanced", "deep"] as const).map((tier) => resolveEffortVariant(modelWith(variants), tier, map));
+
+  it("omits the variant for a model that advertises none", () => {
+    expect(tiers([], { balanced: "high" })).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("maps binary toggles onto the tiers", () => {
+    expect(tiers(["on", "off"])).toEqual(["off", "on", "on"]);
+    expect(tiers(["none", "thinking", "persistent"])).toEqual(["none", "thinking", "thinking"]);
+  });
+
+  it("prefers an advertised custom mapping over the toggle rule", () => {
+    expect(tiers(["on", "off"], { balanced: "off", deep: "max" })).toEqual(["off", "off", "on"]);
+  });
+
+  it("does not treat none/high as a toggle", () => {
+    expect(tiers(["none", "high"])).toEqual(["none", undefined, "high"]);
+    expect(tiers(["none", "high"], { balanced: "high" })).toEqual(["none", "high", "high"]);
+  });
+
+  it("otherwise follows the ladder and never selects persistent", () => {
+    expect(tiers(["low", "medium", "high"], { deep: "persistent" })).toEqual(["low", "medium", "high"]);
   });
 });
 

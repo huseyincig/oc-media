@@ -57,6 +57,7 @@ export function runLivenessCheck(rt: WatchdogRuntime, current: number): void {
       const cycle = detectAlternatingCycle(
         state.toolHistory.entries,
         rt.config.maxIdenticalToolCalls,
+        rt.config.maxAlternationRepeats,
       );
       if (cycle && !cycle.allFailed) {
         if (current - state.lastProgressAt >= rt.config.silentWarnMs) {

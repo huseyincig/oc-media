@@ -38,7 +38,7 @@ export function runLivenessCheck(rt, current) {
         // A successful alternating cycle is steer-only; if it then goes quiet,
         // drop the loop warning so ordinary silent-stall handling takes over.
         if (state.nudgeReason === "tool_loop") {
-            const cycle = detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls);
+            const cycle = detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls, rt.config.maxAlternationRepeats);
             if (cycle && !cycle.allFailed) {
                 if (current - state.lastProgressAt >= rt.config.silentWarnMs) {
                     clearWarning(rt, state, current);

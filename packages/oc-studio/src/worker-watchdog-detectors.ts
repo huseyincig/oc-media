@@ -230,9 +230,11 @@ export function recordToolCall(
   history: ToolCallHistory | ToolCallEntry[],
   entry: ToolCallEntry,
   maxIdentical: number,
+  keep = TOOL_HISTORY_LIMIT,
 ): ToolCallLoopResult {
   const entries = entriesOf(history as ToolCallHistory | ToolCallEntry[]);
   const key = stateKeyOf(history as ToolCallHistory | ToolCallEntry[]);
+  const limit = Math.max(TOOL_HISTORY_LIMIT, keep);
   const previous = getState(history as ToolCallHistory | ToolCallEntry[], entries);
   const normalized = normalizeToolEntry(entry);
   const identicalCount = sameCall(previous.lastEntry, normalized)
@@ -247,8 +249,8 @@ export function recordToolCall(
   const previousIdenticalCount = previous.identicalCount;
   const previousErrorCount = previous.errorCount;
   entries.push(normalized);
-  if (entries.length > TOOL_HISTORY_LIMIT) {
-    entries.splice(0, entries.length - TOOL_HISTORY_LIMIT);
+  if (entries.length > limit) {
+    entries.splice(0, entries.length - limit);
   }
   toolCallStates.set(key, {
     lastEntry: normalized,

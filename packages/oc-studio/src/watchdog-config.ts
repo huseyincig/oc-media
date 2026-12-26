@@ -7,6 +7,10 @@ export interface WatchdogConfig {
   activeToolMultiplier: number;
   maxIdenticalToolCalls: number;
   maxRepeatedClauses: number;
+  /** Failed `session.interrupt` calls tolerated per worker turn. */
+  maxInterruptAttempts: number;
+  /** Cap on A-B repeats before an alternating cycle counts; `maxIdenticalToolCalls` applies below it. */
+  maxAlternationRepeats: number;
 }
 
 /** Validated Worker Watchdog defaults. */
@@ -18,6 +22,8 @@ export const DEFAULT_WATCHDOG_CONFIG: Readonly<WatchdogConfig> = Object.freeze({
   activeToolMultiplier: 4,
   maxIdenticalToolCalls: 4,
   maxRepeatedClauses: 4,
+  maxInterruptAttempts: 2,
+  maxAlternationRepeats: 5,
 });
 
 interface WatchdogNumericLimit {
@@ -36,6 +42,8 @@ const WATCHDOG_NUMERIC_LIMITS: Record<
   activeToolMultiplier: { min: 1, max: 10, integer: false },
   maxIdenticalToolCalls: { min: 2, max: 20, integer: true },
   maxRepeatedClauses: { min: 2, max: 20, integer: true },
+  maxInterruptAttempts: { min: 1, max: 5, integer: true },
+  maxAlternationRepeats: { min: 2, max: 10, integer: true },
 };
 
 /** Merges one raw watchdog layer onto `base`, warning about invalid values. */

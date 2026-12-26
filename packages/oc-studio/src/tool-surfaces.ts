@@ -73,6 +73,7 @@ export function createToolSurfaceManager(options: ToolSurfaceManagerOptions = {}
   const launchTimeoutMs = options.launchTimeoutMs ?? TOOL_SURFACE_LAUNCH_TIMEOUT_MS;
   const commandTimeoutMs = options.commandTimeoutMs ?? TOOL_SURFACE_LIST_TIMEOUT_MS;
   const killGraceMs = options.killGraceMs ?? 500;
+  const maxClips = options.maxManagedClipProcesses ?? MAX_MANAGED_CLIP_PROCESSES;
   const snapshots = new Map<string, ToolSurfaceInfo[]>();
   const hyperframesProbeAt = new Map<string, number>();
   let snapshotGen = 0;
@@ -257,9 +258,7 @@ export function createToolSurfaceManager(options: ToolSurfaceManagerOptions = {}
     const pending = pendingClips.get(key);
     if (pending) return pending.promise;
     const aliveCount = [...managedClips.values()].filter((entry) => !entry.exited && isAlive(entry.child)).length + pendingClips.size;
-    if (aliveCount >= MAX_MANAGED_CLIP_PROCESSES) {
-      return { ok: false, error: `Maximum of ${MAX_MANAGED_CLIP_PROCESSES} managed tool processes reached.` };
-    }
+    if (aliveCount >= maxClips) return { ok: false, error: `Maximum of ${maxClips} managed tool processes reached.` };
     const launching: PendingClip = {
       key, targetDir, cancelled: false, controller: new AbortController(),
       promise: Promise.resolve({ ok: false, error: "MakeMyClip UI was cancelled." }),

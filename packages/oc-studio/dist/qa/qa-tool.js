@@ -107,8 +107,10 @@ export function registerQaTool(editor, deps) {
                 : deps.workspaceDir;
             // Settle the report path before the media work so a bad one fails fast.
             const reportPath = resolveQaReportPath(workspaceRoot, request.files.map((file) => workspaceTarget(workspaceRoot, file).path), request.reportPath);
+            const totalTimeoutMs = (deps.getConfig?.() ?? deps.config).global.qa?.totalTimeoutMs;
             const result = await runQaCheck(request, {
                 ...deps.runner, workspaceRoot, onProof: seedHashCache, ...(signal ? { signal } : {}),
+                ...(totalTimeoutMs !== undefined ? { totalTimeoutMs } : {}),
             });
             signal?.throwIfAborted();
             const { demotedVerdict, reportStatus } = await writeQaReport(workspaceRoot, reportPath, result, new Date().toISOString());

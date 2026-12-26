@@ -165,9 +165,10 @@ export function createToolCallHistory() {
  * Appends one tool call to the bounded history and reports whether it forms
  * `maxIdentical` consecutive identical calls or repeated identical failures.
  */
-export function recordToolCall(history, entry, maxIdentical) {
+export function recordToolCall(history, entry, maxIdentical, keep = TOOL_HISTORY_LIMIT) {
     const entries = entriesOf(history);
     const key = stateKeyOf(history);
+    const limit = Math.max(TOOL_HISTORY_LIMIT, keep);
     const previous = getState(history, entries);
     const normalized = normalizeToolEntry(entry);
     const identicalCount = sameCall(previous.lastEntry, normalized)
@@ -182,8 +183,8 @@ export function recordToolCall(history, entry, maxIdentical) {
     const previousIdenticalCount = previous.identicalCount;
     const previousErrorCount = previous.errorCount;
     entries.push(normalized);
-    if (entries.length > TOOL_HISTORY_LIMIT) {
-        entries.splice(0, entries.length - TOOL_HISTORY_LIMIT);
+    if (entries.length > limit) {
+        entries.splice(0, entries.length - limit);
     }
     toolCallStates.set(key, {
         lastEntry: normalized,

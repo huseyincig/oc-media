@@ -41,7 +41,7 @@ function appendHints(prompt, role) {
     const skills = (role.defaultSkills ?? []).filter((skill) => typeof skill === "string" && skill.trim().length > 0);
     if (skills.length > 0) {
         const listed = skills.map((skill) => `\`${skill.trim()}\``).join(", ");
-        result += `\n\nPreferred skills: ${listed}. Use a listed skill when it matches the task.`;
+        result += `\n\nRole skills: ${listed}. Before producing or editing deliverables, load every skill that matches the task with the \`skill\` tool.`;
     }
     const instructions = role.instructions?.trim();
     if (instructions) {

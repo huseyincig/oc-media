@@ -87,7 +87,7 @@ export interface ToolSurfaceManagerOptions {
   hyperframesBinary?: string;
   clipBinary?: string;
   launchTimeoutMs?: number;
-  commandTimeoutMs?: number;
+  commandTimeoutMs?: number; maxManagedClipProcesses?: number;
   killGraceMs?: number;
   platform?: NodeJS.Platform;
   now?: () => number;

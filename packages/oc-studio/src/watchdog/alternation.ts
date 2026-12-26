@@ -10,8 +10,6 @@ export interface AlternatingCycle {
   key: string;
 }
 
-const MAX_CYCLE_REPEATS = 5;
-
 function sameCall(a: ToolCallEntry, b: ToolCallEntry): boolean {
   return a.tool === b.tool && a.inputHash === b.inputHash;
 }
@@ -19,9 +17,10 @@ function sameCall(a: ToolCallEntry, b: ToolCallEntry): boolean {
 export function detectAlternatingCycle(
   entries: readonly ToolCallEntry[],
   maxIdentical: number,
+  maxRepeats: number,
 ): AlternatingCycle | undefined {
   const requested = Number.isFinite(maxIdentical) && maxIdentical > 0 ? maxIdentical : 4;
-  const count = Math.max(2, Math.min(Math.floor(requested), MAX_CYCLE_REPEATS));
+  const count = Math.max(2, Math.min(Math.floor(requested), maxRepeats));
   if (entries.length < count * 2) return undefined;
   const window = entries.slice(-count * 2);
   const first = window[0]!;

@@ -119,7 +119,7 @@ export function scanStream(rt, state, kind, latest, now, force = false) {
     state.nudgeCleanTail = appendBoundedTail(state.nudgeCleanTail, delta, CLEAN_TAIL_MAX_CHARS);
     // Commentary between calls does not break an alternating tool cycle.
     if (state.nudgeReason === "tool_loop" &&
-        detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls)) {
+        detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls, rt.config.maxAlternationRepeats)) {
         return;
     }
     if (state.nudgeCleanChars >= LOOP_CLEAR_MIN_CHARS &&

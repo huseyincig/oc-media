@@ -7,6 +7,8 @@ export const DEFAULT_WATCHDOG_CONFIG = Object.freeze({
     activeToolMultiplier: 4,
     maxIdenticalToolCalls: 4,
     maxRepeatedClauses: 4,
+    maxInterruptAttempts: 2,
+    maxAlternationRepeats: 5,
 });
 const WATCHDOG_NUMERIC_LIMITS = {
     checkIntervalMs: { min: 1_000, max: 120_000, integer: true },
@@ -15,6 +17,8 @@ const WATCHDOG_NUMERIC_LIMITS = {
     activeToolMultiplier: { min: 1, max: 10, integer: false },
     maxIdenticalToolCalls: { min: 2, max: 20, integer: true },
     maxRepeatedClauses: { min: 2, max: 20, integer: true },
+    maxInterruptAttempts: { min: 1, max: 5, integer: true },
+    maxAlternationRepeats: { min: 2, max: 10, integer: true },
 };
 /** Merges one raw watchdog layer onto `base`, warning about invalid values. */
 export function normalizeWatchdogConfig(raw, base, warnings, label = "global.watchdog") {

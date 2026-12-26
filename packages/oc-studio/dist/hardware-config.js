@@ -1,3 +1,4 @@
+import { mergeClampedNumbers } from "./runtime-config.js";
 /** The only FFmpeg encoder names that may ever be configured or probed. */
 export const KNOWN_VIDEO_ENCODERS = [
     "h264_nvenc",
@@ -10,6 +11,11 @@ export const KNOWN_VIDEO_ENCODERS = [
     "h264_amf",
     "libx264",
 ];
+const CONCURRENCY_LIMITS = {
+    maxHeavyConcurrentJobs: [1, 8],
+    whisperThreads: [1, 32],
+    hyperframesConcurrency: [1, 8],
+};
 const PROFILES = ["auto", "compact", "standard", "workstation"];
 const isTileSize = (value) => typeof value === "number" && Number.isInteger(value) && (value === 0 || (value >= 32 && value <= 1024));
 /** Merges one raw layer onto `base` per field; an invalid field warns and keeps the previous value. */
@@ -45,6 +51,7 @@ export function normalizeHardwareConfig(raw, base = {}, warnings, label = "globa
         else
             reject("realesrganTileSize");
     }
+    mergeClampedNumbers(record, next, CONCURRENCY_LIMITS, "hardware", warnings);
     return next;
 }
 //# sourceMappingURL=hardware-config.js.map

@@ -48,6 +48,12 @@ export declare function getAvailableVariantIds(modelInfo: ModelInfoLike | null |
  */
 export declare function resolveVariantForModel(modelInfo: ModelInfoLike | null | undefined, tier: EffortTier | EffortMode | string, customMap?: VariantsByEffort | Partial<Record<string, string>> | null): string | undefined;
 /**
+ * {@link resolveVariantForModel} for request shaping: an advertised custom
+ * mapping wins, then on/off style models follow the tier (`low` is off), and
+ * everything else uses the ladders.
+ */
+export declare function resolveEffortVariant(modelInfo: ModelInfoLike | null | undefined, tier: EffortTier | EffortMode | string, customMap?: VariantsByEffort | Partial<Record<string, string>> | null): string | undefined;
+/**
  * Parses a model reference in `provider/model#variant` form. The model id may
  * itself contain slashes; only the first slash separates the provider.
  */

@@ -1,38 +1,70 @@
 {
   "global": {
     "defaultEffort": "auto",
-    "directorId": "creative-director"
+    "directorId": "creative-director",
+    "creativeLab": {
+      "models": [
+        "opencode-go/muse-ember-1.1",
+        "opencode-go/deepseek-v4.1-flash",
+        "opencode-go/mimo-v2.6-flash",
+        "opencode-go/hy4-flash"
+      ],
+      "variantsByModel": {
+        "opencode-go/muse-ember-1.1": { "low": "low", "balanced": "high", "deep": "max" },
+        "opencode-go/deepseek-v4.1-flash": { "low": "low", "balanced": "high", "deep": "max" },
+        "opencode-go/hy4-flash": { "low": "none", "balanced": "high", "deep": "high" }
+      }
+    }
   },
   "roles": {
     "creative-director": {
       "model": "opencode-go/muse-ember-1.1",
       "defaultEffort": "balanced",
-      "variantsByEffort": { "low": "medium", "balanced": "high", "deep": "max" }
+      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" },
+      "fallback": {
+        "model": "opencode-go/deepseek-v4.1-flash",
+        "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      }
     },
     "brand-strategist": {
-      "model": "opencode-go/muse-ember-1.1",
+      "model": "opencode-go/mimo-v2.6-flash",
       "defaultEffort": "balanced",
-      "variantsByEffort": { "low": "medium", "balanced": "xhigh", "deep": "max" }
+      "fallback": {
+        "model": "opencode-go/muse-ember-1.1",
+        "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      }
     },
     "copywriter": {
       "model": "opencode-go/hy4-flash",
       "defaultEffort": "balanced",
-      "variantsByEffort": { "low": "none", "balanced": "high", "deep": "high" }
+      "variantsByEffort": { "low": "none", "balanced": "none", "deep": "high" },
+      "fallback": {
+        "model": "opencode-go/muse-ember-1.1",
+        "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      }
     },
     "art-director": {
-      "model": "opencode-go/deepseek-v4.1-flash",
+      "model": "opencode-go/muse-ember-1.1",
       "defaultEffort": "balanced",
-      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" },
+      "fallback": {
+        "model": "opencode-go/deepseek-v4.1-flash",
+        "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      }
     },
     "motion-designer": {
       "model": "opencode-go/deepseek-v4.1-flash",
-      "defaultEffort": "deep",
-      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      "defaultEffort": "balanced",
+      "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" },
+      "fallback": { "model": "opencode-go/mimo-v2.6-flash" }
     },
     "brand-guardian": {
       "model": "opencode-go/mimo-v2.6-flash",
-      "defaultEffort": "low",
-      "variantsByEffort": { "low": "low", "balanced": "medium", "deep": "high" }
+      "defaultEffort": "balanced",
+      "fallback": {
+        "model": "opencode-go/muse-ember-1.1",
+        "variantsByEffort": { "low": "low", "balanced": "high", "deep": "max" }
+      }
     }
   }
 }

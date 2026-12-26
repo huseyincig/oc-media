@@ -8,6 +8,8 @@ export interface QaToolDeps {
     workspaceDir: string;
     ctx: unknown;
     config: OcStudioConfig;
+    /** Current config, for settings read on every call. */
+    getConfig?: () => OcStudioConfig;
     runner?: Pick<QaRunnerDeps, "exec" | "find">;
 }
 export declare function registerQaTool(editor: unknown, deps: QaToolDeps): void;

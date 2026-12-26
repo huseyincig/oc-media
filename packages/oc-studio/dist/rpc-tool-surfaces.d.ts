@@ -61,6 +61,7 @@ export interface ToolSurfaceManagerOptions {
     clipBinary?: string;
     launchTimeoutMs?: number;
     commandTimeoutMs?: number;
+    maxManagedClipProcesses?: number;
     killGraceMs?: number;
     platform?: NodeJS.Platform;
     now?: () => number;

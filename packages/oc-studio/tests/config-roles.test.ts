@@ -99,7 +99,7 @@ const EXPECTED_ROLES = {
   },
   "motion-designer": {
     mode: "subagent",
-    effort: "deep",
+    effort: "balanced",
     skills: [
       "oc-motion-video-production",
       "oc-scene-analysis",
@@ -110,7 +110,7 @@ const EXPECTED_ROLES = {
   },
   "brand-guardian": {
     mode: "subagent",
-    effort: "low",
+    effort: "balanced",
     skills: ["oc-brand-guardian-qa", "oc-ffmpeg-production", "oc-voiceover-captions"],
   },
 } as const;
@@ -308,6 +308,38 @@ describe("loadConfig layering", () => {
   });
 });
 
+describe("role fallback config", () => {
+  function load(project: unknown, user: unknown = {}) {
+    const workspaceDir = makeTempDir("oc-studio-fallback-");
+    const userConfigDir = makeTempDir("oc-studio-fallbackuser-");
+    writeJson(join(userConfigDir, "oc-studio.json"), user);
+    writeJson(join(workspaceDir, "oc-studio.json"), project);
+    return loadConfig({ workspaceDir, packageRoot, userConfigDir });
+  }
+  const user = { roles: { copywriter: { fallback: { model: "p/a", variantsByEffort: { low: "off" } } } } };
+
+  it("replaces the whole object in a later layer and clears it on null", () => {
+    expect(load({}, user).config.roles.copywriter?.fallback).toEqual({
+      model: "p/a",
+      variantsByEffort: { low: "off" },
+    });
+    const replaced = load({ roles: { copywriter: { fallback: { model: " p/b#high " } } } }, user);
+    expect(replaced.config.roles.copywriter?.fallback).toEqual({ model: "p/b#high" });
+    const cleared = load({ roles: { copywriter: { fallback: null } } }, user);
+    expect(cleared.config.roles.copywriter?.fallback).toBeNull();
+    expect([...replaced.warnings, ...cleared.warnings]).toEqual([]);
+  });
+
+  it.each(["p/b", 7, {}, { model: "bare" }, { model: "p/b", variantsByEffort: "high" }])(
+    "warns and preserves the previous value for %j",
+    (fallback) => {
+      const loaded = load({ roles: { copywriter: { fallback } } }, user);
+      expect(loaded.config.roles.copywriter?.fallback?.model).toBe("p/a");
+      expect(loaded.warnings).toEqual([expect.stringContaining("fallback")]);
+    },
+  );
+});
+
 describe("loadRolePrompts", () => {
   it("loads bundled prompts and appends compact skill hints", () => {
     const workspaceDir = makeTempDir("oc-studio-prompts-");
@@ -323,6 +355,10 @@ describe("loadRolePrompts", () => {
     expect(prompts["art-director"]).toContain("`oc-local-image-prep`");
     expect(prompts["brand-guardian"]).toContain("`oc-voiceover-captions`");
     expect(Object.keys(prompts).sort()).toEqual(Object.keys(EXPECTED_ROLES).sort());
+    expect(prompts.copywriter).toContain(
+      "Role skills: `oc-advertising-copywriting`, `oc-social-growth-research`. Before producing or editing deliverables, load every skill that matches the task with the `skill` tool.",
+    );
+    expect(prompts.copywriter).not.toContain("Preferred skills:");
   });
 
   it("skips disabled roles, honors workspace overrides, and appends inline instructions", () => {

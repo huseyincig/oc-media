@@ -103,7 +103,7 @@ describe("registerDelegationTool", () => {
     };
     expect(schema.type).toBe("object");
     expect(schema.required).toEqual(["agent", "description", "prompt"]);
-    expect(Object.keys(schema.properties).sort()).toEqual(["agent", "description", "effort", "prompt", "seatLabel", "seatLens", "seatModel", "seatRound", "sessionID"]);
+    expect(Object.keys(schema.properties).sort()).toEqual(["agent", "description", "effort", "prompt", "seatLabel", "seatLens", "seatModel", "seatRound", "sessionID", "skills"]);
     expect(schema.properties.effort?.enum).toEqual(["low", "balanced", "deep"]);
   });
 
@@ -148,7 +148,7 @@ describe("oc_delegate rewrite in execute.before", () => {
     const first = makeHook();
     const motion = delegateEvent({ agent: "motion-designer" });
     await first.hook(motion);
-    expect((motion.input as { model?: string }).model).toBe("openai/gpt-test#xhigh");
+    expect((motion.input as { model?: string }).model).toBe("openai/gpt-test#medium");
 
     const second = makeHook();
     const unknown = delegateEvent({ agent: "mystery-role" });
@@ -559,6 +559,8 @@ describe("plugin setup and dispose lifecycle", () => {
       "session:context",
       "tool:execute.before",
       "tool:execute.after",
+      "session:retry",
+      "session:experimental.model.resolve",
     ]);
     expect(host.rpcId).toBe("oc-studio");
     expect(Object.keys(host.rpcHandlers ?? {}).sort()).toEqual([
@@ -574,12 +576,12 @@ describe("plugin setup and dispose lifecycle", () => {
 
     if (typeof cleanup !== "function") throw new Error("setup must return a cleanup function");
     await cleanup();
-    expect(host.disposed).toEqual(["rpc.register", "tool.hook:execute.after", "tool.hook:execute.before", "session.hook:context", "command.transform", "tool.transform", "skill.transform", "agent.transform"]);
+    expect(host.disposed).toEqual(["rpc.register", "session.hook:experimental.model.resolve", "session.hook:retry", "tool.hook:execute.after", "tool.hook:execute.before", "session.hook:context", "command.transform", "tool.transform", "skill.transform", "agent.transform"]);
   });
 
   it("rolls back partial registrations in reverse order when setup fails", async () => {
     const host = makeHostMock({ failRpc: true });
     await expect(plugin.setup(host.ctx)).rejects.toThrow("rpc boom");
-    expect(host.disposed).toEqual(["tool.hook:execute.after", "tool.hook:execute.before", "session.hook:context", "command.transform", "tool.transform", "skill.transform", "agent.transform"]);
+    expect(host.disposed).toEqual(["session.hook:experimental.model.resolve", "session.hook:retry", "tool.hook:execute.after", "tool.hook:execute.before", "session.hook:context", "command.transform", "tool.transform", "skill.transform", "agent.transform"]);
   });
 });

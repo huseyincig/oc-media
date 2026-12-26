@@ -43,7 +43,8 @@ function evictOldestPendingTool(state: WatchdogState): void {
 }
 
 function cycleOf(rt: WatchdogRuntime, state: WatchdogState): AlternatingCycle | undefined {
-  return detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls);
+  const { maxIdenticalToolCalls, maxAlternationRepeats } = rt.config;
+  return detectAlternatingCycle(state.toolHistory.entries, maxIdenticalToolCalls, maxAlternationRepeats);
 }
 
 function handleToolLoopResult(
@@ -125,7 +126,7 @@ export function handleToolCalled(
   let recorded: ToolCallEntry | undefined;
   if (tool) {
     const rawEntry: ToolCallEntry = { tool, inputHash, failed: false };
-    result = recordToolCall(state.toolHistory, rawEntry, rt.config.maxIdenticalToolCalls);
+    result = recordToolCall(state.toolHistory, rawEntry, rt.config.maxIdenticalToolCalls, 2 * rt.config.maxAlternationRepeats);
     recorded = state.toolHistory.entries[state.toolHistory.entries.length - 1] ?? rawEntry;
   }
   if (state.pendingTools.size >= MAX_PENDING_TOOLS && !state.pendingTools.has(callId)) {
@@ -283,7 +284,7 @@ export function handleToolFailed(
       !previousLast || !tool || previousLast.tool !== tool || previousLast.inputHash !== inputHash;
     if (tool) {
       const entry: ToolCallEntry = { tool, inputHash, failed: true, errorSig };
-      result = recordToolCall(state.toolHistory, entry, rt.config.maxIdenticalToolCalls);
+      result = recordToolCall(state.toolHistory, entry, rt.config.maxIdenticalToolCalls, 2 * rt.config.maxAlternationRepeats);
       recordedCall = true;
     }
     state.toolCount += 1;

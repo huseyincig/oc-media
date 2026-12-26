@@ -1,7 +1,7 @@
 /** The hidden read-only council seat: agent registration, tool guard and `oc_delegate` rules. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { OcStudioConfig } from "./config.js";
+import type { OcStudioConfig, VariantsByEffort } from "./config.js";
 import { CREATIVE_LAB_SEAT_ID } from "./creative-lab-config.js";
 import { bareModelKey, buildCouncilPool, usableCouncilPool } from "./creative-lab-models.js";
 import type {
@@ -14,6 +14,7 @@ import type { ModelRefParts } from "./delegation-models.js";
 import { isTrackedChildOf, runningSeatModels } from "./delegation-workers.js";
 import { registerRoles } from "./roles.js";
 import type { AgentEditorLike, ResolvedPrompts } from "./roles.js";
+import { formatModelRef } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 
 // No grep: searching a directory would return lines of the chair record inside it.
@@ -140,6 +141,9 @@ export function readSeatRequest(input: Record<string, unknown>): SeatRequest | u
     if (field) throw new Error(`${field} is only valid for agent "${CREATIVE_LAB_SEAT_ID}".`);
     return undefined;
   }
+  if (Array.isArray(input.skills) && input.skills.length > 0) {
+    throw new Error(`skills is not valid for ${CREATIVE_LAB_SEAT_ID}; council seats load only their round skill.`);
+  }
   const round = input.seatRound;
   if (round !== "ideation" && round !== "critique") {
     throw new Error('A council seat requires seatRound "ideation" or "critique".');
@@ -164,7 +168,11 @@ export async function resolveSeatTarget(
     config: OcStudioConfig | undefined;
     sessionID: string;
   },
-): Promise<{ base: ModelRefParts | undefined; catalog: ModelInfoLike[] }> {
+): Promise<{
+  base: ModelRefParts | undefined;
+  catalog: ModelInfoLike[];
+  variantsByEffort: VariantsByEffort | undefined;
+}> {
   const { config } = options;
   const pool = options.getCouncilModels?.() ?? (config ? buildCouncilPool(config, new Map()) : []);
   const all = await loadCatalogSafe(options.getModelCatalog);
@@ -187,7 +195,8 @@ export async function resolveSeatTarget(
     base = await resolveTargetBase(options.ctx, options.config, CREATIVE_LAB_SEAT_ID, options.sessionID);
   }
   const catalog = all.filter((entry) => entry.providerID === base?.providerID);
-  return { base, catalog };
+  const key = base ? bareModelKey(formatModelRef(base.providerID, base.modelID)) : "";
+  return { base, catalog, variantsByEffort: config?.global.creativeLab?.variantsByModel?.[key] };
 }
 
 /** Must run in the same synchronous block as tracking, so parallel calls see each other. */

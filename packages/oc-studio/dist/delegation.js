@@ -1,6 +1,7 @@
 import { isEffortTier } from "./config.js";
+import { coolRolePrimary, selectRoleModel } from "./model-fallback.js";
 import { assertIdeationModelFree, assertNotDirectSeatCall, assertSeatTool, filterSeatTools, readSeatRequest, resolveSeatTarget, seatPrompt, seatTracking, } from "./creative-lab-seat.js";
-import { formatModelRef, isPersistentVariant } from "./variants.js";
+import { formatModelRef } from "./variants.js";
 import { attachDelegatedChild, releaseDelegatedWorker, trackDelegatedWorker, } from "./delegation-workers.js";
 import { classifyFailure } from "./failure-classifier.js";
 import { applyReuseDecision, prepareReuseGate } from "./session-reuse-gate.js";
@@ -8,7 +9,7 @@ import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
 import { OC_QA_CHECK_TOOL_NAME } from "./qa/qa-tool.js";
-import { effectiveTierForDelegate, loadCatalogSafe, modelMetadata, parentIdOf, readSessionState, resolveDelegatedModelRef, resolveModelRefParts, resolveTargetBase, withoutVariant, } from "./delegation-models.js";
+import { effectiveTierForDelegate, loadCatalogSafe, modelMetadata, parentIdOf, pinnedVariantOf, readSessionState, resolveDelegatedModelRef, resolveModelRefParts, resolveTargetBase, withoutVariant, } from "./delegation-models.js";
 import { attachClaimReceipt, isUnfinished, resultTextOf } from "./delegation-receipt.js";
 import { resultExcerptOf } from "./result-excerpt.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
@@ -20,18 +21,12 @@ export const SUBAGENT_TOOL_NAME = "subagent";
 export const OC_DELEGATE_INPUT_SCHEMA = {
     type: "object",
     properties: {
-        agent: { type: "string", minLength: 1, description: "Specialist role ID to delegate to." },
-        description: { type: "string", minLength: 1, description: "Short label for the task." },
+        agent: { type: "string", minLength: 1, description: "Specialist role ID." },
+        description: { type: "string", minLength: 1, description: "Short task label." },
         prompt: { type: "string", minLength: 1, description: "Self-contained assignment." },
-        effort: {
-            type: "string",
-            enum: ["low", "balanced", "deep"],
-            description: "Effort tier for this task. A session lock or a user-pinned role model variant overrides it; omitted uses the role default.",
-        },
-        sessionID: {
-            type: "string",
-            description: "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.",
-        },
+        skills: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 5, description: "Optional skills to load first." },
+        effort: { type: "string", enum: ["low", "balanced", "deep"], description: "Session lock or pinned role variant wins; default: role's." },
+        sessionID: { type: "string", description: "Child to reuse for its own revision; omit for new work or watchdog recovery." },
         seatModel: { type: "string", description: "Seat only: listed council model." },
         seatRound: { type: "string", enum: ["ideation", "critique"], description: "Seat round." },
         seatLens: { type: "string", maxLength: 120, description: "Seat view." },
@@ -40,6 +35,25 @@ export const OC_DELEGATE_INPUT_SCHEMA = {
     required: ["agent", "description", "prompt"],
     additionalProperties: false,
 };
+const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*(?::[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+const MAX_SKILL_NAME = 128;
+const MAX_TASK_SKILLS = OC_DELEGATE_INPUT_SCHEMA.properties.skills.maxItems;
+/** Names are interpolated into the child prompt, so anything but a plain skill id is rejected. */
+function readTaskSkills(value) {
+    if (value === undefined || value === null)
+        return [];
+    if (!Array.isArray(value) || value.length > MAX_TASK_SKILLS) {
+        throw new Error(`skills must be an array of at most ${MAX_TASK_SKILLS} skill names.`);
+    }
+    const names = value.map((entry, index) => {
+        const name = typeof entry === "string" ? entry.trim() : "";
+        if (name.length > MAX_SKILL_NAME || !SKILL_NAME.test(name)) {
+            throw new Error(`Invalid skill name at skills[${index}]: use at most ${MAX_SKILL_NAME} letters, digits, ".", "_" or "-", optionally ":"-namespaced; each part starts with a letter or digit.`);
+        }
+        return name;
+    });
+    return [...new Set(names)];
+}
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -190,18 +204,23 @@ export function createBeforeExecuteHook(options) {
             if (!agent)
                 return;
             const seat = readSeatRequest(input);
+            const skills = readTaskSkills(input.skills);
             const role = config?.roles?.[agent];
             const sessionState = await readSessionState(effortState, sessionID);
             const tier = effectiveTierForDelegate(sessionState.explicit, input.effort, role, sessionState.mode);
             const seatTarget = seat && (await resolveSeatTarget(seat, { ...options, config, sessionID }));
-            const base = seatTarget ? seatTarget.base : await resolveTargetBase(ctx, config, agent, sessionID);
+            const catalog = seatTarget?.catalog ?? (await loadCatalogSafe(getModelCatalog));
+            // Seats never fall back: their model is an explicit council choice.
+            const selected = seatTarget ? undefined : selectRoleModel(role, catalog, options.cooldowns);
+            const base = seatTarget
+                ? seatTarget.base
+                : (selected?.base ?? (await resolveTargetBase(ctx, config, agent, sessionID)));
             // Precedence: session lock > user-pinned role variant > director effort > role default.
             const locked = isEffortTier(sessionState.explicit);
-            const pinWins = !locked && !!base?.variant && !isPersistentVariant(base.variant);
+            const pinWins = !locked && !!pinnedVariantOf(base?.variant);
             let resolvedModelRef;
             if (base) {
-                const catalog = seatTarget?.catalog ?? (await loadCatalogSafe(getModelCatalog));
-                resolvedModelRef = resolveDelegatedModelRef(locked ? withoutVariant(base) : base, catalog, tier, role?.variantsByEffort);
+                resolvedModelRef = resolveDelegatedModelRef(locked ? withoutVariant(base) : base, catalog, tier, seatTarget ? seatTarget.variantsByEffort : selected ? selected.variantsByEffort : role?.variantsByEffort);
             }
             const requestedChild = stringValue(input.sessionID);
             const gate = await reuseGate(requestedChild, agent, sessionID);
@@ -221,6 +240,10 @@ export function createBeforeExecuteHook(options) {
             if (gate)
                 applyReuseDecision(gate(), rewritten, effortState, sessionID, agent);
             const childSessionID = stringValue(rewritten.sessionID);
+            // Revision turns already loaded them; repeating the line would churn the child's context.
+            if (skills.length > 0 && !childSessionID) {
+                rewritten.prompt = `[Task skills] Call the skill tool first for: ${skills.join(", ")}.\n\n${String(rewritten.prompt)}`;
+            }
             trackDelegatedWorker(effortState, event, agent, childSessionID, {
                 ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
                 ...modelMetadata(resolvedModelRef, base, pinWins ? undefined : tier, parentIdOf(input)),
@@ -242,9 +265,12 @@ export function createBeforeExecuteHook(options) {
             const sessionState = await readSessionState(effortState, sessionID);
             if (isEffortTier(sessionState.explicit)) {
                 effort = sessionState.explicit;
-                base = await resolveTargetBase(ctx, config, agent, sessionID);
+                const catalog = await loadCatalogSafe(getModelCatalog);
+                const role = config?.roles?.[agent];
+                const selected = selectRoleModel(role, catalog, options.cooldowns);
+                base = selected?.base ?? (await resolveTargetBase(ctx, config, agent, sessionID));
                 if (base) {
-                    modelRef = resolveDelegatedModelRef(withoutVariant(base), await loadCatalogSafe(getModelCatalog), effort, config?.roles?.[agent]?.variantsByEffort);
+                    modelRef = resolveDelegatedModelRef(withoutVariant(base), catalog, effort, selected ? selected.variantsByEffort : role?.variantsByEffort);
                     if (modelRef)
                         input.model = modelRef;
                 }
@@ -273,6 +299,17 @@ function backgroundChildOf(event) {
     }
     return undefined;
 }
+/** Remembers a failing primary so the next delegation takes the role fallback. */
+function coolFailedPrimary(options, event, failureClass) {
+    const config = unwrapConfig(options.getConfig?.() ?? options.config);
+    const input = isRecord(event.input) ? event.input : {};
+    const agent = stringValue(input.agent) ?? "";
+    const explicit = resolveModelRefParts(input.model);
+    const ran = input.model === undefined
+        ? (config?.roles?.[agent]?.model ?? undefined)
+        : explicit && formatModelRef(explicit.providerID, explicit.modelID);
+    coolRolePrimary(config, options.cooldowns, { agent, ran, failureClass });
+}
 /**
  * Creates the tool `execute.after` hook that removes the active worker
  * recorded for a completed or failed delegated call. Background launches keep
@@ -291,6 +328,8 @@ export function createAfterExecuteHook(options) {
             return;
         }
         const failure = event.status === "error" ? classifyFailure(event.error ?? event.result) : undefined;
+        if (failure)
+            coolFailedPrimary(options, event, failure.failureClass);
         // Read before the receipt is appended to the reply.
         const resultExcerpt = !failure && isRecord(event.result) && !isUnfinished(event.result)
             ? resultExcerptOf(resultTextOf(event.result))

@@ -1,6 +1,7 @@
 import { isEffortMode, isEffortTier } from "./config.js";
 import { findModelInfo, resolveModelRefParts } from "./delegation.js";
-import { formatModelRef, resolveVariantForModel } from "./variants.js";
+import { variantsMapForModel } from "./model-fallback.js";
+import { formatModelRef, resolveEffortVariant } from "./variants.js";
 /** The four effort slash commands, in display order. */
 export const OC_EFFORT_COMMANDS = [
     {
@@ -114,7 +115,7 @@ async function applyEffortModeSerialized(options, sessionID, mode) {
                         ? globalDefault
                         : "balanced"
                 : mode;
-            const variant = resolveVariantForModel(findModelInfo(catalog, base), tier, director?.variantsByEffort);
+            const variant = resolveEffortVariant(findModelInfo(catalog, base), tier, director ? variantsMapForModel(director, base) : undefined);
             const model = {
                 id: base.modelID,
                 providerID: base.providerID,

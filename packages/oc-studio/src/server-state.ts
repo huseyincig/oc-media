@@ -4,7 +4,8 @@ import type { OcStudioConfig } from "./config.js";
 import { findModelInfo, resolveModelRefParts } from "./delegation.js";
 import type { ModelRefParts } from "./delegation.js";
 import type { EffortStateManager } from "./effort-state.js";
-import { resolveVariantForModel } from "./variants.js";
+import { variantsMapForModel } from "./model-fallback.js";
+import { resolveEffortVariant } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 
 type HostContext = Plugin.Context;
@@ -64,7 +65,8 @@ export async function resolveDirectorVariant(
     if (!base) base = await agentModelParts(ctx, config.global.directorId);
     if (!base) return undefined;
     const catalog = await getModelCatalog();
-    return resolveVariantForModel(findModelInfo(catalog, base), tier, director?.variantsByEffort);
+    const map = director ? variantsMapForModel(director, base) : undefined;
+    return resolveEffortVariant(findModelInfo(catalog, base), tier, map);
   } catch {
     return undefined;
   }

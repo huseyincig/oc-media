@@ -2,12 +2,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveGlobalConfigFile } from "./config-paths.js";
 import { CREATIVE_LAB_SEAT_ID, normalizeCreativeLabConfig } from "./creative-lab-config.js";
+import { DEFAULT_ROLES } from "./default-roles.js";
+import { normalizeFallback, normalizeVariantsByEffort } from "./model-config.js";
 import { applyProductionLanguages } from "./language-config.js";
 import { isSafePromptFile } from "./path-containment.js";
+import { applyRuntimeSections } from "./runtime-config.js";
 import { normalizeHardwareConfig } from "./hardware-config.js";
 import { DEFAULT_WATCHDOG_CONFIG, normalizeWatchdogConfig } from "./watchdog-config.js";
 export { getGlobalConfigPath, getProjectConfigPath } from "./config-paths.js";
+export { BUILT_IN_ROLES, DEFAULT_ROLES } from "./default-roles.js";
 export { DEFAULT_WATCHDOG_CONFIG, resolveWatchdogConfig } from "./watchdog-config.js";
+export { toolSurfaceOptions } from "./runtime-config.js";
 /** Built-in asset directories searched for workspace media. */
 export const DEFAULT_ASSET_DIRS = [
     "assets",
@@ -33,68 +38,6 @@ function isRecord(value) {
 function nonEmptyString(value) {
     return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
 }
-function builtinRole(role) {
-    return { ...role };
-}
-/** Built-in agency roles, matching `prompts/<id>.md` and `skills/<skill>/SKILL.md`. */
-export const DEFAULT_ROLES = {
-    "creative-director": builtinRole({
-        name: "Creative Director",
-        mode: "primary",
-        description: "Primary coordinator of the AI creative agency: frames the brief, sets direction, delegates to specialists, and synthesizes the final package.",
-        defaultEffort: "balanced",
-        promptFile: "prompts/creative-director.md",
-        defaultSkills: ["oc-creative-direction", "oc-creative-lab"],
-    }),
-    "brand-strategist": builtinRole({
-        name: "Brand Strategist",
-        mode: "subagent",
-        description: "Researches audiences, competitors, and positioning, then turns findings into a clear brand strategy brief.",
-        defaultEffort: "balanced",
-        promptFile: "prompts/brand-strategist.md",
-        defaultSkills: ["oc-brand-strategy-research", "oc-social-growth-research", "oc-scene-analysis"],
-    }),
-    copywriter: builtinRole({
-        name: "Copywriter",
-        mode: "subagent",
-        description: "Writes advertising copy and message copy matched to the approved creative direction, audience, and channel.",
-        defaultEffort: "balanced",
-        promptFile: "prompts/copywriter.md",
-        defaultSkills: ["oc-advertising-copywriting", "oc-social-growth-research"],
-    }),
-    "art-director": builtinRole({
-        name: "Art Director",
-        mode: "subagent",
-        description: "Defines the visual system across formats: layout, typography, color, imagery, and platform sizing.",
-        defaultEffort: "balanced",
-        promptFile: "prompts/art-director.md",
-        defaultSkills: ["oc-art-direction-design", "oc-local-image-prep"],
-    }),
-    "motion-designer": builtinRole({
-        name: "Motion Designer",
-        mode: "subagent",
-        description: "Plans and produces motion and video deliverables, including storyboards, timing, captions, and export settings.",
-        defaultEffort: "deep",
-        promptFile: "prompts/motion-designer.md",
-        defaultSkills: [
-            "oc-motion-video-production",
-            "oc-scene-analysis",
-            "oc-ffmpeg-production",
-            "oc-voiceover-captions",
-            "oc-social-growth-research",
-        ],
-    }),
-    "brand-guardian": builtinRole({
-        name: "Brand Guardian",
-        mode: "subagent",
-        description: "Quality-assurance reviewer who checks consistency, claims, accessibility, and platform compliance before delivery.",
-        defaultEffort: "low",
-        promptFile: "prompts/brand-guardian.md",
-        defaultSkills: ["oc-brand-guardian-qa", "oc-ffmpeg-production", "oc-voiceover-captions"],
-    }),
-};
-/** Alias for {@link DEFAULT_ROLES}. */
-export const BUILT_IN_ROLES = DEFAULT_ROLES;
 /** Creates a fresh deep copy of the built-in default configuration. */
 export function createDefaultConfig() {
     return {
@@ -173,15 +116,12 @@ function sanitizeRole(raw, current, warnings, roleId, promptRoots) {
     else if (raw.defaultEffort !== undefined) {
         warnings.push(`Ignoring invalid defaultEffort for role "${roleId}".`);
     }
-    if (isRecord(raw.variantsByEffort)) {
-        const variants = {};
-        for (const tier of EFFORT_TIERS) {
-            const variant = nonEmptyString(raw.variantsByEffort[tier]);
-            if (variant !== undefined)
-                variants[tier] = variant;
-        }
+    const variants = normalizeVariantsByEffort(raw.variantsByEffort);
+    if (variants)
         next.variantsByEffort = variants;
-    }
+    const fallback = normalizeFallback(raw.fallback, next.fallback, warnings, roleId);
+    if (fallback !== undefined)
+        next.fallback = fallback;
     const promptFile = nonEmptyString(raw.promptFile);
     if (promptFile !== undefined) {
         if (!isSafePromptFile(promptFile, promptRoots.workspaceDir, promptRoots.packageRoot)) {
@@ -242,6 +182,7 @@ function applyLayer(raw, config, warnings, source, promptRoots) {
         if (globalRaw.creativeLab !== undefined) {
             config.global.creativeLab = normalizeCreativeLabConfig(globalRaw.creativeLab, config.global.creativeLab, warnings, `creativeLab in ${source}`);
         }
+        applyRuntimeSections(config.global, globalRaw, warnings, source);
     }
     if (isRecord(raw.roles)) {
         for (const [roleId, rawRole] of Object.entries(raw.roles)) {

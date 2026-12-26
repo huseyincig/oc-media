@@ -1,13 +1,13 @@
 import { lstatSync } from "node:fs";
 import { resolveGlobalConfigFile } from "../config-paths.js";
-import { isEffortMode, loadConfig } from "../config.js";
-import { getAvailableVariantIds, loadModelCatalog, parseModelRef, } from "../variants.js";
+import { loadConfig } from "../config.js";
 import { writeFileAtomicSync } from "./doctor-config-patch.js";
+import { formatPresetRole, loadLiveCatalog, loadOcStudioModelsPreset, resolvePresetCreativeLab, resolvePresetRole, } from "./doctor-models-preset.js";
 import { isProjectConfigPathConfined } from "./doctor-opencode-config.js";
 import { pathApiFor } from "./doctor-path.js";
 import { doctorTargetTitle } from "./doctor-types.js";
+export { loadOcStudioModelsPreset } from "./doctor-models-preset.js";
 const MODEL_TARGET = "oc-studio-models";
-const EFFORT_TIERS = ["low", "balanced", "deep"];
 const ALL_ASSIGNED_SUMMARY = "All agency roles have explicit model assignments.";
 const NO_OVERRIDES_SUMMARY = "No role-specific model overrides configured; roles inherit the active session model.";
 const NO_OVERRIDES_HINT = "Roles inherit the active session model. For optional explicit role models, see examples/oc-studio.example.json and examples/oc-studio.opencode-go.json.";
@@ -15,11 +15,8 @@ const PRESET_HINT = 'This recommendation is explicit-only and never included by 
 function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function nonEmptyString(value) {
-    return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
-}
 function hasExplicitModel(value) {
-    return nonEmptyString(value) !== undefined;
+    return typeof value === "string" && value.trim().length > 0;
 }
 /**
  * The one `oc-studio.json` a doctor write targets. Both layers pick the file `loadConfig`
@@ -44,131 +41,23 @@ function effectiveConfigFor(deps) {
         workspaceDir: deps.workspaceDir,
         packageRoot: deps.packageRoot,
         userConfigDir: api.dirname(globalPath),
+        pluginOptions: deps.pluginOptions,
     });
+}
+/** Raw roles of the file a write targets; the loader drops invalid values that a write must keep. */
+function rawTargetRoles(deps, scope) {
+    const targetPath = targetConfigPathFor(deps, scope);
+    if (unsafeProjectTarget(deps, scope, targetPath))
+        return {};
+    const loaded = readTargetDocument(deps, targetPath);
+    return loaded.ok && isRecord(loaded.doc.roles) ? loaded.doc.roles : {};
+}
+function acceptsPresetFallback(targetRole, effectiveFallback) {
+    // Any fallback, including `null` or a malformed one, is the user's choice.
+    return effectiveFallback === undefined && !(isRecord(targetRole) && targetRole.fallback !== undefined);
 }
 function targetConfigPathFor(deps, scope) {
     return studioConfigPath(deps, scope === "global" ? "global" : "project");
-}
-function presetPathFor(deps) {
-    const api = pathApiFor(deps.platform, deps.packageRoot);
-    return api.join(deps.packageRoot, "examples", "oc-studio.opencode-go.json");
-}
-/** Loads the recommended preset declaratively from the package examples directory. */
-export function loadOcStudioModelsPreset(deps) {
-    let text;
-    try {
-        text = deps.readText(presetPathFor(deps));
-    }
-    catch {
-        return undefined;
-    }
-    if (text === undefined)
-        return undefined;
-    let parsed;
-    try {
-        parsed = JSON.parse(text);
-    }
-    catch {
-        return undefined;
-    }
-    if (!isRecord(parsed) || !isRecord(parsed.roles))
-        return undefined;
-    const roles = {};
-    for (const [roleId, rawRole] of Object.entries(parsed.roles)) {
-        if (!isRecord(rawRole))
-            continue;
-        const model = nonEmptyString(rawRole.model);
-        if (model === undefined)
-            continue;
-        const defaultEffort = isEffortMode(rawRole.defaultEffort) ? rawRole.defaultEffort : "balanced";
-        const variantsByEffort = {};
-        if (isRecord(rawRole.variantsByEffort)) {
-            for (const tier of EFFORT_TIERS) {
-                const variant = nonEmptyString(rawRole.variantsByEffort[tier]);
-                if (variant !== undefined)
-                    variantsByEffort[tier] = variant;
-            }
-        }
-        roles[roleId] = {
-            model,
-            defaultEffort,
-            ...(Object.keys(variantsByEffort).length > 0 ? { variantsByEffort } : {}),
-        };
-    }
-    return {
-        ...(isRecord(parsed.global) ? { global: { ...parsed.global } } : {}),
-        roles,
-    };
-}
-async function loadLiveCatalog(deps) {
-    if (typeof deps.listModels !== "function")
-        return [];
-    return loadModelCatalog({ list: () => deps.listModels() });
-}
-function catalogIdentity(entry) {
-    const rawId = nonEmptyString(entry.modelID) ??
-        nonEmptyString(entry.id);
-    if (rawId === undefined)
-        return undefined;
-    const parsed = rawId.includes("/") ? parseModelRef(rawId) : undefined;
-    const modelID = parsed?.modelID ?? rawId;
-    const providerID = nonEmptyString(entry.providerID) ?? parsed?.providerID ?? "";
-    return { modelID, providerID };
-}
-function findCatalogModel(catalog, ref) {
-    const wantedModel = ref.modelID.trim();
-    const wantedProvider = ref.providerID.trim().toLowerCase();
-    const candidates = catalog.filter((entry) => {
-        const identity = catalogIdentity(entry);
-        if (!identity || identity.modelID !== wantedModel)
-            return false;
-        const provider = identity.providerID.trim().toLowerCase();
-        return (provider.length === 0 ||
-            wantedProvider.length === 0 ||
-            provider === wantedProvider);
-    });
-    if (candidates.length === 0)
-        return undefined;
-    if (wantedProvider.length > 0) {
-        const exact = candidates.find((entry) => {
-            const provider = (catalogIdentity(entry)?.providerID ?? "").trim().toLowerCase();
-            return provider === wantedProvider;
-        });
-        if (exact)
-            return exact;
-    }
-    return candidates.length === 1 ? candidates[0] : undefined;
-}
-function filterVariants(variants, modelInfo) {
-    if (!variants)
-        return undefined;
-    const available = getAvailableVariantIds(modelInfo);
-    const filtered = {};
-    for (const tier of EFFORT_TIERS) {
-        const candidate = nonEmptyString(variants[tier]);
-        if (candidate !== undefined && available.includes(candidate))
-            filtered[tier] = candidate;
-    }
-    return Object.keys(filtered).length > 0 ? filtered : undefined;
-}
-function resolvePresetRole(roleId, role, catalog) {
-    const ref = parseModelRef(role.model);
-    if (!ref || ref.providerID.length === 0 || ref.modelID.length === 0)
-        return undefined;
-    const modelInfo = findCatalogModel(catalog, ref);
-    if (!modelInfo)
-        return undefined;
-    const variantsByEffort = filterVariants(role.variantsByEffort, modelInfo);
-    return {
-        roleId,
-        model: role.model,
-        defaultEffort: role.defaultEffort,
-        ...(variantsByEffort ? { variantsByEffort } : {}),
-    };
-}
-function formatVariants(variants) {
-    const parts = EFFORT_TIERS.filter((tier) => nonEmptyString(variants?.[tier]) !== undefined).map((tier) => `${tier}=${variants[tier]}`);
-    return parts.length > 0 ? parts.join(", ") : "no effort variants";
 }
 function baseItem(deps, scope) {
     return {
@@ -200,14 +89,22 @@ export async function probeOcStudioModels(deps, scope = "all") {
     if (matched.length === 0) {
         return { ...base, hint: NO_OVERRIDES_HINT };
     }
+    const lab = effective.config.global.creativeLab === undefined
+        ? resolvePresetCreativeLab(preset.creativeLab, catalog)
+        : undefined;
+    const targetRoles = rawTargetRoles(deps, scope);
+    const describe = ({ fallback, ...entry }) => formatPresetRole(fallback && acceptsPresetFallback(targetRoles[entry.roleId], effective.config.roles[entry.roleId]?.fallback)
+        ? { ...entry, fallback }
+        : entry);
     return {
         ...base,
         status: "warning",
         fixable: true,
         summary: `Recommended role model presets are available for ${matched.length} unconfigured role(s): ${matched.map((entry) => entry.roleId).join(", ")}.`,
-        detail: matched
-            .map((entry) => `${entry.roleId} -> ${entry.model} (${formatVariants(entry.variantsByEffort)})`)
-            .join("\n"),
+        detail: [
+            ...matched.map(describe),
+            ...(lab ? [`creativeLab -> ${lab.models.join(", ")}`] : []),
+        ].join("\n"),
         hint: PRESET_HINT,
     };
 }
@@ -334,6 +231,16 @@ export async function applyOcStudioModels(deps, scope = "all") {
     if (!flat && !isRecord(nextDoc.global) && preset.global) {
         nextDoc.global = { ...preset.global };
     }
+    // A Creative Lab defined anywhere, even an empty one, is left to the user.
+    const targetGlobal = flat ? loaded.doc : loaded.doc.global;
+    const lab = effective.config.global.creativeLab === undefined &&
+        !(isRecord(targetGlobal) && targetGlobal.creativeLab !== undefined)
+        ? resolvePresetCreativeLab(preset.creativeLab, catalog)
+        : undefined;
+    if (lab && flat)
+        nextDoc.creativeLab = lab;
+    else if (lab)
+        nextDoc.global = { ...(isRecord(nextDoc.global) ? nextDoc.global : {}), creativeLab: lab };
     const nextRoles = { ...targetRoles };
     const applied = [];
     for (const match of matched) {
@@ -345,6 +252,9 @@ export async function applyOcStudioModels(deps, scope = "all") {
             nextRole.defaultEffort = match.defaultEffort;
         if (existing.variantsByEffort === undefined && match.variantsByEffort) {
             nextRole.variantsByEffort = match.variantsByEffort;
+        }
+        if (match.fallback && acceptsPresetFallback(existing, effective.config.roles[match.roleId]?.fallback)) {
+            nextRole.fallback = match.fallback;
         }
         nextRoles[match.roleId] = nextRole;
         applied.push(match.roleId);

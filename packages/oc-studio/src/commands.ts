@@ -1,7 +1,8 @@
 import { isEffortMode, isEffortTier } from "./config.js";
 import type { EffortMode, OcStudioConfig } from "./config.js";
 import { findModelInfo, resolveModelRefParts } from "./delegation.js";
-import { formatModelRef, resolveVariantForModel } from "./variants.js";
+import { variantsMapForModel } from "./model-fallback.js";
+import { formatModelRef, resolveEffortVariant } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 
 /** One slash command that pins a fixed effort tier for a session. */
@@ -204,10 +205,10 @@ async function applyEffortModeSerialized(
             ? globalDefault
             : "balanced"
         : mode;
-      const variant = resolveVariantForModel(
+      const variant = resolveEffortVariant(
         findModelInfo(catalog, base),
         tier,
-        director?.variantsByEffort,
+        director ? variantsMapForModel(director, base) : undefined,
       );
       const model: SwitchModelLike = {
         id: base.modelID,

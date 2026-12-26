@@ -1,4 +1,4 @@
-import type { OcStudioConfig } from "./config.js";
+import type { OcStudioConfig, VariantsByEffort } from "./config.js";
 import type { BeforeExecuteEventLike, BeforeExecuteHookOptions, ContextHookEventLike } from "./delegation.js";
 import type { ModelRefParts } from "./delegation-models.js";
 import type { AgentEditorLike, ResolvedPrompts } from "./roles.js";
@@ -30,6 +30,7 @@ export declare function resolveSeatTarget(seat: SeatRequest, options: Pick<Befor
 }): Promise<{
     base: ModelRefParts | undefined;
     catalog: ModelInfoLike[];
+    variantsByEffort: VariantsByEffort | undefined;
 }>;
 /** Must run in the same synchronous block as tracking, so parallel calls see each other. */
 export declare function assertIdeationModelFree(seat: SeatRequest, effortState: object, sessionID: string, modelRef: string | undefined): void;

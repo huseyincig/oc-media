@@ -8,5 +8,5 @@ export interface AlternatingCycle {
     /** Order-independent signature of the two calls. */
     key: string;
 }
-export declare function detectAlternatingCycle(entries: readonly ToolCallEntry[], maxIdentical: number): AlternatingCycle | undefined;
+export declare function detectAlternatingCycle(entries: readonly ToolCallEntry[], maxIdentical: number, maxRepeats: number): AlternatingCycle | undefined;
 //# sourceMappingURL=alternation.d.ts.map

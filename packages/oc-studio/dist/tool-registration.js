@@ -29,6 +29,6 @@ export function registerStudioTools(editor, deps) {
         config,
         ctx: ctx,
     });
-    registerQaTool(editor, { workspaceDir, ctx, config });
+    registerQaTool(editor, { workspaceDir, ctx, config, ...(deps.getConfig ? { getConfig: deps.getConfig } : {}) });
 }
 //# sourceMappingURL=tool-registration.js.map

@@ -1,11 +1,17 @@
 import type { CreativeLabConfig } from "./creative-lab-config.js";
+import type { RoleFallback } from "./model-config.js";
+import type { RuntimeConfig } from "./runtime-config.js";
 import type { HardwareConfig } from "./hardware-config.js";
 import type { WatchdogConfig } from "./watchdog-config.js";
 export { getGlobalConfigPath, getProjectConfigPath } from "./config-paths.js";
 export type { CreativeLabConfig } from "./creative-lab-config.js";
+export { BUILT_IN_ROLES, DEFAULT_ROLES } from "./default-roles.js";
+export type { RoleFallback } from "./model-config.js";
 export { DEFAULT_WATCHDOG_CONFIG, resolveWatchdogConfig } from "./watchdog-config.js";
 export type { WatchdogConfig } from "./watchdog-config.js";
 export type { HardwareConfig, HardwareTier } from "./hardware-config.js";
+export { toolSurfaceOptions } from "./runtime-config.js";
+export type { FallbackConfig, QaConfig, ToolSurfacesConfig } from "./runtime-config.js";
 /** Reasoning effort tiers understood by agency roles. */
 export type EffortTier = "low" | "balanced" | "deep";
 /** Session effort mode: automatic calibration or a fixed tier. */
@@ -34,6 +40,8 @@ export interface RoleConfig {
     model?: string | null;
     defaultEffort?: EffortMode;
     variantsByEffort?: VariantsByEffort;
+    /** Used when `model` is missing from the catalog or cooling down; `null` disables it. */
+    fallback?: RoleFallback | null;
     promptFile?: string;
     defaultSkills?: string[];
     disabled?: boolean;
@@ -42,7 +50,7 @@ export interface RoleConfig {
     instructions?: string;
 }
 /** Global (non-role) settings. */
-export interface GlobalConfig {
+export interface GlobalConfig extends RuntimeConfig {
     defaultEffort: EffortMode;
     directorId: string;
     assetDirs: string[];
@@ -92,10 +100,6 @@ export declare const DEFAULT_ASSET_DIRS: readonly string[];
 export declare function isEffortTier(value: unknown): value is EffortTier;
 /** Returns true when the value is a valid effort mode. */
 export declare function isEffortMode(value: unknown): value is EffortMode;
-/** Built-in agency roles, matching `prompts/<id>.md` and `skills/<skill>/SKILL.md`. */
-export declare const DEFAULT_ROLES: Record<string, RoleConfig>;
-/** Alias for {@link DEFAULT_ROLES}. */
-export declare const BUILT_IN_ROLES: Record<string, RoleConfig>;
 /** Creates a fresh deep copy of the built-in default configuration. */
 export declare function createDefaultConfig(): OcStudioConfig;
 /** Built-in defaults; use {@link createDefaultConfig} to mutate. */

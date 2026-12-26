@@ -1,6 +1,6 @@
 /** Layer 2: Stage 1 steer, self-healing and Stage 2 interrupt transitions. */
 import { maybePublishDetail, recordWatchdogActivity } from "./telemetry.js";
-import { MAX_INTERRUPTED_TOMBSTONES, MAX_INTERRUPT_ATTEMPTS, SILENT_HEAL_MIN_CHARS, } from "./types.js";
+import { MAX_INTERRUPTED_TOMBSTONES, SILENT_HEAL_MIN_CHARS, } from "./types.js";
 import { errorText, logWarning, safeCall } from "./util.js";
 export function hasSubstantialOutputProgressSinceNudge(state) {
     const snap = state.nudgeProgressSnap;
@@ -155,7 +155,7 @@ function completeInterrupt(rt, state, generation, request, now, failure) {
     state.pendingInterrupt = undefined;
     if (failure) {
         logWarning(`session.interrupt failed for ${state.childID}: ${errorText(failure.error)}`);
-        if (state.interruptAttempts >= MAX_INTERRUPT_ATTEMPTS) {
+        if (state.interruptAttempts >= rt.config.maxInterruptAttempts) {
             reportInterruptProblem(rt, state, `${state.interruptAttempts} attempts failed`, now);
         }
         return;
@@ -172,7 +172,7 @@ export function triggerInterrupt(rt, state, kind, detail, now) {
         reportInterruptProblem(rt, state, "session.interrupt is unavailable", now);
         return;
     }
-    if (state.interruptAttempts >= MAX_INTERRUPT_ATTEMPTS) {
+    if (state.interruptAttempts >= rt.config.maxInterruptAttempts) {
         reportInterruptProblem(rt, state, `${state.interruptAttempts} attempts failed`, now);
         return;
     }

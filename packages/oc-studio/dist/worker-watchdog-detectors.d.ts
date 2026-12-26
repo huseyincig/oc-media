@@ -31,7 +31,7 @@ export declare function createToolCallHistory(): ToolCallHistory;
  * Appends one tool call to the bounded history and reports whether it forms
  * `maxIdentical` consecutive identical calls or repeated identical failures.
  */
-export declare function recordToolCall(history: ToolCallHistory | ToolCallEntry[], entry: ToolCallEntry, maxIdentical: number): ToolCallLoopResult;
+export declare function recordToolCall(history: ToolCallHistory | ToolCallEntry[], entry: ToolCallEntry, maxIdentical: number, keep?: number): ToolCallLoopResult;
 /**
  * Updates an already-recorded call (for example when `session.tool.failed`
  * arrives after `session.tool.called`) and re-evaluates its streak.

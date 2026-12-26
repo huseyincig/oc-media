@@ -39,6 +39,12 @@ const TAGS = {
     providerinvalidrequest: "task",
     invalidrequest: "task",
 };
+/** Providers report a retired model as a plain invalid request, e.g. HTTP 410 `ModelDeprecated`. */
+const INVALID_REQUEST_TAGS = new Set(["providerinvalidrequest", "invalidrequest"]);
+const MODEL_GONE = [
+    /model(_(not_found|deprecated|decommissioned)|NotFound|Deprecated|Decommissioned)/i,
+    /\bmodel\b[^.\n]{0,60}(deprecated|decommissioned|retired|no longer (available|supported))/i,
+];
 function read(record, key) {
     try {
         return record[key];
@@ -110,19 +116,25 @@ function classOf({ text, statuses, tags }) {
         /insufficient_quota|quota[_ ]?(exceeded|exhausted)|exceeded (your|the)[^.\n]{0,30}quota|(usage|spend(ing)?) limit (reached|exceeded)/i.test(providerText)) {
         return "quota";
     }
+    const modelGone = MODEL_GONE.some(has);
+    const authEvidence = statuses.has(401) ||
+        has(/unauthori[sz]ed|unauthenticated|invalid[_ -]?(x-)?api[_ -]?key|incorrect api key|authentication[_ -]?(error|failed)/i) ||
+        has(/(access token|oauth token|credentials?|api key)\b[^.\n]{0,20}\b(expired|revoked|invalid|missing)/i);
+    const rateLimitEvidence = explicitRateLimitTag || perMinuteOrSecond || statuses.has(429);
     for (const tag of tags) {
+        if (modelGone && INVALID_REQUEST_TAGS.has(tag)) {
+            // A wrong fallback would hide a credential or throttling problem.
+            if (authEvidence || tags.some((other) => TAGS[other] === "auth"))
+                return "auth";
+            return rateLimitEvidence ? "rate-limit" : "model-deprecated";
+        }
         if (Object.hasOwn(TAGS, tag))
             return TAGS[tag];
     }
-    if (statuses.has(401) ||
-        has(/unauthori[sz]ed|unauthenticated|invalid[_ -]?(x-)?api[_ -]?key|incorrect api key|authentication[_ -]?(error|failed)/i) ||
-        has(/(access token|oauth token|credentials?|api key)\b[^.\n]{0,20}\b(expired|revoked|invalid|missing)/i)) {
+    if (authEvidence)
         return "auth";
-    }
-    if (has(/model_(not_found|deprecated|decommissioned)/i) ||
-        has(/\bmodel\b[^.\n]{0,60}(deprecated|decommissioned|retired|no longer (available|supported))/i)) {
-        return "model-deprecated";
-    }
+    if (modelGone)
+        return rateLimitEvidence ? "rate-limit" : "model-deprecated";
     if (has(/\bTimeoutError\b|due to timeout/i))
         return "transient";
     if (has(/\babort(ed)?\b|abort(ed)?error|\bcancell?ed\b/i))
@@ -145,7 +157,10 @@ export function classifyFailure(error) {
         summary: SUMMARIES[failureClass],
     };
 }
-export function formatFailureGuidance(classified) {
+export function formatFailureGuidance(classified, options) {
+    if (classified.failureClass === "model-deprecated" && options?.hasFallback === true) {
+        return "The primary model is unavailable; start one fresh oc_delegate call for this role to use its configured fallback, otherwise tell the user.";
+    }
     if (classified.userActionable) {
         return `Do NOT retry or start another delegation; tell the user: ${classified.summary}.`;
     }

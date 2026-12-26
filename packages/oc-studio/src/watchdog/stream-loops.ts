@@ -162,7 +162,7 @@ export function scanStream(
   // Commentary between calls does not break an alternating tool cycle.
   if (
     state.nudgeReason === "tool_loop" &&
-    detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls)
+    detectAlternatingCycle(state.toolHistory.entries, rt.config.maxIdenticalToolCalls, rt.config.maxAlternationRepeats)
   ) {
     return;
   }
