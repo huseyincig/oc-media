@@ -3,6 +3,7 @@ import type { EffortTier, OcStudioConfig, RoleConfig } from "./config.js";
 import { formatModelRef, isPersistentVariant, parseModelRef, resolveVariantForModel } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { DelegationContextLike, DelegationEffortStateLike } from "./delegation.js";
+import type { WorkerTrackingOptions } from "./delegation-workers-model.js";
 
 /** A resolved model reference, keeping any variant it was written with. */
 export interface ModelRefParts {
@@ -162,6 +163,30 @@ export async function resolveTargetBase(
   const inherited =
     (await agentModelParts(ctx, agent)) ?? (await sessionModelParts(ctx, sessionID));
   return inherited ? withoutVariant(inherited) : undefined;
+}
+
+/** Worker telemetry for a delegated call; `effort` is what actually shaped the model. */
+export function modelMetadata(
+  resolvedModelRef: string | undefined,
+  base: ModelRefParts | undefined,
+  effort: string | undefined,
+  parentId: string | undefined,
+): Pick<WorkerTrackingOptions, "model" | "variant" | "effort" | "parentId"> {
+  const parsed = resolvedModelRef ? parseModelRef(resolvedModelRef) : undefined;
+  const model =
+    (parsed ? formatModelRef(parsed.providerID, parsed.modelID) : undefined) ??
+    (base ? formatModelRef(base.providerID, base.modelID) : undefined) ??
+    resolvedModelRef;
+  return {
+    ...(model ? { model } : {}),
+    ...(parsed?.variant ? { variant: parsed.variant } : {}),
+    ...(effort ? { effort } : {}),
+    ...(parentId ? { parentId } : {}),
+  };
+}
+
+export function parentIdOf(input: Record<string, unknown>): string | undefined {
+  return stringValue(input.parentID) ?? stringValue(input.parentId);
 }
 
 export function effectiveTierForDelegate(

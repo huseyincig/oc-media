@@ -1,16 +1,13 @@
 import { isEffortTier } from "./config.js";
 import type { EffortMode, EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
-import { formatModelRef, parseModelRef } from "./variants.js";
+import { formatModelRef, isPersistentVariant } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import {
   attachDelegatedChild,
   releaseDelegatedWorker,
   trackDelegatedWorker,
 } from "./delegation-workers.js";
-import type {
-  WorkerChangeHandler,
-  WorkerTrackingOptions,
-} from "./delegation-workers.js";
+import type { WorkerChangeHandler } from "./delegation-workers.js";
 import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
@@ -18,11 +15,15 @@ import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
 import {
   effectiveTierForDelegate,
   loadCatalogSafe,
+  modelMetadata,
+  parentIdOf,
   readSessionState,
   resolveDelegatedModelRef,
+  resolveModelRefParts,
   resolveTargetBase,
   withoutVariant,
 } from "./delegation-models.js";
+import type { ModelRefParts } from "./delegation-models.js";
 
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 export type { ModelRefParts } from "./delegation-models.js";
@@ -37,11 +38,20 @@ export const SUBAGENT_TOOL_NAME = "subagent";
 export const OC_DELEGATE_INPUT_SCHEMA = {
   type: "object",
   properties: {
-    agent: { type: "string", minLength: 1 },
-    description: { type: "string", minLength: 1 },
-    prompt: { type: "string", minLength: 1 },
-    effort: { type: "string", enum: ["low", "balanced", "deep"] },
-    sessionID: { type: "string" },
+    agent: { type: "string", minLength: 1, description: "Specialist role ID to delegate to." },
+    description: { type: "string", minLength: 1, description: "Short label for the task." },
+    prompt: { type: "string", minLength: 1, description: "Self-contained assignment." },
+    effort: {
+      type: "string",
+      enum: ["low", "balanced", "deep"],
+      description:
+        "Effort tier for this task. A session lock or a user-pinned role model variant overrides it; omitted uses the role default.",
+    },
+    sessionID: {
+      type: "string",
+      description:
+        "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.",
+    },
   },
   required: ["agent", "description", "prompt"],
   additionalProperties: false,
@@ -182,29 +192,6 @@ function directorIdOf(config: OcStudioConfig | undefined): string {
   return config?.global?.directorId?.trim() ? config.global.directorId.trim() : "creative-director";
 }
 
-function modelMetadata(
-  resolvedModelRef: string | undefined,
-  base: { providerID: string; modelID: string } | undefined,
-  effort: string | undefined,
-  parentId: string | undefined,
-): Pick<WorkerTrackingOptions, "model" | "variant" | "effort" | "parentId"> {
-  const parsed = resolvedModelRef ? parseModelRef(resolvedModelRef) : undefined;
-  const model =
-    (parsed ? formatModelRef(parsed.providerID, parsed.modelID) : undefined) ??
-    (base ? formatModelRef(base.providerID, base.modelID) : undefined) ??
-    resolvedModelRef;
-  return {
-    ...(model ? { model } : {}),
-    ...(parsed?.variant ? { variant: parsed.variant } : {}),
-    ...(effort ? { effort } : {}),
-    ...(parentId ? { parentId } : {}),
-  };
-}
-
-function parentIdOf(input: Record<string, unknown>): string | undefined {
-  return stringValue(input.parentID) ?? stringValue(input.parentId);
-}
-
 /**
  * Registers the fallback `oc_delegate` tool. The tool is excluded from Code
  * Mode (`codemode: false`) because delegation is rewritten by the
@@ -293,15 +280,15 @@ export function createContextHook(
  * - `oc_delegate` is director-only. Native `subagent` calls are rejected for
  *   the other agency roles and left untouched for any non-studio agent.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
- *   whose `#variant` is verified against the live model catalog. The
- *   effective tier is an explicit session lock first, then the caller's
- *   `effort`, then the target role's `defaultEffort`, then the configured
- *   fallback default (fallback `balanced`).
- * - Direct `subagent` calls that omit `model` get the catalog-verified model
- *   for an explicit per-session tier lock injected. The configured global
- *   default effort is only a fallback for delegated calls, never a hard lock
- *   overriding role defaults. Model references are only emitted when a
- *   provider ID is available.
+ *   whose `#variant` is verified against the live model catalog. Precedence is
+ *   an explicit session lock, then a user-pinned role `#variant`, then the
+ *   caller's `effort`, then the target role's `defaultEffort`, then the
+ *   configured fallback default (fallback `balanced`).
+ * - Every direct `subagent` call is tracked. Those that omit `model` also get
+ *   the catalog-verified model for an explicit per-session tier lock injected.
+ *   The configured global default effort is only a fallback for delegated
+ *   calls, never a hard lock overriding role defaults. Model references are
+ *   only emitted when a provider ID is available.
  */
 export function createBeforeExecuteHook(
   options: BeforeExecuteHookOptions,
@@ -336,13 +323,14 @@ export function createBeforeExecuteHook(
         sessionState.mode,
       );
       const base = await resolveTargetBase(ctx, config, agent, sessionID);
+      // Precedence: session lock > user-pinned role variant > director effort > role default.
+      const locked = isEffortTier(sessionState.explicit);
+      const pinWins = !locked && !!base?.variant && !isPersistentVariant(base.variant);
       let resolvedModelRef: string | undefined;
       if (base) {
         const catalog = await loadCatalogSafe(getModelCatalog);
-        const effortRequested =
-          isEffortTier(sessionState.explicit) || isEffortTier(input.effort);
         resolvedModelRef = resolveDelegatedModelRef(
-          effortRequested ? withoutVariant(base) : base,
+          locked ? withoutVariant(base) : base,
           catalog,
           tier,
           role?.variantsByEffort,
@@ -359,32 +347,39 @@ export function createBeforeExecuteHook(
       };
       trackDelegatedWorker(effortState, event, agent, childSessionID, {
         ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
-        ...modelMetadata(resolvedModelRef, base, tier, parentIdOf(input)),
+        ...modelMetadata(resolvedModelRef, base, pinWins ? undefined : tier, parentIdOf(input)),
       });
       return;
     }
 
-    // Direct `subagent` call: only inject when the caller omitted `model`.
-    const existingModel: unknown = input.model;
-    if (typeof existingModel === "string" && existingModel.trim().length > 0) return;
-    if (isRecord(existingModel)) return;
-    const sessionState = await readSessionState(effortState, sessionID);
-    if (!isEffortTier(sessionState.explicit)) return;
+    // Direct `subagent` call: always tracked; a model is only injected when the
+    // caller omitted one and the session has an explicit tier lock.
     const agent = stringValue(input.agent) ?? "";
-    const role = agent.length > 0 ? config?.roles?.[agent] : undefined;
-    const base = await resolveTargetBase(ctx, config, agent, sessionID);
-    if (!base) return;
-    const catalog = await loadCatalogSafe(getModelCatalog);
-    const resolvedModelRef = resolveDelegatedModelRef(
-      withoutVariant(base),
-      catalog,
-      sessionState.explicit,
-      role?.variantsByEffort,
-    );
-    if (resolvedModelRef) input.model = resolvedModelRef;
+    const explicitModel = resolveModelRefParts(input.model);
+    let base: ModelRefParts | undefined;
+    let modelRef = explicitModel
+      ? formatModelRef(explicitModel.providerID, explicitModel.modelID, explicitModel.variant)
+      : undefined;
+    let effort: EffortTier | undefined;
+    if (!explicitModel && !isRecord(input.model)) {
+      const sessionState = await readSessionState(effortState, sessionID);
+      if (isEffortTier(sessionState.explicit)) {
+        effort = sessionState.explicit;
+        base = await resolveTargetBase(ctx, config, agent, sessionID);
+        if (base) {
+          modelRef = resolveDelegatedModelRef(
+            withoutVariant(base),
+            await loadCatalogSafe(getModelCatalog),
+            effort,
+            config?.roles?.[agent]?.variantsByEffort,
+          );
+          if (modelRef) input.model = modelRef;
+        }
+      }
+    }
     trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID), {
       ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
-      ...modelMetadata(resolvedModelRef, base, sessionState.explicit, parentIdOf(input)),
+      ...modelMetadata(modelRef, base, modelRef ? effort : undefined, parentIdOf(input)),
     });
   };
 }

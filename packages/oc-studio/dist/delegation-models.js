@@ -132,6 +132,22 @@ export async function resolveTargetBase(ctx, config, agent, sessionID) {
     const inherited = (await agentModelParts(ctx, agent)) ?? (await sessionModelParts(ctx, sessionID));
     return inherited ? withoutVariant(inherited) : undefined;
 }
+/** Worker telemetry for a delegated call; `effort` is what actually shaped the model. */
+export function modelMetadata(resolvedModelRef, base, effort, parentId) {
+    const parsed = resolvedModelRef ? parseModelRef(resolvedModelRef) : undefined;
+    const model = (parsed ? formatModelRef(parsed.providerID, parsed.modelID) : undefined) ??
+        (base ? formatModelRef(base.providerID, base.modelID) : undefined) ??
+        resolvedModelRef;
+    return {
+        ...(model ? { model } : {}),
+        ...(parsed?.variant ? { variant: parsed.variant } : {}),
+        ...(effort ? { effort } : {}),
+        ...(parentId ? { parentId } : {}),
+    };
+}
+export function parentIdOf(input) {
+    return stringValue(input.parentID) ?? stringValue(input.parentId);
+}
 export function effectiveTierForDelegate(sessionLock, inputEffort, role, fallbackMode) {
     if (isEffortTier(sessionLock))
         return sessionLock;

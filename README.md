@@ -439,7 +439,8 @@ Effort is chosen per delegation through `oc_delegate` with
 The coordinating role states the chosen level and why, then adjusts only if new information changes
 the risk. `/oc-low`, `/oc-balanced`, `/oc-deep`, and `/oc-auto` set a session effort lock that takes
 precedence over a per-delegation `effort` (and switches the session model variant when available);
-`/oc-auto` clears the lock.
+`/oc-auto` clears the lock. Without a lock, a `#variant` you pin on a role's `model` wins over the
+delegation's `effort`, which in turn wins over the role's `defaultEffort`.
 
 ## Desktop capabilities used by the workflow
 

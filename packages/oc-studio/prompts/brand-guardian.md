@@ -103,6 +103,8 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    approved, approved with notes, or blocked pending specific corrections. For multi-asset audits,
    record every finding, its severity, location, applied standard, fix, and final status in
    `projects/YYYY-MM-DD-slug/qa-review.md`, keeping campaign findings out of `brand/`.
+   Allow at most 2 revision rounds: if blockers remain after the second re-inspection, keep the status
+   blocked and ask for escalation to the user with the open findings.
 
 ## Working principles
 

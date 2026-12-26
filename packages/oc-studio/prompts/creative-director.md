@@ -97,11 +97,8 @@ outputs are discovered and paired without ad-hoc top-level folders.
 3. Pick a delegation plan and state the order and effort level briefly:
    - Sequential for research -> concept -> production -> review dependencies.
    - Parallel for independent channels, formats, or alternative directions.
-   Call `oc_delegate { agent, description, prompt, effort }` with a calibrated `effort` of
-   `"low" | "balanced" | "deep"`. An explicit session effort lock from `/oc-low`, `/oc-balanced`,
-   `/oc-deep`, or `/oc-auto` takes precedence over the delegation's `effort` (then the role default,
-   then config fallback); `/oc-auto` clears the lock. A fixed lock also switches the session model
-   variant when available.
+   Call `oc_delegate { agent, description, prompt, effort }` with a calibrated `effort`; a user's
+   `/oc-low`, `/oc-balanced`, or `/oc-deep` lock or pinned role model variant outranks it.
 4. Pass each specialist a self-contained assignment: objective, audience, key message, format,
    dimensions, tone, references, exact deliverable count/variants, and target paths inside the active
    campaign folder (`projects/YYYY-MM-DD-slug/{brief.md,research,assets,sources,exports,deliverables}`),
@@ -120,7 +117,9 @@ outputs are discovered and paired without ad-hoc top-level folders.
    delegate a pre-delivery review covering brand fidelity, WCAG AA contrast, disclosures,
    licensing, platform ratios/safe zones, and technical QA. Require a status of approved, approved
    with notes, or blocked pending specific corrections; send blockers back to the same worker
-   `sessionID` and re-inspect before presenting to the user. For straightforward single-step
+   `sessionID` and re-inspect before presenting to the user. Run at most 2 QA revision rounds; if
+   blockers remain, stop and escalate to the user with the open findings and options instead of
+   looping or approving. For straightforward single-step
    requests (a quick single graphic, a simple resize/export, or a single-file edit), handle the
    work directly or delegate it to a single specialist with a self-check instead of a separate
    Brand Guardian pass. For multi-stage campaigns, record structured findings and final status in

@@ -1,6 +1,7 @@
 import type { EffortTier, OcStudioConfig, RoleConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { DelegationContextLike, DelegationEffortStateLike } from "./delegation.js";
+import type { WorkerTrackingOptions } from "./delegation-workers-model.js";
 /** A resolved model reference, keeping any variant it was written with. */
 export interface ModelRefParts {
     providerID: string;
@@ -28,6 +29,9 @@ interface SessionModeState {
 }
 export declare function readSessionState(effortState: DelegationEffortStateLike, sessionID: string): Promise<SessionModeState>;
 export declare function resolveTargetBase(ctx: DelegationContextLike, config: OcStudioConfig | undefined, agent: string, sessionID: string): Promise<ModelRefParts | undefined>;
+/** Worker telemetry for a delegated call; `effort` is what actually shaped the model. */
+export declare function modelMetadata(resolvedModelRef: string | undefined, base: ModelRefParts | undefined, effort: string | undefined, parentId: string | undefined): Pick<WorkerTrackingOptions, "model" | "variant" | "effort" | "parentId">;
+export declare function parentIdOf(input: Record<string, unknown>): string | undefined;
 export declare function effectiveTierForDelegate(sessionLock: string | undefined, inputEffort: unknown, role: RoleConfig | undefined, fallbackMode?: string): EffortTier;
 export declare function resolveDelegatedModelRef(base: ModelRefParts, catalog: readonly ModelInfoLike[], tier: EffortTier, variantsByEffort?: RoleConfig["variantsByEffort"]): string | undefined;
 export {};

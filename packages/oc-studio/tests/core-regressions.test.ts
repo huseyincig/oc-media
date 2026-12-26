@@ -363,7 +363,7 @@ describe("delegation authorization and worker tracking", () => {
     expect(effortState.getActiveWorkers("s1")).toEqual([]);
   });
 
-  it("keeps a pinned role variant unless an effort is requested", async () => {
+  it("keeps a pinned role variant unless the session effort is locked", async () => {
     const config = makeConfig();
     config.roles.copywriter!.model = "openai/gpt-test#high";
     const effortState = new EffortStateManager();
@@ -380,7 +380,7 @@ describe("delegation authorization and worker tracking", () => {
     };
     expect(await modelFor(CATALOG)).toBe("openai/gpt-test#high");
     expect(await modelFor([])).toBe("openai/gpt-test#high");
-    expect(await modelFor(CATALOG, { effort: "low" })).toBe("openai/gpt-test#low");
+    expect(await modelFor(CATALOG, { effort: "low" })).toBe("openai/gpt-test#high");
     effortState.setEffortSync("s1", "deep");
     expect(await modelFor(CATALOG)).toBe("openai/gpt-test#xhigh");
   });

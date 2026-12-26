@@ -15,21 +15,26 @@ export declare const OC_DELEGATE_INPUT_SCHEMA: {
         readonly agent: {
             readonly type: "string";
             readonly minLength: 1;
+            readonly description: "Specialist role ID to delegate to.";
         };
         readonly description: {
             readonly type: "string";
             readonly minLength: 1;
+            readonly description: "Short label for the task.";
         };
         readonly prompt: {
             readonly type: "string";
             readonly minLength: 1;
+            readonly description: "Self-contained assignment.";
         };
         readonly effort: {
             readonly type: "string";
             readonly enum: readonly ["low", "balanced", "deep"];
+            readonly description: "Effort tier for this task. A session lock or a user-pinned role model variant overrides it; omitted uses the role default.";
         };
         readonly sessionID: {
             readonly type: "string";
+            readonly description: "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.";
         };
     };
     readonly required: readonly ["agent", "description", "prompt"];
@@ -165,15 +170,15 @@ export declare function createContextHook(config?: ConfigLike | (() => ConfigLik
  * - `oc_delegate` is director-only. Native `subagent` calls are rejected for
  *   the other agency roles and left untouched for any non-studio agent.
  * - `oc_delegate` calls are rewritten to `subagent` with a model reference
- *   whose `#variant` is verified against the live model catalog. The
- *   effective tier is an explicit session lock first, then the caller's
- *   `effort`, then the target role's `defaultEffort`, then the configured
- *   fallback default (fallback `balanced`).
- * - Direct `subagent` calls that omit `model` get the catalog-verified model
- *   for an explicit per-session tier lock injected. The configured global
- *   default effort is only a fallback for delegated calls, never a hard lock
- *   overriding role defaults. Model references are only emitted when a
- *   provider ID is available.
+ *   whose `#variant` is verified against the live model catalog. Precedence is
+ *   an explicit session lock, then a user-pinned role `#variant`, then the
+ *   caller's `effort`, then the target role's `defaultEffort`, then the
+ *   configured fallback default (fallback `balanced`).
+ * - Every direct `subagent` call is tracked. Those that omit `model` also get
+ *   the catalog-verified model for an explicit per-session tier lock injected.
+ *   The configured global default effort is only a fallback for delegated
+ *   calls, never a hard lock overriding role defaults. Model references are
+ *   only emitted when a provider ID is available.
  */
 export declare function createBeforeExecuteHook(options: BeforeExecuteHookOptions): BeforeExecuteHook;
 /**
