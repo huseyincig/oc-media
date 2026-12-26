@@ -397,7 +397,8 @@ describe("MakeMyClip version policy", () => {
     const current = toolFixture({ clip: CLIP_PIN });
     const strip = (text: string, root: string) => {
       const escaped = JSON.stringify(root).slice(1, -1);
-      return text.split(escaped).join("<root>").split(root).join("<root>");
+      const posixRoot = root.replace(/\\/g, "/");
+      return text.split(escaped).join("<root>").split(posixRoot).join("<root>").split(root).join("<root>");
     };
     const outdatedItem = await configItem(older.deps);
     const currentItem = await configItem(current.deps);
