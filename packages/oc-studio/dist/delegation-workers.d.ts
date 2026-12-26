@@ -4,6 +4,8 @@ export { createWorkerKey };
 export type { DelegationCallEventLike, DelegationWorkerStateLike, WorkerChangeHandler, WorkerReleaseOptions, WorkerTrackingOptions, };
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export declare function trackDelegatedWorker(effortState: object, event: DelegationCallEventLike, agent: string, childSessionID?: string, optionsOrCallback?: WorkerTrackingOptions | WorkerChangeHandler): string | undefined;
+/** True while a pending delegated call is bound to this child session. */
+export declare function isChildTracked(effortState: object, childSessionID: string): boolean;
 /** Removes the tracked worker for a completed or failed delegated call. */
 export declare function releaseDelegatedWorker(effortState: object, event: DelegationCallEventLike, optionsOrCallback?: WorkerReleaseOptions | WorkerChangeHandler): string | undefined;
 /**

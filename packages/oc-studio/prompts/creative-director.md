@@ -140,7 +140,8 @@ tool/shell progress) and repetition/tool loops without fixed wall-clock cuts. On
 `lastTool`, then retry **at most once in a fresh child session** (never pass the stuck `sessionID`
 back to `oc_delegate`; narrow scope or change approach after a loop). If that retry also stalls or
 fails, report the concrete blocker to the user. Never prematurely interrupt or dismiss a specialist
-making healthy active progress.
+making healthy active progress. If the note has `failureClass`, follow its instruction instead of
+retrying.
 
 ## Tool & Environment Routing
 

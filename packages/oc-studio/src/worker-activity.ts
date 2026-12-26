@@ -31,6 +31,8 @@ export interface WorkerDetail {
   lastTool?: string;
   /** ISO timestamp of the worker's latest observed session event. */
   lastEventAt?: string;
+  /** Why a failed run failed. */
+  failureClass?: string;
 }
 
 /** Input accepted when upserting a worker detail; required fields default safely. */
@@ -56,6 +58,7 @@ export interface WorkerDetailInput {
   toolCount?: number;
   lastTool?: string;
   lastEventAt?: string;
+  failureClass?: string;
 }
 
 /** Patch applied when completing/releasing a worker detail. */
@@ -72,6 +75,7 @@ export interface ActivityEntry {
   path?: string;
   roleId?: string;
   status?: string;
+  failureClass?: string;
   timestamp: string;
 }
 
@@ -142,6 +146,7 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
   const toolCount = normalizeCount(input.toolCount);
   const lastTool = nonEmpty(input.lastTool);
   const lastEventAt = nonEmpty(input.lastEventAt);
+  const failureClass = nonEmpty(input.failureClass);
   return {
     id,
     roleId,
@@ -164,6 +169,7 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
     ...(toolCount !== undefined ? { toolCount } : {}),
     ...(lastTool ? { lastTool } : {}),
     ...(lastEventAt ? { lastEventAt } : {}),
+    ...(failureClass ? { failureClass } : {}),
   };
 }
 
@@ -174,6 +180,7 @@ function normalizeActivity(input: ActivityEntryInput): ActivityEntry | undefined
   const path = nonEmpty(input.path);
   const roleId = nonEmpty(input.roleId);
   const status = nonEmpty(input.status);
+  const failureClass = nonEmpty(input.failureClass);
   return {
     id: nonEmpty(input.id) ?? randomUUID(),
     kind: kind as ActivityKind,
@@ -181,6 +188,7 @@ function normalizeActivity(input: ActivityEntryInput): ActivityEntry | undefined
     ...(path ? { path } : {}),
     ...(roleId ? { roleId } : {}),
     ...(status ? { status } : {}),
+    ...(failureClass ? { failureClass } : {}),
     timestamp: nonEmpty(input.timestamp) ?? new Date().toISOString(),
   };
 }

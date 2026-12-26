@@ -20,6 +20,7 @@ export class WorkerWatchdog {
     workers = new Map();
     sessionMeta = new Map();
     recovery;
+    interruptedChildren = new Set();
     lookupInFlight = new Set();
     lookupFailedAt = new Map();
     pendingLookupEvents = new Map();
@@ -68,6 +69,7 @@ export class WorkerWatchdog {
             workers: this.workers,
             sessionMeta: this.sessionMeta,
             recovery: this.recovery,
+            interruptedChildren: this.interruptedChildren,
             lookupInFlight: this.lookupInFlight,
             lookupFailedAt: this.lookupFailedAt,
             pendingLookupEvents: this.pendingLookupEvents,
@@ -149,6 +151,7 @@ export class WorkerWatchdog {
         }
         this.workers.clear();
         this.sessionMeta.clear();
+        this.interruptedChildren.clear();
         this.lookupInFlight.clear();
         this.lookupFailedAt.clear();
         this.pendingLookupEvents.clear();
@@ -173,6 +176,14 @@ export class WorkerWatchdog {
     /** True while a supervised child session is still executing. */
     isChildActive(sessionID) {
         return this.workers.get(sessionID)?.active === true;
+    }
+    /** What supervision knows about whether a child session is safe to resume. */
+    getChildReuseState(sessionID) {
+        return {
+            interrupted: this.interruptedChildren.has(sessionID),
+            deleted: this.sessionMeta.get(sessionID)?.deleted === true,
+            active: this.isChildActive(sessionID),
+        };
     }
     /**
      * Runs one periodic liveness check with an optional explicit clock value.

@@ -79,6 +79,14 @@ export function trackDelegatedWorker(effortState, event, agent, childSessionID, 
     notifyWorker(sessionID, workerKey, agent, "running", onWorkerChange);
     return workerKey;
 }
+/** True while a pending delegated call is bound to this child session. */
+export function isChildTracked(effortState, childSessionID) {
+    for (const list of trackers.get(effortState)?.bySession.values() ?? []) {
+        if (list.some((entry) => entry.childSessionID === childSessionID))
+            return true;
+    }
+    return false;
+}
 /** Removes the tracked worker for a completed or failed delegated call. */
 export function releaseDelegatedWorker(effortState, event, optionsOrCallback) {
     const sessionID = typeof event.sessionID === "string" ? event.sessionID : "";
@@ -162,6 +170,14 @@ function releaseEntry(effortState, tracker, entry, releaseOptions) {
         (Number.isFinite(startedMs) && Number.isFinite(endedMs)
             ? Math.max(0, Math.round(endedMs - startedMs))
             : 0);
+    // A specific class, whoever reported it first, beats the generic `task`.
+    const reported = releaseOptions.failureClass;
+    const failureClass = reported && reported !== "task"
+        ? reported
+        : (detailOf(effortState, entry)?.failureClass ?? reported);
+    const summary = reported && reported !== "task" && releaseOptions.errorSummary
+        ? ` — ${releaseOptions.errorSummary}`
+        : "";
     safeCall(typeof state.removeWorker === "function"
         ? () => state.removeWorker(entry.sessionID, entry.workerKey)
         : undefined);
@@ -170,14 +186,16 @@ function releaseEntry(effortState, tracker, entry, releaseOptions) {
             status,
             endedAt,
             durationMs,
+            ...(failureClass ? { failureClass } : {}),
         })
         : undefined);
     safeCall(typeof state.recordActivity === "function"
         ? () => state.recordActivity(entry.sessionID, {
             kind: "delegation",
-            label: `Delegation ${outcome}: ${entry.agent}`,
+            label: `Delegation ${outcome}: ${entry.agent}${summary}`,
             roleId: entry.agent,
             status: outcome,
+            ...(failureClass ? { failureClass } : {}),
             timestamp: endedAt,
         })
         : undefined);

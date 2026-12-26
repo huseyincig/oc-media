@@ -1,4 +1,5 @@
 import type { WatchdogConfig } from "./config.js";
+import type { ChildReuseState } from "./session-reuse-fitness.js";
 import type { WorkerWatchdogOptions } from "./watchdog/types.js";
 export { WATCHDOG_LOOKUP_RETRY_MS, WATCHDOG_LOOKUP_TIMEOUT_MS, WATCHDOG_RECOVERY_INSTRUCTION_KEY, WORKER_DETAIL_EMIT_INTERVAL_MS, } from "./watchdog/types.js";
 export type { WatchdogHealth, WatchdogPhase, WorkerRecoveryInstruction, WorkerWatchdogContextLike, WorkerWatchdogEffortStateLike, WorkerWatchdogInstructionsEntryLike, WorkerWatchdogOptions, WorkerWatchdogSessionLike, WorkerWatchdogUpdateEvent, } from "./watchdog/types.js";
@@ -17,6 +18,7 @@ export declare class WorkerWatchdog {
     private readonly workers;
     private readonly sessionMeta;
     private readonly recovery;
+    private readonly interruptedChildren;
     private readonly lookupInFlight;
     private readonly lookupFailedAt;
     private readonly pendingLookupEvents;
@@ -44,6 +46,8 @@ export declare class WorkerWatchdog {
     handleEvent(event: unknown): Promise<void>;
     /** True while a supervised child session is still executing. */
     isChildActive(sessionID: string): boolean;
+    /** What supervision knows about whether a child session is safe to resume. */
+    getChildReuseState(sessionID: string): ChildReuseState;
     /**
      * Runs one periodic liveness check with an optional explicit clock value.
      * Never blocks on host RPCs; all side effects are invoked best-effort.

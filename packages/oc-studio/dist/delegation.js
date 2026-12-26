@@ -1,6 +1,8 @@
 import { isEffortTier } from "./config.js";
 import { formatModelRef, isPersistentVariant } from "./variants.js";
 import { attachDelegatedChild, releaseDelegatedWorker, trackDelegatedWorker, } from "./delegation-workers.js";
+import { classifyFailure } from "./failure-classifier.js";
+import { applyReuseDecision, prepareReuseGate } from "./session-reuse-gate.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
@@ -139,6 +141,16 @@ export function createContextHook(config) {
  */
 export function createBeforeExecuteHook(options) {
     const { ctx, effortState, getModelCatalog } = options;
+    const reuseGate = (childID, requestedAgent, callerSessionID) => childID
+        ? prepareReuseGate({
+            ctx,
+            effortState,
+            childID,
+            requestedAgent,
+            callerSessionID,
+            getChildReuseState: options.getChildReuseState,
+        })
+        : undefined;
     return async (event) => {
         if (!event || typeof event !== "object")
             return;
@@ -173,15 +185,21 @@ export function createBeforeExecuteHook(options) {
                 const catalog = await loadCatalogSafe(getModelCatalog);
                 resolvedModelRef = resolveDelegatedModelRef(locked ? withoutVariant(base) : base, catalog, tier, role?.variantsByEffort);
             }
-            const childSessionID = stringValue(input.sessionID);
+            const requestedChild = stringValue(input.sessionID);
+            const gate = await reuseGate(requestedChild, agent, sessionID);
             event.tool = SUBAGENT_TOOL_NAME;
-            event.input = {
+            const rewritten = {
                 agent,
                 description: stringValue(input.description) ?? "",
                 prompt: stringValue(input.prompt) ?? "",
                 ...(resolvedModelRef ? { model: resolvedModelRef } : {}),
-                ...(childSessionID ? { sessionID: childSessionID } : {}),
+                ...(requestedChild ? { sessionID: requestedChild } : {}),
             };
+            event.input = rewritten;
+            // No await between this decision and tracking: parallel calls must see each other.
+            if (gate)
+                applyReuseDecision(gate(), rewritten, effortState, sessionID, agent);
+            const childSessionID = stringValue(rewritten.sessionID);
             trackDelegatedWorker(effortState, event, agent, childSessionID, {
                 ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
                 ...modelMetadata(resolvedModelRef, base, pinWins ? undefined : tier, parentIdOf(input)),
@@ -209,7 +227,11 @@ export function createBeforeExecuteHook(options) {
                 }
             }
         }
-        trackDelegatedWorker(effortState, event, agent || "subagent", stringValue(input.sessionID), {
+        const role = agent || "subagent";
+        const gate = await reuseGate(stringValue(input.sessionID), role, sessionID);
+        if (gate)
+            applyReuseDecision(gate(), input, effortState, sessionID, role);
+        trackDelegatedWorker(effortState, event, role, stringValue(input.sessionID), {
             ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
             ...modelMetadata(modelRef, base, modelRef ? effort : undefined, parentIdOf(input)),
         });
@@ -245,7 +267,13 @@ export function createAfterExecuteHook(options) {
             attachDelegatedChild(effortState, event, backgroundChild, options.onWorkerChange);
             return;
         }
-        releaseDelegatedWorker(effortState, event, options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : undefined);
+        const failure = event.status === "error" ? classifyFailure(event.error ?? event.result) : undefined;
+        releaseDelegatedWorker(effortState, event, {
+            ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
+            ...(failure
+                ? { failureClass: failure.failureClass, errorSummary: failure.summary }
+                : {}),
+        });
     };
 }
 //# sourceMappingURL=delegation.js.map

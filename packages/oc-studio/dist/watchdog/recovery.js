@@ -2,6 +2,7 @@
  * Layer 1: recovery guidance injected into the root session. One instruction
  * entry exists per root, so it aggregates every child still awaiting a decision.
  */
+import { formatFailureGuidance } from "../failure-classifier.js";
 import { WATCHDOG_RECOVERY_INSTRUCTION_KEY } from "./types.js";
 import { errorText, logWarning, safeCall, secondsSince } from "./util.js";
 const MAX_RECOVERY_RECORDS = 4;
@@ -70,6 +71,15 @@ export class RecoveryLedger {
         const root = this.rootFor(state.rootSessionID);
         const record = buildRecord(state, now);
         record.instruction = `Worker ${record.agent} (${state.childID}) is stuck and could not be interrupted (${record.reason}). Do not start a replacement while it may still be running; report a concise blocker to the user.`;
+        this.put(state.rootSessionID, root, record);
+    }
+    /** Notes a failed run that a retry cannot fix; this does not consume a retry. */
+    recordFailure(state, failure, now) {
+        const root = this.rootFor(state.rootSessionID);
+        const record = buildRecord(state, now);
+        record.reason = failure.summary;
+        record.failureClass = failure.failureClass;
+        record.instruction = `Worker ${record.agent} (${state.childID}) failed: ${failure.summary}. ${formatFailureGuidance(failure)}`;
         this.put(state.rootSessionID, root, record);
     }
     /** Forgets one child, for example when it starts executing again. */

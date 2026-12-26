@@ -21,6 +21,8 @@ export interface WorkerReleaseOptions {
   status?: string;
   endedAt?: string;
   durationMs?: number;
+  failureClass?: string;
+  errorSummary?: string;
 }
 
 /** Minimal effort-state surface needed for active delegated worker tracking. */

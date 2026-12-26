@@ -35,7 +35,10 @@ export function retireFallbackDetail(
       state.interrupted && state.stallReason
         ? { health: state.health, stallReason: state.stallReason }
         : {};
-    safeCall(() => rt.effortState?.removeWorkerDetail?.(root, fallback, { status, ...stall }));
+    const failure = state.failureClass ? { failureClass: state.failureClass } : {};
+    safeCall(() =>
+      rt.effortState?.removeWorkerDetail?.(root, fallback, { status, ...stall, ...failure }),
+    );
   }
   state.fallbackWorkerKey = undefined;
   state.fallbackDetailRootSessionID = undefined;
@@ -142,6 +145,8 @@ function buildWorkerDetail(
   else delete next.lastTool;
   if (state.stallReason) next.stallReason = state.stallReason;
   else delete next.stallReason;
+  if (state.failureClass) next.failureClass = state.failureClass;
+  else delete next.failureClass;
   return next;
 }
 

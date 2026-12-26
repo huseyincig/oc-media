@@ -1,3 +1,4 @@
+import type { ClassifiedFailure } from "../failure-classifier.js";
 import type { WatchdogState, WorkerWatchdogInstructionsEntryLike } from "./types.js";
 export declare class RecoveryLedger {
     private readonly entryOf;
@@ -10,6 +11,8 @@ export declare class RecoveryLedger {
     recordInterrupt(state: WatchdogState, now: number): void;
     /** Notes a worker the watchdog could not stop; this does not consume a retry. */
     recordUninterruptible(state: WatchdogState, now: number): void;
+    /** Notes a failed run that a retry cannot fix; this does not consume a retry. */
+    recordFailure(state: WatchdogState, failure: ClassifiedFailure, now: number): void;
     /** Forgets one child, for example when it starts executing again. */
     drop(rootSessionID: string, childSessionID: string): void;
     /** A fresh child of the same agent means the earlier guidance was acted on. */

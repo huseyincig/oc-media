@@ -521,6 +521,9 @@ export declare const OcStudioRpc: {
                                 readonly lastEventAt: {
                                     readonly type: "string";
                                 };
+                                readonly failureClass: {
+                                    readonly type: "string";
+                                };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
                             readonly additionalProperties: false;
@@ -594,6 +597,9 @@ export declare const OcStudioRpc: {
                                 readonly lastEventAt: {
                                     readonly type: "string";
                                 };
+                                readonly failureClass: {
+                                    readonly type: "string";
+                                };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
                             readonly additionalProperties: false;
@@ -621,6 +627,9 @@ export declare const OcStudioRpc: {
                                     readonly type: "string";
                                 };
                                 readonly status: {
+                                    readonly type: "string";
+                                };
+                                readonly failureClass: {
                                     readonly type: "string";
                                 };
                                 readonly timestamp: {

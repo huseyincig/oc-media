@@ -29,6 +29,8 @@ export interface WorkerDetail {
     lastTool?: string;
     /** ISO timestamp of the worker's latest observed session event. */
     lastEventAt?: string;
+    /** Why a failed run failed. */
+    failureClass?: string;
 }
 /** Input accepted when upserting a worker detail; required fields default safely. */
 export interface WorkerDetailInput {
@@ -53,6 +55,7 @@ export interface WorkerDetailInput {
     toolCount?: number;
     lastTool?: string;
     lastEventAt?: string;
+    failureClass?: string;
 }
 /** Patch applied when completing/releasing a worker detail. */
 export type WorkerDetailPatch = Partial<Omit<WorkerDetailInput, "id">>;
@@ -66,6 +69,7 @@ export interface ActivityEntry {
     path?: string;
     roleId?: string;
     status?: string;
+    failureClass?: string;
     timestamp: string;
 }
 /** Activity input; `id` and `timestamp` are generated when omitted. */

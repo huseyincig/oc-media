@@ -16,6 +16,7 @@ export const MAX_TOOL_NAMES = 64;
 export const MAX_PARENT_HOPS = 8;
 export const MAX_LOOKUP_QUEUE = 32;
 export const MAX_INTERRUPT_ATTEMPTS = 2;
+export const MAX_INTERRUPTED_TOMBSTONES = 200;
 export const LOOP_SCAN_MIN_CHARS = 256;
 export const LOOP_SCAN_INTERVAL_MS = 2_000;
 export const TERMINAL_EXECUTION_EVENTS = new Set([

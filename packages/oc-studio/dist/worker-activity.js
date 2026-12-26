@@ -57,6 +57,7 @@ function normalizeWorkerDetail(input) {
     const toolCount = normalizeCount(input.toolCount);
     const lastTool = nonEmpty(input.lastTool);
     const lastEventAt = nonEmpty(input.lastEventAt);
+    const failureClass = nonEmpty(input.failureClass);
     return {
         id,
         roleId,
@@ -79,6 +80,7 @@ function normalizeWorkerDetail(input) {
         ...(toolCount !== undefined ? { toolCount } : {}),
         ...(lastTool ? { lastTool } : {}),
         ...(lastEventAt ? { lastEventAt } : {}),
+        ...(failureClass ? { failureClass } : {}),
     };
 }
 function normalizeActivity(input) {
@@ -90,6 +92,7 @@ function normalizeActivity(input) {
     const path = nonEmpty(input.path);
     const roleId = nonEmpty(input.roleId);
     const status = nonEmpty(input.status);
+    const failureClass = nonEmpty(input.failureClass);
     return {
         id: nonEmpty(input.id) ?? randomUUID(),
         kind: kind,
@@ -97,6 +100,7 @@ function normalizeActivity(input) {
         ...(path ? { path } : {}),
         ...(roleId ? { roleId } : {}),
         ...(status ? { status } : {}),
+        ...(failureClass ? { failureClass } : {}),
         timestamp: nonEmpty(input.timestamp) ?? new Date().toISOString(),
     };
 }

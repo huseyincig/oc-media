@@ -20,7 +20,8 @@ export function retireFallbackDetail(rt, state, status = "superseded") {
         const stall = state.interrupted && state.stallReason
             ? { health: state.health, stallReason: state.stallReason }
             : {};
-        safeCall(() => rt.effortState?.removeWorkerDetail?.(root, fallback, { status, ...stall }));
+        const failure = state.failureClass ? { failureClass: state.failureClass } : {};
+        safeCall(() => rt.effortState?.removeWorkerDetail?.(root, fallback, { status, ...stall, ...failure }));
     }
     state.fallbackWorkerKey = undefined;
     state.fallbackDetailRootSessionID = undefined;
@@ -126,6 +127,10 @@ function buildWorkerDetail(rt, state, workerKey) {
         next.stallReason = state.stallReason;
     else
         delete next.stallReason;
+    if (state.failureClass)
+        next.failureClass = state.failureClass;
+    else
+        delete next.failureClass;
     return next;
 }
 export function emitUpdate(rt, state, workerKey, roleId, transition) {

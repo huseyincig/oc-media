@@ -1734,3 +1734,73 @@ describe("watchdog review regressions", () => {
     expect(loaded.warnings.join(" ")).toContain("preserving previous");
   });
 });
+
+async function interruptChild(harness: Harness, child: string): Promise<void> {
+  harness.clock.now += 90_001;
+  harness.watchdog.check();
+  harness.clock.now += 60_001;
+  harness.watchdog.check();
+  await settle();
+  await emit(harness, "session.execution.interrupted", { sessionID: child });
+}
+
+describe("watchdog child reuse state", () => {
+  it("remembers interrupted children until they complete a later turn", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await interruptChild(harness, child);
+    expect(harness.watchdog.getChildReuseState(child)).toEqual({
+      interrupted: true,
+      deleted: false,
+      active: false,
+    });
+    await emit(harness, "session.execution.started", { sessionID: child });
+    expect(harness.watchdog.getChildReuseState(child)).toMatchObject({ active: true });
+    await emit(harness, "session.execution.succeeded", { sessionID: child });
+    expect(harness.watchdog.getChildReuseState(child)).toMatchObject({ interrupted: false });
+  });
+
+  it("reports deleted children and forgets everything on dispose", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await interruptChild(harness, child);
+    await emit(harness, "session.deleted", { sessionID: child });
+    expect(harness.watchdog.getChildReuseState(child)).toMatchObject({ deleted: true });
+    harness.watchdog.dispose();
+    expect(harness.watchdog.getChildReuseState(child)).toEqual({
+      interrupted: false,
+      deleted: false,
+      active: false,
+    });
+  });
+});
+
+describe("watchdog failure classification", () => {
+  it("tells the director not to retry a user-actionable failure", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await emit(harness, "session.execution.failed", {
+      sessionID: child,
+      error: { status: 401, message: "secret-token" },
+    });
+    await settle();
+    expect(harness.puts.at(-1)?.value).toMatchObject({ failureClass: "auth", childSessionID: child });
+    expect(JSON.stringify(harness.puts.at(-1)?.value)).toContain("Do NOT retry");
+    expect(JSON.stringify(harness.puts)).not.toContain("secret-token");
+    expect(harness.effortState.getWorkerHistory("root-1")[0]?.failureClass).toBe("auth");
+  });
+
+  it("leaves ordinary failures and the interrupt retry budget alone", async () => {
+    const harness = createHarness();
+    const child = await startChild(harness);
+    await emit(harness, "session.execution.failed", { sessionID: child, error: "script failed" });
+    await settle();
+    expect(harness.puts).toEqual([]);
+    const second = await startChild(harness, { child: "child-2" });
+    await emit(harness, "session.execution.failed", { sessionID: second, error: { status: 402 } });
+    const third = await startChild(harness, { child: "child-3" });
+    await interruptChild(harness, third);
+    await settle();
+    expect(JSON.stringify(harness.puts.at(-1)?.value)).toContain("Start at most 1 fresh delegation");
+  });
+});

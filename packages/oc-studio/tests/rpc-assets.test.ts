@@ -408,6 +408,21 @@ describe("state enrichment and worker activity", () => {
     expect(manager.getRecentPreviews("s1")).toEqual([]);
   });
 
+  it("carries failureClass through normalizers and the RPC schemas", async () => {
+    const manager = new EffortStateManager();
+    manager.upsertWorkerDetail("s1", { id: "w1", roleId: "copywriter", failureClass: "quota" });
+    manager.recordActivity("s1", { kind: "delegation", label: "failed", failureClass: "quota" });
+    const state = await makeHandlers(makeTempDir("oc-studio-failure-"), { effortState: manager }).getState({ sessionID: "s1" });
+    expect(state.workerDetails?.[0]).toMatchObject({ failureClass: "quota" });
+    expect(state.activity?.[0]).toMatchObject({ failureClass: "quota" });
+    const output = OcStudioRpc.methods.getState.output as unknown as {
+      properties: Record<string, { items: { properties: Record<string, unknown> } }>;
+    };
+    for (const key of ["workerDetails", "activity"]) {
+      expect(output.properties[key]!.items.properties).toHaveProperty("failureClass");
+    }
+  });
+
   it("caches tool health and tolerates MCP failures", async () => {
     const workspace = makeTempDir("oc-studio-health-");
     let now = 1_000_000;

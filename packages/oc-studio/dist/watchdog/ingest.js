@@ -1,4 +1,5 @@
 /** Layer 6: synchronous event routing (lifecycle first, then per-turn dispatch). */
+import { classifyFailure } from "../failure-classifier.js";
 import { dispatchChildEvent } from "./dispatch.js";
 import { kickRootResolution, queuePendingLookupEvent, rememberMeta, resolveRootChainSync, scheduleMissingLookup, } from "./sessions.js";
 import { maybePublishDetail, retireFallbackDetail } from "./telemetry.js";
@@ -95,7 +96,7 @@ export function ingestEvent(rt, event) {
                 ? "completed"
                 : type === "session.execution.failed"
                     ? "failed"
-                    : "interrupted");
+                    : "interrupted", type === "session.execution.failed" ? classifyFailure(data.error) : undefined);
             rt.workers.delete(sessionID);
         }
         rt.rootResolutionInFlight.delete(sessionID);

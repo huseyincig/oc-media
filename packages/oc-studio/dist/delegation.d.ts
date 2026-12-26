@@ -1,6 +1,7 @@
 import type { EffortMode, EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
 import type { ModelInfoLike } from "./variants.js";
 import type { WorkerChangeHandler } from "./delegation-workers.js";
+import type { ChildReuseState } from "./session-reuse-fitness.js";
 import type { WorkerDetailInput, WorkerDetailPatch } from "./worker-activity.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 export type { ModelRefParts } from "./delegation-models.js";
@@ -136,6 +137,7 @@ export interface BeforeExecuteHookOptions {
     effortState: DelegationEffortStateLike;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
     onWorkerChange?: WorkerChangeHandler;
+    getChildReuseState?: (childID: string) => ChildReuseState | undefined;
 }
 /** Options accepted by {@link createAfterExecuteHook}. */
 export interface AfterExecuteHookOptions {

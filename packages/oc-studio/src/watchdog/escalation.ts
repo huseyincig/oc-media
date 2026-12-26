@@ -1,6 +1,10 @@
 /** Layer 2: Stage 1 steer, self-healing and Stage 2 interrupt transitions. */
 import { maybePublishDetail, recordWatchdogActivity } from "./telemetry.js";
-import { MAX_INTERRUPT_ATTEMPTS, SILENT_HEAL_MIN_CHARS } from "./types.js";
+import {
+  MAX_INTERRUPTED_TOMBSTONES,
+  MAX_INTERRUPT_ATTEMPTS,
+  SILENT_HEAL_MIN_CHARS,
+} from "./types.js";
 import type {
   NudgeProgressSnap,
   NudgeReason,
@@ -169,6 +173,12 @@ function announceInterrupt(rt: WatchdogRuntime, state: WatchdogState, now: numbe
     now,
   );
   rt.recovery.recordInterrupt(state, now);
+  const tombstones = rt.interruptedChildren;
+  tombstones.delete(state.childID);
+  tombstones.add(state.childID);
+  if (tombstones.size > MAX_INTERRUPTED_TOMBSTONES) {
+    tombstones.delete(tombstones.values().next().value!);
+  }
 }
 
 export function recordInterrupt(

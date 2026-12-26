@@ -1,4 +1,5 @@
 /** Layer 6: synchronous event routing (lifecycle first, then per-turn dispatch). */
+import { classifyFailure } from "../failure-classifier.js";
 import { dispatchChildEvent } from "./dispatch.js";
 import {
   kickRootResolution,
@@ -111,6 +112,7 @@ export function ingestEvent(rt: WatchdogRuntime, event: unknown): void {
           : type === "session.execution.failed"
             ? "failed"
             : "interrupted",
+        type === "session.execution.failed" ? classifyFailure(data.error) : undefined,
       );
       rt.workers.delete(sessionID);
     }

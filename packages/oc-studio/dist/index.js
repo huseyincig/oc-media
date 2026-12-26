@@ -234,6 +234,7 @@ export default Plugin.define({
                 effortState,
                 getModelCatalog,
                 onWorkerChange,
+                getChildReuseState: (id) => watchdog?.getChildReuseState(id),
             };
             handles.push(await ctx.session.hook("context", createContextHook(getConfig)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)));

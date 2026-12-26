@@ -1,5 +1,6 @@
 import { resolveWatchdogConfig } from "./config.js";
 import type { WatchdogConfig } from "./config.js";
+import type { ChildReuseState } from "./session-reuse-fitness.js";
 import { clearWarning } from "./watchdog/escalation.js";
 import { ingestEvent } from "./watchdog/ingest.js";
 import { RecoveryLedger } from "./watchdog/recovery.js";
@@ -45,6 +46,7 @@ export class WorkerWatchdog {
   private readonly workers = new Map<string, WatchdogState>();
   private readonly sessionMeta = new Map<string, SessionMeta>();
   private readonly recovery: RecoveryLedger;
+  private readonly interruptedChildren = new Set<string>();
   private readonly lookupInFlight = new Set<string>();
   private readonly lookupFailedAt = new Map<string, number>();
   private readonly pendingLookupEvents = new Map<string, unknown[]>();
@@ -95,6 +97,7 @@ export class WorkerWatchdog {
       workers: this.workers,
       sessionMeta: this.sessionMeta,
       recovery: this.recovery,
+      interruptedChildren: this.interruptedChildren,
       lookupInFlight: this.lookupInFlight,
       lookupFailedAt: this.lookupFailedAt,
       pendingLookupEvents: this.pendingLookupEvents,
@@ -173,6 +176,7 @@ export class WorkerWatchdog {
     }
     this.workers.clear();
     this.sessionMeta.clear();
+    this.interruptedChildren.clear();
     this.lookupInFlight.clear();
     this.lookupFailedAt.clear();
     this.pendingLookupEvents.clear();
@@ -197,6 +201,15 @@ export class WorkerWatchdog {
   /** True while a supervised child session is still executing. */
   isChildActive(sessionID: string): boolean {
     return this.workers.get(sessionID)?.active === true;
+  }
+
+  /** What supervision knows about whether a child session is safe to resume. */
+  getChildReuseState(sessionID: string): ChildReuseState {
+    return {
+      interrupted: this.interruptedChildren.has(sessionID),
+      deleted: this.sessionMeta.get(sessionID)?.deleted === true,
+      active: this.isChildActive(sessionID),
+    };
   }
 
   /**

@@ -11,11 +11,15 @@
     "build": "npm run build --workspaces --if-present && node scripts/bundle-mcps.mjs",
     "bundle:mcps": "node scripts/bundle-mcps.mjs",
     "check:upstream": "node scripts/check-upstream-drift.mjs",
+    "check:prompts": "node scripts/check-prompt-budget.mjs",
+    "check:package": "node scripts/check-package.mjs",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:repo": "node scripts/check-repository.mjs",
     "pack:studio": "npm run build && npm pack --workspace=packages/oc-studio",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "typecheck:gui": "npm run typecheck:gui --workspace=packages/oc-studio",
-    "verify": "npm run typecheck && npm run typecheck:gui && npm run build && npm run test"
+    "verify": "npm run typecheck && npm run typecheck:gui && npm run build && npm run test && npm run check:prompts && npm run check:package && npm run check:secrets && npm run check:repo"
   },
   "devDependencies": {
     "@opencode/plugin": "latest",

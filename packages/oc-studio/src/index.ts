@@ -575,8 +575,7 @@ export default Plugin.define({
           });
         }),
       );
-      const onWorkerChange = (event: WorkerUpdatedEvent) =>
-        emitAuxEvent("worker.updated", { ...event });
+      const onWorkerChange = (event: WorkerUpdatedEvent) => emitAuxEvent("worker.updated", { ...event });
       const delegationOptions = {
         ctx,
         config,
@@ -584,6 +583,7 @@ export default Plugin.define({
         effortState,
         getModelCatalog,
         onWorkerChange,
+        getChildReuseState: (id: string) => watchdog?.getChildReuseState(id),
       };
       handles.push(await ctx.session.hook("context", createContextHook(getConfig)));
       handles.push(

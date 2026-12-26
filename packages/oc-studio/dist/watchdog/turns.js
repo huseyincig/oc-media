@@ -1,4 +1,3 @@
-/** Layer 3: per-turn state creation, reset and termination. */
 import { createToolCallHistory } from "../worker-watchdog-detectors.js";
 import { recordInterrupt } from "./escalation.js";
 import { emitUpdate, publishDetail, retireFallbackDetail } from "./telemetry.js";
@@ -99,10 +98,11 @@ export function resetTurn(rt, state, now, agent) {
     state.lastEmittedHealth = undefined;
     state.lastEmittedStatus = undefined;
     state.active = true;
+    state.failureClass = undefined;
     if (state.fallbackWorkerKey)
         retireFallbackDetail(rt, state);
 }
-export function finishWorker(rt, state, now, outcome) {
+export function finishWorker(rt, state, now, outcome, failure) {
     // The terminal event can arrive before our own interrupt() call settles.
     const own = outcome === "interrupted" && !state.interrupted ? state.pendingInterrupt : undefined;
     if (own)
@@ -115,7 +115,9 @@ export function finishWorker(rt, state, now, outcome) {
     state.interruptInFlight = false;
     if (outcome === "completed" && !state.interrupted) {
         rt.recovery.resetAgent(state.rootSessionID, state.agent);
+        rt.interruptedChildren.delete(state.childID);
     }
+    state.failureClass = failure?.failureClass;
     state.status = state.interrupted ? "interrupted" : outcome;
     state.active = false;
     state.phase = "idle";
@@ -124,19 +126,33 @@ export function finishWorker(rt, state, now, outcome) {
     state.activeToolIds.clear();
     state.activeShellIds.clear();
     state.compacting = false;
+    // An interrupt note already covers this child and owns the retry budget.
+    if (failure?.userActionable && !state.interrupted) {
+        rt.recovery.recordFailure(state, failure, now);
+    }
     const key = state.workerKey;
     const details = rt.effortState?.getWorkerDetails?.(state.rootSessionID);
     // Never re-create a detail that `execute.after` already released.
     const publish = key && (!details || details.some((detail) => detail.id === key));
     if (publish)
         publishDetail(rt, state, true);
-    else if (key && state.interrupted) {
+    else if (key && (state.interrupted || (failure && failure.failureClass !== "task"))) {
         // Released already: annotate its history entry without reviving the detail.
         safeCall(() => rt.effortState?.removeWorkerDetail?.(state.rootSessionID, key, {
             status: state.status,
             health: state.health,
             stallReason: state.stallReason,
+            failureClass: state.failureClass,
         }));
+        if (failure && failure.failureClass !== "task") {
+            safeCall(() => rt.effortState?.recordActivity?.(state.rootSessionID, {
+                kind: "delegation",
+                label: `${state.agent} failed: ${failure.summary}`,
+                roleId: state.agent,
+                status: "failed",
+                failureClass: failure.failureClass,
+            }));
+        }
     }
     const fallback = state.fallbackWorkerKey;
     retireFallbackDetail(rt, state, state.status);

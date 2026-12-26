@@ -171,6 +171,7 @@ function normalizeWorkerDetails(rows) {
       toolCount: typeof row.toolCount === "number" && Number.isFinite(row.toolCount) && row.toolCount > 0 ? Math.round(row.toolCount) : 0,
       lastTool: typeof row.lastTool === "string" ? row.lastTool : "",
       lastEventAt: typeof row.lastEventAt === "string" ? row.lastEventAt : "",
+      failureClass: typeof row.failureClass === "string" ? row.failureClass : "",
       updatedAt: String(row.updatedAt || row.startedAt || row.lastActivityAt || ""),
       startedAt: String(row.startedAt || row.updatedAt || row.lastActivityAt || "")
     });
@@ -207,6 +208,7 @@ function normalizeActivity(rows) {
       kind: String(row.kind || row.type || "info"),
       text: text,
       detail: String(row.detail || row.description || ""),
+      failureClass: typeof row.failureClass === "string" ? row.failureClass : "",
       timestamp: String(row.timestamp || row.time || row.at || row.createdAt || ""),
       path: String(row.path || row.assetPath || ""),
       roleId: roleId,

@@ -1,5 +1,6 @@
 /** Layer 0: constants, public contracts and internal state shapes of the Worker Watchdog. */
 import type { WatchdogConfig } from "../config.js";
+import type { FailureClass } from "../failure-classifier.js";
 import type { WorkerUpdatedEvent } from "../rpc-tool-surfaces.js";
 import type { ActivityEntryInput, WorkerDetail, WorkerDetailInput } from "../worker-activity.js";
 import type {
@@ -31,6 +32,7 @@ export const MAX_TOOL_NAMES = 64;
 export const MAX_PARENT_HOPS = 8;
 export const MAX_LOOKUP_QUEUE = 32;
 export const MAX_INTERRUPT_ATTEMPTS = 2;
+export const MAX_INTERRUPTED_TOMBSTONES = 200;
 export const LOOP_SCAN_MIN_CHARS = 256;
 export const LOOP_SCAN_INTERVAL_MS = 2_000;
 
@@ -96,7 +98,7 @@ export interface WorkerWatchdogEffortStateLike {
   removeWorkerDetail?(
     sessionID: string,
     workerId: string,
-    patch?: { status?: string; health?: string; stallReason?: string },
+    patch?: { status?: string; health?: string; stallReason?: string; failureClass?: string },
   ): unknown;
   recordActivity?(sessionID: string, entry: ActivityEntryInput): unknown;
 }
@@ -129,6 +131,7 @@ export interface WorkerRecoveryInstruction extends Record<string, unknown> {
   toolCount: number;
   lastTool: string;
   instruction: string;
+  failureClass?: FailureClass;
 }
 
 export interface WorkerWatchdogOptions {
@@ -238,6 +241,7 @@ export interface WatchdogState {
   lastEmittedHealth?: string;
   lastEmittedStatus?: string;
   active: boolean;
+  failureClass?: FailureClass;
 }
 
 /** Shared context the watchdog facade hands to its stateless modules. */
@@ -252,6 +256,8 @@ export interface WatchdogRuntime {
   readonly workers: Map<string, WatchdogState>;
   readonly sessionMeta: Map<string, SessionMeta>;
   readonly recovery: RecoveryLedger;
+  /** Children the watchdog interrupted and that have not completed a turn since. */
+  readonly interruptedChildren: Set<string>;
   readonly lookupInFlight: Set<string>;
   readonly lookupFailedAt: Map<string, number>;
   readonly pendingLookupEvents: Map<string, unknown[]>;
