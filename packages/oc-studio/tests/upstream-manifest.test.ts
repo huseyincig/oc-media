@@ -73,10 +73,12 @@ function toolFixture(state: { hyperframes?: string; clip?: string; chrome?: bool
     if (file === clip && args[0] === "--version") return execResult(file, args, { stdout: state.clip! });
     return execFail(file, args);
   };
+  const norm = (value: string) => value.replace(/\\/g, "/");
+  const normRoot = norm(fx.root);
   const deps: DoctorDeps = {
     ...fx.deps,
     exec,
-    existsSync: (candidate) => candidate.startsWith(fx.root) && fsExistsSync(candidate),
+    existsSync: (candidate) => norm(candidate).startsWith(normRoot) && fsExistsSync(candidate),
   };
   return { fx, deps, calls, node, hyperframes, clip };
 }
@@ -393,7 +395,10 @@ describe("MakeMyClip version policy", () => {
     const configItem = async (deps: DoctorDeps) =>
       (await probeEnvironment(deps)).find((item) => item.id === "opencode-config")!;
     const current = toolFixture({ clip: CLIP_PIN });
-    const strip = (text: string, root: string) => text.split(root).join("<root>");
+    const strip = (text: string, root: string) => {
+      const escaped = JSON.stringify(root).slice(1, -1);
+      return text.split(escaped).join("<root>").split(root).join("<root>");
+    };
     const outdatedItem = await configItem(older.deps);
     const currentItem = await configItem(current.deps);
     expect(strip(JSON.stringify(outdatedItem), older.fx.root)).toBe(strip(JSON.stringify(currentItem), current.fx.root));
