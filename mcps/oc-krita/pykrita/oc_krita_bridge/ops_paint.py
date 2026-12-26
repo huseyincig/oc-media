@@ -1,5 +1,5 @@
 """Raster and native brush paint ops split from ops.py."""
-import hashlib, sys
+import hashlib, os, sys
 
 try:
     from . import ops as core, ops_selection as selections
@@ -139,11 +139,18 @@ def _managed_color(color_class, value):
 def _native_blocker(doc, node):
     """Reason native brush strokes cannot run on this host/layer, or None."""
     if not hasattr(node, "paintLine"): return "Node.paintLine is unavailable (requires Krita 6.0+)."
+    # Live Krita 6.0.1 (Linux) and 6.0.5 (macOS) segfaulted in paintLine from the background bridge.
+    if os.environ.get("OC_KRITA_EXPERIMENTAL_NATIVE_STROKE", "").strip() != "1":
+        return "Native Krita 6.x paintLine is disabled by default (background Krita 6.0.x segfaults on it); omit preset, pass fallback: 'raster', or set OC_KRITA_EXPERIMENTAL_NATIVE_STROKE=1 to opt in."
     if hasattr(node, "paintAbility"):
         ability = str(core._call(node, "paintAbility", default="UNKNOWN"))
         if ability != "PAINT": return "Layer cannot be painted with a brush (paintAbility: %s)." % ability
     view = _find_view(doc)[1]
     if view is None: return "No Krita view is attached to the target document; open it in a Krita window."
+    # paintLine segfaults Krita without a real canvas; Qt also accepts "offscreen:<options>".
+    platform = os.environ.get("QT_QPA_PLATFORM", "").strip().lower().split(":")[0]
+    if platform in ("offscreen", "minimal") or core._call(view, "canvas", default=None) is None:
+        return "Native brush strokes cannot run under offscreen/minimal Qt platform; open Krita on a desktop display or pass fallback: 'raster'."
     if not hasattr(view, "setCurrentBrushPreset"): return "View.setCurrentBrushPreset is unavailable."
     if _managed_color_class() is None or not hasattr(view, "setForeGroundColor"): return "The Krita foreground color API is unavailable."
     return None

@@ -187,9 +187,16 @@ def _describe_filter(args):
         raise core.OpError("describe_filter requires a filter name.", "INVALID_ARGUMENT")
     filter_id = _filter_id(args)
     if filter_id not in core.FILTER_IDS.values(): raise core.OpError("Unsupported filter operation: " + filter_id, "UNSUPPORTED_OP")
-    config = core._call(core._filter_by_id(filter_id), "configuration", default=None)
-    properties = core._call(config, "properties", default=None)
-    if not isinstance(properties, dict): raise core.OpError("Filter configuration is unavailable: " + filter_id, "FILTER_UNAVAILABLE")
+    # SIP frees the InfoObject with its Filter wrapper, so `filt` must outlive the properties() call.
+    filt = core._filter_by_id(filter_id); step = "configuration()"
+    try:
+        config = filt.configuration(); step = "properties()"
+        properties = None if config is None else config.properties()
+    except Exception as exc:
+        raise core.OpError("Filter %s %s failed: %s: %s" % (filter_id, step, type(exc).__name__, exc), "FILTER_UNAVAILABLE") from exc
+    if not isinstance(properties, dict):
+        reason = "configuration() returned None" if config is None else "properties() returned " + type(properties).__name__
+        raise core.OpError("Filter configuration is unavailable: %s (%s)." % (filter_id, reason), "FILTER_UNAVAILABLE")
     return {"filter": filter_id, "properties": _json_safe(properties)}
 
 

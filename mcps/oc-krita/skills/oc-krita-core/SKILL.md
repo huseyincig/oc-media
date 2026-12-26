@@ -151,9 +151,11 @@ bridge reads and commits 4-byte-per-pixel 8-bit `ARGB32` data. On 16-bit or floa
 (`U16`, `F16`, `F32`, such as `print_a4_300dpi` and `concept_landscape_4k`), use vector, filter, and
 color operations (`doc_vector_text`, `doc_filter_color`, `doc_layer_ops` filter layers/masks) or paint
 directly in the Krita GUI via `doc_open_in_krita`. `set_brush` sets the preset of the Krita view
-and does not change raster strokes. To paint with a real brush engine, pass `preset` to
-`paint_stroke` (Krita 6.0+ with the document open in a view); see
-[Illustration & Painting](../oc-krita-illustration-painting/SKILL.md).
+and does not change raster strokes. Omit `preset` on `paint_stroke`: native `paintLine` strokes are
+deferred (opt-in `OC_KRITA_EXPERIMENTAL_NATIVE_STROKE=1`) because Krita 6.0.x segfaulted on them in
+the background bridge. `list_brush_presets`, `set_brush`, selections, opacity, blend modes, canvas
+ops and `describe_filter` are live-verified on Krita 6.x. For brush texture, paint in the Krita GUI;
+see [Illustration & Painting](../oc-krita-illustration-painting/SKILL.md).
 
 ## Snapshot & undo discipline (critical)
 

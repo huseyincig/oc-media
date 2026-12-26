@@ -73,6 +73,7 @@ describe("module size guard", () => {
     const roots = [
       "packages/oc-studio/src",
       "packages/oc-studio/gui-experimental",
+      "packages/oc-studio/skills",
       "scripts",
       ...mcpRoots,
     ];

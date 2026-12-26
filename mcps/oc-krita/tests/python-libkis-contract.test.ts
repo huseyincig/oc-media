@@ -146,6 +146,9 @@ class Node:
         if type(value) is not int or not 0 <= value <= 255: raise TypeError("setOpacity expects int 0..255")
         self._opacity = value
     def alphaLocked(self): return False
+    # Krita exposes blendingMode/setBlendingMode only; there is no blendMode/setBlendMode.
+    def blendingMode(self): return getattr(self, "_blend", "normal")
+    def setBlendingMode(self, value): self._blend = value
     def pixelData(self, x, y, w, h): return bytes(self.raw)
     def setPixelData(self, raw, x, y, w, h): self.raw = bytearray(raw); return True
 class Node6(Node):
@@ -190,6 +193,7 @@ class View:
         self.doc = doc; self.preset = PRESETS["b) Basic-5 Size"]; self.size, self.opacity, self.flow = 40.0, 0.7, 0.6
         self.color = ManagedColor((9, 9, 9)); self.eraser = True
     def document(self): return self.doc
+    def canvas(self): return object()
     def currentBrushPreset(self): return self.preset
     def setCurrentBrushPreset(self, preset): self.preset = preset; self.size = 5.0
     def brushSize(self): return self.size
@@ -234,6 +238,7 @@ class Krita:
 krita = types.ModuleType("krita")
 krita.__dict__.update(Krita=Krita, Selection=Selection, ManagedColor=ManagedColor, InfoObject=InfoObject, Extension=object)
 sys.modules["krita"] = krita
+os.environ.pop("QT_QPA_PLATFORM", None); os.environ["OC_KRITA_EXPERIMENTAL_NATIVE_STROKE"] = "1"
 import ops
 
 def setup(node=None, with_view=True):
@@ -370,6 +375,54 @@ assert pen("line", width=3) == [3.0]
 assert pen("line") == [4.0]
 `;
 
+const blendModeScript = String.raw`
+doc, node, view = setup()
+result = layer(op="set_layer_props", layer="Paint", blendMode="multiply")
+assert node.blendingMode() == "multiply", node.blendingMode()
+assert result["layer"]["blendMode"] == "multiply", result
+assert ops.dispatch_op("doc_inspect", {})["layers"][0]["blendMode"] == "multiply"
+def broken(value): raise RuntimeError("blend boom")
+node.setBlendingMode = broken
+assert "blend boom" in expect_error("OP_FAILED", lambda: layer(op="set_layer_props", layer="Paint", blendMode="screen"))
+`;
+
+const filterLifetimeScript = String.raw`
+import weakref
+setup()
+class Config:
+    # Like the SIP wrappers: the configuration is unusable once its Filter wrapper is collected.
+    def __init__(self, owner): self.owner = weakref.ref(owner)
+    def properties(self): return {"gamma": 1.0} if self.owner() is not None else None
+class Wrapper:
+    def configuration(self): return Config(self)
+Krita.filter = lambda self, name: Wrapper()
+assert filt(op="describe_filter", filter="levels")["properties"] == {"gamma": 1.0}
+def boom(self): raise RuntimeError("wrapped C/C++ object has been deleted")
+for owner, method in ((Config, "properties"), (Wrapper, "configuration")):
+    setattr(owner, method, boom)
+    message = expect_error("FILTER_UNAVAILABLE", lambda: filt(op="describe_filter", filter="levels"))
+    assert "has been deleted" in message and method in message, message
+`;
+
+const headlessStrokeScript = String.raw`
+def gated(why="offscreen/minimal Qt platform"):
+    stroke = {"op": "paint_stroke", "preset": "Ink-2 Fineliner", "points": [[1, 1]]}
+    message = expect_error("NATIVE_STROKE_UNAVAILABLE", lambda: paint(**stroke))
+    assert why in message and not node.lines and not any(node.raw), message
+    result = paint(fallback="raster", **stroke)
+    assert result["engine"] == "raster" and why in result["fallbackReason"] and not node.lines and any(node.raw)
+for platform in ("offscreen", "minimal", " OffScreen "):
+    os.environ["QT_QPA_PLATFORM"] = platform
+    doc, node, view = setup(); gated()
+os.environ["QT_QPA_PLATFORM"] = "xcb"
+doc, node, view = setup()
+assert paint(op="paint_stroke", preset="Ink-2 Fineliner", points=[[1, 1]])["engine"] == "native"
+doc, node, view = setup(); view.canvas = lambda: None; gated()
+for value in ("", "0", "true"):
+    os.environ["OC_KRITA_EXPERIMENTAL_NATIVE_STROKE"] = value; doc, node, view = setup(); gated("disabled by default")
+os.environ.pop("OC_KRITA_EXPERIMENTAL_NATIVE_STROKE"); doc, node, view = setup(); gated("disabled by default")
+`;
+
 describe("libkis contract (python)", () => {
   const python = findPython3();
   it.skipIf(!python).each([
@@ -377,6 +430,9 @@ describe("libkis contract (python)", () => {
     ["limits describe_filter to allowlisted filters", describeAllowlistScript],
     ["drops path-like keys from filter configuration", configDenylistScript],
     ["does not use shape width as pen width except for lines", penWidthScript],
+    ["persists the blend mode through setBlendingMode and reports setter failures", blendModeScript],
+    ["keeps the Filter wrapper alive while reading its properties", filterLifetimeScript],
+    ["never calls paintLine by default, under offscreen/minimal Qt or without a canvas", headlessStrokeScript],
   ])("%s", (_name, body) => {
     const result = spawnSync(python!, ["-B", "-"], {
       input: `${libkisFakes}\n${body}\nprint("LIBKIS_CONTRACT_OK")\n`, encoding: "utf8", timeout: 20000,

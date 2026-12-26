@@ -126,7 +126,7 @@ def _info_object(props=None):
     return info
 def _node_info(node):
     if node is None: return None
-    info = {"name": str(_call(node, "name", default="")), "type": str(_call(node, "type", default="unknown")), "visible": bool(_call(node, "visible", default=True)), "opacity": round(float(_call(node, "opacity", default=255)) / 255.0, 4), "blendMode": str(_call(node, "blendMode", default="normal"))}
+    info = {"name": str(_call(node, "name", default="")), "type": str(_call(node, "type", default="unknown")), "visible": bool(_call(node, "visible", default=True)), "opacity": round(float(_call(node, "opacity", default=255)) / 255.0, 4), "blendMode": str(_call(node, "blendingMode" if hasattr(node, "blendingMode") else "blendMode", default="normal"))}
     for attr in ("uniqueId", "uuid"):
         value = _call(node, attr)
         if value is not None: info["uuid"] = str(value); break
@@ -316,13 +316,18 @@ def _set_opacity(node, opacity):
     except (TypeError, ValueError, OverflowError) as exc: raise OpError("opacity must be a number between 0 and 1.", "INVALID_ARGUMENT") from exc
     try: node.setOpacity(value)
     except Exception as exc: raise OpError("Krita setOpacity failed: %s" % exc, "OP_FAILED") from exc
+def _set_blend_mode(node, blend):
+    setter = getattr(node, "setBlendingMode", None) or getattr(node, "setBlendMode", None)
+    if not callable(setter): raise OpError("Krita does not support setting the blending mode.", "OP_FAILED")
+    try: setter(blend)
+    except Exception as exc: raise OpError("Krita setBlendingMode failed: %s" % exc, "OP_FAILED") from exc
 def _layer_props(node, args):
     for key, setter in (("visible", "setVisible"), ("inheritAlpha", "setInheritAlpha"), ("alphaLocked", "setAlphaLocked"), ("locked", "setLocked"), ("animated", "setAnimated")):
         value = _arg(args, key)
         if value is not None and hasattr(node, setter): _call(node, setter, _bool_arg(value))
     opacity = _arg(args, "opacity"); blend = _arg(args, "blendMode", "blend_mode"); new_name = _arg(args, "newName")
     if opacity is not None: _set_opacity(node, opacity)
-    if blend is not None: _call(node, "setBlendMode", str(blend))
+    if blend is not None: _set_blend_mode(node, str(blend))
     if new_name is not None: _call(node, "setName", str(new_name))
 def _filter_by_id(filter_id):
     filt = _call(_krita(), "filter", str(filter_id), default=None)

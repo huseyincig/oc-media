@@ -104,17 +104,17 @@ preset in the Krita view for interactive painting; it does not change raster str
 ```text
 doc_paint_ops { op: "list_brush_presets" }
 doc_paint_ops { op: "paint_stroke", ... }                  // raster: clean flats and lines
-doc_paint_ops { op: "paint_stroke", preset: "<name>", ... } // native: brush texture and pressure
 ```
 
-- **Raster** (no `preset`): predictable, works on every supported Krita version.
-- **Native** (`preset`, optional `size`, `opacity`, `flow`, `color`): needs Krita 6.0+ and the
-  document open in a Krita view (`doc_open_in_krita`). If it reports `NATIVE_STROKE_UNAVAILABLE`,
-  decide whether raster is acceptable before passing `fallback: "raster"`, and report the
-  `fallbackReason`. Treat `pixelsChanged: false` as a failed stroke and fix layer, selection,
-  size or coordinates.
+- **Raster** (no `preset`): the default and safe path for all programmatic strokes.
+- **Native** (`preset`): deferred. `Node.paintLine` segfaulted Krita 6.0.x in the background bridge,
+  so it is refused with `NATIVE_STROKE_UNAVAILABLE` unless the user has set
+  `OC_KRITA_EXPERIMENTAL_NATIVE_STROKE=1` for Krita. Do not set it yourself. When brush texture
+  is not essential, omit `preset` or pass `fallback: "raster"` and report the `fallbackReason`.
+- **Live-verified on Krita 6.x:** `list_brush_presets`, `set_brush`, selections, opacity, blend
+  modes, canvas ops and `describe_filter`.
 
-For native or interactive paint-over, choose a preset from these Krita brush engines:
+For interactive paint-over in the Krita GUI, choose a preset from these brush engines:
 
 | Engine | Typical use in a paint-over | Pressure behavior |
 | --- | --- | --- |
