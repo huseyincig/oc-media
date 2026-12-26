@@ -245,19 +245,24 @@ describe("local tool probes", () => {
 
     const linux = fakeDeps("linux");
     const venvBin = posix.join(rembgVenvDir(linux), "bin", "rembg");
+    const seenTimeouts: Array<number | undefined> = [];
     const found = await probeRembg(
       fakeDeps("linux", {
         files: [venvBin],
-        exec: async (file, args) =>
-          file === venvBin && args[0] === "--version"
-            ? execResult(file, args, { stdout: "rembg 2.0.67" })
-            : execFail(file, args),
+        exec: async (file, args, opts) => {
+          if (file === venvBin && args[0] === "--version") {
+            seenTimeouts.push(opts?.timeoutMs);
+            return execResult(file, args, { stdout: "rembg 2.0.67" });
+          }
+          return execFail(file, args);
+        },
       }),
     );
     expect(found.status).toBe("ok");
     expect(found.path).toBe(venvBin);
     expect(found.version).toBe("2.0.67");
     expect(found.title).toBe("rembg (Background Removal)");
+    expect(seenTimeouts[0]).toBeGreaterThanOrEqual(60_000);
 
     const stalePath = "/usr/local/bin/rembg";
     const preferred = await probeRembg(
@@ -450,10 +455,11 @@ describe("local tool install planning", () => {
     });
     expect(venvPlan.steps[1]).toMatchObject({
       file: posix.join(venvDir, "bin", "python"),
-      args: ["-I", "-m", "pip", "install", "--upgrade", "rembg[cpu,cli]"],
+      args: ["-I", "-m", "pip", "install", "--upgrade", "--only-binary=llvmlite,numba,onnxruntime,numpy,scipy", "rembg[cpu,cli]"],
     });
     expect(venvPlan.steps.every((step) => step.file !== "pip")).toBe(true);
     expect(venvPlan.manualCommand).toContain("python3");
+    expect(venvPlan.manualCommand).toContain("--only-binary=llvmlite,numba,onnxruntime,numpy,scipy");
 
     const none = await planInstallTarget("rembg", fakeDeps("linux"));
     expect(none.steps).toEqual([]);

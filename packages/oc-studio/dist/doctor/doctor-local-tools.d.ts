@@ -26,7 +26,7 @@ export declare function planUvPipxToolInstall(deps: DoctorDeps, spec: string, qu
     manualCommand: string;
 } | undefined>;
 /** Plans an isolated Python tool install via uv, pipx, or a dedicated venv (never global pip). */
-export declare function planIsolatedPythonToolInstall(deps: DoctorDeps, spec: string, venvDir: string, quoteManual?: boolean | string): Promise<{
+export declare function planIsolatedPythonToolInstall(deps: DoctorDeps, spec: string, venvDir: string, quoteManual?: boolean | string, extraPipArgs?: readonly string[]): Promise<{
     steps: DoctorInstallStep[];
     manualCommand: string;
 }>;

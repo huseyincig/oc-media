@@ -211,7 +211,7 @@ export async function probeRembg(deps) {
     }
     const override = getEnvValue(deps.env, "REMBG_BIN")?.trim();
     const preferredPaths = [...(override ? [override] : []), venvBinary];
-    const found = await probeBinary(deps, ["rembg"], known, parseVersionParts, { preferredPaths, timeoutMs: 20_000 });
+    const found = await probeBinary(deps, ["rembg"], known, parseVersionParts, { preferredPaths, timeoutMs: 60_000 });
     if (!found) {
         return missingItem("rembg", "rembg", doctorTargetTitle("rembg"), "rembg is not installed.", "Install rembg in an isolated environment with oc_doctor_apply.");
     }
@@ -385,7 +385,7 @@ export async function planUvPipxToolInstall(deps, spec, quoteManual = false) {
     return undefined;
 }
 /** Plans an isolated Python tool install via uv, pipx, or a dedicated venv (never global pip). */
-export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteManual = false) {
+export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteManual = false, extraPipArgs = []) {
     const display = quoteManual ? `"${spec}"` : spec;
     const direct = await planUvPipxToolInstall(deps, spec, quoteManual);
     if (direct)
@@ -420,9 +420,9 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
         return {
             steps: [
                 installStep(python, venvArgs, 120_000),
-                installStep(venvPython, ["-I", "-m", "pip", "install", "--upgrade", spec]),
+                installStep(venvPython, ["-I", "-m", "pip", "install", "--upgrade", ...extraPipArgs, spec]),
             ],
-            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-I -m venv ${venvDir} && ${venvPython} -I -m pip install --upgrade ${spec}`,
+            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-I -m venv ${venvDir} && ${venvPython} -I -m pip install --upgrade ${[...extraPipArgs, spec].join(" ")}`,
         };
     }
     return {
@@ -432,7 +432,7 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
 }
 /** Plans an isolated rembg install via uv, pipx, or a dedicated Python venv (never global pip). */
 export async function planRembgInstall(deps) {
-    return planIsolatedPythonToolInstall(deps, REMBG_SPEC, rembgVenvDir(deps), true);
+    return planIsolatedPythonToolInstall(deps, REMBG_SPEC, rembgVenvDir(deps), true, ["--only-binary=llvmlite,numba,onnxruntime,numpy,scipy"]);
 }
 /** Plans an isolated Edge TTS install via uv, pipx, or a dedicated Python venv (never global pip). */
 export async function planEdgeTtsInstall(deps) {
