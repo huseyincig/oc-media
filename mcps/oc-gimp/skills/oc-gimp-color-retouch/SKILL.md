@@ -50,9 +50,25 @@ By default (`merge: false`), GEGL-backed ops — `levels`, `exposure`, `brightne
 `doc_inspect` as `layers[].filters`). `curves` and `auto_white_balance` apply directly to the
 target layer's pixels, so duplicate the layer or rely on the automatic pre-mutation
 `doc_history` snapshot first. Pass `merge: true` on GEGL-backed ops to bake the filter into pixels.
-Grade results report `filtered: true` when a non-destructive filter was attached and
-`filtered: false` for direct pixel operations or fallbacks; a zero-value `color_balance` is a no-op
-(`noop: true`, `filtered: false`).
+Grade results report `filtered: true` when a non-destructive filter was attached. Any direct pixel
+path (including a failed filter falling back) reports `destructive: true` with `fallbackReason`;
+read it, and `doc_history` restore if a non-destructive edit was required. A zero-value
+`color_balance` is a no-op (`noop: true`, `filtered: false`).
+
+Grade units (out-of-range values are clamped):
+
+| Op | Values |
+| --- | --- |
+| `levels` | `lowInput`, `highInput`, `lowOutput`, `highOutput` in 0–255 (or 0–1); `gamma` 0.1–10 |
+| `hue_saturation` | `hue` -180..180 (degrees); `saturation`, `lightness` -100..100 |
+| `color_balance` | `shadows` / `midtones` / `highlights`: `{ cyanRed, magentaGreen, yellowBlue }`, each -100..100 |
+
+These are tool units. `doc_filter_ops { op: "edit_filter" }` takes the filter's own units instead
+(for example `gimp:hue-saturation` and `gimp:color-balance` use -1..1).
+
+Sample critical colors (skin, neutral gray, brand swatches) with
+`doc_inspect { samples: [{ x, y, radius?, layer? }] }`; it returns sRGB `rgba` (0–255) and `hex`
+plus the image `colorProfile`, without modifying the document.
 
 Follow the Basic Color Curves and Tone Mapping with Exposure tutorials:
 
@@ -134,14 +150,22 @@ GIMP 3.x attaches **non-destructive `DrawableFilter`s** to layers. Manage them t
 
 | Op | Purpose |
 | --- | --- |
-| `list_filters` | Read the current filter stack and visibility on the target layer |
+| `list_filters` | Read-only (no snapshot, no save): `index`, `name`, `operation`, `visible`, `opacity`, `props` |
 | `add_filter` | Append a GEGL operation non-destructively |
+| `edit_filter` | Change `props`, `opacity` (0–1), or `visible` in place; stack size and order are kept |
 | `remove_filter` | Drop a filter that causes artifacts or is no longer needed |
 | `merge_filters` | **Destructive:** bake the stack into pixels; snapshot first and only on a copy |
 | `smart_sharpen` | Luminance-focused detail recovery |
 
 - `doc_inspect` reports `layers[].filters` (`name`, `operation`, `visible`) so you can verify stack
-  order and toggle individual filters before exporting.
+  order; toggle individual filters with `edit_filter { visible }` before exporting.
+- **Iterate, do not stack:** `list_filters` → `edit_filter { layer, index, props }` →
+  `doc_render_preview` → repeat until right. Never add a second filter to correct the first.
+  Select by `index` (or a unique `filterName`; duplicate names require `index`).
+- **Text and masked layers:** keep effects non-destructive (do not `merge_filters` or
+  `apply_mask`). If a drop shadow or blur is clipped at the layer bounds, pad by wrapping the layer
+  in a layer group in desktop GIMP (`doc_open_in_gimp`; no tool creates groups) and apply the
+  filter to the group by name. Confirm the result in a preview.
 - Keep filters live in the XCF master; call `merge_filters` only on a handoff copy when a
   downstream consumer cannot read GIMP 3.x NDE filters.
 - Verify after each `add_filter` with `doc_render_preview`; a filter that produces halos, banding,

@@ -1,3 +1,5 @@
+import { GIMP_PYTHON_GRADE } from "./gimp-python-grade.js";
+import { GIMP_PYTHON_INSPECT } from "./gimp-python-inspect.js";
 import { GIMP_PYTHON_OPS } from "./gimp-python-ops.js";
 
 /** Static core harness for GIMP 3.x Python-Fu batch execution (no user data is interpolated). */
@@ -94,14 +96,14 @@ def _fill(drawable, fill_type="fg", color=None):
     fn = getattr(drawable, "edit_fill", None) or getattr(drawable, "fill", None)
     if fn is None:
         raise RuntimeError("Drawable fill API is unavailable")
-    return fn(ft)
+    return _require(fn(ft), "Drawable fill")
 
 
 def _clear_drawable(drawable):
     fn = getattr(drawable, "edit_clear", None) or getattr(drawable, "clear", None)
     if fn is None:
         raise RuntimeError("Drawable clear API is unavailable")
-    return fn()
+    return _require(fn(), "Drawable clear")
 
 
 def _ensure_parent(file_path):
@@ -310,5 +312,5 @@ _main()
 
 /** Build the complete static GIMP 3.x Python-Fu script. */
 export function buildGimpPythonScript(): string {
-  return `${GIMP_PYTHON_CORE}\n${GIMP_PYTHON_OPS}\n${GIMP_PYTHON_MAIN}`;
+  return `${GIMP_PYTHON_CORE}\n${GIMP_PYTHON_INSPECT}\n${GIMP_PYTHON_GRADE}\n${GIMP_PYTHON_OPS}\n${GIMP_PYTHON_MAIN}`;
 }

@@ -1,7 +1,10 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { findPython3 } from "./python-probe";
 import {
   createOcGimpServer, discoverSystemFonts, FONT_DISCOVERY_CACHE_TTL_MS, LATIN_EXT_REQUIRED_CHARS,
   type GimpBinary, type GimpCommandExecutor, type McpServer, type TextContent, type ToolResult,
@@ -240,5 +243,117 @@ describe("oc-gimp tool regressions", () => {
       justification: { type: "string" },
       letterSpacing: { type: "number" },
     });
+  });
+});
+
+const python3 = findPython3();
+
+/** Run the real generated script against the fake GIMP repository, behind the real MCP tools. */
+function fakeGimpServer(env: Record<string, string> = {}) {
+  const actions: string[] = [];
+  const executor: GimpCommandExecutor = (invocation) => {
+    actions.push(JSON.parse(readFileSync(String(invocation.env.OC_GIMP_JOB_FILE), "utf8")).action);
+    const run = spawnSync(python3 ?? "python3", ["-B", "-"], {
+      encoding: "utf8", timeout: 20000, input: invocation.stdin,
+      env: { ...invocation.env, PYTHONPATH: fileURLToPath(new URL("./fake_gi", import.meta.url)), ...env },
+    });
+    return { exitCode: run.status, stdout: run.stdout, stderr: run.stderr };
+  };
+  const { server, runtime } = createOcGimpServer({ workspaceRoot: makeTempDir(), binary: BINARY, executor, fontDirs: [] });
+  const session = runtime.store.createSession({ title: "fake", initialBuffer: Buffer.from("ORIGINAL-XCF") });
+  return {
+    actions,
+    server,
+    call: (name: string, args: Record<string, unknown>) => callTool(server, name, { docId: session.id, ...args }),
+    bytes: () => readFileSync(session.workingPath, "utf8"),
+    snapshots: () => runtime.store.getSession(session.id).snapshotCount,
+  };
+}
+
+describe.skipIf(python3 === null)("oc-gimp maturation regressions", () => {
+  it("lists enriched filters read-only with no snapshot or XCF write", async () => {
+    const gimp = fakeGimpServer();
+    const listed = data(await gimp.call("doc_filter_ops", { op: "list_filters", layer: "base" }));
+    expect(listed.filters).toEqual([{
+      index: 0, name: "Test Filter", operation: "gegl:unsharp-mask", visible: true, opacity: 1,
+      props: { "std-dev": 3, scale: 0.5, threshold: 0 },
+    }]);
+    expect(gimp.actions).toEqual(["filter_list"]);
+    expect(gimp.snapshots()).toBe(0);
+    expect(gimp.bytes()).toBe("ORIGINAL-XCF");
+  });
+
+  it("rolls back ambiguous edit_filter calls and accepts an explicit index", async () => {
+    const gimp = fakeGimpServer({ FAKE_FILTER_STACK: "Twin,Twin" });
+    const failed = await gimp.call("doc_filter_ops", { op: "edit_filter", layer: "base", filterName: "Twin", visible: false });
+    expect(textOf(failed)).toMatch(/ambiguous/i);
+    expect(gimp.snapshots()).toBe(0);
+    expect(gimp.bytes()).toBe("ORIGINAL-XCF");
+    const edited = data(await gimp.call("doc_filter_ops", { op: "edit_filter", layer: "base", filterName: "Twin", index: 1, visible: false }));
+    expect(edited).toMatchObject({ ok: true, op: "edit_filter" });
+    expect(gimp.snapshots()).toBe(1);
+  });
+
+  it.each([
+    [{ visible: false }],
+    [{ index: 0 }],
+    [{ index: 0.5, visible: false }],
+    [{ index: 0, opacity: 1.5 }],
+    [{ index: 0, visible: "no" }],
+  ])("rejects malformed edit_filter arguments %j before launching GIMP", async (args) => {
+    const gimp = fakeGimpServer();
+    expect((await gimp.call("doc_filter_ops", { op: "edit_filter", ...args })).isError).toBe(true);
+    expect(gimp.actions).toEqual([]);
+  });
+
+  it("surfaces destructive grade fallbacks on the tool result", async () => {
+    const gimp = fakeGimpServer({ FAKE_FILTER_FAIL: "gimp:brightness-contrast" });
+    const graded = data(await gimp.call("doc_color_grade", { op: "brightness_contrast", brightness: 10 }));
+    expect(graded).toMatchObject({ destructive: true });
+    expect(graded.fallbackReason).toContain("fake filter unavailable");
+  });
+
+  it.each([
+    ["doc_color_grade", { op: "auto_white_balance" }, "auto_white_balance"],
+    ["doc_selection_ops", { op: "clear_selection" }, "edit_clear"],
+  ])("reports %s as an error when the drawable method returns False", async (tool, args, method) => {
+    const gimp = fakeGimpServer({ FAKE_FALSE_METHODS: method });
+    const result = await gimp.call(tool, args);
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/returned False/);
+    expect(gimp.bytes()).toBe("ORIGINAL-XCF");
+    expect(gimp.snapshots()).toBe(0);
+  });
+
+  it("returns colorProfile and samples from doc_inspect and rejects bad points", async () => {
+    const gimp = fakeGimpServer({ FAKE_CANVAS_W: "10", FAKE_CANVAS_H: "8" });
+    const inspected = data(await gimp.call("doc_inspect", { samples: [{ x: 2, y: 3 }] }));
+    expect(inspected).toMatchObject({ colorProfile: "GIMP built-in sRGB", samples: [{ x: 2, y: 3, hex: "#80ff00" }] });
+    expect(textOf(await gimp.call("doc_inspect", { samples: [{ x: 10, y: 3 }] }))).toContain("10x8");
+    const invalid = [[{ x: 1.5, y: 1 }], [{ x: true, y: 1 }], [{ x: Number.NaN, y: 1 }], [{ x: 1, y: 1, radius: 51 }], Array(17).fill({ x: 1, y: 1 })];
+    for (const samples of invalid) expect((await gimp.call("doc_inspect", { samples })).isError).toBe(true);
+    expect(gimp.actions).toHaveLength(2);
+    expect(gimp.bytes()).toBe("ORIGINAL-XCF");
+    expect(gimp.snapshots()).toBe(0);
+  });
+
+  it("rejects fully outside preview regions and reports the clipped effectiveRegion", async () => {
+    const gimp = fakeGimpServer({ FAKE_CANVAS_W: "100", FAKE_CANVAS_H: "80" });
+    const outside = await gimp.call("doc_render_preview", { region: { x: 100, y: 0, width: 10, height: 10 }, inlineImage: false });
+    expect(outside.isError).toBe(true);
+    expect(textOf(outside)).toMatch(/outside.*100x80/i);
+    const clipped = data(await gimp.call("doc_render_preview", { region: { x: -10, y: 70, width: 30, height: 30 }, inlineImage: false }));
+    expect(clipped.effectiveRegion).toEqual({ x: 0, y: 70, width: 20, height: 10 });
+  });
+
+  it("validates select_polygon points and keeps the tool count at 14", async () => {
+    const gimp = fakeGimpServer();
+    const triangle = [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }];
+    expect(data(await gimp.call("doc_selection_ops", { op: "select_polygon", points: triangle }))).toMatchObject({ ok: true });
+    for (const points of [triangle.slice(0, 2), Array(1025).fill({ x: 1, y: 1 }), [...triangle, { x: "1", y: 2 }], undefined]) {
+      expect((await gimp.call("doc_selection_ops", { op: "select_polygon", points })).isError).toBe(true);
+    }
+    expect(gimp.actions).toEqual(["selection_ops"]);
+    expect((await request(gimp.server, "tools/list")).tools).toHaveLength(14);
   });
 });

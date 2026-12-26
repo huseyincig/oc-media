@@ -9,8 +9,9 @@ import {
 import {
   applyFilterToNode, applyMarkerToNode, createCircle, createClipPath, createEllipse, createFilter, createGradient, createLine, createMarker,
   createMask, createPath, createPattern, createPolygon, createPolyline, createRect, createSpiral, createStar, createText, createTextOnPath,
-  createUseNode, formatNumber as fmt, formatTransform, resolveCanvasPreset, type ShapeNodeOptions,
+  createUseNode, formatNumber as fmt, formatTransform, resolveCanvasPreset, resolveLineHeight, type ShapeNodeOptions,
 } from "./svg-builders.js";
+import { createTileClones } from "./svg-tile-clones.js";
 import { allocateId, rewriteFragmentRefs } from "./svg-id-refs.js";
 import { estimateContentBounds } from "./svg-align.js";
 export {
@@ -71,10 +72,22 @@ function styleEntriesChanged(node: SvgNode, style: StyleMap, remove: string[] = 
   return (node.attrs.style ?? "") !== old;
 }
 function textContentOf(node: SvgNode): string { return node.type === "text" ? node.text : node.children.map(textContentOf).join(""); }
+/** Current leading of a text node: tspan `dy`, else tspan `y` spacing, else `line-height`. */
+function lineStepOf(node: SvgNode): string {
+  const spans = node.children.filter((child) => child.type === "element" && child.name === "tspan");
+  const dy = spans.slice(1).map((span) => span.attrs.dy).find((value) => value && Number.parseFloat(value) !== 0);
+  if (dy) return dy;
+  const gap = Number.parseFloat(spans[1]?.attrs.y ?? "") - Number.parseFloat(spans[0]?.attrs.y ?? "");
+  if (Number.isFinite(gap) && gap !== 0) return fmt(gap);
+  const size = Number.parseFloat(getEffectiveStyle(node, "font-size") ?? "") || 16, raw = getEffectiveStyle(node, "line-height")?.trim() ?? "";
+  const height = Number.parseFloat(raw);
+  return fmt(resolveLineHeight(size, raw.endsWith("%") ? height / 100 : raw.endsWith("em") ? height * size : height));
+}
 function replaceTextContent(node: SvgNode, text: string): void {
+  const step = lineStepOf(node);
   node.children.forEach((child) => { child.parent = null; }); node.children = [];
   if (node.type === "element" && node.name === "text" && text.includes("\n")) {
-    const x = node.attrs.x ?? "0", step = fmt((Number.parseFloat(getEffectiveStyle(node, "font-size") ?? "") || 16) * 1.2);
+    const x = node.attrs.x ?? "0";
     text.split("\n").forEach((line, index) => { const tspan = createElement("tspan", { x, dy: index === 0 ? "0" : step }), leaf = createTextNode(line); leaf.parent = tspan; tspan.children.push(leaf); tspan.parent = node; node.children.push(tspan); });
   } else { const leaf = createTextNode(text); leaf.parent = node; node.children.push(leaf); }
 }
@@ -154,6 +167,10 @@ const HANDLERS: { [K in EditOpKind]: OpHandler<K> } = {
     const source = mustFind(root, op.sourceId, op.op), id = ensureUniqueId(root, op.id, "clone");
     const node = createUseNode({ id, sourceId: op.sourceId, x: op.x, y: op.y, transform: op.transform, style: op.style, attrs: op.attrs });
     insertChild(op.parentId ? mustFind(root, op.parentId, op.op) : (source.parent ?? root), node); stage.created.push(id);
+  },
+  create_tile_clones: (root, op, stage) => {
+    const id = ensureUniqueId(root, op.id, "tiles");
+    createTileClones(root, op, id, layerFor(root, "02-artwork")); stage.created.push(id);
   },
   update_style: (root, op, stage) => {
     const target = mustFind(root, op.targetId, op.op); styleEntriesChanged(target, op.style, op.remove ?? [], op.merge !== false) && stage.modified.push(op.targetId);

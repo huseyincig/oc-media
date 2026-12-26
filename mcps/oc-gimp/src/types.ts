@@ -199,6 +199,7 @@ export type GimpSelectionOpKind =
   | "select_ellipse"
   | "select_by_color"
   | "select_contiguous"
+  | "select_polygon"
   | "select_all"
   | "select_none"
   | "invert"
@@ -226,6 +227,7 @@ export type GimpColorGradeOpKind =
 export type GimpFilterOpKind =
   | "add_filter"
   | "list_filters"
+  | "edit_filter"
   | "remove_filter"
   | "merge_filters"
   | "smart_sharpen";
@@ -271,6 +273,19 @@ export interface GimpDocumentInspectInfo {
   layers: GimpLayerInfo[];
   hasSelection: boolean;
   selectionBounds?: { x: number; y: number; width: number; height: number } | null;
+  /** Only reported by doc_inspect. */
+  colorProfile?: string | null;
+  samples?: GimpColorSample[];
+  samplingError?: "SAMPLING_UNAVAILABLE";
+}
+
+/** sRGB 0..255 values; null when the point does not hit the sampled layer. */
+export interface GimpColorSample {
+  x: number;
+  y: number;
+  rgba: [number, number, number, number] | null;
+  hex: string | null;
+  layer?: string | number;
 }
 
 export interface GimpJobResult {
@@ -291,6 +306,7 @@ export interface GimpBatchJob {
     | "selection_ops"
     | "color_grade"
     | "filter_ops"
+    | "filter_list"
     | "render_preview"
     | "export";
   workingXcfPath: string;

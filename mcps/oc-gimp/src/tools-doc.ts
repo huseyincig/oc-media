@@ -45,6 +45,17 @@ function parseGlyphSet(value: string | undefined): NamedGlyphSet | undefined {
   if (!GLYPH_SET_NAMES.includes(value as NamedGlyphSet)) throw new Error(`Unsupported glyphSet "${value}". Use german, turkish or latin_ext.`);
   return value as NamedGlyphSet;
 }
+function parseSamples(value: unknown): JsonObject[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 16) throw new Error("`samples` must be an array of at most 16 points.");
+  return value.map((sample, index) => {
+    if (!isObject(sample) || !Number.isInteger(sample.x) || !Number.isInteger(sample.y)) throw new Error(`samples[${index}] requires integer x and y.`);
+    const { radius, layer } = sample;
+    if (radius !== undefined && !(typeof radius === "number" && radius >= 0 && radius <= 50)) throw new Error(`samples[${index}].radius must be a number from 0 to 50.`);
+    if (layer !== undefined && typeof layer !== "string" && typeof layer !== "number") throw new Error(`samples[${index}].layer must be a layer name or id.`);
+    return sample as JsonObject;
+  });
+}
 function jsonResult(payload: unknown): ToolResult { return textResult(JSON.stringify(payload, null, 2)); }
 function toPosix(value: string): string { return value.split(path.sep).join("/"); }
 function describeSnapshot(snapshot: SnapshotRecord): JsonObject {
@@ -212,12 +223,13 @@ export function createDocTools(runtime: OcGimpRuntime): ToolDefinition[] {
 
   const inspect: ToolDefinition = {
     name: "doc_inspect",
-    description: "Inspect dimensions, DPI, precision, layers, masks, TextLayers, NDE filters and selection; optionally verify font cmap coverage, German Komposita warnings and PNG histogram diagnostics.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, checkFonts: { type: "boolean" }, glyphSet: { type: "string", enum: GLYPH_SET_NAMES }, includeHistogram: { type: "boolean" } }, required: ["docId"] },
+    description: "Inspect dimensions, DPI, precision, color profile, layers, masks, TextLayers, NDE filters and selection; optionally sample sRGB pixel colors, verify font cmap coverage, German Komposita warnings and PNG histogram diagnostics.",
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, checkFonts: { type: "boolean" }, glyphSet: { type: "string", enum: GLYPH_SET_NAMES }, includeHistogram: { type: "boolean" }, samples: { type: "array", maxItems: 16, items: { type: "object", properties: { x: { type: "integer" }, y: { type: "integer" }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, radius: { type: "number", minimum: 0, maximum: 50 } }, required: ["x", "y"] } } }, required: ["docId"] },
     async handler(args, context) {
       const docId = reqString(args, "docId"), session = runtime.store.getSession(docId), glyphSet = parseGlyphSet(argString(args, "glyphSet"));
+      const samples = parseSamples(args.samples);
       const shouldCheckFonts = argBool(args, "checkFonts") === true || glyphSet !== undefined, binary = await requireGimpBinary(runtime);
-      const data = await executeJob(runtime, binary, { action: "inspect", workingXcfPath: session.workingPath, params: {} }, context?.signal);
+      const data = await executeJob(runtime, binary, { action: "inspect", workingXcfPath: session.workingPath, params: samples ? { samples } : {} }, context?.signal);
       const payload: Record<string, unknown> = { ...data, docId, workingPath: session.workingPath, inspect: data, snapshotCount: session.snapshotCount, snapshots: session.snapshots.map(describeSnapshot) };
       if (shouldCheckFonts) {
         const audit = buildFontAudit(runtime, data, glyphSet);

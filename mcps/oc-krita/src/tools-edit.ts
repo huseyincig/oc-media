@@ -7,6 +7,7 @@ import type {
 import { checkGlyphCoverage, discoverSystemFonts } from "./fonts-cmap.js";
 import { sanitizeKritaSvg } from "./kra-inspect.js";
 import { errorMessage, isObject } from "./mcp-stdio.js";
+import { MAX_HEIGHT, MAX_PIXELS, MAX_WIDTH } from "./png-inspect.js";
 import { resolveWorkspacePath } from "./session-store.js";
 import {
   argBool, argNumber, argString, callBridgeChecked, describeSnapshot, findInstalledFont, jsonResult,
@@ -17,21 +18,24 @@ import {
 const LAYER_OP_KINDS: KritaLayerOpKind[] = [
   "add_paint_layer", "add_vector_layer", "add_group_layer", "add_filter_layer", "add_transparency_mask",
   "add_filter_mask", "import_file_layer", "duplicate_layer", "delete_layer", "reorder_layer", "set_layer_props",
-  "merge_down", "flatten",
+  "merge_down", "flatten", "crop_canvas", "resize_canvas",
 ];
 const PAINT_OP_KINDS: KritaPaintOpKind[] = [
   "list_brush_presets", "set_brush", "paint_stroke", "paint_shape", "flood_fill", "gradient_fill", "erase_stroke",
-  "clear_layer", "set_selection", "clear_selection",
+  "clear_layer", "set_selection", "clear_selection", "invert_selection", "grow_selection", "shrink_selection",
+  "feather_selection",
 ];
 const FILTER_OP_KINDS: KritaFilterColorOpKind[] = [
   "levels", "curves", "hsv_adjustment", "color_balance", "gaussian_blur", "unsharp_mask", "sharpen",
-  "desaturate", "invert", "convert_color_space", "list_filters",
+  "desaturate", "invert", "convert_color_space", "list_filters", "describe_filter",
 ];
 const COLOR_DEPTHS = ["U8", "U16", "F16", "F32"];
 const OP_KEYS = ["op", "operation", "action", "opKind", "type", "kind"] as const;
 const FILTER_NESTED_KEYS = ["levels", "curves", "hsv", "hsvAdjustment", "balance", "colorBalance", "blur", "sharpen", "colorSpace", "color_space"];
 const MAX_STROKE_POINTS = 4096;
 const MAX_SVG_CHARS = 1_000_000;
+const MAX_SELECTION_RADIUS = 500;
+const SELECTION_MODES = ["replace", "add", "subtract", "intersect"];
 
 function opKindOf(value: JsonObject): string | undefined {
   for (const key of OP_KEYS) { const raw = value[key]; if (typeof raw === "string" && raw.trim()) return raw.trim(); }
@@ -103,7 +107,8 @@ function validatePoint(value: unknown, label: string): void {
 function validatePaintParams(op: JsonObject, prefix: string): void {
   const kind = op.op as string;
   let hasPoints = false;
-  for (const key of ["points", "path", "stroke"]) {
+  if (kind === "paint_shape" && op.stroke !== undefined && typeof op.stroke !== "string") throw new Error(`${prefix}paint_shape \`stroke\` must be a color string.`);
+  for (const key of kind === "paint_stroke" || kind === "erase_stroke" ? ["points", "path", "stroke"] : ["points", "path"]) {
     const value = op[key]; if (value === undefined) continue;
     if (!Array.isArray(value)) throw new Error(`${prefix}\`${key}\` must be an array of points.`);
     if (value.length > MAX_STROKE_POINTS) throw new Error(`${prefix}\`${key}\` exceeds the ${MAX_STROKE_POINTS} point limit per stroke.`);
@@ -119,20 +124,40 @@ function validatePaintParams(op: JsonObject, prefix: string): void {
     if (shape === "line" && !hasPoints) throw new Error(`${prefix}paint_shape line requires points.`);
     for (const key of ["width", "height"]) { const value = argNumber(op, key); if (value !== undefined && !(value > 0)) throw new Error(`${prefix}\`${key}\` must be a positive number for shapes.`); }
   }
-  if (kind === "set_selection") {
-    const raw = op.bounds === undefined ? (op.rect ?? op.ellipse) : undefined;
-    if (raw !== undefined) {
-      if (Array.isArray(raw)) {
-        const numbers = raw.slice(0, 4).map(Number);
-        if (raw.length < 4 || numbers.some((n) => !Number.isFinite(n)) || numbers[2] <= 0 || numbers[3] <= 0) throw new Error(`${prefix}selection rect/ellipse must provide [x, y, width, height] with positive size.`);
-        op.bounds = numbers;
-      } else if (isObject(raw)) {
-        const x = argNumber(raw, "x") ?? 0, y = argNumber(raw, "y") ?? 0, width = argNumber(raw, "width"), height = argNumber(raw, "height");
-        if (width === undefined || height === undefined || width <= 0 || height <= 0) throw new Error(`${prefix}selection rect/ellipse requires positive width and height.`);
-        op.bounds = { x, y, width, height };
-      } else throw new Error(`${prefix}selection rect/ellipse must be an object or [x, y, width, height] array.`);
+  if (kind === "paint_stroke" && op.fallback !== undefined && op.fallback !== "raster") throw new Error(`${prefix}\`fallback\` must be "raster" when provided.`);
+  if (kind === "grow_selection" || kind === "shrink_selection" || kind === "feather_selection") {
+    for (const key of kind === "feather_selection" ? ["radius"] : ["xRadius", "yRadius"]) {
+      const value = argNumber(op, key) ?? argNumber(op, "radius");
+      if (value === undefined || !Number.isInteger(value) || value < 1 || value > MAX_SELECTION_RADIUS) throw new Error(`${prefix}${kind} requires an integer \`radius\` between 1 and ${MAX_SELECTION_RADIUS}.`);
     }
   }
+  if (kind === "set_selection") {
+    if (op.mode !== undefined && !SELECTION_MODES.includes(op.mode as string)) throw new Error(`${prefix}selection \`mode\` must be one of: ${SELECTION_MODES.join(", ")}.`);
+    if (op.ellipse !== undefined) op.ellipse = selectionRect(op.ellipse, prefix);
+    else if (op.bounds === undefined && op.rect !== undefined) op.bounds = selectionRect(op.rect, prefix);
+  }
+}
+function selectionRect(raw: unknown, prefix: string): JsonObject {
+  let x: number | undefined, y: number | undefined, width: number | undefined, height: number | undefined;
+  if (Array.isArray(raw)) {
+    const numbers = raw.slice(0, 4).map(Number);
+    if (raw.length < 4 || numbers.some((n) => !Number.isFinite(n))) throw new Error(`${prefix}selection rect/ellipse must provide [x, y, width, height] with positive size.`);
+    [x, y, width, height] = numbers;
+  } else if (isObject(raw)) {
+    x = argNumber(raw, "x") ?? 0; y = argNumber(raw, "y") ?? 0; width = argNumber(raw, "width"); height = argNumber(raw, "height");
+  } else throw new Error(`${prefix}selection rect/ellipse must be an object or [x, y, width, height] array.`);
+  if (width === undefined || height === undefined || width <= 0 || height <= 0) throw new Error(`${prefix}selection rect/ellipse requires positive width and height.`);
+  return { x: x!, y: y!, width, height };
+}
+function validateCanvasParams(op: JsonObject, prefix: string): void {
+  if (op.op !== "crop_canvas" && op.op !== "resize_canvas") return;
+  for (const key of ["x", "y", "width", "height"]) {
+    const value = argNumber(op, key);
+    if (value === undefined || !Number.isInteger(value) || Math.abs(value) > MAX_WIDTH) throw new Error(`${prefix}${op.op} requires integer x, y, width and height within ${MAX_WIDTH}.`);
+    op[key] = value;
+  }
+  const width = op.width as number, height = op.height as number;
+  if (width <= 0 || height <= 0 || height > MAX_HEIGHT || width * height > MAX_PIXELS) throw new Error(`${prefix}canvas dimensions ${width}x${height} exceed limits (1..${MAX_WIDTH} per side and ${MAX_PIXELS} total pixels).`);
 }
 function escapeXml(value: string): string {
   const map: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
@@ -182,11 +207,12 @@ function buildVectorFontCheck(runtime: OcKritaRuntime, families: string[], text:
 
 /** Build the four editing tools bound to one runtime. */
 export function createEditTools(runtime: OcKritaRuntime): ToolDefinition[] {
-  const layerOps: ToolDefinition = { name: "doc_layer_ops", description: "Apply one layer operation or 1..64 operation batch: paint/vector/group/filter layers, masks, confined file import, duplicate, delete, reorder, properties, merge_down, flatten. add_filter_layer/add_filter_mask honor explicit `filter` (for example gaussian_blur, unsharp_mask, or libkis IDs \"gaussian blur\"/\"unsharp\"). Snapshots before mutation.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: LAYER_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, filter: { type: "string", description: "Explicit filter ID/name for add_filter_layer and add_filter_mask (gaussian_blur/gaussian blur, unsharp_mask/unsharp, levels, curves, ...)." }, label: { type: "string" } }, required: ["docId"] },
+  const layerOps: ToolDefinition = { name: "doc_layer_ops", description: "Apply one layer operation or 1..64 operation batch: paint/vector/group/filter layers, masks, confined file import, duplicate, delete, reorder, properties (opacity 0..1), merge_down, flatten, crop_canvas/resize_canvas {x,y,width,height}. add_filter_layer/add_filter_mask honor explicit `filter` (for example gaussian_blur, unsharp_mask, or libkis IDs \"gaussian blur\"/\"unsharp\"). Snapshots before mutation.",
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: LAYER_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, filter: { type: "string", description: "Explicit filter ID/name for add_filter_layer and add_filter_mask (gaussian_blur/gaussian blur, unsharp_mask/unsharp, levels, curves, ...)." }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, label: { type: "string" } }, required: ["docId"] },
     async handler(args, context) {
       const docId = reqString(args, "docId"), ops = normalizeOps(args, LAYER_OP_KINDS, "layer operation");
       throwIfAborted(context?.signal);
+      ops.forEach((op, index) => validateCanvasParams(op, ops.length > 1 ? `ops[${index}] ` : ""));
       const normalized = ops.map((op, index) => op.op === "import_file_layer" ? resolveImportLayerPaths(runtime, op, ops.length > 1 ? `ops[${index}] ` : "") : op);
       const label = argString(args, "label") ?? `doc_layer_ops:${normalized.length === 1 ? String(normalized[0].op) : "batch"}`;
       const { client } = await requireRunningBridge(runtime, context?.signal), snapshot = runtime.store.snapshotWorkingCopy(docId, label);
@@ -211,8 +237,8 @@ export function createEditTools(runtime: OcKritaRuntime): ToolDefinition[] {
       return jsonResult({ ok: true, docId, action: "doc_layer_ops", ...(normalized.length === 1 ? { op: normalized[0].op } : {}), applied: results.length, opCount: normalized.length, results, snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot), workingPath: current.workingPath, snapshotCount: current.snapshotCount });
     } };
 
-  const paintOps: ToolDefinition = { name: "doc_paint_ops", description: "List brush presets (read-only) or run 1..64 paint operations: set_brush, paint_stroke, paint_shape, flood_fill, gradient_fill, erase_stroke, clear_layer, set_selection, clear_selection. Strokes are capped at 4096 points; mutations snapshot first.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: PAINT_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, brush: { type: "string" }, preset: { type: "string" }, size: { type: "number" }, opacity: { type: "number" }, flow: { type: "number" }, color: { type: "string" }, points: { type: "array", maxItems: MAX_STROKE_POINTS }, shape: { type: "string" }, rect: {}, ellipse: {}, query: { type: "string" }, limit: { type: "number" }, label: { type: "string" } }, required: ["docId"] },
+  const paintOps: ToolDefinition = { name: "doc_paint_ops", description: "List brush presets (read-only) or run 1..64 paint operations: set_brush, paint_stroke, paint_shape, flood_fill, gradient_fill, erase_stroke, clear_layer, set_selection (bounds, ellipse or polygon points; mode replace|add|subtract|intersect), clear_selection, invert_selection, grow_selection/shrink_selection/feather_selection (radius 1..500). paint_stroke with `preset` uses the native Krita brush (6.0+, document open in a view), else fails unless fallback=\"raster\". Strokes are capped at 4096 points; mutations snapshot first.",
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: PAINT_OP_KINDS }, ops: { type: "array", maxItems: 64, items: { type: "object" } }, brush: { type: "string" }, preset: { type: "string" }, size: { type: "number" }, opacity: { type: "number" }, flow: { type: "number" }, color: { type: "string" }, points: { type: "array", maxItems: MAX_STROKE_POINTS }, shape: { type: "string" }, rect: {}, ellipse: {}, bounds: {}, mode: { type: "string", enum: SELECTION_MODES }, radius: { type: "number" }, fallback: { type: "string", enum: ["raster"] }, query: { type: "string" }, limit: { type: "number" }, label: { type: "string" } }, required: ["docId"] },
     async handler(args, context) {
       const docId = reqString(args, "docId"), ops = normalizeOps(args, PAINT_OP_KINDS, "paint operation");
       throwIfAborted(context?.signal);
@@ -272,16 +298,17 @@ export function createEditTools(runtime: OcKritaRuntime): ToolDefinition[] {
       return jsonResult({ ok: true, docId, action: "doc_vector_text", op: "addShapesFromSvg", ...(layerName ? { layerName } : {}), svgLength: clean.length, normalized: true, ...(typeof data.shapeCount === "number" ? { shapeCount: data.shapeCount } : {}), result: data, fontCheck, snapshotId: snapshot.id, snapshot: describeSnapshot(snapshot), workingPath: updated.workingPath, snapshotCount: updated.snapshotCount });
     } };
 
-  const filterColor: ToolDefinition = { name: "doc_filter_color", description: "Apply allowlisted color/filter ops (levels, curves, HSV, color balance, blur, unsharp mask, sharpen, desaturate, invert, explicit color-space conversion) or list_filters. Snapshots before mutation; nonDestructive defaults true for filter layer/mask workflows.",
-    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: FILTER_OP_KINDS }, layer: { type: "string" }, nonDestructive: { type: "boolean" }, levels: {}, curves: {}, hsv: {}, balance: {}, blur: {}, sharpen: {}, colorSpace: {}, colorModel: { type: "string" }, colorDepth: { type: "string", enum: COLOR_DEPTHS }, colorProfile: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
+  const filterColor: ToolDefinition = { name: "doc_filter_color", description: "Apply allowlisted color/filter ops (levels, curves, HSV, color balance, blur, unsharp mask, sharpen, desaturate, invert, explicit color-space conversion), or read-only list_filters and describe_filter {filter}. Snapshots before mutation; nonDestructive defaults true for filter layer/mask workflows.",
+    inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: FILTER_OP_KINDS }, layer: { type: "string" }, filter: { type: "string", description: "Filter name for describe_filter." }, nonDestructive: { type: "boolean" }, levels: {}, curves: {}, hsv: {}, balance: {}, blur: {}, sharpen: {}, colorSpace: {}, colorModel: { type: "string" }, colorDepth: { type: "string", enum: COLOR_DEPTHS }, colorProfile: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
     async handler(args, context) {
       const docId = reqString(args, "docId"), op = reqString(args, "op").trim();
       throwIfAborted(context?.signal);
       if (!FILTER_OP_KINDS.includes(op as KritaFilterColorOpKind)) throw new Error(`Unsupported doc_filter_color operation: ${op}. Allowed: ${FILTER_OP_KINDS.join(", ")}.`);
       const session = runtime.store.getSession(docId);
-      if (op === "list_filters") {
+      if (op === "list_filters" || op === "describe_filter") {
+        const filter = op === "describe_filter" ? reqString(args, "filter") : undefined;
         const { client } = await requireRunningBridge(runtime, context?.signal);
-        const data = await callBridgeChecked(runtime, client, "doc_filter_color", { op, document: session.workingPath }, context?.signal);
+        const data = await callBridgeChecked(runtime, client, "doc_filter_color", { op, document: session.workingPath, ...(filter ? { filter } : {}) }, context?.signal);
         return jsonResult({ ok: true, docId, action: "doc_filter_color", op, ...data });
       }
       const params: JsonObject = { ...paramRecord(args), op };

@@ -15,6 +15,8 @@ language.
 
 ## Geometric grid and modular construction
 
+Rebuilding from a reference image, mirroring, radial/grid repeats (`create_tile_clones`), or fixing holes and seams: read [references/construction.md](references/construction.md).
+
 Build marks from a declared modular grid (commonly 8, 12, or 16 units) so proportions remain
 repeatable across lockups and sizes:
 
@@ -135,10 +137,11 @@ For a square 1024 px brand mark canvas, use the `logo_1024` preset (`doc_create 
 "logo_1024" }`, 1024 x 1024, `safeMarginPx: 51`). Save editable masters under
 `projects/YYYY-MM-DD-slug/sources/`, draft/icon-pack exports under
 `projects/YYYY-MM-DD-slug/exports/`, and approved finals under
-`projects/YYYY-MM-DD-slug/deliverables/` (for example `projects/YYYY-MM-DD-slug/sources/logo_v01.svg`
-→ `projects/YYYY-MM-DD-slug/exports/logo_icons/` →
-`projects/YYYY-MM-DD-slug/deliverables/logo_final.svg`; legacy top-level `exports/` and
-`deliverables/` remain accepted for simple workspaces).
+`projects/YYYY-MM-DD-slug/deliverables/`; legacy top-level `exports/` and `deliverables/` remain
+accepted for simple workspaces.
+
+Keep one filename stem from master to export: `sources/campaign_v01.svg` →
+`exports/campaign_v01.png`; a ratio variant appends its size, `campaign_v01-1080x1920.png`.
 
 Save the editable master first with `doc_save`, review with `doc_history`, hide guide groups with
 `display: none`, then produce exports with `doc_export` (all five profiles: `social_png_2x`,

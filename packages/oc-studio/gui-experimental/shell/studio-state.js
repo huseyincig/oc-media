@@ -87,6 +87,8 @@ function normalizeAssetRows(rows, roots) {
       modifiedAt: typeof r.modifiedAt === "string" ? r.modifiedAt : "",
       assetRole: typeof r.assetRole === "string" ? r.assetRole : "",
       companionPreview: companionValue(r.companionPreview),
+      sourceMaster: typeof r.sourceMaster === "string" ? r.sourceMaster.trim() : "",
+      sourceNewer: r.sourceNewer === true,
       project: helpers.assetProjectOf({ path: path }),
       raw: asset
     });

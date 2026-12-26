@@ -301,6 +301,20 @@ export interface CreateCloneOp {
   x?: number; y?: number; transform?: TransformSpec; style?: StyleMap; attrs?: AttrMap;
 }
 
+/** One `<g>` of linked `<use>` tiles; a visible source counts as tile 0. */
+export type CreateTileClonesOp = { op: "create_tile_clones"; sourceId: string; id?: string; parentId?: string; } & (
+  | {
+    layout: "grid"; rows: number; cols: number; stepX: number; stepY: number;
+    /** Cumulative x offset per row. */
+    rowShift?: number;
+    /** Degrees added per tile, in row-major order. */
+    rotationStep?: number;
+    /** Scale added per tile, in row-major order (tile scale = 1 + index * scaleStep). */
+    scaleStep?: number;
+  }
+  | { layout: "radial"; count: number; centerX: number; centerY: number; startAngle?: number; sweep?: number; }
+);
+
 export interface UpdateStyleOp {
   op: "update_style"; targetId: string; style: StyleMap; merge?: boolean; remove?: string[];
 }
@@ -351,7 +365,7 @@ export interface InsertSvgFragmentOp {
 export type EditOp =
   | CreateLayerOp | CreateShapeOp | CreateTextOp | CreateTextOnPathOp | CreateGradientOp
   | CreateFilterOp | CreateClipPathOp | CreateMaskOp | CreatePatternOp | CreateMarkerOp
-  | CreateCloneOp | UpdateStyleOp | UpdateAttrsOp | UpdateTextOp | TransformOp | ReorderOp
+  | CreateCloneOp | CreateTileClonesOp | UpdateStyleOp | UpdateAttrsOp | UpdateTextOp | TransformOp | ReorderOp
   | GroupOp | UngroupOp | DuplicateOp | DeleteOp | ReplaceColorOp | ResizeCanvasOp
   | InsertSvgFragmentOp;
 

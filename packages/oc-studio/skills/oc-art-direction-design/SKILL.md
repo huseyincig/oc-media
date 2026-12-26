@@ -32,6 +32,7 @@ Before making individual assets, define a small visual system:
 
 - **Mood and character:** the feeling the work should carry, expressed in concrete visual qualities.
 - **Composition:** grid, focal point, negative space, and how the eye moves through the frame.
+- **Metaphor first:** prefer a visual metaphor that carries the message over a generic grid layout (pattern from OpenDesign, MIT).
 - **Type system:** one or two complementary families, size hierarchy, and consistent alignment.
   Before introducing new fonts, check local/shared fonts with `oc_fonts { action: "list" }` or
   search the free keyless catalog with `oc_fonts { action: "search", checkText: "<real copy>" }`.
@@ -112,6 +113,8 @@ Campaign assets are judged together:
 - Export at the requested aspect ratios and resolution into `projects/YYYY-MM-DD-slug/exports/` for
   drafts or `projects/YYYY-MM-DD-slug/deliverables/` for approved finals (legacy top-level paths
   remain accepted), with clear file names that identify format and variant.
+- Share one stem between master and exports so OC-Studio can trace them: `campaign_v01.<master>` ->
+  `campaign_v01.<ext>` or `campaign_v01-1080x1920.<ext>` (also `@2x`, `@3x`, `-web`, `-print`).
 - Keep editable structure where possible in `projects/YYYY-MM-DD-slug/sources/` (or top-level
   `sources/`) so revisions are quick and consistent.
 - Verify exports after writing: dimensions, cropping, clipped text, color shifts, and readable type.

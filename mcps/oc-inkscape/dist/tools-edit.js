@@ -158,7 +158,7 @@ async function loadBoxes(runtime, svgPath, svgXml, viewBox, signal) {
 export function createEditTools(runtime) {
     const editBatch = {
         name: "doc_edit_batch",
-        description: "Apply up to 64 atomic typed DOM edits with $0/$1 intra-batch ids; snapshots only when changed.",
+        description: "Apply up to 64 atomic typed DOM edits with $0/$1 intra-batch ids; snapshots only when changed. create_tile_clones {sourceId, id?, parentId?} links <use> tiles (max 400; a visible source is tile 0): layout \"grid\" {rows, cols, stepX, stepY, rowShift?, rotationStep?, scaleStep?} or \"radial\" {count, centerX, centerY, startAngle?, sweep?}.",
         inputSchema: { type: "object", properties: { docId: { type: "string" }, ops: { type: "array", items: { type: "object" } }, dryRun: { type: "boolean" }, pruneDefs: { type: "boolean" }, label: { type: "string" } }, required: ["docId", "ops"] },
         async handler(args) {
             const docId = reqString(args, "docId");

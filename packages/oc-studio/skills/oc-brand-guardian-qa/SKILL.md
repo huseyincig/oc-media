@@ -187,6 +187,10 @@ Also confirm what passed. A short list of verified checks helps the team avoid u
 
 ## 5. Close the loop
 
+Route each defect upstream to its root: the originating master (design source, composition,
+timeline, script, or audio stem) and the specialist who owns it. Never patch the final export. After
+the fix, re-export and recheck only the derivatives that master feeds.
+
 When revisions return, re-check the reported findings first, then scan for regressions introduced by
 the fix (shifted safe zones, new type overflow, changed contrast). Record the final status clearly:
 approved, approved with notes, or blocked pending specific corrections.

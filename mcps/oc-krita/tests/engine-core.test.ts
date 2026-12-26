@@ -310,7 +310,7 @@ describe("krita-bridge", () => {
       pluginDir, desktopFilePath: paths.desktopFilePath, kritaRcPath: paths.kritaRcPath,
     });
     expect(existsSync(paths.desktopFilePath)).toBe(true);
-    for (const name of ["__init__.py", "bridge_server.py", "ops.py"]) {
+    for (const name of ["__init__.py", "bridge_server.py", "ops.py", "ops_paint.py", "ops_selection.py"]) {
       expect(existsSync(path.join(pluginDir, name))).toBe(true);
       expect(installed.files).toContain(path.join(pluginDir, name));
     }
@@ -447,7 +447,7 @@ describe("krita-runner", () => {
   });
   it("compiles the bundled PyKrita plugin without writing __pycache__ into the repo", (ctx) => {
     const pluginDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../pykrita/oc_krita_bridge");
-    const files = ["__init__.py", "bridge_server.py", "ops.py", "ops_extra.py", "ops_errors.py", "ops_svg.py"].map((name) => path.join(pluginDir, name));
+    const files = ["__init__.py", "bridge_server.py", "ops.py", "ops_extra.py", "ops_errors.py", "ops_svg.py", "ops_paint.py", "ops_selection.py"].map((name) => path.join(pluginDir, name));
     const python = findPython3();
     if (!python) { ctx.skip("Python 3 is not available on this host."); return; }
     const cacheDir = path.join(makeTempDir(), "pycache");
@@ -461,9 +461,12 @@ describe("krita-runner", () => {
     rmSync(pycachePath, { recursive: true, force: true });
     expect(existsSync(pycachePath)).toBe(false);
     const ops = readFileSync(files[2], "utf8");
-    expect(ops).not.toMatch(/\beval\s*\(/);
-    expect(ops).not.toMatch(/\bexec\s*\(/);
-    expect(ops).not.toMatch(/Document\.close\s*\(/);
+    for (const file of files) {
+      const source = readFileSync(file, "utf8");
+      expect(source).not.toMatch(/\beval\s*\(/);
+      expect(source).not.toMatch(/\bexec\s*\(/);
+      expect(source).not.toMatch(/Document\.close\s*\(/);
+    }
     expect(ops).toContain("def dispatch_op(");
   });
 });

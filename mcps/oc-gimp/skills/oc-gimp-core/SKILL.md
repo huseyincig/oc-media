@@ -20,6 +20,19 @@ target language (German, English, Turkish, or as briefed); never translate appro
 Masks, Luminosity Masks, Basic Color Curves, Tone Mapping with Exposure, Smart Sharpening, GIMP
 Quickies) and the GIMP 3.x manual. Tool contracts are grounded in `mcps/oc-gimp/src/types.ts`.
 
+## Task router
+
+Match the request to a skill before working (task-phrase routing pattern adapted from LevyBytes,
+Apache-2.0).
+
+| When the task says… | Load |
+| --- | --- |
+| "open / create / inspect / save / undo", "where do files go" | this skill (`oc-gimp-core`) |
+| "cut out", "remove background", "mask", "composite", "shadow" | [`oc-gimp-masks-compositing`](../oc-gimp-masks-compositing/SKILL.md) |
+| "color", "exposure", "white balance", "retouch", "sharpen", "tweak that filter" | [`oc-gimp-color-retouch`](../oc-gimp-color-retouch/SKILL.md) |
+| "headline", "caption", "font", "story / reel / post size", "safe zone" | [`oc-gimp-typography-social`](../oc-gimp-typography-social/SKILL.md) |
+| "export", "deliver", "resize variants", "check quality" | [`oc-gimp-export-critique`](../oc-gimp-export-critique/SKILL.md) |
+
 ## The 14 tools at a glance
 
 | Tool | Purpose |
@@ -27,13 +40,13 @@ Quickies) and the GIMP 3.x manual. Tool contracts are grounded in `mcps/oc-gimp/
 | `gimp_status` | Preflight: binary/version, `installed`/`supported`, `installGuidance`; `includeFonts: true` (with optional `glyphSet`) lists fonts and cmap coverage; `refresh: true` re-detects after install |
 | `doc_create` | Create a new GIMP image from a canvas preset or explicit dimensions/DPI |
 | `doc_open` | Open an existing image as the working document |
-| `doc_inspect` | Read dimensions, DPI, precision, layer tree, masks, text layers, NDE filters, selection; `checkFonts: true` + `glyphSet` verify glyph coverage |
+| `doc_inspect` | Read dimensions, DPI, precision, `colorProfile`, layer tree, masks, text layers, NDE filters, selection; `samples` picks sRGB pixel colors (max 16); `checkFonts: true` + `glyphSet` verify glyph coverage |
 | `doc_save` | Persist the editable `.xcf` master (does not create a history checkpoint) |
 | `doc_history` | List, compare, and restore document history snapshots |
 | `doc_open_in_gimp` | Open the working document in the desktop GIMP application |
 | `doc_edit_batch` | Apply multiple layer, canvas, transform, fill, and text ops in one batch |
 | `doc_mask_ops` | Add, edit, invert, feather, levels-adjust, apply, or remove masks; `knockout_color` |
-| `doc_selection_ops` | Geometric/color selections, grow/shrink/feather/sharpen, fill, `mask_from_selection` |
+| `doc_selection_ops` | Geometric/color selections, `select_polygon`, grow/shrink/feather/sharpen, fill, `mask_from_selection` |
 | `doc_color_grade` | Levels, curves, exposure, balance, temperature, saturation, desaturate, auto white balance |
 | `doc_filter_ops` | Manage GEGL non-destructive `DrawableFilter` stacks; `smart_sharpen` |
 | `doc_render_preview` | Render PNG previews with full canvas, region zoom, and clipping/luma diagnostics |
@@ -120,10 +133,13 @@ master, then `doc_export` to a separate output path with the appropriate deliver
 **Campaign path example:** save editable XCF masters under
 `projects/YYYY-MM-DD-slug/sources/`, WIP renders and alternative exports under
 `projects/YYYY-MM-DD-slug/exports/`, and approved finals under
-`projects/YYYY-MM-DD-slug/deliverables/` (for example `projects/YYYY-MM-DD-slug/sources/campaign_v01.xcf`
-→ `projects/YYYY-MM-DD-slug/exports/campaign_draft.png` →
-`projects/YYYY-MM-DD-slug/deliverables/campaign_final.png`). Legacy top-level `sources/`,
-`exports/`, and `deliverables/` remain accepted for simple workspaces.
+`projects/YYYY-MM-DD-slug/deliverables/`. Legacy top-level `sources/`, `exports/`, and
+`deliverables/` remain accepted for simple workspaces.
+
+**Unified stem:** every file derived from a master keeps the master's stem:
+`sources/campaign_v01.xcf` → `exports/campaign_v01.png`, with ratio variants suffixed by pixel size
+(`exports/campaign_v01-1080x1920.png`). Approved finals keep the same name in `deliverables/`.
+Bump `_v01` → `_v02` for a new revision; do not use `draft` / `final` as names.
 
 ## XCF master vs export separation
 
@@ -147,7 +163,8 @@ server-driven edits.
   create a history checkpoint. Use `doc_history { docId, action: "snapshot", label }` to create an
   explicit named checkpoint, and `doc_save` to keep the `.xcf` master current.
 - Every GIMP mutation (`doc_edit_batch`, `doc_mask_ops`, `doc_selection_ops`, `doc_color_grade`,
-  `doc_filter_ops`) automatically snapshots the working XCF before editing. Create an additional
+  `doc_filter_ops`, except the read-only `list_filters`) automatically snapshots the working XCF
+  before editing. Create an additional
   explicit `doc_history` checkpoint before cumulative or high-risk passes (`flatten`, `merge_down`,
   `apply_mask`, `remove_mask`, `merge_filters`, or large color/scale operations).
 - Use `doc_history` to compare before/after states and to restore a snapshot when a change regresses
@@ -161,7 +178,7 @@ server-driven edits.
 | Any GIMP installation works | GIMP **3.0+ required**; legacy 2.10 reports `supported: false` and lacks the GIMP 3.x script/API surface | Follow the mandatory missing-app workflow; offer GIMP 3 install only with approval |
 | Desktop GIMP CLI is the batch engine | Headless batch uses `gimp-console-3.x.exe` (reported in `gimp_status.cliPath`), separate from the GUI binary | Use the reported `cliPath`; do not assume GUI paths or `python-fu-eval` from 2.10 |
 | Each edit needs its own CLI invocation | Repeated invocations are slow and can desynchronize state | Batch layer, transform, fill, and text operations in `doc_edit_batch` (and specialized `doc_mask_ops`, `doc_selection_ops`, `doc_color_grade`, `doc_filter_ops`) |
-| Filters are baked on apply | GIMP 3.x exposes **non-destructive `DrawableFilter`s** attached to layers (GEGL operations) | Manage with `doc_filter_ops` (`add_filter`, `list_filters`, `remove_filter`, `merge_filters`); inspect `filters[]` via `doc_inspect` |
+| Filters are baked on apply | GIMP 3.x exposes **non-destructive `DrawableFilter`s** attached to layers (GEGL operations) | Manage with `doc_filter_ops` (`add_filter`, `list_filters`, `edit_filter`, `remove_filter`, `merge_filters`); inspect `filters[]` via `doc_inspect` |
 | Exit code 0 proves the edit landed | Console batch can succeed while an operation is ignored or targets stale state | Verify with `doc_inspect` and `doc_render_preview`; check output files exist |
 | Script-Fu / Python-Fu 2.10 snippets port directly | GIMP 3.x script and PDB APIs changed substantially | Rely on the 14 MCP tools and `gimp_status.pythonFuAvailable`; never reuse 2.10 console recipes blindly |
 | `doc_render_preview` is optional | Numeric diagnostics alone cannot judge aesthetics, halos, or type | Always visually open and inspect the returned PNG |

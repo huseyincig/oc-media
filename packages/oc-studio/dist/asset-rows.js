@@ -11,6 +11,8 @@ export async function toAssetRows(assets, workspaceRoot, signal) {
         ...(asset.assetRole ? { assetRole: asset.assetRole } : {}),
         ...(asset.directory ? { directory: asset.directory } : {}),
         ...(asset.project ? { project: asset.project } : {}),
+        ...(asset.sourceMaster ? { sourceMaster: asset.sourceMaster } : {}),
+        ...(asset.sourceNewer ? { sourceNewer: true } : {}),
     }));
     return annotateQaStatus(workspaceRoot, rows, signal);
 }

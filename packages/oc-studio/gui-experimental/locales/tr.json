@@ -1,6 +1,8 @@
 {
   "assets.brandKit": "Marka Kiti",
   "assets.badge.icon": "İkon",
+  "assets.badge.sourceNewer": "Kaynak daha yeni",
+  "assets.badge.sourceNewerHelp": "Bağlı kaynak ana dosya, bu dosyadan daha sonra kaydedilmiş. Zaman damgaları yalnızca dosyanın güncel olmayabileceğine işaret eder; yeni bir dışa aktarım gerekip gerekmediğini kontrol edin.",
   "assets.browser": "Tarayıcı",
   "assets.compareA": "Karşılaştırma A",
   "assets.compareB": "Karşılaştırma B",

@@ -32,7 +32,7 @@ export class GimpRunnerError extends Error {
 export const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API_?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE_KEY|CREDENTIAL|AUTH|ACCESS_?KEY|SESSION|COOKIE|DATABASE_URL|REDIS_URL)/i;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const BATCH_ARGS = ["-i", "--quit", "--batch-interpreter=python-fu-eval", "-b", "-"];
-const ACTION_NAMES = new Set(["create", "open", "inspect", "edit_batch", "mask_ops", "selection_ops", "color_grade", "filter_ops", "render_preview", "export"]);
+const ACTION_NAMES = new Set(["create", "open", "inspect", "edit_batch", "mask_ops", "selection_ops", "color_grade", "filter_ops", "filter_list", "render_preview", "export"]);
 
 function safeKill(child: ChildProcess, signal: NodeJS.Signals = "SIGKILL"): void { try { child.kill(signal); } catch { /* gone */ } }
 function createAbortError(signal?: AbortSignal): Error {

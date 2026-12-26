@@ -135,11 +135,10 @@ A render is evidence, not decoration. Run this loop on every meaningful revision
    `outputPath: "exports/layer"`), so `outputPath` controls the directory and prefix.
    **Campaign path example:** editable SVG masters in `projects/YYYY-MM-DD-slug/sources/`, WIP and
    layer exports in `projects/YYYY-MM-DD-slug/exports/`, and approved finals in
-   `projects/YYYY-MM-DD-slug/deliverables/` (for example
-   `projects/YYYY-MM-DD-slug/sources/mark_v01.svg` →
-   `projects/YYYY-MM-DD-slug/exports/mark_draft.png` →
-   `projects/YYYY-MM-DD-slug/deliverables/mark_final.svg`; legacy top-level `exports/` and
-   `deliverables/` remain accepted for simple workspaces).
+   `projects/YYYY-MM-DD-slug/deliverables/`; legacy top-level `exports/` and `deliverables/` remain
+   accepted for simple workspaces. Keep one filename stem from master to export:
+   `sources/campaign_v01.svg` → `exports/campaign_v01.png`; a ratio variant appends its size,
+   `campaign_v01-1080x1920.png`.
 4. Verify exported files: dimensions, alpha channel, text conversion, clipping, and visual match to
    the approved preview. Use `doc_render_preview` on the final document once more when needed.
 5. Optionally call `doc_open_in_inkscape` to leave the final master open for human review.
@@ -163,6 +162,12 @@ A render is evidence, not decoration. Run this loop on every meaningful revision
   clones; files stay smaller and visually consistent. When instances need different colors, define
   separate color masters or use inherited `fill`/`stroke` on the `<use>` element where the master
   does not hardcode paint.
+- **Repeats:** `doc_edit_batch` op `create_tile_clones` builds one group of linked `<use>` tiles
+  (max 400). `layout: "grid"` takes `rows`, `cols`, `stepX`, `stepY` and optional `rowShift`
+  (cumulative per row), `rotationStep`, `scaleStep` (both accumulate per tile); `layout: "radial"`
+  takes `count`, `centerX`, `centerY` and optional `startAngle`, `sweep`. A visible source is tile 0;
+  a source in `<defs>` or a hidden group yields every tile (required for a non-zero `startAngle`),
+  placed in `02-artwork` unless `parentId` names another visible group.
 - Keep `<defs>` organized (gradients, filters, clip paths, masks, patterns, symbols, path-effect
   definitions) so `doc_inspect` and export checks remain readable.
 

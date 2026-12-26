@@ -9,6 +9,7 @@ import {
   realpathOrUndefined,
   resolveWorkspacePath,
 } from "./path-containment.js";
+import { enrichAssets, isLineageMasterPath, projectOf } from "./workspace-asset-lineage.js";
 
 export { escapesRelativePath, isPathInsideWorkspace, resolveWorkspacePath } from "./path-containment.js";
 
@@ -35,6 +36,10 @@ export interface WorkspaceAsset {
   directory?: string;
   /** Campaign project id when the asset lives under `projects/<id>/...`. */
   project?: string;
+  /** Path of the one native master this derivative was exported from. */
+  sourceMaster?: string;
+  /** Set when `sourceMaster` changed after this derivative was written. */
+  sourceNewer?: boolean;
 }
 
 /** Extension (without dot, lowercase) to asset kind mapping. */
@@ -142,82 +147,6 @@ function canonicalDirKey(dirPath: string): string {
     : resolved;
 }
 
-const IMAGE_MASTER_EXTENSIONS: ReadonlySet<string> = new Set(["svg", "xcf", "kra"]);
-const TIMELINE_MASTER_EXTENSIONS: ReadonlySet<string> = new Set([
-  "fcpxml",
-  "xml",
-  "aep",
-  "prproj",
-  "kdenlive",
-  "mlt",
-  "veg",
-  "drp",
-  "edl",
-  "otio",
-]);
-const IMAGE_EXPORT_PRIORITY: Readonly<Record<string, number>> = { png: 0, webp: 1, pdf: 2, jpg: 3 };
-const VIDEO_EXPORT_PRIORITY: Readonly<Record<string, number>> = { mp4: 0, webm: 1, mov: 2 };
-
-function baseNameOf(relativePath: string): string {
-  const slash = relativePath.lastIndexOf("/");
-  return slash >= 0 ? relativePath.slice(slash + 1) : relativePath;
-}
-
-function extensionOf(relativePath: string): string {
-  const base = baseNameOf(relativePath);
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
-}
-
-function stemOf(relativePath: string): string {
-  const base = baseNameOf(relativePath);
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(0, dot) : base;
-}
-
-function directoryOf(relativePath: string): string {
-  const slash = relativePath.lastIndexOf("/");
-  return slash >= 0 && slash > 0 ? relativePath.slice(0, slash) : ".";
-}
-
-/** Returns the project id for paths under `projects/<id>/...`. */
-function projectOf(relativePath: string): string | undefined {
-  const parts = relativePath.split("/");
-  if (parts.length < 3 || parts[0] !== "projects") return undefined;
-  const id = parts[1];
-  return id && id !== "." && id !== ".." ? id : undefined;
-}
-
-function inProjectSources(relativePath: string, project: string): boolean {
-  return relativePath.startsWith(`projects/${project}/sources/`);
-}
-
-function inProjectOutput(relativePath: string, project: string): boolean {
-  return (
-    relativePath.startsWith(`projects/${project}/exports/`) ||
-    relativePath.startsWith(`projects/${project}/deliverables/`)
-  );
-}
-
-function exportSearchDirs(directory: string, project?: string): string[] {
-  const dirs = [directory];
-  if (directory !== ".") {
-    const slash = directory.lastIndexOf("/");
-    const parent = slash >= 0 ? directory.slice(0, slash) : "";
-    if (project === undefined) {
-      dirs.push(parent ? `${parent}/exports` : "exports", parent ? `${parent}/deliverables` : "deliverables");
-    } else if (parent) {
-      dirs.push(`${parent}/exports`, `${parent}/deliverables`);
-    }
-  }
-  if (project !== undefined) {
-    dirs.push(`projects/${project}/exports`, `projects/${project}/deliverables`);
-  } else {
-    dirs.push("exports", "deliverables");
-  }
-  return [...new Set(dirs)];
-}
-
 type ProjectFilter =
   | { mode: "all" }
   | { mode: "brand" }
@@ -249,84 +178,6 @@ function matchesProjectFilter(asset: WorkspaceAsset, filter: ProjectFilter): boo
     return lower.startsWith("brand/") || lower.startsWith("assets/");
   }
   return filter.mode === "project" && asset.project === filter.id;
-}
-
-function exportPriorityFor(master: WorkspaceAsset): Readonly<Record<string, number>> {
-  const ext = extensionOf(master.path);
-  return master.kind === "video" || TIMELINE_MASTER_EXTENSIONS.has(ext)
-    ? VIDEO_EXPORT_PRIORITY
-    : IMAGE_EXPORT_PRIORITY;
-}
-
-function pairMastersWithExports(
-  assets: WorkspaceAsset[],
-  bySlot: Map<string, WorkspaceAsset[]>,
-): void {
-  const masters = assets
-    .filter((asset) => asset.assetRole === "master")
-    .sort((a, b) => a.path.localeCompare(b.path));
-  const claimed = new Set<string>();
-  for (const master of masters) {
-    const stem = stemOf(master.path);
-    const exportPriority = exportPriorityFor(master);
-    const candidates: WorkspaceAsset[] = [];
-    for (const dir of exportSearchDirs(master.directory ?? ".", master.project)) {
-      for (const candidate of bySlot.get(`${dir}\0${stem}`) ?? []) {
-        const ext = extensionOf(candidate.path);
-        if (candidate.assetRole !== undefined || claimed.has(candidate.path)) continue;
-        if (typeof exportPriority[ext] !== "number") continue;
-        if (master.project !== undefined) {
-          if (candidate.project !== master.project) continue;
-        } else if (candidate.project !== undefined) {
-          continue;
-        }
-        candidates.push(candidate);
-      }
-    }
-    candidates.sort((a, b) => {
-      const sameA = a.project === master.project ? 0 : 1;
-      const sameB = b.project === master.project ? 0 : 1;
-      if (sameA !== sameB) return sameA - sameB;
-      const extDiff =
-        (exportPriority[extensionOf(a.path)] ?? 99) -
-        (exportPriority[extensionOf(b.path)] ?? 99);
-      if (extDiff !== 0) return extDiff;
-      const timeDiff = (b.modifiedAt ?? "").localeCompare(a.modifiedAt ?? "");
-      return timeDiff !== 0 ? timeDiff : a.path.localeCompare(b.path);
-    });
-    const chosen = candidates[0];
-    if (!chosen) continue;
-    claimed.add(chosen.path);
-    chosen.assetRole = "export";
-    chosen.companionPreview = master.path;
-    master.companionPreview = chosen.path;
-  }
-}
-
-/** Marks brand files, pairs source masters with exports, and sets directories. */
-function enrichAssets(assets: WorkspaceAsset[]): void {
-  const bySlot = new Map<string, WorkspaceAsset[]>();
-  for (const asset of assets) {
-    asset.directory = directoryOf(asset.path);
-    const project = projectOf(asset.path);
-    if (project !== undefined) asset.project = project;
-    if (asset.path.toLowerCase().startsWith("brand/")) {
-      asset.assetRole = "brand";
-    } else if (project !== undefined && inProjectSources(asset.path, project)) {
-      asset.assetRole = "master";
-    } else if (
-      (IMAGE_MASTER_EXTENSIONS.has(extensionOf(asset.path)) ||
-        TIMELINE_MASTER_EXTENSIONS.has(extensionOf(asset.path))) &&
-      !(project !== undefined && inProjectOutput(asset.path, project))
-    ) {
-      asset.assetRole = "master";
-    }
-    const slot = `${asset.directory}\0${stemOf(asset.path)}`;
-    const list = bySlot.get(slot) ?? [];
-    list.push(asset);
-    bySlot.set(slot, list);
-  }
-  pairMastersWithExports(assets, bySlot);
 }
 
 /** Workspace asset page plus the total number of matching assets before limiting. */
@@ -372,6 +223,7 @@ export function listWorkspaceAssetsListing(
   const effectiveLimit = Math.max(0, Math.min(MAX_ASSET_LIST_LIMIT, requested));
 
   const found = new Map<string, WorkspaceAsset>();
+  const hiddenMasters = new Map<string, WorkspaceAsset>();
   const visited = new Set<string>();
   let truncated = false;
   const visit = (dirAbsolute: string, depth: number): void => {
@@ -402,10 +254,11 @@ export function listWorkspaceAssetsListing(
       if (!entry.isFile()) continue;
       const assetKind = classifyAssetPath(entry.name);
       if (assetKind === undefined) continue;
-      if (kind && kind !== "all") {
-        const matches = kind === "other" ? assetKind === "document" || assetKind === "web" : assetKind === kind;
-        if (!matches) continue;
-      }
+      const matches =
+        !kind ||
+        kind === "all" ||
+        (kind === "other" ? assetKind === "document" || assetKind === "web" : assetKind === kind);
+      if (!matches && (!isLineageMasterPath(entry.name) || hiddenMasters.size >= 5000)) continue;
       if (!isRealPathContained(rootReal, absolute)) continue;
       let sizeBytes = 0;
       let modifiedAt: string | undefined;
@@ -420,7 +273,7 @@ export function listWorkspaceAssetsListing(
       if (escapesRelativePath(relativePath)) continue;
       // Other projects' files must not use up the cap.
       if (filter.mode === "project" && projectOf(relativePath) !== filter.id) continue;
-      found.set(absolute, {
+      (matches ? found : hiddenMasters).set(absolute, {
         path: relativePath,
         absolutePath: absolute.replace(/\\/g, "/"),
         kind: assetKind,
@@ -463,7 +316,7 @@ export function listWorkspaceAssetsListing(
   }
 
   const enriched = [...found.values()];
-  enrichAssets(enriched);
+  enrichAssets(enriched, [...hiddenMasters.values()]);
   const matching = enriched
     .filter((asset) => matchesProjectFilter(asset, filter))
     .sort((a, b) => {

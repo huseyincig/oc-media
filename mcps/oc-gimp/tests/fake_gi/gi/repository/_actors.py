@@ -1,9 +1,11 @@
 """Fake layer, text, image, PDB and selection actors for behavioral tests."""
 import os
+import struct
+import zlib
 
 from ._base import (
-    Buffer, Config, Filter, Font, IMAGE_BASE_TYPE, LAYER_MODE, Mask, _env_int,
-    _env_offsets, _log,
+    Buffer, ColorProfile, Config, Filter, Font, IMAGE_BASE_TYPE, LAYER_MODE, Mask, PickedColor,
+    _env_int, _env_offsets, _log,
 )
 
 
@@ -23,7 +25,10 @@ class Layer:
         self.mode = LAYER_MODE.NORMAL
         self.alpha = True
         self.mask = None
-        self.filters = [Filter("Test Filter", "gegl:unsharp-mask")] if with_filter else []
+        names = [part for part in os.environ.get("FAKE_FILTER_STACK", "Test Filter").split(",") if part]
+        self.filters = [Filter(item, "gegl:unsharp-mask") for item in names] if with_filter else []
+        for flt in self.filters:
+            flt.owner = self
         self.text = ""
         self.font = Font("Brand Sans")
         self.font_size = 48.0
@@ -105,6 +110,7 @@ class Layer:
         return list(self.filters)
 
     def append_filter(self, flt):
+        flt.owner = self
         self.filters.append(flt)
         _log("filter_append", target=self.name, name=getattr(flt, "name", "unknown"))
 
@@ -125,6 +131,7 @@ class Layer:
 
     def edit_clear(self):
         _log("edit_clear", target=self.name)
+        return self._status("edit_clear")
 
     def edit_gradient_fill(self, *args):
         _log("edit_gradient_fill", target=self.name, count=len(args), args=list(args))
@@ -141,16 +148,36 @@ class Layer:
     def rotate(self, angle, auto_center):
         _log("layer_rotate", target=self.name, angle=float(angle), auto_center=bool(auto_center))
 
+    def _status(self, method):
+        return method not in os.environ.get("FAKE_FALSE_METHODS", "").split(",")
+
+    def brightness_contrast(self, brightness, contrast):
+        _log("drawable_brightness_contrast", target=self.name, brightness=brightness, contrast=contrast)
+        return self._status("brightness_contrast")
+
+    def levels(self, *args):
+        _log("drawable_levels", target=self.name, args=[a if isinstance(a, (bool, float, int)) else str(a) for a in args])
+        return self._status("levels")
+
+    def hue_saturation(self, *args):
+        _log("drawable_hue_saturation", target=self.name, args=[a if isinstance(a, float) else str(a) for a in args])
+        return self._status("hue_saturation")
+
+    def invert(self, *args):
+        _log("drawable_invert", target=self.name)
+        return self._status("invert")
+
     def auto_white_balance(self, *args):
         _log("auto_white_balance", target=self.name)
-        return True
+        return self._status("auto_white_balance")
 
     def levels_stretch(self, *args):
         _log("levels_stretch", target=self.name)
-        return True
+        return self._status("levels_stretch")
 
     def color_balance(self, *args):
         _log("drawable_color_balance", target=self.name, args=[str(a) for a in args])
+        return self._status("color_balance")
 
 
 class TextLayer(Layer):
@@ -222,6 +249,8 @@ class Image:
         self.resolution = (72.0, 72.0)
         self.base_type = IMAGE_BASE_TYPE.RGB
         self.precision = "u8"
+        if os.environ.get("FAKE_NO_PICK_COLOR") == "1":
+            self.pick_color = None
         if with_base:
             offset_x, offset_y = _env_offsets()
             layer_w = _env_int("FAKE_LAYER_W", self.width)
@@ -302,6 +331,17 @@ class Image:
     def select_all(self):
         _log("select_all")
 
+    def select_polygon(self, operation, segs):
+        _log("select_polygon", operation=str(operation), segs=list(segs))
+
+    def pick_color(self, drawables, x, y, sample_merged, sample_average, average_radius):
+        _log("pick_color", drawables=[item.name for item in drawables], x=x, y=y,
+             merged=sample_merged, average=sample_average, radius=average_radius)
+        return (True, PickedColor())
+
+    def get_effective_color_profile(self):
+        return ColorProfile()
+
     def select_color(self, *args):
         _log("select_color", count=len(args), args=[str(a) for a in args])
 
@@ -312,6 +352,15 @@ class Image:
 class File:
     def __init__(self, path):
         self.path = str(path)
+
+
+def _tiny_png():
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    body = zlib.compress(b"\x00\x10\x20\x30\xff")
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", body) + chunk(b"IEND", b"")
 
 
 class PdbProcedure:
@@ -327,7 +376,7 @@ class PdbProcedure:
         path = getattr(target, "path", None) if target is not None else None
         if path:
             with open(path, "wb") as handle:
-                handle.write(b"FAKE-PNG-DATA")
+                handle.write(_tiny_png())
         return True
 
 

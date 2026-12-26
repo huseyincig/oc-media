@@ -286,6 +286,38 @@ describe("asset classification and listing", () => {
     expect(listWorkspaceAssets(workspace, ["assets"], undefined, 0)).toEqual([]);
   });
 
+  it("pairs lineage against masters that an active kind filter hides", async () => {
+    const workspace = makeTempDir("oc-studio-lineage-filter-");
+    writeFileAt(join(workspace, "assets", "banner.svg"), "2026-04-05T11:00:00.000Z");
+    writeFileAt(join(workspace, "exports", "banner-1080x1920.png"), "2026-04-05T10:00:00.000Z");
+    writeFileAt(join(workspace, "assets", "cut.xml"), "2026-04-05T11:00:00.000Z");
+    writeFileAt(join(workspace, "exports", "cut.mp4"), "2026-04-05T10:00:00.000Z");
+    const handlers = makeHandlers(workspace);
+    const rowsOf = async (kind: string) =>
+      (await handlers.listAssets({ sessionID: "s1", kind })).assets as Array<Record<string, unknown>>;
+
+    const images = await rowsOf("image");
+    expect(images.find((row) => row.path === "exports/banner-1080x1920.png")).toMatchObject({
+      sourceMaster: "assets/banner.svg", sourceNewer: true,
+    });
+    const videos = await rowsOf("video");
+    expect(videos.map((row) => row.path)).toEqual(["exports/cut.mp4"]);
+    expect(videos[0]).toMatchObject({ sourceMaster: "assets/cut.xml", sourceNewer: true });
+    expect(videos[0]).not.toHaveProperty("companionPreview");
+    expect(videos[0]).not.toHaveProperty("assetRole");
+    expect(listWorkspaceAssetsListing(workspace, ["assets", "exports"], "video").totalCount).toBe(1);
+  });
+
+  it("declares the optional lineage fields on asset rows", () => {
+    const output = OcStudioRpc.methods.listAssets.output as unknown as {
+      properties: { assets: { items: { properties: Record<string, unknown>; required: string[] } } };
+    };
+    const items = output.properties.assets.items;
+    expect(items.properties.sourceMaster).toEqual({ type: "string" });
+    expect(items.properties.sourceNewer).toEqual({ type: "boolean" });
+    expect(items.required).toEqual(["path", "kind"]);
+  });
+
   it("ignores missing and escaping asset directories", () => {
     const root = makeTempDir("oc-studio-root-");
     const workspace = join(root, "proj");

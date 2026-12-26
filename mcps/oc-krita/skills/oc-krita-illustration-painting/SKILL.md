@@ -98,17 +98,23 @@ Use `04-shading` as a clipping group so every light and shadow pass stays inside
 `doc_paint_ops` draws clean programmatic strokes, shapes, and fills (`paint_stroke`, `paint_shape`,
 `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`) on `RGBA U8` paint layers; pressure
 values in `points[]` scale the programmatic pen width. `set_brush` selects an installed Krita brush
-preset in the active desktop view for **interactive Krita painting** (open the file with
-`doc_open_in_krita` and paint in the GUI); it does not drive the programmatic raster path.
+preset in the Krita view for interactive painting; it does not change raster strokes.
 `list_brush_presets` discovers exact preset names — never assume a brush name:
 
 ```text
 doc_paint_ops { op: "list_brush_presets" }
-doc_paint_ops { op: "set_brush", ... }       // interactive Krita GUI preset
-doc_paint_ops { op: "paint_stroke", ... }    // programmatic strokes with pressure values
+doc_paint_ops { op: "paint_stroke", ... }                  // raster: clean flats and lines
+doc_paint_ops { op: "paint_stroke", preset: "<name>", ... } // native: brush texture and pressure
 ```
 
-For interactive GUI paint-over, choose a preset from these Krita brush engines:
+- **Raster** (no `preset`): predictable, works on every supported Krita version.
+- **Native** (`preset`, optional `size`, `opacity`, `flow`, `color`): needs Krita 6.0+ and the
+  document open in a Krita view (`doc_open_in_krita`). If it reports `NATIVE_STROKE_UNAVAILABLE`,
+  decide whether raster is acceptable before passing `fallback: "raster"`, and report the
+  `fallbackReason`. Treat `pixelsChanged: false` as a failed stroke and fix layer, selection,
+  size or coordinates.
+
+For native or interactive paint-over, choose a preset from these Krita brush engines:
 
 | Engine | Typical use in a paint-over | Pressure behavior |
 | --- | --- | --- |
@@ -156,6 +162,17 @@ Keep atmospheric effects non-destructive on `07-effects`:
    without internal line detail. Delete the temporary duplicate after review (snapshot first).
 4. `doc_history` before/after comparison, then `doc_save` the `.kra` master before any
    `doc_render_export` delivery export.
+
+## 8. Critique, selections, redo and naming
+
+- **Critique loop:** thumbnail → values → composition → color → edges → top-3 fixes. Apply only
+  those three, then preview again.
+- **Selections:** `set_selection` takes `bounds`, `ellipse` or polygon `points` with `mode`
+  `replace`/`add`/`subtract`/`intersect`; refine with `invert_selection`, `grow_selection`,
+  `shrink_selection` or `feather_selection` (`radius` 1..500), then `clear_selection`.
+- **Redo:** restore the `pre-undo` snapshot returned by `doc_history { action: "undo" }`.
+- **Naming:** `sources/campaign_v01.kra` → `exports/campaign_v01.png`; ratio variant
+  `campaign_v01-1080x1920.png`.
 
 ## Pre-delivery checklist
 

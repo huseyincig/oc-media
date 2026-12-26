@@ -178,6 +178,7 @@ function markerBadges(host, state, asset, ops) {
   /** @type {any[]} */
   var badges = [];
   if (ops.isIcon && ops.isIcon(asset)) badges.push(ui.badge({ key: "asset-icon-badge", text: label(host, "assets.badge.icon", "Icon"), variant: "subtle" }));
+  if (asset && asset.sourceNewer === true) badges.push(ui.badge({ key: "asset-source-newer-badge", text: label(host, "assets.badge.sourceNewer", "Source newer"), help: label(host, "assets.badge.sourceNewerHelp", "The linked source master was saved more recently. Check whether a fresh export is needed."), variant: "warning", icon: "warning" }));
   var projectId = String(state.activeProject || "all") === "all" ? projectScope.assetProjectId(asset, state) : "";
   if (projectId) {
     badges.push(ui.badge({

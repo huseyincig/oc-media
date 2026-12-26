@@ -229,7 +229,9 @@ export type KritaLayerOpKind =
   | "reorder_layer"
   | "set_layer_props"
   | "merge_down"
-  | "flatten";
+  | "flatten"
+  | "crop_canvas"
+  | "resize_canvas";
 
 export type KritaPaintOpKind =
   | "list_brush_presets"
@@ -241,7 +243,11 @@ export type KritaPaintOpKind =
   | "erase_stroke"
   | "clear_layer"
   | "set_selection"
-  | "clear_selection";
+  | "clear_selection"
+  | "invert_selection"
+  | "grow_selection"
+  | "shrink_selection"
+  | "feather_selection";
 
 export type KritaFilterColorOpKind =
   | "levels"
@@ -254,7 +260,8 @@ export type KritaFilterColorOpKind =
   | "desaturate"
   | "invert"
   | "convert_color_space"
-  | "list_filters";
+  | "list_filters"
+  | "describe_filter";
 
 export type KritaAnimationOpKind =
   | "configure_timeline"

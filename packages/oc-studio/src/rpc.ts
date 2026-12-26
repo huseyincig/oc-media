@@ -92,6 +92,8 @@ const assetSchema = {
     assetRole: { type: "string", enum: ["master", "export", "brand"] },
     directory: stringSchema,
     project: stringSchema,
+    sourceMaster: stringSchema,
+    sourceNewer: { type: "boolean" },
   },
   required: ["path", "kind"],
   additionalProperties: true,

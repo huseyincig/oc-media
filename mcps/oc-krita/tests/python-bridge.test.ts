@@ -163,7 +163,7 @@ class FakeShape:
 class FakeNode:
     def __init__(self, name, kind, doc=None, pixels=None):
         self._name, self._kind, self.doc = name, kind, doc; self.children = []; self._parent = None
-        self._visible, self._opacity, self._blend = True, 1.0, "normal"; self._inherit, self._alpha_locked, self._locked, self._animated = False, False, False, False
+        self._visible, self._opacity, self._blend = True, 255, "normal"; self._inherit, self._alpha_locked, self._locked, self._animated = False, False, False, False
         self._pixels = bytearray(pixels if pixels is not None else b""); self._shapes = []; self.set_pixel_result = True; self.last_svg = None
     def name(self): return self._name
     def type(self): return self._kind
@@ -178,7 +178,7 @@ class FakeNode:
     def childNodes(self): return list(self.children)
     def parentNode(self): return self._parent
     def setName(self, value): self._name = str(value)
-    def setOpacity(self, value): self._opacity = float(value)
+    def setOpacity(self, value): assert type(value) is int; self._opacity = value
     def setBlendMode(self, value): self._blend = str(value)
     def setVisible(self, value): self._visible = bool(value)
     def setInheritAlpha(self, value): self._inherit = bool(value)
@@ -313,7 +313,7 @@ assert doc.filter_layer_calls[-1]["filter"].id == "gaussian blur"
 ops.dispatch_op("doc_layer_ops", {"op": "add_filter_mask", "name": "ExplicitUSM", "filter": "unsharp_mask", "layer": "Background"})
 assert doc.filter_layer_calls[-1]["kind"] == "mask" and doc.filter_layer_calls[-1]["filter"].id == "unsharp"
 krita.Krita.instance().filter_behaviors["levels"] = {"raise_config": True}
-expect_error("FILTER_CONFIG_FAILED", lambda: ops.dispatch_op("doc_filter_color", {"op": "levels", "nonDestructive": False, "layer": "Background", "lowInput": 1}))
+expect_error("FILTER_CONFIG_FAILED", lambda: ops.dispatch_op("doc_filter_color", {"op": "levels", "nonDestructive": False, "layer": "Background", "gamma": 1}))
 krita.Krita.instance().filter_behaviors["levels"] = {"apply_result": False}
 expect_error("OP_FAILED", lambda: ops.dispatch_op("doc_filter_color", {"op": "levels", "nonDestructive": False, "layer": "Background"}))
 krita.Krita.instance().filter_behaviors.clear()
@@ -499,7 +499,7 @@ qtcore6.__dict__.update({"Qt": FakeQt6, "QObject": QObject, "QCoreApplication": 
 qtgui6 = types.ModuleType("PyQt6.QtGui")
 qtgui6.__dict__.update({"Qt": FakeQt6, "QImage": FakeQImage, "QPainter": FakePainter, "QColor": FakeColor, "QPen": FakePen, "QBrush": FakeBrush, "QLinearGradient": FakeGradient, "QRadialGradient": FakeGradient, "QPointF": FakePoint, "QRectF": FakeQRectF, "QPolygonF": FakePolygon})
 pyqt6 = types.ModuleType("PyQt6"); pyqt6.QtCore = qtcore6; pyqt6.QtGui = qtgui6
-for mod_name in [name for name in list(sys.modules) if name in ("PyQt5", "PyQt6", "ops", "ops_extra", "bridge_server") or name.startswith(("PyQt5.", "PyQt6."))]:
+for mod_name in [name for name in list(sys.modules) if name in ("PyQt5", "PyQt6", "ops", "ops_extra", "ops_paint", "ops_selection", "bridge_server") or name.startswith(("PyQt5.", "PyQt6."))]:
     del sys.modules[mod_name]
 sys.modules["PyQt5"] = None
 sys.modules["PyQt6"] = pyqt6; sys.modules["PyQt6.QtCore"] = qtcore6; sys.modules["PyQt6.QtGui"] = qtgui6

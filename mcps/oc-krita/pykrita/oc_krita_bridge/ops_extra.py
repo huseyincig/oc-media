@@ -1,5 +1,5 @@
 """Extended allowlisted Krita 5.x libkis ops split from ops.py to stay within module limits."""
-import os, time, unicodedata
+import math, os, time, unicodedata
 
 try:
     from . import ops as core
@@ -12,10 +12,32 @@ def _filter_id(args):
     return core.FILTER_IDS.get(raw, raw)
 
 
+def _canvas_op(doc, op, args):
+    rect = {}
+    for key in ("x", "y", "width", "height"):
+        try: value = float(args[key])
+        except (KeyError, TypeError, ValueError): value = None
+        if value is None or not value.is_integer() or abs(value) > core.MAX_CANVAS_DIMENSION:
+            raise core.OpError("%s requires integer x, y, width and height within %d." % (op, core.MAX_CANVAS_DIMENSION), "INVALID_ARGUMENT")
+        rect[key] = int(value)
+    width, height = rect["width"], rect["height"]
+    if width <= 0 or height <= 0 or width * height > core.MAX_CANVAS_PIXELS:
+        raise core.OpError("Canvas dimensions must be 1..%d per side and <= %d total pixels." % (core.MAX_CANVAS_DIMENSION, core.MAX_CANVAS_PIXELS), "INVALID_ARGUMENT")
+    fn = getattr(doc, "crop" if op == "crop_canvas" else "resizeImage", None)
+    if not callable(fn): raise core.OpError("Krita does not support %s." % op, "UNSUPPORTED_OP")
+    try: fn(rect["x"], rect["y"], width, height)
+    except Exception as exc: raise core.OpError("Krita %s failed: %s" % (op, exc), "OP_FAILED") from exc
+    core._call(doc, "waitForDone"); core._refresh(doc)
+    actual = (int(doc.width()), int(doc.height()))
+    if actual != (width, height): raise core.OpError("Krita %s left the canvas at %dx%d." % ((op,) + actual), "OP_FAILED")
+    return {"op": op, "x": rect["x"], "y": rect["y"], "width": width, "height": height}
+
+
 def _op_doc_layer(args, allowed_root=None):
     op = str(core._arg(args, "op", "operation", "action", default="")).strip()
     pre_source = core.resolve_confined_path(str(core._arg(args, "path", "filePath", "file", default="")), allowed_root) if op == "import_file_layer" else None
     doc = core._active_document(args)
+    if op in ("crop_canvas", "resize_canvas"): return _canvas_op(doc, op, args)
     raw_name = core._arg(args, "name", "layerName", "newName")
     name = str(raw_name) if raw_name else "Layer"
     parent_name = core._arg(args, "parent", "parentName", "group")
@@ -135,14 +157,46 @@ def _op_doc_vector(args, allowed_root=None):
     return {"op": "addShapesFromSvg", "layer": str(layer.name()), "normalized": True, "svgLength": len(normalized), "shapeCount": len(shapes) if hasattr(shapes, "__len__") else None}
 
 
+FORBIDDEN_CONFIG_TOKENS = ("path", "file", "uri", "url", "output", "input", "dir", "folder")
+
+
 def _filter_config(args):
     skip = {"op", "operation", "action", "document", "documentName", "layer", "layerName", "node", "nonDestructive", "non_destructive", "name", "filter", "filterId", "filter_id", "mode"}
-    return {k: v for k, v in args.items() if k not in skip and v is not None and isinstance(v, (str, int, float, bool, list, dict))}
+    return {k: v for k, v in args.items() if k not in skip and v is not None and isinstance(v, (str, int, float, bool, list, dict))
+            and not any(token in str(k).lower() for token in FORBIDDEN_CONFIG_TOKENS)}
+
+
+def _json_safe(value):
+    if value is None or isinstance(value, (bool, int, str)): return value
+    if isinstance(value, float): return value if math.isfinite(value) else str(value)
+    if isinstance(value, dict): return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)): return [_json_safe(item) for item in value]
+    return str(value)
+
+
+def _list_filters():
+    aliases = {value: key for key, value in core.FILTER_IDS.items()}
+    try: names = [str(name) for name in (core._call(core._krita(), "filters", default=None) or [])]
+    except ImportError: names = []
+    names = names or list(core.FILTER_IDS.values())
+    return {"filters": [{"filter": name, "op": aliases[name]} if name in aliases else {"filter": name} for name in names]}
+
+
+def _describe_filter(args):
+    if not str(core._arg(args, "filter", "filterId", "filter_id", "filterName", "filter_name", default="")).strip():
+        raise core.OpError("describe_filter requires a filter name.", "INVALID_ARGUMENT")
+    filter_id = _filter_id(args)
+    if filter_id not in core.FILTER_IDS.values(): raise core.OpError("Unsupported filter operation: " + filter_id, "UNSUPPORTED_OP")
+    config = core._call(core._filter_by_id(filter_id), "configuration", default=None)
+    properties = core._call(config, "properties", default=None)
+    if not isinstance(properties, dict): raise core.OpError("Filter configuration is unavailable: " + filter_id, "FILTER_UNAVAILABLE")
+    return {"filter": filter_id, "properties": _json_safe(properties)}
 
 
 def _op_doc_filter(args, allowed_root=None):
     op = str(core._arg(args, "op", "operation", "action", default="")).strip()
-    if op == "list_filters": return {"filters": [{"op": key, "filter": value} for key, value in core.FILTER_IDS.items()]}
+    if op == "list_filters": return _list_filters()
+    if op == "describe_filter": return _describe_filter(args)
     if op not in core.FILTER_IDS: raise core.OpError("Unsupported filter operation: " + op, "UNSUPPORTED_OP")
     doc = core._active_document(args)
     if op == "convert_color_space":

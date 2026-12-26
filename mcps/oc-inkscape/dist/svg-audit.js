@@ -56,10 +56,10 @@ function normalizeBoxes(boxes) {
             map.set(id, box);
     return map;
 }
-function multiplyMatrix(a, b) {
+export function multiplyMatrix(a, b) {
     return { a: a.a * b.a + a.c * b.b, b: a.b * b.a + a.d * b.b, c: a.a * b.c + a.c * b.d, d: a.b * b.c + a.d * b.d, e: a.a * b.e + a.c * b.f + a.e, f: a.b * b.e + a.d * b.f + a.f };
 }
-function parseTransform(attr) {
+export function parseTransform(attr) {
     let m = { ...IDENTITY };
     if (!attr)
         return m;
@@ -98,7 +98,7 @@ function parseTransform(attr) {
     }
     return m;
 }
-function transformRect(rect, m) {
+export function transformRect(rect, m) {
     const points = [[rect.x, rect.y], [rect.x + rect.width, rect.y], [rect.x, rect.y + rect.height], [rect.x + rect.width, rect.y + rect.height]];
     const xs = points.map(([x, y]) => m.a * x + m.c * y + m.e), ys = points.map(([x, y]) => m.b * x + m.d * y + m.f);
     const minX = Math.min(...xs), minY = Math.min(...ys);
@@ -118,7 +118,7 @@ function isBoldWeight(value) {
     const normalized = String(value).trim().toLowerCase();
     return normalized === "bold" || normalized === "bolder" || (/^\d+(?:\.\d+)?$/.test(normalized) && Number(normalized) >= 600);
 }
-function fallbackTextBox(node, fontSize, anchor) {
+export function fallbackTextBox(node, fontSize, anchor) {
     const lines = textLinesOf(node), text = lines.join("");
     if (!text && !lines.length)
         return null;
@@ -127,7 +127,7 @@ function fallbackTextBox(node, fontSize, anchor) {
     const left = anchor === "middle" ? x - width / 2 : anchor === "end" ? x - width : x;
     return { x: left, y: y - fontSize * 0.8, width, height };
 }
-function fallbackShapeBox(tag, node) {
+export function fallbackShapeBox(tag, node) {
     if (tag === "rect")
         return { x: numAttr(node, "x"), y: numAttr(node, "y"), width: numAttr(node, "width"), height: numAttr(node, "height") };
     if (tag === "circle") {
@@ -228,6 +228,31 @@ function buildReport(issues, extra) {
     const summary = countIssues(issues), score = Math.max(0, 100 - summary.errors * 25 - summary.warnings * 8 - summary.info * 2);
     return { ...extra, passed: summary.errors === 0, score, issues, summary };
 }
+const PAINTABLE_TAGS = new Set(["path", "rect", "circle", "ellipse", "polygon", "polyline"]);
+const UNRENDERED_TAGS = new Set(["defs", "symbol", "clipPath", "mask", "pattern", "marker"]);
+/** Visible shapes whose inherited paint yields neither a fill nor a stroke. */
+function findUnpaintedShapes(root) {
+    const found = [];
+    const visit = (node, inherited) => {
+        const tag = localName(node.name);
+        if (node.type !== "element" || UNRENDERED_TAGS.has(tag) || getEffectiveStyle(node, "display") === "none")
+            return;
+        const paint = { ...inherited };
+        for (const prop of Object.keys(paint)) {
+            const value = getEffectiveStyle(node, prop)?.trim().toLowerCase();
+            if (value && value !== "inherit")
+                paint[prop] = value;
+        }
+        const unpainted = (value) => value === "none" || value === "transparent";
+        const noStroke = unpainted(paint.stroke) || Number.parseFloat(paint["stroke-width"]) === 0;
+        if (PAINTABLE_TAGS.has(tag) && paint.visibility !== "hidden" && unpainted(paint.fill) && noStroke)
+            found.push(node);
+        for (const child of node.children)
+            visit(child, paint);
+    };
+    visit(root, { fill: "#000000", stroke: "none", "stroke-width": "1", visibility: "visible" });
+    return found;
+}
 /** Audit an SVG document for structure, multilingual type, layout, contrast and missing fonts. */
 export function auditSvgDocument(options) {
     const issues = [];
@@ -272,6 +297,8 @@ export function auditSvgDocument(options) {
     });
     if (drawableCount === 0)
         addIssue("empty_document", "error", "Document contains no drawable artwork or text");
+    for (const node of findUnpaintedShapes(root))
+        addIssue("unpainted_shape", "warning", `Element <${localName(node.name)}> has neither fill nor stroke and renders invisibly`, node.attrs.id);
     const boxMap = normalizeBoxes(options.boxes), records = collectBoxRecords(root, boxMap), textRecords = records.filter((record) => record.tag === "text" && !record.hidden);
     const presetName = options.preset ? resolveCanvasPreset(options.preset)?.name ?? options.preset : undefined, safeBase = getSafeZoneRect(metrics.width, metrics.height, presetName);
     const safe = options.safeMarginPx !== undefined

@@ -129,18 +129,18 @@ Echo collapse: <n> same-family echoes collapsed into <m> roots (<pct>% echo).
 Source: `concepts.md` -> <Concept label> | Format: <static / carousel / short-form video / intro / series>
 
 ## Beat-by-beat short-form video (when video is the chosen format)
-| Beat | Time | Visual/Motion | Copy/Voiceover | Captions/Safe-Zones | Sound Design | Local Tool Route |
-| --- | --- | --- | --- | --- | --- | --- |
-| Opening beat (format-appropriate) | <format timing> | <hook frame> | <spoken hook + short on-screen hook> | <9:16 safe zone> | <music hit / SFX> | <tool> |
-| Development | <timing> | <visual reset> | <one idea per beat> | <short captions/beat> | <ducked bed> | <tool> |
-| Proof | <timing> | <concrete detail> | <claim + evidence> | <UTF-8, readable at phone size> | <beat-locked SFX> | <tool> |
-| Close / CTA | <timing> | <held CTA frame> | <call to action> | <clear of UI bands> | <resolve> | <tool> |
+| Beat | Time | Range | Visual/Motion | Copy/Voiceover | Captions/Safe-Zones | Sound Design | Local Tool Route | Source master | Derivative |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Opening beat (format-appropriate) | <format timing> | <start-end s> | <hook frame> | <spoken hook + short on-screen hook> | <9:16 safe zone> | <music hit / SFX> | <tool> | <`sources/` path> | <export path> |
+| Development | <timing> | <start-end s> | <visual reset> | <one idea per beat> | <short captions/beat> | <ducked bed> | <tool> | <master> | <export> |
+| Proof | <timing> | <start-end s> | <concrete detail> | <claim + evidence> | <UTF-8, readable at phone size> | <beat-locked SFX> | <tool> | <master> | <export> |
+| Close / CTA | <timing> | <start-end s> | <held CTA frame> | <call to action> | <clear of UI bands> | <resolve> | <tool> | <master> | <export> |
 
 ## Static / carousel / intro variant (when selected)
-| Slide / frame | Visual/Motion | Copy | Captions/Safe-Zones | Local Tool Route |
-| --- | --- | --- | --- | --- |
-| Opening (glance / cover / intro clarity) | <focal hierarchy or cover frame> | <promise the viewer gets at once> | <title safe area> | <tool> |
-| 2..N | <progression, one idea per slide> | <supporting point or payoff> | <margins, ratio> | <tool> |
+| Slide / frame | Range | Visual/Motion | Copy | Captions/Safe-Zones | Local Tool Route | Source master | Derivative |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Opening (glance / cover / intro clarity) | <slide or frame range> | <focal hierarchy or cover frame> | <promise the viewer gets at once> | <title safe area> | <tool> | <`sources/` path> | <export path> |
+| 2..N | <slide or frame range> | <progression, one idea per slide> | <supporting point or payoff> | <margins, ratio> | <tool> | <master> | <export> |
 
 For a thumbnail deliverable, specify the single focal subject and fewest words that stay
 legible at small size instead of a timed opening.

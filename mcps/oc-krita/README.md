@@ -148,12 +148,26 @@ operations (pixel writes bypass Krita native undo), and visually verify every pr
 | `doc_save` | Saves the editable `.kra` master and a snapshot checkpoint |
 | `doc_history` | `list`, `snapshot`, `undo`, `restore`, `diff` on document history snapshots |
 | `doc_open_in_krita` | Opens the working document in the desktop Krita application |
-| `doc_layer_ops` | `add_paint_layer`, `add_vector_layer`, `add_group_layer`, `add_filter_layer` (explicit `filter` supported), `add_transparency_mask`, `add_filter_mask` (explicit `filter` supported), `import_file_layer`, `duplicate_layer`, `delete_layer`, `reorder_layer`, `set_layer_props`, `merge_down`, `flatten` |
-| `doc_paint_ops` | `list_brush_presets`, `set_brush`, `paint_stroke`, `paint_shape`, `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`, `set_selection`, `clear_selection` |
+| `doc_layer_ops` | `add_paint_layer`, `add_vector_layer`, `add_group_layer`, `add_filter_layer` (explicit `filter` supported), `add_transparency_mask`, `add_filter_mask` (explicit `filter` supported), `import_file_layer`, `duplicate_layer`, `delete_layer`, `reorder_layer`, `set_layer_props` (`opacity` 0..1), `merge_down`, `flatten`, `crop_canvas`, `resize_canvas` (`x`, `y`, `width`, `height`; max 16384 px per side, 64 MP) |
+| `doc_paint_ops` | `list_brush_presets`, `set_brush`, `paint_stroke` (raster, or native with `preset`), `paint_shape`, `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`, `set_selection` (`bounds`, `ellipse` or polygon `points`; `mode`: `replace`/`add`/`subtract`/`intersect`), `clear_selection`, `invert_selection`, `grow_selection`, `shrink_selection`, `feather_selection` (`radius` 1..500) |
 | `doc_vector_text` | `addShapesFromSvg` — the clean editable SVG vector shapes and text route in Krita 5.x |
-| `doc_filter_color` | `levels`, `curves`, `hsv_adjustment`, `color_balance`, `gaussian_blur`, `unsharp_mask`, `sharpen`, `desaturate`, `invert`, `convert_color_space`, `list_filters` |
+| `doc_filter_color` | `levels`, `curves`, `hsv_adjustment`, `color_balance`, `gaussian_blur`, `unsharp_mask`, `sharpen`, `desaturate`, `invert`, `convert_color_space`, plus read-only `list_filters` and `describe_filter` (the filters behind these ops only) |
 | `doc_animation_ops` | `configure_timeline`, `set_current_frame`, `add_blank_frame`, `duplicate_frame`, `remove_frame`, `toggle_onion_skin`, `export_frame_sequence` |
 | `doc_render_export` | `mode: "preview"` PNG previews with clipping/luma diagnostics, and delivery exports via formats/profiles |
+
+### Native and raster strokes
+
+`paint_stroke` without `preset` uses the built-in raster painter (`engine: "raster"`). With
+`preset` it uses the Krita brush engine (`engine: "native"`), which needs Krita 6.0+
+(`Node.paintLine`), a paintable layer and the target document open in a Krita view. Documents held
+only by the background bridge have no view; open the working copy with `doc_open_in_krita` first.
+Otherwise the call fails with `NATIVE_STROKE_UNAVAILABLE`, unless `fallback: "raster"` is passed,
+which returns a `fallbackReason`. Native results report `pixelsChanged` and warn when nothing moved.
+
+### File naming
+
+Keep one stem across master and exports: `sources/campaign_v01.kra` →
+`exports/campaign_v01.png`, with ratio variants such as `campaign_v01-1080x1920.png`.
 
 ### Canvas presets and export profiles
 

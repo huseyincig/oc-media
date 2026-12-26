@@ -1,6 +1,8 @@
 {
   "assets.brandKit": "Brand Kit",
   "assets.badge.icon": "Icon",
+  "assets.badge.sourceNewer": "Source newer",
+  "assets.badge.sourceNewerHelp": "The linked source master was saved more recently than this file. Timestamps only suggest it may be out of date; check whether a fresh export is needed.",
   "assets.browser": "Browser",
   "assets.compareA": "Compare A",
   "assets.compareB": "Compare B",

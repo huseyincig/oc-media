@@ -248,10 +248,12 @@ export function createExportTools(runtime) {
             const options = runtime.runOptions ? runtime.runOptions(context?.signal) : (context?.signal ? { signal: context.signal } : {});
             const stagedPath = stagedExportPath(previewPath, ".png");
             let inspection;
+            let effectiveRegion;
             try {
                 const result = await runGimpJob(binary, { action: "render_preview", workingXcfPath: session.workingPath, outputPath: stagedPath, params: params }, options);
                 if (!result.ok)
                     throw new Error(result.error ?? "GIMP render_preview failed.");
+                effectiveRegion = result.data?.effectiveRegion;
                 inspection = inspectPngFile(stagedPath);
                 renameSync(stagedPath, previewPath);
             }
@@ -262,7 +264,7 @@ export function createExportTools(runtime) {
             prunePreviews(runtime.workspaceRoot, previewPath);
             const metadata = {
                 docId, previewPath, relativePath: toPosix(path.relative(runtime.workspaceRoot, previewPath)), ...inspection,
-                layer: layer ?? null, region: region ?? null, maxDimension, grid, safeZone: typeof safeZone === "string" ? safeZone : safeZone === true,
+                layer: layer ?? null, region: region ?? null, ...(effectiveRegion ? { effectiveRegion } : {}), maxDimension, grid, safeZone: typeof safeZone === "string" ? safeZone : safeZone === true,
                 preset: preset ?? null, mimeType: "image/png",
             };
             const text = JSON.stringify(metadata, null, 2);

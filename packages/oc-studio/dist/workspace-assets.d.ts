@@ -20,6 +20,10 @@ export interface WorkspaceAsset {
     directory?: string;
     /** Campaign project id when the asset lives under `projects/<id>/...`. */
     project?: string;
+    /** Path of the one native master this derivative was exported from. */
+    sourceMaster?: string;
+    /** Set when `sourceMaster` changed after this derivative was written. */
+    sourceNewer?: boolean;
 }
 /** Extension (without dot, lowercase) to asset kind mapping. */
 export declare const ASSET_EXTENSIONS: Readonly<Record<string, AssetKind>>;

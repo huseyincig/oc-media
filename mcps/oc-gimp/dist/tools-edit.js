@@ -18,14 +18,14 @@ const MASK_OP_KINDS = [
 ];
 const MASK_TYPES = ["white", "black", "alpha", "selection", "grayscale_copy"];
 const SELECTION_OP_KINDS = [
-    "select_rect", "select_ellipse", "select_by_color", "select_contiguous", "select_all", "select_none", "invert",
+    "select_rect", "select_ellipse", "select_by_color", "select_contiguous", "select_polygon", "select_all", "select_none", "invert",
     "grow", "shrink", "feather", "sharpen", "clear_selection", "fill_selection", "mask_from_selection",
 ];
 const COLOR_GRADE_OPS = [
     "levels", "curves", "exposure", "brightness_contrast", "hue_saturation", "color_balance", "color_temperature",
     "desaturate", "auto_white_balance", "stretch_contrast", "invert",
 ];
-const FILTER_OPS = ["add_filter", "list_filters", "remove_filter", "merge_filters", "smart_sharpen"];
+const FILTER_OPS = ["add_filter", "list_filters", "edit_filter", "remove_filter", "merge_filters", "smart_sharpen"];
 const FILTER_OP_ALLOWLIST = new Set([
     "gegl:gaussian-blur", "gegl:unsharp-mask", "gegl:dropshadow", "gegl:vignette", "gegl:noise-reduction",
     "gegl:high-pass", "gegl:bloom", "gegl:emboss", "gegl:lens-blur", "gegl:color-to-alpha", "gegl:median-blur",
@@ -106,6 +106,38 @@ function validateFilterProps(value, label = "props") {
         if (!ok)
             throw new Error(`Filter property "${key}" must be a finite number, boolean, or string of at most 256 characters.`);
     }
+}
+function validatePolygon(points) {
+    if (!Array.isArray(points) || points.length < 3 || points.length > 1024)
+        throw new Error("`points` must contain between 3 and 1024 {x, y} points.");
+    points.forEach((point, index) => {
+        if (!isObject(point) || !Number.isFinite(point.x) || !Number.isFinite(point.y))
+            throw new Error(`points[${index}] requires finite numeric x and y.`);
+    });
+}
+function validateFilterEdit(args) {
+    const { index, filterName, opacity, visible } = args;
+    if (index !== undefined && !(Number.isInteger(index) && index >= 0))
+        throw new Error("`index` must be a non-negative integer.");
+    if (filterName !== undefined && !(typeof filterName === "string" && filterName))
+        throw new Error("`filterName` must be a non-empty string.");
+    if (index === undefined && filterName === undefined)
+        throw new Error("edit_filter requires `index` or `filterName`.");
+    if (opacity !== undefined && !(typeof opacity === "number" && opacity >= 0 && opacity <= 1))
+        throw new Error("`opacity` must be a number from 0 to 1.");
+    if (visible !== undefined && typeof visible !== "boolean")
+        throw new Error("`visible` must be a boolean.");
+    const hasProps = ["props", "properties", "settings"].some((key) => isObject(args[key]) && Object.keys(args[key]).length > 0);
+    if (!hasProps && opacity === undefined && visible === undefined)
+        throw new Error("edit_filter requires `props`, `opacity` or `visible`.");
+}
+async function listFilters(runtime, docId, params, context) {
+    const binary = await requireGimpBinary(runtime), session = runtime.store.getSession(docId);
+    const options = runtime.runOptions ? runtime.runOptions(context?.signal) : (context?.signal ? { signal: context.signal } : {});
+    const result = await runGimpJob(binary, { action: "filter_list", workingXcfPath: session.workingPath, params }, options);
+    if (!result.ok)
+        throw new Error(result.error ?? "GIMP filter_list failed.");
+    return jsonResult({ ...result.data, docId, action: "filter_ops", op: "list_filters", ok: true, workingPath: session.workingPath, snapshotCount: session.snapshotCount });
 }
 function fillMissing(target, source) {
     if (!isObject(source))
@@ -224,8 +256,8 @@ export function createEditTools(runtime) {
     };
     const selectionOps = {
         name: "doc_selection_ops",
-        description: "Create geometric or color selections, grow/shrink/feather/sharpen them, clear or fill selections, and convert selections to layer masks.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: SELECTION_OP_KINDS }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, geometry: { type: "object" }, region: { type: "object" }, color: { type: "string" }, threshold: { type: "number" }, sampleMerged: { type: "boolean" }, selectTransparent: { type: "boolean" }, diagonal: { type: "boolean" }, antialias: { type: "boolean" }, radius: { type: "number" }, steps: { type: "number" }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, operation: { type: "string" }, fillType: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
+        description: "Create geometric, polygon or color selections, grow/shrink/feather/sharpen them, clear or fill selections, and convert selections to layer masks.",
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: SELECTION_OP_KINDS }, x: { type: "number" }, y: { type: "number" }, width: { type: "number" }, height: { type: "number" }, geometry: { type: "object" }, region: { type: "object" }, points: { type: "array", minItems: 3, maxItems: 1024, items: { type: "object", properties: { x: { type: "number" }, y: { type: "number" } }, required: ["x", "y"] } }, color: { type: "string" }, threshold: { type: "number" }, sampleMerged: { type: "boolean" }, selectTransparent: { type: "boolean" }, diagonal: { type: "boolean" }, antialias: { type: "boolean" }, radius: { type: "number" }, steps: { type: "number" }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, operation: { type: "string" }, fillType: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), op = requireOp(reqString(args, "op"), SELECTION_OP_KINDS, "selection operation");
             const params = paramRecord(args);
@@ -233,6 +265,8 @@ export function createEditTools(runtime) {
             params.kind = op;
             fillGeometry(params, args);
             assertDimensions(params, "selection");
+            if (op === "select_polygon")
+                validatePolygon(args.points);
             const label = argString(args, "label") ?? `doc_selection_ops:${op}`;
             const outcome = await executeMutation(runtime, docId, "selection_ops", params, label, context);
             return mutationResult(docId, "selection_ops", outcome, { op, label });
@@ -241,7 +275,7 @@ export function createEditTools(runtime) {
     const colorGrade = {
         name: "doc_color_grade",
         description: "Grade tone and color with levels, curves, exposure, brightness/contrast, hue/saturation, color balance, temperature, desaturate, auto white balance, stretch contrast or invert; non-destructive DrawableFilter by default.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: COLOR_GRADE_OPS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, merge: { type: "boolean" }, channel: { type: "string" }, levels: { type: "object" }, curves: {}, exposure: {}, balance: { type: "object" }, temp: {}, brightness: { type: "number" }, contrast: { type: "number" }, hue: { type: "number" }, saturation: { type: "number" }, lightness: { type: "number" }, shadow: { type: "number" }, midtones: {}, highlights: {}, preserveLuminosity: { type: "boolean" }, mode: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: COLOR_GRADE_OPS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, merge: { type: "boolean" }, channel: { type: "string" }, levels: { type: "object" }, curves: {}, exposure: {}, balance: { type: "object" }, temp: {}, brightness: { type: "number" }, contrast: { type: "number" }, hue: { type: "number", description: "Degrees, -180..180." }, saturation: { type: "number", description: "-100..100." }, lightness: { type: "number", description: "-100..100." }, shadow: { type: "number" }, shadows: { type: "object", description: "color_balance {cyanRed, magentaGreen, yellowBlue}, each -100..100." }, midtones: { description: "color_balance object, same units as shadows." }, highlights: { description: "color_balance object, same units as shadows." }, preserveLuminosity: { type: "boolean" }, mode: { type: "string" }, label: { type: "string" } }, required: ["docId", "op"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), op = requireOp(reqString(args, "op"), COLOR_GRADE_OPS, "color grade operation");
             const params = paramRecord(args);
@@ -268,13 +302,17 @@ export function createEditTools(runtime) {
                 params.temperature = args.temp;
             const label = argString(args, "label") ?? `doc_color_grade:${op}`;
             const outcome = await executeMutation(runtime, docId, "color_grade", params, label, context);
-            return mutationResult(docId, "color_grade", outcome, { op, label, merge: params.merge === true });
+            const graded = Array.isArray(outcome.data.results) && isObject(outcome.data.results[0]) ? outcome.data.results[0] : {};
+            return mutationResult(docId, "color_grade", outcome, {
+                op, label, merge: params.merge === true, destructive: graded.destructive === true,
+                ...(graded.fallbackReason ? { fallbackReason: graded.fallbackReason } : {}),
+            });
         },
     };
     const filterOps = {
         name: "doc_filter_ops",
-        description: "Manage non-destructive GEGL DrawableFilter stacks and run luminosity-focused smart_sharpen using validated gegl:* or gimp:* operation names only.",
-        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: FILTER_OPS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, filter: { type: "string" }, filterName: { type: "string" }, props: { type: "object" }, radius: { type: "number" }, amount: { type: "number" }, threshold: { type: "number" }, label: { type: "string" } }, required: ["docId", "op"] },
+        description: "Manage non-destructive GEGL DrawableFilter stacks and run luminosity-focused smart_sharpen using validated gegl:* or gimp:* operation names only. list_filters is read-only; edit_filter changes props/opacity/visible in place, selected by index or a unique filterName.",
+        inputSchema: { type: "object", properties: { docId: { type: "string" }, op: { type: "string", enum: FILTER_OPS }, layer: { oneOf: [{ type: "string" }, { type: "number" }] }, filter: { type: "string" }, filterName: { type: "string" }, index: { type: "integer", minimum: 0 }, opacity: { type: "number", minimum: 0, maximum: 1 }, visible: { type: "boolean" }, props: { type: "object" }, radius: { type: "number" }, amount: { type: "number" }, threshold: { type: "number" }, label: { type: "string" } }, required: ["docId", "op"] },
         async handler(args, context) {
             const docId = reqString(args, "docId"), op = requireOp(reqString(args, "op"), FILTER_OPS, "filter operation");
             if (args.filter !== undefined && typeof args.filter !== "string")
@@ -292,6 +330,10 @@ export function createEditTools(runtime) {
             params.kind = op;
             if (op === "add_filter" && typeof args.filterName === "string" && params.name === undefined)
                 params.name = args.filterName;
+            if (op === "list_filters")
+                return listFilters(runtime, docId, params, context);
+            if (op === "edit_filter")
+                validateFilterEdit(args);
             const label = argString(args, "label") ?? `doc_filter_ops:${op}`;
             const outcome = await executeMutation(runtime, docId, "filter_ops", params, label, context);
             return mutationResult(docId, "filter_ops", outcome, { op, ...(filterName ? { filter: filterName } : {}), label });

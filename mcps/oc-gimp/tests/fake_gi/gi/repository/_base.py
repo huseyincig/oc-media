@@ -124,6 +124,12 @@ class Mask:
     def get_buffer(self):
         return Buffer("mask")
 
+    def append_filter(self, flt):
+        _log("filter_append", target="mask", name=flt.name)
+
+    def merge_filter(self, flt):
+        _log("filter_merge", target="mask", name=flt.name)
+
     def get_id(self):
         return self.id
 
@@ -132,20 +138,82 @@ class Mask:
 
 
 class Config:
+    def __init__(self, defaults=None, ranges=None):
+        self._ranges = ranges or {}
+        self._known = None if defaults is None else set(defaults)
+        self._values = dict(defaults or {})
+
     def find_property(self, name):
-        return name
+        return name if self._known is None or name in self._known else None
+
+    def list_properties(self):
+        return [types.SimpleNamespace(name=name) for name in self._values]
+
+    def get_property(self, name):
+        return self._values[name]
 
     def set_property(self, name, value):
+        low, high = self._ranges.get(str(name), (None, None))
+        if low is not None and not low <= value <= high:
+            # GObject only warns on out-of-range values and keeps the old one.
+            _log("config_rejected", name=str(name), value=value)
+            return
+        self._values[str(name)] = value
         setattr(self, str(name).replace("-", "_"), value)
-        _log("config_set", name=str(name))
+        _log("config_set", name=str(name), value=value)
+
+
+_SIGNED, _UNIT = (-1.0, 1.0), (0.0, 1.0)
+_FILTER_DEFAULTS = {
+    "gimp:brightness-contrast": {"brightness": 0.0, "contrast": 0.0},
+    "gegl:unsharp-mask": {"std-dev": 3.0, "scale": 0.5, "threshold": 0.0},
+    "gegl:levels": {"in-low": 0.0, "in-high": 1.0, "out-low": 0.0, "out-high": 1.0},
+    "gimp:levels": {"low-input": 0.0, "high-input": 1.0, "gamma": 1.0, "low-output": 0.0, "high-output": 1.0,
+                    "clamp-input": False, "clamp-output": False, "channel": 0},
+    "gimp:hue-saturation": {"range": 0, "hue": 0.0, "saturation": 0.0, "lightness": 0.0, "overlap": 0.0},
+    "gimp:color-balance": {"range": 1, "cyan-red": 0.0, "magenta-green": 0.0, "yellow-blue": 0.0,
+                           "preserve-luminosity": True},
+}
+_FILTER_RANGES = {
+    "gimp:brightness-contrast": {"brightness": _SIGNED, "contrast": _SIGNED},
+    "gimp:levels": {"low-input": _UNIT, "high-input": _UNIT, "gamma": (0.1, 10.0), "low-output": _UNIT, "high-output": _UNIT},
+    "gimp:hue-saturation": {"hue": _SIGNED, "saturation": _SIGNED, "lightness": _SIGNED, "overlap": _UNIT},
+    "gimp:color-balance": {"cyan-red": _SIGNED, "magenta-green": _SIGNED, "yellow-blue": _SIGNED},
+}
+
+
+class PickedColor:
+    def get_rgba(self):
+        # GeglColor.get_rgba() is linear light; 0.2158605 is sRGB 128.
+        return (0.21586050011389926, 1.0, 0.0, 1.0)
+
+
+class ColorProfile:
+    def get_label(self):
+        return "GIMP built-in sRGB"
 
 
 class Filter:
+    _created = 0
+
     def __init__(self, name, operation):
         self.name = name
         self.operation = operation
         self.visible = True
-        self.config = Config()
+        self.opacity = 1.0
+        self.owner = None
+        self.config = Config(_FILTER_DEFAULTS.get(operation), _FILTER_RANGES.get(operation))
+
+    def set_visible(self, value):
+        self.visible = bool(value)
+        _log("filter_set_visible", name=self.name, value=self.visible)
+
+    def get_opacity(self):
+        return self.opacity
+
+    def set_opacity(self, value):
+        self.opacity = float(value)
+        _log("filter_set_opacity", name=self.name, value=self.opacity)
 
     def get_name(self):
         return self.name
@@ -164,10 +232,16 @@ class Filter:
 
     def delete(self):
         _log("filter_delete", name=self.name)
+        if self.owner is not None and self in self.owner.filters:
+            self.owner.filters.remove(self)
 
     @staticmethod
     def new(drawable, operation, name):
         _log("filter_new", operation=operation, name=name)
+        Filter._created += 1
+        fail_after = _env_int("FAKE_FILTER_FAIL_AFTER", -1)
+        if operation == os.environ.get("FAKE_FILTER_FAIL") or (fail_after >= 0 and Filter._created > fail_after):
+            raise RuntimeError("fake filter unavailable: " + operation)
         return Filter(name, operation)
 
 

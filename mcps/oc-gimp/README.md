@@ -121,16 +121,16 @@ no scriptable undo; `doc_save` persists the editable `.xcf` master), and visuall
 | `gimp_status` | Reports GIMP binary/version, `installed`/`supported`, `installGuidance`; `includeFonts: true` with `fontQuery`, `glyphSet`, `checkText` lists fonts and checks cmap coverage; `refresh: true` re-detects |
 | `doc_create` | Creates a new GIMP image from a canvas preset or explicit dimensions/DPI |
 | `doc_open` | Opens an existing image as the working document |
-| `doc_inspect` | Inspects dimensions, DPI, precision, layers, masks, TextLayers, NDE filters, selection; `checkFonts: true` / `glyphSet` verify coverage; `includeHistogram: true` adds clipping/luma diagnostics |
+| `doc_inspect` | Inspects dimensions, DPI, precision, `colorProfile`, layers, masks, TextLayers, NDE filters, selection; `samples` (max 16, `radius` 0–50) returns sRGB `rgba`/`hex`; `checkFonts: true` / `glyphSet` verify coverage; `includeHistogram: true` adds clipping/luma diagnostics |
 | `doc_save` | Persists the editable `.xcf` master (does not create a history checkpoint) |
 | `doc_history` | Lists, compares, or restores document history snapshots |
 | `doc_open_in_gimp` | Opens the working document in the desktop GIMP application |
 | `doc_edit_batch` | Applies batched layer, canvas, transform, fill, and text ops (`add_text_layer`, `edit_text_layer` with `lineSpacing`/`justification`/`letterSpacing`, `import_layer`, `set_layer_props`, `crop`, `scale_image`, and more) |
 | `doc_mask_ops` | Layer masks (`white`, `black`, `alpha`, `selection`, `grayscale_copy`), `luminosity_lights`/`midtones`/`darks`, `feather_mask`, `levels_mask`, `apply_mask`, `knockout_color` |
-| `doc_selection_ops` | Geometric/color selections, `grow`/`shrink`/`feather`/`sharpen`, fill, `mask_from_selection` |
-| `doc_color_grade` | `levels`, `curves`, `exposure`, `brightness_contrast`, `hue_saturation`, `color_balance`, `color_temperature`, `desaturate`, `auto_white_balance`, `stretch_contrast`, `invert` |
-| `doc_filter_ops` | Manages GEGL NDE `DrawableFilter` stacks (`add_filter`, `list_filters`, `remove_filter`, `merge_filters`) and luminosity-focused `smart_sharpen` |
-| `doc_render_preview` | Renders PNG previews with full canvas, 100% region zoom, `safeZone` / `grid` overlays, `maxDimension` scaling, clipping/luma diagnostics and `inlineImage` (base64) by default |
+| `doc_selection_ops` | Geometric/color selections, `select_polygon` (`points`: 3–1024), `grow`/`shrink`/`feather`/`sharpen`, fill, `mask_from_selection` |
+| `doc_color_grade` | `levels`, `curves`, `exposure`, `brightness_contrast`, `hue_saturation`, `color_balance`, `color_temperature`, `desaturate`, `auto_white_balance`, `stretch_contrast`, `invert`; pixel-path results report `destructive: true` and `fallbackReason` |
+| `doc_filter_ops` | Manages GEGL NDE `DrawableFilter` stacks (`add_filter`, read-only `list_filters`, in-place `edit_filter`, `remove_filter`, `merge_filters`) and luminosity-focused `smart_sharpen` |
+| `doc_render_preview` | Renders PNG previews with full canvas, 100% region zoom (clipped to canvas as `effectiveRegion`; fully outside is an error), `safeZone` / `grid` overlays, `maxDimension` scaling, clipping/luma diagnostics and `inlineImage` (base64) by default |
 | `doc_export` | Exports PNG/JPG/WebP/TIFF/PDF/XCF via 6 named profiles; `width`, `height`, `dpi`, and `flatten` control the delivered output |
 
 ### Presets and export profiles
@@ -148,10 +148,21 @@ receive numeric suffixes (`-2`, `-3`, ...). See
 [Export & Critique](./skills/oc-gimp-export-critique/SKILL.md) for selection rules and master
 preservation.
 
+### Working conventions
+
+- **Iterative filter loop:** `list_filters` → `edit_filter { layer, index | filterName, props?,
+  opacity?, visible? }` → `doc_render_preview`. Duplicate filter names require `index`.
+- **NDE on text and masked layers:** keep filters live. If an effect is clipped at the layer
+  bounds, pad with a layer group created in desktop GIMP (no tool creates groups) and filter it.
+- **Unified filename stem:** `sources/campaign_v01.xcf` → `exports/campaign_v01.png`; ratio
+  variants are `campaign_v01-1080x1920.png`.
+
 ## 5-skill overview
 
 All skills are strictly in English and role-agnostic; they instruct agents to write on-canvas copy
-in the client's target language.
+in the client's target language. Start from the task router in
+[oc-gimp-core](./skills/oc-gimp-core/SKILL.md#task-router), which maps task phrases to the five
+skills (routing pattern adapted from LevyBytes, Apache-2.0).
 
 | Skill | Focus |
 | --- | --- |

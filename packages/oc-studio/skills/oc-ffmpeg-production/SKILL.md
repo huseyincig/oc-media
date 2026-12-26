@@ -238,6 +238,21 @@ frames before cutting. For scene boundaries and representative keyframes before 
 `oc-scene-analysis` (`scenedetect-headless`); these native filters target black and static stretches
 specifically.
 
+### Targeted scene-range revision
+
+When a change is confined to some scenes of an already rendered video:
+
+1. Fix the originating source scene (composition, timeline, or design master), not the export.
+2. Re-render only the affected range when the producer supports it, extended to whole scene
+   boundaries.
+3. Splice at those boundaries with codec, profile, dimensions, `pix_fmt`, frame rate, and audio
+   sample rate and channels matching the untouched parts.
+4. Verify with `ffprobe` (streams and total duration), then watch and listen across both joins and
+   confirm audio sync through the end.
+
+If a range render is unsupported, the change shifts timing or a transition or audio bed across the
+boundaries, or a join fails verification, run the full render and state why.
+
 ## 7. Missing FFmpeg
 
 If `ffmpeg` or `ffprobe` is unavailable, suggest running `/oc-doctor` or calling `oc_doctor` for a

@@ -327,6 +327,98 @@ describe("initClientWorkspace and /oc-init-client", () => {
   });
 });
 
+describe("master to derivative lineage", () => {
+  const project = "2026-04-05-lineage";
+  const base = `projects/${project}`;
+  const BEFORE = "2026-04-05T10:00:00.000Z";
+  const AFTER = "2026-04-05T11:00:00.000Z";
+
+  function scan(workspace: string) {
+    const assets = listWorkspaceAssets(workspace, createDefaultConfig().global.assetDirs);
+    return new Map(assets.map((asset) => [asset.path, asset]));
+  }
+
+  it("links one master to every recognized derivative and keeps the primary companionPreview", () => {
+    const ws = makeTempDir("oc-studio-lineage-");
+    const master = `${base}/sources/campaign_v01.svg`;
+    const derivatives = [
+      "exports/campaign_v01.png",
+      "exports/campaign_v01.webp",
+      "exports/campaign_v01-1080x1920.png",
+      "exports/campaign_v01@2x.png",
+      "exports/campaign_v01@3x.png",
+      "deliverables/campaign_v01-web.jpg",
+      "deliverables/campaign_v01-print.pdf",
+      "deliverables/campaign_v01.jpeg",
+    ].map((path) => `${base}/${path}`);
+    for (const path of [master, ...derivatives]) writeFileAt(join(ws, path), BEFORE);
+    const byPath = scan(ws);
+    for (const path of derivatives) {
+      expect(byPath.get(path)?.sourceMaster, path).toBe(master);
+      expect(byPath.get(path), path).not.toHaveProperty("sourceNewer");
+    }
+    expect(byPath.get(master)?.companionPreview).toBe(`${base}/exports/campaign_v01.png`);
+    expect(byPath.get(master)).not.toHaveProperty("sourceMaster");
+    expect(byPath.get(`${base}/exports/campaign_v01.png`)).toMatchObject({ assetRole: "export", companionPreview: master });
+    expect(byPath.get(`${base}/exports/campaign_v01.webp`)?.companionPreview).toBeUndefined();
+    expect(byPath.get(`${base}/exports/campaign_v01.webp`)?.assetRole).toBeUndefined();
+  });
+
+  it("marks sourceNewer only when the master is more than 2000 ms newer", () => {
+    const ws = makeTempDir("oc-studio-lineage-stale-");
+    writeFileAt(join(ws, base, "sources", "poster.kra"), "2026-04-05T10:00:10.000Z");
+    const cases: Array<[string, string, true | undefined]> = [
+      ["poster.png", "2026-04-05T10:00:00.000Z", true],
+      ["poster-web.png", "2026-04-05T10:00:07.999Z", true],
+      ["poster-print.png", "2026-04-05T10:00:08.000Z", undefined],
+      ["poster@2x.png", "2026-04-05T10:00:10.000Z", undefined],
+      ["poster@3x.png", "2026-04-05T10:00:20.000Z", undefined],
+    ];
+    for (const [name, at] of cases) writeFileAt(join(ws, base, "exports", name), at);
+    const byPath = scan(ws);
+    for (const [name, , newer] of cases) {
+      expect(byPath.get(`${base}/exports/${name}`)?.sourceMaster, name).toBe(`${base}/sources/poster.kra`);
+      expect(byPath.get(`${base}/exports/${name}`)?.sourceNewer, name).toBe(newer);
+    }
+  });
+
+  it("leaves ambiguous, cross-project, cross-kind, and unrelated files unlinked", () => {
+    const ws = makeTempDir("oc-studio-lineage-unlinked-");
+    const other = "projects/2026-04-06-other";
+    const unlinked = [
+      `${base}/exports/twin.png`,
+      `${base}/exports/hero-alt.png`,
+      `${base}/exports/hero-1080.png`,
+      `${base}/exports/hero.mp4`,
+      `${other}/exports/hero.png`,
+      "exports/hero.png",
+      "assets/elsewhere/hero.png",
+    ];
+    for (const path of [
+      `${base}/sources/twin.svg`,
+      `${base}/sources/twin.kra`,
+      `${base}/sources/hero.svg`,
+      ...unlinked,
+    ]) writeFileAt(join(ws, path), path.includes("/sources/") ? AFTER : BEFORE);
+    const byPath = scan(ws);
+    for (const path of unlinked) {
+      expect(byPath.get(path), path).toBeDefined();
+      expect(byPath.get(path), path).not.toHaveProperty("sourceMaster");
+      expect(byPath.get(path), path).not.toHaveProperty("sourceNewer");
+    }
+  });
+
+  it("links unscoped masters to workspace-root exports", () => {
+    const ws = makeTempDir("oc-studio-lineage-root-");
+    writeFileAt(join(ws, "assets", "card.xcf"), AFTER);
+    writeFileAt(join(ws, "exports", "card-1080x1350.png"), BEFORE);
+    expect(scan(ws).get("exports/card-1080x1350.png")).toMatchObject({
+      sourceMaster: "assets/card.xcf",
+      sourceNewer: true,
+    });
+  });
+});
+
 describe("project-aware workspace assets", () => {
   it("tags projects, classifies project sources and exports, and pairs within projects", () => {
     const workspace = makeTempDir("oc-studio-project-assets-");

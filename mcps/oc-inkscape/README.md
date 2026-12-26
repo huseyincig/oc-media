@@ -109,7 +109,7 @@ every render and export before delivery.
 | `doc_save` | Saves the editable Inkscape SVG master (repeat saves to the session-owned `savedPath` need no `overwrite: true`; other existing workspace files require `overwrite: true`) |
 | `doc_history` | Lists, compares, or restores document history snapshots |
 | `doc_open_in_inkscape` | Opens the working document in the desktop Inkscape application |
-| `doc_edit_batch` | Applies multiple DOM edits with `$0`/`$1` intra-batch ID references |
+| `doc_edit_batch` | Applies multiple DOM edits with `$0`/`$1` intra-batch ID references, including `create_tile_clones` (linked grid/radial `<use>` tiles, max 400) |
 | `doc_write_svg` | Replaces a document with complete authored SVG markup |
 | `doc_align_distribute` | Aligns/distributes `targetIds` relative to `canvas`, `safe_zone`, `selection`, or `target` |
 | `doc_path_ops` | Booleans (`union`, `difference`, `intersection`, `division`, `exclusion`), `object_to_path`, `stroke_to_path`, `text_to_path`, inset/outset, simplify, `trace_bitmap` |
@@ -132,6 +132,14 @@ All five `profile` values are valid `doc_export` arguments:
 You can also pass `format: "plain-svg"` with `pruneDefs: true` directly instead of `profile: "web_svg"`, and
 `textToPath: true` on any export call. Hide guide groups with `display: none` before exporting so they
 never leak into `layers_png` or other exports.
+
+### Filename convention
+
+Keep one filename stem from master to export: `sources/campaign_v01.svg` →
+`exports/campaign_v01.png`; a ratio variant appends its size, `campaign_v01-1080x1920.png`.
+
+Logo geometry guidance (measuring, mirroring, repeats, holes and seams):
+[construction reference](./skills/oc-inkscape-logo-brand/references/construction.md).
 
 ## 5-skill overview
 

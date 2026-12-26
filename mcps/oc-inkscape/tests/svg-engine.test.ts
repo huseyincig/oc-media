@@ -212,6 +212,15 @@ describe("svg-builders", () => {
   });
 });
 describe("svg-edit", () => {
+  it("keeps the existing leading when update_text rewrites multi-line copy", () => {
+    const authored = applyEditBatch(baseSvg, [{ op: "create_text", id: "h", text: "One\nTwo", x: 10, y: 40, fontSize: 40, lineHeight: 1.5 }]).svg;
+    const steps = (svg: string, text: string): (string | undefined)[] => findById(parseSvg(applyEditBatch(svg, [{ op: "update_text", targetId: "h", text }]).svg), "h")!.children.map((span) => span.attrs.dy);
+    expect(steps(authored, "Uno\nDos\nTres")).toEqual(["0", "60", "60"]);
+    const wrap = (inner: string, style = ""): string => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><text id="h" x="0" y="40" style="font-size: 40px${style}">${inner}</text></svg>`;
+    expect(steps(wrap(`<tspan x="0" y="40">a</tspan><tspan x="0" y="100">b</tspan>`), "c\nd")).toEqual(["0", "60"]);
+    expect(steps(wrap("a", "; line-height: 150%"), "c\nd")).toEqual(["0", "60"]);
+    expect(steps(wrap("a"), "c\nd")).toEqual(["0", "48"]);
+  });
   it("applies intra-batch $0/$1 references including URL tokens", () => {
     const result = applyEditBatch(baseSvg, [
       { op: "create_gradient", type: "linear", stops: [{ offset: 0, color: "#000000" }, { offset: 1, color: "#ffffff" }] },
@@ -424,6 +433,13 @@ describe("svg-audit", () => {
     expect(low.passed).toBe(true);
     const high = auditSvgDocument({ svgXml: lowSvg.replace("#dddddd", "#000000") });
     expect(high.issues.some((entry) => entry.code === "low_contrast")).toBe(false);
+  });
+  it("warns only for visible shapes that resolve to neither fill nor stroke", () => {
+    const d = `d="M10 10 L50 10 L50 50"`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><path id="d" fill="none" ${d}/></defs><clipPath><path fill="none" ${d}/></clipPath><mask><path fill="none" ${d}/></mask><pattern><path fill="none" ${d}/></pattern><marker><path fill="none" ${d}/></marker><path id="bare" fill="none" ${d}/><path id="thin" style="fill: none; stroke: #000000; stroke-width: 0" ${d}/><g fill="none"><rect id="inherited-none" x="60" y="60" width="10" height="10"/><g stroke="#000000"><path id="stroked" ${d}/></g></g><path id="default-black" ${d}/><path id="guide" display="none" fill="none" ${d}/><g visibility="hidden"><path id="ghost" fill="none" ${d}/></g><g display="none"><path id="off" fill="none" ${d}/></g></svg>`;
+    const issues = auditSvgDocument({ svgXml: svg }).issues.filter((issue) => issue.code === "unpainted_shape");
+    expect(issues.map((issue) => issue.elementId)).toEqual(["bare", "thin", "inherited-none"]);
+    expect(issues.every((issue) => issue.severity === "warning")).toBe(true);
   });
   it("extracts document summary for layers, palette, fonts, texts and counts", () => {
     const doc = createDocumentSvg({ preset: "ig_story_9x16", background: "#0f172a", title: "Launch", description: "Campaign" });

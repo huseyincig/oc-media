@@ -79,8 +79,8 @@ function assetPath(asset) { return String((asset && asset.path) || ""); }
 /** @param {any} asset @returns {string} */
 function companionPathOf(asset) {
   var value = asset && asset.companionPreview;
-  if (typeof value === "string") return value.trim();
-  return value && typeof value === "object" && typeof value.path === "string" ? value.path.trim() : "";
+  var path = typeof value === "string" ? value : value && typeof value === "object" && typeof value.path === "string" ? value.path : "";
+  return path.trim() || String((asset && asset.sourceMaster) || "").trim();
 }
 /** @param {any} asset @param {string} name @returns {boolean} */
 function inDir(asset, name) { return ("/" + relativeDir(asset) + "/").indexOf("/" + name + "/") >= 0; }

@@ -903,6 +903,12 @@ export declare const OcStudioRpc: {
                                 readonly project: {
                                     readonly type: "string";
                                 };
+                                readonly sourceMaster: {
+                                    readonly type: "string";
+                                };
+                                readonly sourceNewer: {
+                                    readonly type: "boolean";
+                                };
                             };
                             readonly required: readonly ["path", "kind"];
                             readonly additionalProperties: true;

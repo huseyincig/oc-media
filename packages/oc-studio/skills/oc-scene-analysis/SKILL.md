@@ -111,6 +111,30 @@ Use the Desktop side Browser (`tools.browser.*`), `open_file`, or `oc_studio_pre
 keyframes as a contact sheet or split comparison. Save compact structural notes beside the CSV in
 the same `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` folder.
 
+### Numbered shot sheet
+
+Use one numbering across the sheet, `shots.json`, and revision requests:
+
+1. Run detection with `save-images -n 1`, or keep the first image of each scene from an `-n 3` run
+   (`*-Scene-NNN-01.jpg`).
+2. Copy those first keyframes in scene order to a gap-free sequence `shots/001.jpg`,
+   `shots/002.jpg`, ...
+3. Tile them, reading left to right and top to bottom; set rows to `ceil(count / 4)`:
+
+   ```bash
+   ffmpeg -framerate 1 -i shots/%03d.jpg -vf "scale=480:-2,tile=4x<rows>:padding=8" \
+     -frames:v 1 shot_sheet.jpg
+   ```
+
+4. Save `shots.json` beside the sheet, with times in seconds taken from the `list-scenes` CSV and
+   `frame` as the keyframe path relative to that file:
+
+   ```json
+   [{ "n": 1, "start": 0.0, "end": 2.4, "frame": "shots/001.jpg" }]
+   ```
+
+Position in the grid carries the number, so no `drawtext` filter or system font is needed.
+
 **Handoff:** pass the cut-point timestamps and reviewed keyframes to the selected production path —
 MakeMyClip Editor for talking-head or transcript-driven cuts, HyperFrames for from-scratch motion
 graphics (where `hyperframes beats` / `audio --quality=local --json` take over beat-sync on the

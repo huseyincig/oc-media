@@ -152,9 +152,9 @@ export declare const GIMP_CANVAS_PRESETS: Record<Exclude<CanvasPresetName, "cust
 export declare const PRESET_ALIASES: Record<string, Exclude<CanvasPresetName, "custom">>;
 export type GimpEditOpKind = "add_layer" | "import_layer" | "duplicate_layer" | "delete_layer" | "reorder_layer" | "set_layer_props" | "merge_down" | "flatten" | "crop" | "resize_canvas" | "scale_image" | "scale_layer" | "rotate_layer" | "flip_layer" | "trim_to_content" | "add_text_layer" | "edit_text_layer" | "fill_layer" | "gradient_fill";
 export type GimpMaskOpKind = "add_mask" | "apply_mask" | "remove_mask" | "invert_mask" | "feather_mask" | "levels_mask" | "knockout_color" | "luminosity_lights" | "luminosity_midtones" | "luminosity_darks";
-export type GimpSelectionOpKind = "select_rect" | "select_ellipse" | "select_by_color" | "select_contiguous" | "select_all" | "select_none" | "invert" | "grow" | "shrink" | "feather" | "sharpen" | "clear_selection" | "fill_selection" | "mask_from_selection";
+export type GimpSelectionOpKind = "select_rect" | "select_ellipse" | "select_by_color" | "select_contiguous" | "select_polygon" | "select_all" | "select_none" | "invert" | "grow" | "shrink" | "feather" | "sharpen" | "clear_selection" | "fill_selection" | "mask_from_selection";
 export type GimpColorGradeOpKind = "levels" | "curves" | "exposure" | "brightness_contrast" | "hue_saturation" | "color_balance" | "color_temperature" | "desaturate" | "auto_white_balance" | "stretch_contrast" | "invert";
-export type GimpFilterOpKind = "add_filter" | "list_filters" | "remove_filter" | "merge_filters" | "smart_sharpen";
+export type GimpFilterOpKind = "add_filter" | "list_filters" | "edit_filter" | "remove_filter" | "merge_filters" | "smart_sharpen";
 export type GimpExportFormat = "png" | "jpg" | "jpeg" | "webp" | "tiff" | "pdf" | "xcf";
 export type GimpExportProfile = "social_png_2x" | "social_jpg_web" | "social_webp" | "print_tiff_300dpi" | "print_pdf_300dpi" | "layers_png";
 export interface GimpLayerInfo {
@@ -197,6 +197,18 @@ export interface GimpDocumentInspectInfo {
         width: number;
         height: number;
     } | null;
+    /** Only reported by doc_inspect. */
+    colorProfile?: string | null;
+    samples?: GimpColorSample[];
+    samplingError?: "SAMPLING_UNAVAILABLE";
+}
+/** sRGB 0..255 values; null when the point does not hit the sampled layer. */
+export interface GimpColorSample {
+    x: number;
+    y: number;
+    rgba: [number, number, number, number] | null;
+    hex: string | null;
+    layer?: string | number;
 }
 export interface GimpJobResult {
     ok: boolean;
@@ -206,7 +218,7 @@ export interface GimpJobResult {
     stderr: string;
 }
 export interface GimpBatchJob {
-    action: "create" | "open" | "inspect" | "edit_batch" | "mask_ops" | "selection_ops" | "color_grade" | "filter_ops" | "render_preview" | "export";
+    action: "create" | "open" | "inspect" | "edit_batch" | "mask_ops" | "selection_ops" | "color_grade" | "filter_ops" | "filter_list" | "render_preview" | "export";
     workingXcfPath: string;
     outputPath?: string;
     sourcePath?: string;

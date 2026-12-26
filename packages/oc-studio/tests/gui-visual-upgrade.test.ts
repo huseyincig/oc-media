@@ -418,6 +418,60 @@ describe("OC-Studio visual upgrade", () => {
     expect(en["kpi.assets"]).not.toBe(tr["kpi.assets"]);
   });
 
+  it("normalizes sourceMaster and sourceNewer on asset rows", () => {
+    const { load } = makeHost();
+    const rows = load("shell/studio-state.js").normalizeAssetRows([
+      { path: "exports/a.png", sourceMaster: "  designs/a.xcf  ", sourceNewer: true },
+      { path: "exports/b.png" },
+      { path: "exports/c.png", sourceMaster: "   ", sourceNewer: "true" },
+      { path: "exports/d.png", sourceMaster: { path: "designs/d.xcf" }, sourceNewer: 1 }
+    ]);
+    expect(rows.map((row: any) => [row.sourceMaster, row.sourceNewer])).toEqual([
+      ["designs/a.xcf", true], ["", false], ["", false], ["", false]
+    ]);
+  });
+
+  it("flags only newer sources with a compact localized badge in every Assets view at 320px", () => {
+    const longMaster = "projects/p1/sources/" + "very-long-campaign-master-name-".repeat(4) + ".xcf";
+    for (const [locale, text] of [["en", "Source newer"], ["tr", "Kaynak daha yeni"]] as const) {
+      const messages = JSON.parse(readFileSync(join(guiDir, "locales", locale + ".json"), "utf8"));
+      const env = makeHost(), { host } = env;
+      host.t = (key: string) => messages[key] || key;
+      Object.assign(host.state, {
+        sessionId: "s1", activeProject: "all",
+        assets: [
+          { path: "exports/newer.png", kind: "image", sourceMaster: longMaster, sourceNewer: true },
+          { path: "exports/current.png", kind: "image", sourceMaster: longMaster, sourceNewer: false },
+          { path: "exports/plain.png", kind: "image" }
+        ]
+      });
+      const assets = env.load("modules/assets-module.js");
+      for (const assetView of ["list", "grid", "cards"]) {
+        host.state.assetView = assetView;
+        const tree = assets.renderAssets({}, host, "s1", { width: 320, height: 500, isCompact: true });
+        const badges = findAll(tree, (n) => n.kind === "badge" && n.props.key === "asset-source-newer-badge");
+        expect(badges).toHaveLength(1);
+        expect(badges[0].props).toMatchObject({ text, variant: "warning", help: messages["assets.badge.sourceNewerHelp"] });
+        expect(messages["assets.badge.sourceNewerHelp"]).toBeTruthy();
+        for (const badge of findAll(tree, (n) => n.kind === "badge")) expect(String(badge.props.text)).not.toContain("very-long");
+      }
+    }
+  });
+
+  it("falls back to sourceMaster for the companion action only when companionPreview is absent", async () => {
+    const env = makeHost(), { host } = env;
+    const opens: any[] = [];
+    host.requestOpen = async (request: any) => { opens.push(request); return { ok: true }; };
+    Object.assign(host.state, { sessionId: "s1", activeProject: "all", assetView: "list" });
+    const assets = env.load("modules/assets-module.js");
+    for (const extra of [{ companionPreview: "" }, { companionPreview: "designs/paired.kra" }]) {
+      host.state.assets = [{ path: "exports/hero.png", kind: "image", sourceMaster: "designs/hero.xcf", ...extra }];
+      const tree = assets.renderAssets({}, host, "s1", { width: 700, height: 500 });
+      await findNode(tree, (n) => n.kind === "button" && n.props.key === "asset-companion").props.onPress();
+    }
+    expect(opens.map((request) => request.path)).toEqual(["designs/hero.xcf", "designs/paired.kra"]);
+  });
+
   it("preserves parent campaign Studio panel and sidebar content while viewing a subagent session", () => {
     const sessionsById: Record<string, any> = {
       "ses-root": { id: "ses-root", directory: "/ws", serverId: "local" },

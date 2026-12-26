@@ -33,10 +33,10 @@ Inheritance, Working with Text, Soft Proofing, Animation). Tool contracts are gr
 | `doc_save` | Save the editable `.kra` master and a snapshot checkpoint |
 | `doc_history` | `list`, `snapshot`, `undo`, `restore`, `diff` on document history snapshots |
 | `doc_open_in_krita` | Open the working document in the desktop Krita application |
-| `doc_layer_ops` | Paint/vector/group/filter layers (filter layers/masks honor explicit `filter`, using fixed libkis IDs `gaussian blur`/`unsharp`), transparency and filter masks, import, duplicate, delete, reorder, properties, `merge_down`, `flatten`; `04-shading` via `add_group_layer` |
-| `doc_paint_ops` | `list_brush_presets`, `set_brush`, `paint_stroke`, `paint_shape`, `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`, `set_selection`, `clear_selection` |
+| `doc_layer_ops` | Paint/vector/group/filter layers (filter layers/masks honor explicit `filter`, using fixed libkis IDs `gaussian blur`/`unsharp`), transparency and filter masks, import, duplicate, delete, reorder, properties, `merge_down`, `flatten`, `crop_canvas`, `resize_canvas`; `04-shading` via `add_group_layer` |
+| `doc_paint_ops` | `list_brush_presets`, `set_brush`, `paint_stroke`, `paint_shape`, `flood_fill`, `gradient_fill`, `erase_stroke`, `clear_layer`, `set_selection`, `clear_selection`, `invert_selection`, `grow_selection`, `shrink_selection`, `feather_selection` |
 | `doc_vector_text` | `addShapesFromSvg` for editable SVG vector shapes and text on vector layers |
-| `doc_filter_color` | `levels`, `curves`, `hsv_adjustment`, `color_balance`, `gaussian_blur`, `unsharp_mask`, `sharpen`, `desaturate`, `invert`, `convert_color_space`, `list_filters` |
+| `doc_filter_color` | `levels`, `curves`, `hsv_adjustment`, `color_balance`, `gaussian_blur`, `unsharp_mask`, `sharpen`, `desaturate`, `invert`, `convert_color_space`, `list_filters`, `describe_filter` |
 | `doc_animation_ops` | `configure_timeline`, `set_current_frame`, `add_blank_frame`, `duplicate_frame`, `remove_frame`, `toggle_onion_skin`, `export_frame_sequence` |
 | `doc_render_export` | `mode: "preview"` PNG previews with diagnostics, and delivery exports via formats/profiles |
 
@@ -98,16 +98,28 @@ and color-space conversion.
 
 ### Stage 5 — Render-Inspect-Export
 
+**Art critique loop.** Review previews in this order and write down what you see:
+
+1. **Thumbnail:** does the subject and focal point read when very small?
+2. **Values:** in grayscale, are there two or three clear groups?
+3. **Composition:** balance, eye path, negative space, safe zones.
+4. **Color:** harmony, temperature contrast, accent placement.
+5. **Edges:** hard at the focal point, softer elsewhere; no halos or gaps.
+6. **Top 3 fixes:** name the three changes with the most impact, apply only those, then re-preview.
+
+**Export steps:**
+
 1. `doc_render_export { mode: "preview" }` full canvas plus detail crops; visually inspect balance,
    silhouette, value separation, safe zones, and glyphs. Review `allBlank`, `clippedHighlightsRatio`,
    `clippedShadowsRatio`, `meanLuma`, `transparentRatio`, and `hasAlpha`.
 2. `doc_history` before/after comparison; restore a snapshot if a pass regressed the artwork.
 3. `doc_save` the editable `.kra` master, then export to a **separate output path** via
    `doc_render_export` with the appropriate format/profile. Verify every exported file on disk.
-   **Campaign path example:** `projects/YYYY-MM-DD-slug/sources/artwork_v01.kra` →
-   `projects/YYYY-MM-DD-slug/exports/artwork_draft.png` →
-   `projects/YYYY-MM-DD-slug/deliverables/artwork_final.png` (legacy top-level `sources/`,
-   `exports/`, and `deliverables/` remain accepted for simple workspaces).
+   **Naming:** keep one stem across master and exports:
+   `projects/YYYY-MM-DD-slug/sources/campaign_v01.kra` →
+   `projects/YYYY-MM-DD-slug/exports/campaign_v01.png`, with ratio variants such as
+   `campaign_v01-1080x1920.png`; approved files keep the stem under `deliverables/` (top-level
+   `sources/`, `exports/`, and `deliverables/` remain accepted for simple workspaces).
 
 ## KRA master vs export separation
 
@@ -138,8 +150,9 @@ Programmatic raster painting through `doc_paint_ops` (`paint_stroke`, `paint_sha
 bridge reads and commits 4-byte-per-pixel 8-bit `ARGB32` data. On 16-bit or float print canvases
 (`U16`, `F16`, `F32`, such as `print_a4_300dpi` and `concept_landscape_4k`), use vector, filter, and
 color operations (`doc_vector_text`, `doc_filter_color`, `doc_layer_ops` filter layers/masks) or paint
-directly in the Krita GUI via `doc_open_in_krita`. `set_brush` selects installed presets for
-interactive Krita painting rather than changing the programmatic raster path; see
+directly in the Krita GUI via `doc_open_in_krita`. `set_brush` sets the preset of the Krita view
+and does not change raster strokes. To paint with a real brush engine, pass `preset` to
+`paint_stroke` (Krita 6.0+ with the document open in a view); see
 [Illustration & Painting](../oc-krita-illustration-painting/SKILL.md).
 
 ## Snapshot & undo discipline (critical)
@@ -153,6 +166,8 @@ authoritative undo mechanism.
 - Use `doc_history { action: "undo", steps: 1 }` to step back through snapshots (each undo also
   records a reversible `pre-undo` snapshot), `action: "restore"` for a specific snapshot, and
   `action: "diff"` to compare binary `.kra` states before/after a pass.
+- **Redo:** `undo` returns `preRestoreSnapshot` (label `pre-undo`). Restore that id with
+  `action: "restore"` to bring the undone work back.
 - Keep incremental versioned masters (`name_v01.kra`, `name_v02.kra`) for major direction changes.
 
 ## Krita 5.x truth table
