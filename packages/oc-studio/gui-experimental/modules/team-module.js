@@ -331,7 +331,6 @@ function registerTeamModule(registry, host) {
         var count = workerCount(state);
         if (count > 0) items.push({ id: "team-workers", text: safeT(target, "worker.active", { count: count }), variant: "success" });
         var health = teamEnvironment.toolHealthSnapshot(state);
-        if (health.connected.length) items.push({ id: "team-mcp", text: "MCP: " + health.connected.length, variant: "success" });
         if (health.stale) items.push({ id: "team-stale", text: safeT(target, "team.toolHealth.stale", undefined, "Stale"), variant: "warning" });
         return items;
       }

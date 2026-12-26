@@ -340,7 +340,9 @@ describe("OC-Studio modular Assets, Previewers, Compare and Team", () => {
     expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-config").props.text).toBe("Config: 2 loaded");
     expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-stale").props.text).toBe("Stale");
     team.registerTeamModule(host.registry, host);
-    expect(host.registry.statusStrip(host).map((item: any) => item.id)).toEqual(expect.arrayContaining(["team-workers", "team-mcp", "team-stale"]));
+    const stripIds = host.registry.statusStrip(host).map((item: any) => item.id);
+    expect(stripIds).toEqual(expect.arrayContaining(["team-workers", "team-stale"]));
+    expect(stripIds).not.toContain("team-mcp");
   });
 });
 describe("OC-Studio hot reload and subagent identity", () => {
