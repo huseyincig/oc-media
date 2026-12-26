@@ -2,16 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
 import { isSafePromptFile } from "./path-containment.js";
-/** Validated Worker Watchdog defaults. */
-export const DEFAULT_WATCHDOG_CONFIG = Object.freeze({
-    enabled: true,
-    checkIntervalMs: 15_000,
-    silentWarnMs: 90_000,
-    graceAfterNudgeMs: 60_000,
-    activeToolMultiplier: 4,
-    maxIdenticalToolCalls: 4,
-    maxRepeatedClauses: 4,
-});
+import { normalizeHardwareConfig } from "./hardware-config.js";
+import { DEFAULT_WATCHDOG_CONFIG, normalizeWatchdogConfig } from "./watchdog-config.js";
+export { DEFAULT_WATCHDOG_CONFIG, resolveWatchdogConfig } from "./watchdog-config.js";
 /** Built-in asset directories searched for workspace media. */
 export const DEFAULT_ASSET_DIRS = [
     "assets",
@@ -39,54 +32,6 @@ function nonEmptyString(value) {
 }
 function builtinRole(role) {
     return { ...role };
-}
-const WATCHDOG_NUMERIC_LIMITS = {
-    checkIntervalMs: { min: 1_000, max: 120_000, integer: true },
-    silentWarnMs: { min: 10_000, max: 900_000, integer: true },
-    graceAfterNudgeMs: { min: 5_000, max: 600_000, integer: true },
-    activeToolMultiplier: { min: 1, max: 10, integer: false },
-    maxIdenticalToolCalls: { min: 2, max: 20, integer: true },
-    maxRepeatedClauses: { min: 2, max: 20, integer: true },
-};
-function normalizeWatchdogConfig(raw, base, warnings, label = "global.watchdog") {
-    if (!isRecord(raw)) {
-        if (raw !== undefined) {
-            warnings?.push(`Ignoring invalid ${label} because it is not an object; preserving previous settings.`);
-        }
-        return { ...base };
-    }
-    const next = { ...base };
-    if (raw.enabled !== undefined) {
-        if (typeof raw.enabled === "boolean") {
-            next.enabled = raw.enabled;
-        }
-        else {
-            warnings?.push("Ignoring invalid watchdog.enabled value; preserving previous setting.");
-            next.enabled = base.enabled;
-        }
-    }
-    for (const key of Object.keys(WATCHDOG_NUMERIC_LIMITS)) {
-        const value = raw[key];
-        if (value === undefined)
-            continue;
-        const limit = WATCHDOG_NUMERIC_LIMITS[key];
-        if (typeof value !== "number" || !Number.isFinite(value)) {
-            warnings?.push(`Ignoring invalid watchdog.${key} value; preserving previous setting.`);
-            next[key] = base[key];
-            continue;
-        }
-        const normalized = limit.integer ? Math.round(value) : value;
-        const clamped = Math.min(limit.max, Math.max(limit.min, normalized));
-        if (clamped !== value) {
-            warnings?.push(`Clamping watchdog.${key} to ${limit.min}..${limit.max}.`);
-        }
-        next[key] = clamped;
-    }
-    return next;
-}
-/** Resolves a partial Worker Watchdog config against validated defaults. */
-export function resolveWatchdogConfig(value) {
-    return normalizeWatchdogConfig(value, { ...DEFAULT_WATCHDOG_CONFIG });
 }
 /** Built-in agency roles, matching `prompts/<id>.md` and `skills/<skill>/SKILL.md`. */
 export const DEFAULT_ROLES = {
@@ -326,6 +271,9 @@ function applyLayer(raw, config, warnings, source, promptRoots) {
         if (globalRaw.watchdog !== undefined) {
             const base = config.global.watchdog ?? { ...DEFAULT_WATCHDOG_CONFIG };
             config.global.watchdog = normalizeWatchdogConfig(globalRaw.watchdog, base, warnings, `watchdog in ${source}`);
+        }
+        if (globalRaw.hardware !== undefined) {
+            config.global.hardware = normalizeHardwareConfig(globalRaw.hardware, config.global.hardware, warnings, `hardware in ${source}`);
         }
     }
     if (isRecord(raw.roles)) {

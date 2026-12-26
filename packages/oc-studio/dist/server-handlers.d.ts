@@ -4,7 +4,6 @@ import type { EffortStateManager } from "./effort-state.js";
 import type { BrandSummary, ToolHealthSummary, ToolSurfaceUpdatedEvent } from "./rpc.js";
 import type { ToolSurfaceManager } from "./tool-surfaces.js";
 import type { ModelInfoLike } from "./variants.js";
-import type { AssetKind } from "./workspace-assets.js";
 type HostContext = Plugin.Context;
 export interface ServerHandlerOptions {
     ctx: HostContext;
@@ -21,6 +20,8 @@ export interface ServerHandlerOptions {
     toolSurfaces?: ToolSurfaceManager;
     emitToolSurfaceUpdated?: (data: ToolSurfaceUpdatedEvent) => Promise<void>;
     onRegisterToolHealthInvalidator?: (invalidate: () => void) => void;
+    /** Plugin lifecycle; aborts in-flight asset scans on disposal. */
+    signal?: AbortSignal;
 }
 /**
  * Builds the RPC handler surface for the oc-studio contract. Handlers are
@@ -72,29 +73,7 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
         appliedModel?: string | undefined;
         warning?: string | undefined;
     }>;
-    listAssets: (input: unknown) => Promise<{
-        workspaceRoot: string;
-        totalCount: number;
-        truncated: boolean;
-        assets: {
-            [x: string]: unknown;
-        }[];
-    } | {
-        workspaceRoot: string;
-        totalCount: number;
-        truncated: boolean;
-        assets: {
-            path: string;
-            absolutePath: string;
-            kind: AssetKind;
-            sizeBytes: number;
-            modifiedAt?: string | undefined;
-            companionPreview?: string | undefined;
-            assetRole?: import("./workspace-assets.js").AssetRole | undefined;
-            directory?: string | undefined;
-            project?: string | undefined;
-        }[];
-    }>;
+    listAssets: (input: unknown) => Promise<import("./asset-rows.js").AssetListing>;
     requestPreview: (input: unknown) => Promise<{
         ok: boolean;
         normalizedPath: string;

@@ -144,6 +144,8 @@ export interface AfterExecuteHookOptions {
     effortState: DelegationEffortStateLike;
     ctx?: DelegationContextLike;
     config?: OcStudioConfig | LoadedConfig;
+    /** Live config source; takes precedence over `config`. */
+    getConfig?: () => OcStudioConfig | LoadedConfig;
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
     onWorkerChange?: WorkerChangeHandler;
 }
@@ -155,11 +157,14 @@ type ConfigLike = OcStudioConfig | LoadedConfig;
  * active the fallback `execute` fails with a clear diagnostic instead of
  * silently doing nothing. Returns true when the tool was added.
  */
-export declare function registerDelegationTool(editor: ToolEditorLike, config?: ConfigLike): boolean;
+export declare function registerDelegationTool(editor: ToolEditorLike, config?: ConfigLike, options?: {
+    seatSummary?: string;
+}): boolean;
 /**
  * Creates a session `context` hook that hides director-only tools
  * (`oc_delegate`, `oc_doctor_apply`) from every agent except the configured
- * director, and `oc_icons`/`oc_infographic` from agents outside the director and visual roles.
+ * director, `oc_icons`/`oc_infographic` from agents outside the director and visual roles,
+ * and `oc_qa_check` from agents other than the director and Brand Guardian.
  * The installed host types expose a mutable `tools` record on the
  * context event, so hiding is a plain delete; when the record is absent the
  * hook is a clean no-op.

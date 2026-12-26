@@ -1,5 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import type { Plugin } from "@opencode/plugin";
+import { createAssetListingCache, toAssetRows } from "./asset-rows.js";
 import { applyEffortMode } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
 import { listWorkspaceProjects, resolveSharedLibraryDir } from "./client-workspace.js";
@@ -34,6 +35,8 @@ export interface ServerHandlerOptions {
   toolSurfaces?: ToolSurfaceManager;
   emitToolSurfaceUpdated?: (data: ToolSurfaceUpdatedEvent) => Promise<void>;
   onRegisterToolHealthInvalidator?: (invalidate: () => void) => void;
+  /** Plugin lifecycle; aborts in-flight asset scans on disposal. */
+  signal?: AbortSignal;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -198,13 +201,8 @@ export function createServerHandlers(options: ServerHandlerOptions) {
   let toolHealthGen = 0;
   options.onRegisterToolHealthInvalidator?.(() => { toolHealthGen += 1; toolHealthCache = undefined; toolHealthInFlight = undefined; });
   const projectCache = new Map<string, { value: ReturnType<typeof listWorkspaceProjects>; expiresAt: number }>();
-  const assetCache = new Map<string, { root: string; value: { workspaceRoot: string; assets: Record<string, unknown>[]; totalCount: number; truncated: boolean }; expiresAt: number }>();
+  const assetCache = createAssetListingCache(WORKSPACE_SCAN_TTL_MS, options.signal);
   const lastAssetProject = new Map<string, string>();
-  const clearAssetCacheFor = (root: string): void => {
-    for (const [key, entry] of assetCache) {
-      if (entry.root === root) assetCache.delete(key);
-    }
-  };
   const cachedProjects = (root: string, refresh: boolean) => {
     if (refresh) projectCache.delete(root);
     const cached = projectCache.get(root);
@@ -301,7 +299,7 @@ export function createServerHandlers(options: ServerHandlerOptions) {
           timestamp: preview.requestedAt,
         }));
     const sessionWorkspace = await resolveSessionWorkspaceRoot(ctx, rawSessionID || sessionID, workspaceDir);
-    if (refresh) clearAssetCacheFor(sessionWorkspace);
+    if (refresh) assetCache.clear(sessionWorkspace);
     const brandSummary = brandSummaryFor(sessionWorkspace);
     const toolHealth = await toolHealthPromise;
     let surfaceList: Awaited<ReturnType<ToolSurfaceManager["getCachedSurfaces"]>> = [];
@@ -371,37 +369,23 @@ export function createServerHandlers(options: ServerHandlerOptions) {
     const project = typeof record.project === "string" ? record.project : undefined;
     const projectKey = project ?? "";
     if (lastAssetProject.get(sessionWorkspace) !== projectKey) {
-      clearAssetCacheFor(sessionWorkspace);
+      assetCache.clear(sessionWorkspace);
       lastAssetProject.set(sessionWorkspace, projectKey);
     }
     if (refresh) {
-      clearAssetCacheFor(sessionWorkspace);
+      assetCache.clear(sessionWorkspace);
       projectCache.delete(sessionWorkspace);
     }
     const cacheKey = JSON.stringify([sessionWorkspace, kind ?? "", limit, projectKey]);
     const cached = refresh ? undefined : assetCache.get(cacheKey);
-    if (cached && Date.now() < cached.expiresAt) {
-      return { ...cached.value, assets: cached.value.assets.map((asset) => ({ ...asset })) };
-    }
+    if (cached) return cached;
     const listing = listWorkspaceAssetsListing(sessionWorkspace, getConfig().global.assetDirs, kind, limit, project);
-    const value = {
+    return assetCache.load(sessionWorkspace, cacheKey, refresh, async (signal) => ({
       workspaceRoot: sessionWorkspace,
-      assets: listing.assets.map((asset) => ({
-        path: asset.path,
-        absolutePath: asset.absolutePath,
-        kind: asset.kind,
-        sizeBytes: asset.sizeBytes,
-        ...(asset.modifiedAt ? { modifiedAt: asset.modifiedAt } : {}),
-        ...(asset.companionPreview ? { companionPreview: asset.companionPreview } : {}),
-        ...(asset.assetRole ? { assetRole: asset.assetRole } : {}),
-        ...(asset.directory ? { directory: asset.directory } : {}),
-        ...(asset.project ? { project: asset.project } : {}),
-      })),
+      assets: await toAssetRows(listing.assets, sessionWorkspace, signal),
       totalCount: listing.totalCount,
       truncated: listing.truncated,
-    };
-    assetCache.set(cacheKey, { root: sessionWorkspace, value, expiresAt: Date.now() + WORKSPACE_SCAN_TTL_MS });
-    return { ...value, assets: value.assets.map((asset) => ({ ...asset })) };
+    }));
   };
 
   const requestPreview = async (input: unknown) => {

@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync as fsExistsSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { killProcessGroup, trackProcessGroup } from "../process-tree.js";
 import { isWindowsRootedPath } from "./doctor-path.js";
 import type { DoctorExec, DoctorExecOptions, DoctorExecResult } from "./doctor-types.js";
 
@@ -156,6 +157,7 @@ export function resolveCommandOnPathSync(
   const dirs = [...splitPathList(rawPath, windowsPaths ? "win32" : platform), ...(options.extraDirs ?? [])];
   for (const dir of dirs) {
     const api = windowsPaths || isWindowsRootedPath(dir) ? win32 : posix;
+    if (!api.isAbsolute(dir)) continue;
     for (const name of names) {
       const candidate = api.join(dir, name);
       try {
@@ -325,7 +327,7 @@ function killChild(
       return;
     }
   }
-  fallbackKill();
+  if (!killProcessGroup(child, "SIGKILL")) fallbackKill();
 }
 
 async function executeCapture(
@@ -343,6 +345,7 @@ async function executeCapture(
   }
   const platform = options.platform ?? process.platform;
   const env = scrubSecretEnv(options.env ?? process.env);
+  const captureLimit = Math.min(65_536, Math.max(1, options.maxCaptureChars ?? MAX_CAPTURE_CHARS));
   let invocation: SpawnInvocation;
   try {
     let resolvedFile = file;
@@ -389,8 +392,8 @@ async function executeCapture(
       if (chunk.length === 0) return;
       const prior = result[stream];
       const combined = prior + chunk;
-      if (combined.length > MAX_CAPTURE_CHARS) result.truncated = true;
-      result[stream] = combined.slice(-MAX_CAPTURE_CHARS);
+      if (combined.length > captureLimit) result.truncated = true;
+      result[stream] = combined.slice(-captureLimit);
       if (onStream) {
         try {
           onStream(stream, chunk);
@@ -399,8 +402,10 @@ async function executeCapture(
         }
       }
     };
+    const detached = process.platform !== "win32" && platform !== "win32";
     try {
       child = spawn(invocation.file, invocation.args, {
+        ...(detached ? { detached } : {}),
         shell: false,
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
@@ -408,6 +413,8 @@ async function executeCapture(
         ...(options.cwd ? { cwd: options.cwd } : {}),
         ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       });
+      // No exit sweep: installers and bridges may leave background daemons behind on purpose.
+      if (detached) trackProcessGroup(child, { sweepOnExit: false });
     } catch (error) {
       result.error = error instanceof Error ? error.message : String(error);
       result.errorCode = "SPAWN_FAILED";

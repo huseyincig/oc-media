@@ -10,6 +10,7 @@ import {
   runCapture,
   scrubSecretEnv,
 } from "./doctor/doctor-proc.js";
+import { groupSpawnOptions, killProcessGroup, trackProcessGroup } from "./process-tree.js";
 import { parseUrlLine } from "./rpc-tool-surfaces.js";
 import type {
   ToolSurfaceChildLike, ToolSurfaceExec, ToolSurfaceFindOnPath, ToolSurfaceSpawn,
@@ -94,8 +95,14 @@ export const defaultSpawn: ToolSurfaceSpawn = (file, args, options) => {
       ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
     }) as unknown as ToolSurfaceChildLike;
   }
-  return nodeSpawn(file, [...args], { ...options, shell: false, windowsHide: true }) as unknown as ToolSurfaceChildLike;
+  const child = nodeSpawn(file, [...args], { ...options, ...groupSpawnOptions(), shell: false, windowsHide: true });
+  trackProcessGroup(child, { sweepOnExit: true });
+  return child as unknown as ToolSurfaceChildLike;
 };
+
+function signalClip(child: ToolSurfaceChildLike, signal: NodeJS.Signals): void {
+  if (!killProcessGroup(child, signal)) child.kill(signal);
+}
 export const defaultFind: ToolSurfaceFindOnPath = (command, options = {}) =>
   doctorFindOnPath(command, {
     ...(options.env ? { env: options.env } : {}),
@@ -155,13 +162,13 @@ export function terminateChild(child: ToolSurfaceChildLike, graceMs: number): Pr
         } catch { /* fallback to child.kill below */ }
       }
     }
-    try { child.kill("SIGTERM"); } catch { /* already exited */ }
+    try { signalClip(child, "SIGTERM"); } catch { /* already exited */ }
     if (!clipChildAlive(child)) { finish(); return; }
     if (settled) return;
     killTimer = setTimeout(() => {
       if (settled) return;
       if (!clipChildAlive(child)) { finish(); return; }
-      try { child.kill("SIGKILL"); } catch { /* best-effort */ }
+      try { signalClip(child, "SIGKILL"); } catch { /* best-effort */ }
       if (!clipChildAlive(child)) { finish(); return; }
       if (settled) return;
       // Keep this timer ref'd: dispose() awaits termination of the child.

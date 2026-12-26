@@ -7,7 +7,9 @@ import { registerInitClientCommand } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
 import { loadRolePrompts, registerRoles } from "./roles.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
-import { createAfterExecuteHook, createBeforeExecuteHook, createContextHook, registerDelegationTool, } from "./delegation.js";
+import { createAfterExecuteHook, createBeforeExecuteHook, createContextHook } from "./delegation.js";
+import { createSeatModelSource } from "./seat-models.js";
+import { registerStudioTools } from "./tool-registration.js";
 import { watchSessionLifecycle } from "./lifecycle.js";
 import { registerCommands } from "./commands.js";
 import { OcStudioRpc } from "./rpc.js";
@@ -15,11 +17,7 @@ import { createServerHandlers } from "./server-handlers.js";
 import { resolveDirectorVariant } from "./server-state.js";
 import { createToolSurfaceManager } from "./tool-surfaces.js";
 import { loadModelCatalog } from "./variants.js";
-import { registerDoctorTools } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
-import { registerFontsTool } from "./fonts/fonts-tool.js";
-import { registerIconsTool } from "./icons/icons-tool.js";
-import { registerInfographicTool } from "./infographic/infographic-tool.js";
 export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
 export { BUILT_IN_ROLES, DEFAULT_ASSET_DIRS, DEFAULT_CONFIG, DEFAULT_ROLES, DEFAULT_WATCHDOG_CONFIG, createDefaultConfig, getGlobalConfigPath, getProjectConfigPath, isEffortMode, isEffortTier, loadConfig, resolveWatchdogConfig, } from "./config.js";
 export { OC_INIT_CLIENT_COMMAND_DESCRIPTION, OC_INIT_CLIENT_COMMAND_NAME, buildInitClientCommandText, initClientWorkspace, listWorkspaceProjects, registerInitClientCommand, resolveSharedLibraryDir, } from "./client-workspace.js";
@@ -103,6 +101,7 @@ export default Plugin.define({
             // Single mutable owner, refreshed on every agent.transform replay.
             let currentLoaded = loaded;
             const getConfig = () => currentLoaded.config;
+            const seats = createSeatModelSource(ctx, getConfig, controller.signal);
             for (const warning of loaded.warnings) {
                 console.warn(`[oc-studio] ${warning}`);
             }
@@ -178,32 +177,20 @@ export default Plugin.define({
                 registerRoles(editor, freshConfig, freshPrompts, {
                     ownedRoleIds,
                 });
+                seats.scheduleRefresh();
             }));
+            await seats.refresh();
             handles.push(await ctx.skill.transform((editor) => {
                 registerBundledSkills(editor, bundledSkills);
             }));
             handles.push(await ctx.tool.transform((editor) => {
-                registerDelegationTool(editor, getConfig());
-                registerDoctorTools(editor, {
+                registerStudioTools(editor, {
                     workspaceDir,
                     packageRoot,
-                    ctx: ctx,
-                    deps: { listModels: listDoctorModels },
-                });
-                registerFontsTool(editor, {
-                    workspaceDir,
-                    config: getConfig(),
-                    ctx: ctx,
-                });
-                registerIconsTool(editor, {
-                    workspaceDir,
-                    config: getConfig(),
-                    ctx: ctx,
-                });
-                registerInfographicTool(editor, {
-                    workspaceDir,
-                    config: getConfig(),
-                    ctx: ctx,
+                    ctx,
+                    config: getConfig(), getConfig,
+                    listModels: listDoctorModels,
+                    seatSummary: seats.summary(),
                 });
             }));
             handles.push(await ctx.command.transform((editor) => {
@@ -219,7 +206,7 @@ export default Plugin.define({
                     ctx: ctx,
                     workspaceDir,
                     packageRoot,
-                    deps: { listModels: listDoctorModels },
+                    deps: { listModels: listDoctorModels, hardwareConfig: () => getConfig().global.hardware },
                 });
                 registerInitClientCommand(editor, {
                     ctx: ctx,
@@ -242,7 +229,7 @@ export default Plugin.define({
             let invalidateToolHealth;
             const handlers = createServerHandlers({
                 ctx, config, loaded, getConfig, getLoaded: () => currentLoaded,
-                effortState, getModelCatalog, workspaceDir, emitState, emitPreview, toolSurfaces,
+                effortState, getModelCatalog, workspaceDir, emitState, emitPreview, toolSurfaces, signal: controller.signal,
                 onRegisterToolHealthInvalidator: (fn) => { invalidateToolHealth = fn; },
             });
             const rpcRegistration = await ctx.rpc.register(OcStudioRpc, handlers);

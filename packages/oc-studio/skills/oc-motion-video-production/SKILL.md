@@ -212,6 +212,19 @@ its timelines, otherwise (including HyperFrames renders) `oc-ffmpeg-production` 
 Render frame-accurate scenes or editor timelines first, then assemble and verify the
 platform-ready file with FFmpeg when custom filters, muxing, captions, or re-encoding are needed.
 
+### Hardware profile
+
+Before the first encode or render, call `oc_doctor` once with `{ section: "hardware" }` and reuse
+the result for the session. Apply its `ffmpegInputArgs` and `ffmpegVideoArgs` as a set; never
+combine a hardware encoder with `-crf`. If `h264_vaapi` is selected and the job already uses
+`-vf` (scaling/subtitles), append `format=nv12,hwupload` to the end of that single `-vf` chain
+instead of passing two `-vf` flags (FFmpeg only keeps the last `-vf`). Stay within
+`maxHeavyConcurrentJobs`, use
+`whisperThreads` for Whisper, and cap HyperFrames concurrency at `hyperframesConcurrency`
+(confirm the current HyperFrames flag with `--help` before passing it). If the profile is
+unavailable or a hardware encode fails, fall back cleanly to `libx264` with `-crf` and one heavy
+job at a time.
+
 ## 7. Verify the export
 
 Check every rendered or live preview before delivery:

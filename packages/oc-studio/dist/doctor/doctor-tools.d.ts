@@ -9,6 +9,11 @@ export declare const OC_DOCTOR_INPUT_SCHEMA: {
             readonly enum: readonly ["all", "project", "global"];
             readonly description: "Which OpenCode config scope to inspect: all, project, or global.";
         };
+        readonly section: {
+            readonly type: "string";
+            readonly enum: readonly ["all", "hardware"];
+            readonly description: "all (default) runs every check; hardware returns only the local hardware profile.";
+        };
     };
     readonly additionalProperties: false;
 };
@@ -91,6 +96,108 @@ export declare const OC_DOCTOR_OUTPUT_SCHEMA: {
             readonly items: {
                 readonly type: "string";
             };
+        };
+        readonly section: {
+            readonly type: "string";
+            readonly enum: readonly ["hardware"];
+        };
+        readonly hardware: {
+            readonly type: "object";
+            readonly properties: {
+                readonly platform: {
+                    readonly type: "string";
+                };
+                readonly tier: {
+                    readonly type: "string";
+                    readonly enum: readonly ["compact", "standard", "workstation"];
+                };
+                readonly tierSource: {
+                    readonly type: "string";
+                    readonly enum: readonly ["auto", "config"];
+                };
+                readonly unifiedMemory: {
+                    readonly type: "boolean";
+                };
+                readonly cpuModel: {
+                    readonly type: "string";
+                };
+                readonly threads: {
+                    readonly type: "number";
+                };
+                readonly totalMemMiB: {
+                    readonly type: "number";
+                };
+                readonly gpus: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "object";
+                    };
+                };
+                readonly encoders: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "object";
+                    };
+                };
+                readonly recommendations: {
+                    readonly type: "object";
+                    readonly properties: {
+                        readonly videoEncoder: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly name: {
+                                    readonly type: "string";
+                                };
+                                readonly hardware: {
+                                    readonly type: "boolean";
+                                };
+                                readonly verified: {
+                                    readonly type: "boolean";
+                                };
+                                readonly ffmpegInputArgs: {
+                                    readonly type: "array";
+                                    readonly items: {
+                                        readonly type: "string";
+                                    };
+                                };
+                                readonly ffmpegVideoArgs: {
+                                    readonly type: "array";
+                                    readonly items: {
+                                        readonly type: "string";
+                                    };
+                                };
+                            };
+                            readonly required: readonly ["name", "hardware", "verified", "ffmpegInputArgs", "ffmpegVideoArgs"];
+                        };
+                        readonly realesrganTileSize: {
+                            readonly type: "number";
+                        };
+                        readonly maxHeavyConcurrentJobs: {
+                            readonly type: "number";
+                        };
+                        readonly whisperThreads: {
+                            readonly type: "number";
+                        };
+                        readonly hyperframesConcurrency: {
+                            readonly type: "number";
+                        };
+                    };
+                    readonly required: readonly ["videoEncoder", "realesrganTileSize", "maxHeavyConcurrentJobs", "whisperThreads", "hyperframesConcurrency"];
+                };
+                readonly notes: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+                readonly warnings: {
+                    readonly type: "array";
+                    readonly items: {
+                        readonly type: "string";
+                    };
+                };
+            };
+            readonly required: readonly ["tier", "tierSource", "recommendations"];
         };
     };
     readonly required: readonly ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"];
@@ -250,6 +357,108 @@ export declare const OC_DOCTOR_APPLY_OUTPUT_SCHEMA: {
                         readonly type: "string";
                     };
                 };
+                readonly section: {
+                    readonly type: "string";
+                    readonly enum: readonly ["hardware"];
+                };
+                readonly hardware: {
+                    readonly type: "object";
+                    readonly properties: {
+                        readonly platform: {
+                            readonly type: "string";
+                        };
+                        readonly tier: {
+                            readonly type: "string";
+                            readonly enum: readonly ["compact", "standard", "workstation"];
+                        };
+                        readonly tierSource: {
+                            readonly type: "string";
+                            readonly enum: readonly ["auto", "config"];
+                        };
+                        readonly unifiedMemory: {
+                            readonly type: "boolean";
+                        };
+                        readonly cpuModel: {
+                            readonly type: "string";
+                        };
+                        readonly threads: {
+                            readonly type: "number";
+                        };
+                        readonly totalMemMiB: {
+                            readonly type: "number";
+                        };
+                        readonly gpus: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                        readonly encoders: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                        readonly recommendations: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly videoEncoder: {
+                                    readonly type: "object";
+                                    readonly properties: {
+                                        readonly name: {
+                                            readonly type: "string";
+                                        };
+                                        readonly hardware: {
+                                            readonly type: "boolean";
+                                        };
+                                        readonly verified: {
+                                            readonly type: "boolean";
+                                        };
+                                        readonly ffmpegInputArgs: {
+                                            readonly type: "array";
+                                            readonly items: {
+                                                readonly type: "string";
+                                            };
+                                        };
+                                        readonly ffmpegVideoArgs: {
+                                            readonly type: "array";
+                                            readonly items: {
+                                                readonly type: "string";
+                                            };
+                                        };
+                                    };
+                                    readonly required: readonly ["name", "hardware", "verified", "ffmpegInputArgs", "ffmpegVideoArgs"];
+                                };
+                                readonly realesrganTileSize: {
+                                    readonly type: "number";
+                                };
+                                readonly maxHeavyConcurrentJobs: {
+                                    readonly type: "number";
+                                };
+                                readonly whisperThreads: {
+                                    readonly type: "number";
+                                };
+                                readonly hyperframesConcurrency: {
+                                    readonly type: "number";
+                                };
+                            };
+                            readonly required: readonly ["videoEncoder", "realesrganTileSize", "maxHeavyConcurrentJobs", "whisperThreads", "hyperframesConcurrency"];
+                        };
+                        readonly notes: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly warnings: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                    };
+                    readonly required: readonly ["tier", "tierSource", "recommendations"];
+                };
             };
             readonly required: readonly ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"];
         };
@@ -332,6 +541,108 @@ export declare const OC_DOCTOR_APPLY_OUTPUT_SCHEMA: {
                     readonly items: {
                         readonly type: "string";
                     };
+                };
+                readonly section: {
+                    readonly type: "string";
+                    readonly enum: readonly ["hardware"];
+                };
+                readonly hardware: {
+                    readonly type: "object";
+                    readonly properties: {
+                        readonly platform: {
+                            readonly type: "string";
+                        };
+                        readonly tier: {
+                            readonly type: "string";
+                            readonly enum: readonly ["compact", "standard", "workstation"];
+                        };
+                        readonly tierSource: {
+                            readonly type: "string";
+                            readonly enum: readonly ["auto", "config"];
+                        };
+                        readonly unifiedMemory: {
+                            readonly type: "boolean";
+                        };
+                        readonly cpuModel: {
+                            readonly type: "string";
+                        };
+                        readonly threads: {
+                            readonly type: "number";
+                        };
+                        readonly totalMemMiB: {
+                            readonly type: "number";
+                        };
+                        readonly gpus: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                        readonly encoders: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "object";
+                            };
+                        };
+                        readonly recommendations: {
+                            readonly type: "object";
+                            readonly properties: {
+                                readonly videoEncoder: {
+                                    readonly type: "object";
+                                    readonly properties: {
+                                        readonly name: {
+                                            readonly type: "string";
+                                        };
+                                        readonly hardware: {
+                                            readonly type: "boolean";
+                                        };
+                                        readonly verified: {
+                                            readonly type: "boolean";
+                                        };
+                                        readonly ffmpegInputArgs: {
+                                            readonly type: "array";
+                                            readonly items: {
+                                                readonly type: "string";
+                                            };
+                                        };
+                                        readonly ffmpegVideoArgs: {
+                                            readonly type: "array";
+                                            readonly items: {
+                                                readonly type: "string";
+                                            };
+                                        };
+                                    };
+                                    readonly required: readonly ["name", "hardware", "verified", "ffmpegInputArgs", "ffmpegVideoArgs"];
+                                };
+                                readonly realesrganTileSize: {
+                                    readonly type: "number";
+                                };
+                                readonly maxHeavyConcurrentJobs: {
+                                    readonly type: "number";
+                                };
+                                readonly whisperThreads: {
+                                    readonly type: "number";
+                                };
+                                readonly hyperframesConcurrency: {
+                                    readonly type: "number";
+                                };
+                            };
+                            readonly required: readonly ["videoEncoder", "realesrganTileSize", "maxHeavyConcurrentJobs", "whisperThreads", "hyperframesConcurrency"];
+                        };
+                        readonly notes: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                        readonly warnings: {
+                            readonly type: "array";
+                            readonly items: {
+                                readonly type: "string";
+                            };
+                        };
+                    };
+                    readonly required: readonly ["tier", "tierSource", "recommendations"];
                 };
             };
             readonly required: readonly ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"];

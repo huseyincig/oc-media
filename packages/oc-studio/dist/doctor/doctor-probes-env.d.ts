@@ -25,5 +25,6 @@ export declare function probeEnvironment(deps: DoctorDeps, scope?: DoctorScope, 
 /** Runs all doctor probes and builds the normalized report consumed by tools and `/oc-doctor`. */
 export declare function runDoctor(deps: DoctorDeps, options?: {
     scope?: DoctorScope;
+    section?: "all" | "hardware";
 }): Promise<DoctorReport>;
 //# sourceMappingURL=doctor-probes-env.d.ts.map

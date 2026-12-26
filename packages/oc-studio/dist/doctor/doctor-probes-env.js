@@ -1,4 +1,7 @@
 import { isEffortMode } from "../config.js";
+import { normalizeHardwareConfig } from "../hardware-config.js";
+import { probeHardwareFacts } from "./doctor-hardware.js";
+import { buildHardwareReport, formatHardwareSummary } from "./hardware-profile.js";
 import { OPENCODE_MCP_SERVERS } from "./doctor-config-patch.js";
 import { pathApiFor } from "./doctor-path.js";
 import { getEnvValue } from "./doctor-proc.js";
@@ -213,6 +216,7 @@ export function probeOcStudioConfig(deps) {
         if (global.defaultEffort !== undefined && !isEffortMode(global.defaultEffort)) {
             warnings.push(`${candidate}: invalid global.defaultEffort.`);
         }
+        normalizeHardwareConfig(global.hardware, {}, warnings, `${candidate}: global.hardware`);
         const roles = isRecord(parsed.roles) ? parsed.roles : {};
         const directorId = isRecord(parsed.global) && typeof parsed.global.directorId === "string"
             ? parsed.global.directorId
@@ -297,13 +301,32 @@ export async function probeEnvironment(deps, scope = "all", context = {}) {
         await probeRepoUpdate(deps),
     ];
 }
+/** Informational item: it has no target and is always `ok`, so it never affects apply or `report.ok`. */
+async function probeHardware(deps, ffmpeg) {
+    const hardware = buildHardwareReport(await probeHardwareFacts(deps, ffmpeg), deps.hardwareConfig?.());
+    const item = {
+        id: "hardware",
+        title: "Hardware profile",
+        status: "ok",
+        fixable: false,
+        summary: formatHardwareSummary(hardware),
+    };
+    return { item, hardware };
+}
 /** Runs all doctor probes and builds the normalized report consumed by tools and `/oc-doctor`. */
 export async function runDoctor(deps, options = {}) {
     const scope = options.scope ?? "all";
     if (!DOCTOR_SCOPES.includes(scope))
         throw new TypeError(`invalid-scope: ${String(scope)}`);
+    if (options.section === "hardware") {
+        const ffmpeg = await probeFfmpeg(deps);
+        const { item, hardware } = await probeHardware(deps, ffmpeg);
+        return { ...buildReport(deps, scope, [ffmpeg, item]), section: "hardware", hardware };
+    }
+    const apps = await probeApps(deps);
+    const ffmpeg = apps.find((entry) => entry.id === "ffmpeg") ?? (await probeFfmpeg(deps));
     const items = [
-        ...(await probeApps(deps)),
+        ...apps,
         await probeKritaBridge(deps),
         await probeScenedetect(deps),
         await probeEdgeTts(deps),
@@ -315,6 +338,10 @@ export async function runDoctor(deps, options = {}) {
         await probeWhisperModel(deps),
         await probeOcStudioModels(deps, scope),
     ];
+    const { item, hardware } = await probeHardware(deps, ffmpeg);
+    return { ...buildReport(deps, scope, [...items, item]), hardware };
+}
+function buildReport(deps, scope, items) {
     const missing = [];
     const outdated = [];
     const warnings = [];

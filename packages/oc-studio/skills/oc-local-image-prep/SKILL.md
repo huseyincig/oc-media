@@ -49,7 +49,10 @@ Before running any tool, record:
 
 ### Step 2: Upscale FIRST with `realesrgan-ncnn-vulkan`
 
-Use the Vulkan NCNN binary; it is local, zero-API-key, and needs no PyTorch.
+Use the Vulkan NCNN binary; it is local, zero-API-key, and needs no PyTorch. Before the first
+upscale, call `oc_doctor` once with `{ section: "hardware" }` and pass its `realesrganTileSize`
+as `-t`, reusing the result for the session; without a profile, use `-t 128`. The examples below
+show the concrete low-VRAM `-t 128` form.
 
 ```bash
 # Photos: 4x reconstruction
@@ -69,13 +72,14 @@ realesrgan-ncnn-vulkan \
 | --- | --- |
 | `-n realesrgan-x4plus` | Default for photographs, textures, and real-world product shots |
 | `-n realesrgan-x4plus-anime` | Flat illustrations, vector-like graphics, logos, and line art |
-| `-t 128` | Tile size for <= 4 GB VRAM GPUs; start here to prevent out-of-memory failures |
-| `-t 256` | Try only when `-t 128` succeeds comfortably and faster throughput is needed |
+| `-t <realesrganTileSize>` | Tile size from the hardware profile (`oc_doctor` with `{ section: "hardware" }`) when available |
+| `-t 128` | Default without a profile (<= 4 GB VRAM); first retry after an OOM at a larger profile tile |
+| `-t 64` | Retry after an OOM at `-t 128` |
 | `-s` | Scale factor (default 4); reduce when 4x overshoots the target canvas |
 
-If Vulkan is unavailable or the GPU throws an OOM error even at `-t 128`, retry with `-t 128` on a
-smaller input crop, or fall back to GIMP 3 high-quality interpolation (`LoHalo` or `NoHalo` in the
-Scale Image dialog; see Section 3). Keep the upscaled intermediate in
+On OOM, retry at `-t 128`, then `-t 64`. If Vulkan is unavailable or the GPU still throws an OOM
+error at `-t 64`, retry on a smaller input crop, or fall back to GIMP 3 high-quality interpolation
+(`LoHalo` or `NoHalo` in the Scale Image dialog; see Section 3). Keep the upscaled intermediate in
 `projects/YYYY-MM-DD-slug/assets/work/` so the original
 `projects/YYYY-MM-DD-slug/assets/raw/` file remains untouched.
 
@@ -164,7 +168,8 @@ If `realesrgan-ncnn-vulkan` or `rembg` is missing or fails:
 
 - Source inspected for dimensions, compression artifacts, and target canvas before processing.
 - Upscaling ran FIRST with `realesrgan-ncnn-vulkan` (photo `x4plus`, flat art `x4plus-anime`,
-  `-t 128` / `-t 256` for <= 4 GB VRAM).
+  `-t` from `realesrganTileSize` via `oc_doctor { section: "hardware" }`, else `-t 128`; OOM
+  retries at `-t 128`, then `-t 64`).
 - Background removal ran SECOND with `rembg` (`isnet-general-use`, `-a` for difficult edges,
   `u2net` fallback); **never** before upscaling.
 - Alpha, halos, and sRGB PNG output verified over light and dark backgrounds.

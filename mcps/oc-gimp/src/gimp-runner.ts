@@ -8,6 +8,7 @@ import process from "node:process";
 import { StringDecoder } from "node:string_decoder";
 import type { GimpBatchJob, GimpBinary, GimpJobResult, JsonObject } from "./types.js";
 import { buildGimpPythonScript } from "./gimp-python-gen.js";
+import { killProcessGroup, trackProcessGroup } from "./process-tree.js";
 
 export interface GimpCommandInvocation {
   command: string; args: string[]; cwd?: string; env: NodeJS.ProcessEnv; timeoutMs: number;
@@ -95,7 +96,7 @@ function killProcessTree(child: ChildProcess, platform: NodeJS.Platform, env: No
         return;
       } catch { /* fall through */ }
     }
-  }
+  } else if (killProcessGroup(child, "SIGKILL")) return;
   safeKill(child);
 }
 
@@ -105,8 +106,13 @@ function defaultExecutor(inv: GimpCommandInvocation): Promise<GimpCommandResult>
     if (signal?.aborted) return reject(createAbortError(signal));
     let stdout = "", stderr = "", bytes = 0, truncated = false, timedOut = false, settled = false;
     let child: ChildProcess, timer: NodeJS.Timeout | undefined;
+    const detached = process.platform !== "win32" && inv.platform !== "win32";
     try {
-      child = spawn(inv.command, inv.args, { cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+      child = spawn(inv.command, inv.args, {
+        cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+        ...(detached ? { detached } : {}),
+      });
+      if (detached) trackProcessGroup(child, { sweepOnExit: true });
     } catch (error) {
       resolve({ exitCode: null, stdout, stderr, errorMessage: error instanceof Error ? error.message : String(error) });
       return;

@@ -7,6 +7,7 @@ import path from "node:path";
 import process from "node:process";
 import { StringDecoder } from "node:string_decoder";
 import { buildGimpPythonScript } from "./gimp-python-gen.js";
+import { killProcessGroup, trackProcessGroup } from "./process-tree.js";
 export class GimpRunnerError extends Error {
     details;
     constructor(message, details = {}) {
@@ -96,6 +97,8 @@ function killProcessTree(child, platform, env) {
             catch { /* fall through */ }
         }
     }
+    else if (killProcessGroup(child, "SIGKILL"))
+        return;
     safeKill(child);
 }
 function defaultExecutor(inv) {
@@ -105,8 +108,14 @@ function defaultExecutor(inv) {
             return reject(createAbortError(signal));
         let stdout = "", stderr = "", bytes = 0, truncated = false, timedOut = false, settled = false;
         let child, timer;
+        const detached = process.platform !== "win32" && inv.platform !== "win32";
         try {
-            child = spawn(inv.command, inv.args, { cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+            child = spawn(inv.command, inv.args, {
+                cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+                ...(detached ? { detached } : {}),
+            });
+            if (detached)
+                trackProcessGroup(child, { sweepOnExit: true });
         }
         catch (error) {
             resolve({ exitCode: null, stdout, stderr, errorMessage: error instanceof Error ? error.message : String(error) });

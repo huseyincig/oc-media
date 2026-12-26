@@ -4,6 +4,7 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var projectScope = require("../shell/project-scope.js");
+var qaStatus = require("../shell/qa-status.js");
 var docPreviewers = require("./previewers-docs.js");
 var MAX_BYTES = require("../shell/media-actions.js").MAX_TEXT_PREVIEW_BYTES;
 var MAX_TRIES = 3, MAX_LINES = 3, MAX_LINE = 120;
@@ -49,7 +50,7 @@ function candidatesFor(state, path, kind) {
     var wide = !path || (!own && PROJECT_WIDE_KINDS[category].indexOf(kind) >= 0 && (Boolean(project) || rel.indexOf(dir) === 0));
     if (path && categoryOf(path) && rel !== path) return;
     if (!exact && !wide) return;
-    found.push({ path: rel, category: category, wide: !exact, size: Number(item.sizeBytes) || 0, stamp: String(item.modifiedAt || "") + "|" + String(item.sizeBytes || "") });
+    found.push({ path: rel, category: category, wide: !exact, qa: item.qa, size: Number(item.sizeBytes) || 0, stamp: String(item.modifiedAt || "") + "|" + String(item.sizeBytes || "") });
   });
   /** Raw measurements rank below the summarized report. @param {any} entry @returns {number} */
   function raw(entry) { return Number(/measure/i.test(helpers.baseName(entry.path))); }
@@ -76,8 +77,8 @@ function list(value) {
 }
 /** @param {number} value @param {number} digits @returns {string} */
 function round(value, digits) { return String(Number(value.toFixed(digits))); }
-/** @param {any} host @param {string} category @param {any} data @returns {any} badges and lines, or null when the shape is unknown */
-function describe(host, category, data) {
+/** @param {any} host @param {string} category @param {any} data @param {string} proof see qaStatus.proofStatus @returns {any} badges and lines, or null when the shape is unknown */
+function describe(host, category, data, proof) {
   /** @type {any[]} */
   var badges = [];
   /** @type {string[]} */
@@ -112,7 +113,17 @@ function describe(host, category, data) {
     var groups = [data.findings, data.issues, data.warnings];
     var word = (str(data.verdict) || str(data.status)).toLowerCase();
     var pass = typeof data.pass === "boolean" ? data.pass : typeof data.passed === "boolean" ? data.passed : /^pass(ed)?$/.test(word) ? true : /^fail(ed)?$/.test(word) ? false : null;
-    if (pass !== null) add(pass ? tr(host, "preview.analysis.pass", "Pass") : tr(host, "preview.analysis.fail", "Fail"), pass ? "success" : "warning");
+    // A verdict about bytes that have since changed, or were never hashed, is not shown as proven.
+    var proven = proof === "stale" || proof === "unverified" ? "subtle" : "success";
+    if (pass === false) add(tr(host, "preview.analysis.fail", "Fail"), "warning");
+    else if (pass && proof !== "stale") add(tr(host, "preview.analysis.pass", "Pass"), proven);
+    if (proof === "stale") add(tr(host, "preview.analysis.stale", "Outdated"), "warning");
+    else if (proof === "unverified") add(tr(host, "preview.analysis.unverified", "Not verified"));
+    else if (proof === "verified") add(tr(host, "preview.analysis.verified", "Hashes match"));
+    var technical = category === "qa" && data.technical ? str(data.technical.status) : "";
+    if (technical === "pass") add(tr(host, "preview.analysis.technicalPass", "Technical: pass"), proven);
+    else if (technical === "fail") add(tr(host, "preview.analysis.technicalFail", "Technical: fail"), "warning");
+    else if (technical === "incomplete") add(tr(host, "preview.analysis.technicalIncomplete", "Technical: incomplete"), "warning");
     var problems = (list(data.findings) || []).length + (list(data.issues) || []).length;
     if (problems) add(tr(host, "preview.analysis.findings", problems + " findings", { count: problems }), "warning");
     if ((list(data.warnings) || []).length) count(data.warnings, "preview.analysis.warnings", "{{count}} warnings");
@@ -172,6 +183,7 @@ function section(host, sessionId, entry, summary) {
   if (entry.wide) head.push(ui.badge({ key: "preview-analysis-wide-" + id, text: tr(host, "preview.analysis.projectReport", "Project report"), variant: "subtle", icon: "workspace" }));
   /** @type {any[]} */
   var children = [ui.row({ key: "preview-analysis-head-" + id, gap: 4, wrap: true, align: "center" }, head)];
+  if (summary.stale) children.push(ui.col({ key: "preview-analysis-stale-" + id, w: "full", minW: 0, clip: true }, [ui.text(tr(host, "preview.analysis.staleHint", "Changed since this check. Run QA again."), { size: 11, color: "text-weak", wrap: true, minW: 0 })]));
   summary.lines.forEach(function (/** @type {string} */ line, /** @type {number} */ index) { children.push(ui.text(line, { key: "preview-analysis-line-" + id + "-" + index, size: 11, selectable: true })); });
   if (summary.more) children.push(ui.text(tr(host, "preview.analysis.more", "+" + summary.more + " more", { count: summary.more }), { key: "preview-analysis-more-" + id, size: 11, color: "text-weak" }));
   var name = helpers.baseName(entry.path);
@@ -194,9 +206,10 @@ function renderAnalysis(host, sessionId, path) {
       if (result.pending) return;
       // A project-wide report that lists what it checked says nothing about other files.
       var checked = matches[i].wide && path && result.data && Array.isArray(result.data.checked) ? result.data.checked : null;
-      if (checked && !checked.some(function (/** @type {any} */ file) { return helpers.baseName(str(file)) === helpers.baseName(path); })) continue;
-      var summary = result.tooLarge ? { badges: [], lines: [tr(host, "preview.analysis.tooLarge", "Report is too large to summarize here.")], more: 0 } : result.data ? describe(host, category, result.data) : null;
-      if (summary) { sections.push(section(host, sessionId, matches[i], summary)); return; }
+      if (checked && !qaStatus.coversPath(checked, path, matches[i].path, (host.state.assets || []).map(function (/** @type {any} */ item) { return projectScope.relativizePath(host.state, helpers.assetPathOf(item)); }))) continue;
+      var proof = category === "qa" ? qaStatus.proofStatus(matches[i].qa, path, matches[i].path) : "";
+      var summary = result.tooLarge ? { badges: proof === "stale" ? [{ text: tr(host, "preview.analysis.stale", "Outdated"), variant: "warning" }] : [], lines: [tr(host, "preview.analysis.tooLarge", "Report is too large to summarize here.")], more: 0 } : result.data ? describe(host, category, result.data, proof) : null;
+      if (summary) { summary.stale = proof === "stale"; sections.push(section(host, sessionId, matches[i], summary)); return; }
     }
   });
   return sections.length ? ui.col({ key: "preview-analysis", gap: 8, pad: 8, border: "border-weak", radius: 8, w: "full", minW: 0, clip: true }, sections) : null;

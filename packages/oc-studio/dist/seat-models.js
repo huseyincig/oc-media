@@ -1,0 +1,140 @@
+import { resolveModelRefParts } from "./delegation-models.js";
+import { formatModelRef } from "./variants.js";
+const DEFAULT_DIRECTOR_ID = "creative-director";
+const NATIVE_READ_TIMEOUT_MS = 1000;
+const MAX_MODEL_REF_LENGTH = 80;
+const SAFE_ROLE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** Characters that could break out of the one-line, `;`-separated listing. */
+const UNSAFE_REF_CHARS = /[\p{Cc}\p{Cf}\s;]/gu;
+function isRecord(value) {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function seatRoleIds(config) {
+    const directorId = config.global?.directorId?.trim() || DEFAULT_DIRECTOR_ID;
+    return Object.entries(config.roles ?? {})
+        .filter(([id, role]) => role && role.disabled !== true && id !== directorId && id !== DEFAULT_DIRECTOR_ID)
+        .map(([id]) => id)
+        .filter((id) => SAFE_ROLE_ID.test(id))
+        .sort();
+}
+function safeRef(providerID, modelID, variant) {
+    const clean = (segment) => segment.replace(UNSAFE_REF_CHARS, "");
+    const model = clean(modelID);
+    return model ? formatModelRef(clean(providerID), model, clean(variant ?? "")) : "unknown";
+}
+function seatModel(configured, native) {
+    const pinned = resolveModelRefParts(configured ?? undefined);
+    if (pinned)
+        return safeRef(pinned.providerID, pinned.modelID, pinned.variant);
+    if (native === null)
+        return "inherit";
+    const parts = resolveModelRefParts(native);
+    return parts ? safeRef(parts.providerID, parts.modelID) : "unknown";
+}
+/**
+ * One-line seat listing for the `oc_delegate` description. Precedence follows
+ * `resolveTargetBase`; output is order-independent to keep prompt caches stable.
+ */
+export function formatSeatSummary(config, native) {
+    const seats = seatRoleIds(config).map((id) => {
+        const ref = seatModel(config.roles[id]?.model, native.get(id));
+        return `${id}=${ref.slice(0, MAX_MODEL_REF_LENGTH)}`;
+    });
+    return seats.length > 0 ? `Seat models: ${seats.join("; ")}. (inherit = parent session model)` : "";
+}
+/** Settles with `undefined` on failure, timeout or abort. */
+function bounded(read, signal) {
+    return new Promise((resolve) => {
+        const finish = (value) => {
+            clearTimeout(timer);
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+        };
+        const onAbort = () => finish(undefined);
+        const timer = setTimeout(onAbort, NATIVE_READ_TIMEOUT_MS);
+        signal.addEventListener("abort", onAbort, { once: true });
+        new Promise((settle) => settle(read())).then(finish, onAbort);
+    });
+}
+async function readNativeModel(ctx, agentID, signal) {
+    const agent = isRecord(ctx) && isRecord(ctx.agent) ? ctx.agent : undefined;
+    const getter = agent?.get;
+    if (typeof getter !== "function")
+        return undefined;
+    const result = await bounded(async () => {
+        // Same bare-id tolerance as `resolveTargetBase`.
+        return (await getter.call(agent, { agentID })) ?? (await getter.call(agent, agentID));
+    }, signal);
+    if (!isRecord(result))
+        return undefined;
+    const info = isRecord(result.data) ? result.data : result;
+    if (info.model === undefined || info.model === null)
+        return null;
+    const parts = resolveModelRefParts(info.model);
+    return parts ? formatModelRef(parts.providerID, parts.modelID) : undefined;
+}
+export function createSeatModelSource(ctx, getConfig, signal) {
+    let native = new Map();
+    /** Last summary handed out or reloaded for, i.e. what the tool description holds. */
+    let published;
+    let queued = false;
+    let chain = Promise.resolve();
+    let reloads = Promise.resolve();
+    const current = () => formatSeatSummary(getConfig(), native);
+    const readAll = async () => {
+        if (signal.aborted)
+            return;
+        const entries = await Promise.all(seatRoleIds(getConfig()).map(async (id) => [id, await readNativeModel(ctx, id, signal)]));
+        if (signal.aborted)
+            return;
+        // A failed read keeps the last known value, so a transient error never churns the prompt cache.
+        native = new Map(entries.map(([id, ref]) => [id, ref === undefined ? native.get(id) : ref]));
+    };
+    // Serialized so that an older read can never overwrite a newer one.
+    const refresh = () => {
+        chain = chain.then(readAll).catch(() => { });
+        return chain;
+    };
+    const refreshAndReload = async () => {
+        queued = false;
+        if (signal.aborted)
+            return;
+        try {
+            const before = published ?? current();
+            await refresh();
+            if (signal.aborted)
+                return;
+            const next = current();
+            if (next === before || next === published)
+                return;
+            // Set before reloading: the replay reads `summary()` while the reload is pending.
+            published = next;
+            const tool = isRecord(ctx) && isRecord(ctx.tool) ? ctx.tool : undefined;
+            try {
+                if (typeof tool?.reload === "function")
+                    await tool.reload();
+            }
+            catch {
+                // Nothing was applied, so the next refresh has to retry.
+                published = before;
+            }
+        }
+        catch {
+            // Seat visibility is informational; a later refresh retries.
+        }
+    };
+    return {
+        refresh,
+        scheduleRefresh: () => {
+            if (queued || signal.aborted)
+                return;
+            queued = true;
+            // Serialized so a failed reload cannot roll back a later successful one.
+            queueMicrotask(() => {
+                reloads = reloads.then(refreshAndReload);
+            });
+        },
+        summary: () => (published = current()),
+    };
+}
+//# sourceMappingURL=seat-models.js.map

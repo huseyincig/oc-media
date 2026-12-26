@@ -6,7 +6,9 @@ import { applyReuseDecision, prepareReuseGate } from "./session-reuse-gate.js";
 import { OC_DOCTOR_APPLY_TOOL_NAME } from "./doctor/doctor-tools.js";
 import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
+import { OC_QA_CHECK_TOOL_NAME } from "./qa/qa-tool.js";
 import { effectiveTierForDelegate, loadCatalogSafe, modelMetadata, parentIdOf, readSessionState, resolveDelegatedModelRef, resolveModelRefParts, resolveTargetBase, withoutVariant, } from "./delegation-models.js";
+import { attachClaimReceipt } from "./delegation-receipt.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 /** Tool name registered by this module and hidden from non-director agents. */
 export const DELEGATE_TOOL_NAME = "oc_delegate";
@@ -57,7 +59,7 @@ function directorIdOf(config) {
  * active the fallback `execute` fails with a clear diagnostic instead of
  * silently doing nothing. Returns true when the tool was added.
  */
-export function registerDelegationTool(editor, config) {
+export function registerDelegationTool(editor, config, options) {
     if (typeof editor.get === "function") {
         try {
             const existing = editor.get(DELEGATE_TOOL_NAME);
@@ -72,7 +74,8 @@ export function registerDelegationTool(editor, config) {
     const description = `Delegate a focused task to an agency specialist subagent. ` +
         `Available to the Creative Director (${directorId}); the call is rewritten ` +
         `to the built-in subagent tool with a catalog-verified model variant ` +
-        `before execution.`;
+        `before execution.` +
+        (options?.seatSummary ? ` ${options.seatSummary}` : "");
     editor.add({
         name: DELEGATE_TOOL_NAME,
         description,
@@ -93,7 +96,8 @@ const ICON_ROLE_IDS = new Set(["art-director", "motion-designer"]);
 /**
  * Creates a session `context` hook that hides director-only tools
  * (`oc_delegate`, `oc_doctor_apply`) from every agent except the configured
- * director, and `oc_icons`/`oc_infographic` from agents outside the director and visual roles.
+ * director, `oc_icons`/`oc_infographic` from agents outside the director and visual roles,
+ * and `oc_qa_check` from agents other than the director and Brand Guardian.
  * The installed host types expose a mutable `tools` record on the
  * context event, so hiding is a plain delete; when the record is absent the
  * hook is a clean no-op.
@@ -115,6 +119,8 @@ export function createContextHook(config) {
                     delete record[OC_ICONS_TOOL_NAME];
                     delete record[OC_INFOGRAPHIC_TOOL_NAME];
                 }
+                if (String(event.agent ?? "") !== "brand-guardian")
+                    delete record[OC_QA_CHECK_TOOL_NAME];
             }
         }
         catch {
@@ -274,6 +280,13 @@ export function createAfterExecuteHook(options) {
                 ? { failureClass: failure.failureClass, errorSummary: failure.summary }
                 : {}),
         });
+        try {
+            const config = unwrapConfig(options.getConfig?.() ?? options.config);
+            await attachClaimReceipt(event, { ctx: options.ctx, roles: config?.roles ?? {} });
+        }
+        catch {
+            // The receipt is informational; the worker slot is already released.
+        }
     };
 }
 //# sourceMappingURL=delegation.js.map

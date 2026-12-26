@@ -288,8 +288,8 @@ configuration (`.opencode/oc-studio.json`, falling back to `<workspace>/oc-studi
 options.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
-`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`) and `roles`, an object keyed by role
-ID (not an array).
+`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`) and `roles`,
+an object keyed by role ID (not an array).
 `assetDirs` defaults to `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`.
 `global.sharedLibraryDir` is optional (`~` expansion is resolved in `getState`); it is exposed as
 read-only metadata for Studio and is never added to `assetDirs` or MCP write boundaries, while
@@ -299,6 +299,18 @@ directory exists. Each role entry accepts `mode`, `model`, `defaultEffort`, `var
 and `instructions`). Default effort modes are `"auto"`, `"low"`, `"balanced"`, and `"deep"`;
 `variantsByEffort` maps each tier to a model variant such as `"low"`, `"medium"`, or `"high"`.
 Optional MCP modules are registered in `opencode.json` under `mcp`.
+
+`global.hardware` is optional and tunes heavy local work to the machine: `profile` (`"auto"` by
+default, or `"compact"`, `"standard"`, or `"workstation"`), `preferredVideoEncoder` (a verified
+FFmpeg encoder name), and `realesrganTileSize` (the `realesrgan-ncnn-vulkan -t` tile size; `0` or
+32–1024). The tiers resolve the `auto` profile as `compact` (small tiles, one heavy job at a
+time), `standard` (balanced concurrency and tile sizes), or `workstation` (higher heavy-job
+concurrency and automatic tile size, `0`, letting Real-ESRGAN choose). Call `oc_doctor` with
+`{ section: "hardware" }` once before the
+first encode or upscale for the fast-path resolved profile — verified
+`ffmpegInputArgs`/`ffmpegVideoArgs`, `maxHeavyConcurrentJobs`, `whisperThreads`,
+`hyperframesConcurrency`, and `realesrganTileSize` — and reuse it for the session; when it is
+unavailable, fall back to `libx264` and one heavy job at a time.
 
 The JSON below shows the built-in `global` defaults plus the optional `sharedLibraryDir` key.
 The full six-role default configuration is in

@@ -6,6 +6,7 @@
 
 var helpers = require("./rpc-helpers.js");
 var embedReconcile = require("./studio-embed-reconcile.js");
+var qaStatus = require("./qa-status.js");
 
 /**
  * Deep-clone plain snapshot data (objects, arrays, primitives) safely.
@@ -74,7 +75,8 @@ function normalizeAssetRows(rows, roots) {
   return rows.map(function (/** @type {any} */ asset) {
     var r = asset && typeof asset === "object" ? asset : {};
     var path = helpers.relativizeWorkspacePath(helpers.assetPathOf(asset), roots);
-    return {
+    var qa = qaStatus.normalizeQa(r.qa);
+    var row = /** @type {any} */ ({
       path: path,
       kind: helpers.assetKindOf(asset),
       label: helpers.assetLabelOf(asset),
@@ -86,7 +88,9 @@ function normalizeAssetRows(rows, roots) {
       companionPreview: companionValue(r.companionPreview),
       project: helpers.assetProjectOf({ path: path }),
       raw: asset
-    };
+    });
+    if (qa) row.qa = qa;
+    return row;
   }).filter(function (/** @type {any} */ a) { return a.path; });
 }
 

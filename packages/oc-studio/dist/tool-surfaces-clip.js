@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildWindowsShimInvocation, findOnPath as doctorFindOnPath, resolveWindowsSystemBinary, runCapture, scrubSecretEnv, } from "./doctor/doctor-proc.js";
+import { groupSpawnOptions, killProcessGroup, trackProcessGroup } from "./process-tree.js";
 import { parseUrlLine } from "./rpc-tool-surfaces.js";
 /** Upper bound for buffered MakeMyClip stdout while waiting for its URL. */
 export const MAX_CLIP_STDOUT_BUFFER = 64 * 1024;
@@ -70,8 +71,14 @@ export const defaultSpawn = (file, args, options) => {
             ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
         });
     }
-    return nodeSpawn(file, [...args], { ...options, shell: false, windowsHide: true });
+    const child = nodeSpawn(file, [...args], { ...options, ...groupSpawnOptions(), shell: false, windowsHide: true });
+    trackProcessGroup(child, { sweepOnExit: true });
+    return child;
 };
+function signalClip(child, signal) {
+    if (!killProcessGroup(child, signal))
+        child.kill(signal);
+}
 export const defaultFind = (command, options = {}) => doctorFindOnPath(command, {
     ...(options.env ? { env: options.env } : {}),
     ...(options.existsSync ? { existsSync: options.existsSync } : {}),
@@ -141,7 +148,7 @@ export function terminateChild(child, graceMs) {
             }
         }
         try {
-            child.kill("SIGTERM");
+            signalClip(child, "SIGTERM");
         }
         catch { /* already exited */ }
         if (!clipChildAlive(child)) {
@@ -158,7 +165,7 @@ export function terminateChild(child, graceMs) {
                 return;
             }
             try {
-                child.kill("SIGKILL");
+                signalClip(child, "SIGKILL");
             }
             catch { /* best-effort */ }
             if (!clipChildAlive(child)) {

@@ -11,13 +11,9 @@ import { loadRolePrompts, registerRoles } from "./roles.js";
 import type { AgentEditorLike } from "./roles.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
 import type { SkillEditorLike } from "./skills.js";
-import {
-  createAfterExecuteHook,
-  createBeforeExecuteHook,
-  createContextHook,
-  registerDelegationTool,
-} from "./delegation.js";
-import type { ToolEditorLike } from "./delegation.js";
+import { createAfterExecuteHook, createBeforeExecuteHook, createContextHook } from "./delegation.js";
+import { createSeatModelSource } from "./seat-models.js";
+import { registerStudioTools } from "./tool-registration.js";
 import { watchSessionLifecycle } from "./lifecycle.js";
 import { registerCommands } from "./commands.js";
 import type { CommandContextLike } from "./commands.js";
@@ -29,17 +25,8 @@ import { createToolSurfaceManager } from "./tool-surfaces.js";
 import type { ToolSurfaceManager } from "./tool-surfaces.js";
 import { loadModelCatalog } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
-import { registerDoctorTools } from "./doctor/doctor-tools.js";
-import type { DoctorToolEditorLike, DoctorToolHostContextLike } from "./doctor/doctor-tools.js";
 import { registerDoctorCommand } from "./doctor/doctor-command.js";
 import type { DoctorCommandContextLike } from "./doctor/doctor-command.js";
-import { registerFontsTool } from "./fonts/fonts-tool.js";
-import type { FontsToolEditorLike } from "./fonts/fonts-tool.js";
-import { registerIconsTool } from "./icons/icons-tool.js";
-import type { IconsToolEditorLike } from "./icons/icons-tool.js";
-import { registerInfographicTool } from "./infographic/infographic-tool.js";
-import type { InfographicToolEditorLike } from "./infographic/infographic-tool.js";
-import type { SessionWorkspaceContextLike } from "./session-workspace.js";
 
 export { OcStudioRpc, OcStudioRpcId } from "./rpc.js";
 export {
@@ -434,6 +421,7 @@ export default Plugin.define({
       // Single mutable owner, refreshed on every agent.transform replay.
       let currentLoaded = loaded;
       const getConfig = () => currentLoaded.config;
+      const seats = createSeatModelSource(ctx, getConfig, controller.signal);
       for (const warning of loaded.warnings) {
         console.warn(`[oc-studio] ${warning}`);
       }
@@ -520,8 +508,10 @@ export default Plugin.define({
           registerRoles(editor as unknown as AgentEditorLike, freshConfig, freshPrompts, {
             ownedRoleIds,
           });
+          seats.scheduleRefresh();
         }),
       );
+      await seats.refresh();
       handles.push(
         await ctx.skill.transform((editor) => {
           registerBundledSkills(editor as unknown as SkillEditorLike, bundledSkills);
@@ -529,27 +519,13 @@ export default Plugin.define({
       );
       handles.push(
         await ctx.tool.transform((editor) => {
-          registerDelegationTool(editor as unknown as ToolEditorLike, getConfig());
-          registerDoctorTools(editor as unknown as DoctorToolEditorLike, {
+          registerStudioTools(editor, {
             workspaceDir,
             packageRoot,
-            ctx: ctx as unknown as DoctorToolHostContextLike,
-            deps: { listModels: listDoctorModels },
-          });
-          registerFontsTool(editor as unknown as FontsToolEditorLike, {
-            workspaceDir,
-            config: getConfig(),
-            ctx: ctx as unknown as SessionWorkspaceContextLike,
-          });
-          registerIconsTool(editor as unknown as IconsToolEditorLike, {
-            workspaceDir,
-            config: getConfig(),
-            ctx: ctx as unknown as SessionWorkspaceContextLike,
-          });
-          registerInfographicTool(editor as unknown as InfographicToolEditorLike, {
-            workspaceDir,
-            config: getConfig(),
-            ctx: ctx as unknown as SessionWorkspaceContextLike,
+            ctx,
+            config: getConfig(), getConfig,
+            listModels: listDoctorModels,
+            seatSummary: seats.summary(),
           });
         }),
       );
@@ -567,7 +543,7 @@ export default Plugin.define({
             ctx: ctx as unknown as DoctorCommandContextLike,
             workspaceDir,
             packageRoot,
-            deps: { listModels: listDoctorModels },
+            deps: { listModels: listDoctorModels, hardwareConfig: () => getConfig().global.hardware },
           });
           registerInitClientCommand(editor, {
             ctx: ctx as unknown as InitClientCommandContextLike,
@@ -596,7 +572,7 @@ export default Plugin.define({
       let invalidateToolHealth: (() => void) | undefined;
       const handlers = createServerHandlers({
         ctx, config, loaded, getConfig, getLoaded: () => currentLoaded,
-        effortState, getModelCatalog, workspaceDir, emitState, emitPreview, toolSurfaces,
+        effortState, getModelCatalog, workspaceDir, emitState, emitPreview, toolSurfaces, signal: controller.signal,
         onRegisterToolHealthInvalidator: (fn) => { invalidateToolHealth = fn; },
       });
       const rpcRegistration = await ctx.rpc.register(OcStudioRpc, handlers);

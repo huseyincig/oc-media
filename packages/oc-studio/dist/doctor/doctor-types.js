@@ -96,6 +96,8 @@ export function createDoctorDeps(overrides = {}) {
         ...(overrides.reloadMcp ? { reloadMcp: overrides.reloadMcp } : {}),
         ...(overrides.reloadSkill ? { reloadSkill: overrides.reloadSkill } : {}),
         ...(overrides.reloadAgent ? { reloadAgent: overrides.reloadAgent } : {}),
+        ...(overrides.hardwareConfig ? { hardwareConfig: overrides.hardwareConfig } : {}),
+        ...(overrides.system ? { system: overrides.system } : {}),
     };
 }
 /** Returns the canonical label for a target, used in reports, prompts, and messages. */

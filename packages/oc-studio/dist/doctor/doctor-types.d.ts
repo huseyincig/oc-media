@@ -1,3 +1,5 @@
+import type { HardwareConfig } from "../hardware-config.js";
+import type { HardwareReport } from "./hardware-profile.js";
 /** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
 export declare const DOCTOR_TARGET_IDS: readonly ["inkscape", "gimp", "krita", "krita-bridge", "ffmpeg", "hyperframes", "hyperframes-skills", "yt-dlp", "realesrgan", "rembg", "edge-tts", "tesseract", "ema-lightning", "antv-infographic", "scenedetect", "makemyclip", "makemyclip-skills", "whisper-cpp", "whisper-model", "opencode-config", "oc-studio-models", "repo-update"];
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
@@ -33,6 +35,9 @@ export interface DoctorReport {
     missing: DoctorTargetId[];
     outdated: DoctorTargetId[];
     warnings: string[];
+    /** Set when only the hardware fast path ran. */
+    section?: "hardware";
+    hardware?: HardwareReport;
 }
 export type DoctorApplyActionStatus = "installed" | "fixed" | "already_ok" | "failed" | "skipped";
 export interface DoctorApplyAction {
@@ -63,6 +68,8 @@ export interface DoctorExecOptions {
     signal?: AbortSignal;
     cwd?: string;
     env?: NodeJS.ProcessEnv;
+    /** Tail capture size per stream; defaults to 4096, at most 65536. */
+    maxCaptureChars?: number;
 }
 export interface DoctorExecResult {
     file: string;
@@ -97,6 +104,12 @@ export interface DoctorDeps {
     reloadMcp?: () => Promise<void> | void;
     reloadSkill?: () => Promise<void> | void;
     reloadAgent?: () => Promise<void>;
+    hardwareConfig?: () => HardwareConfig | undefined;
+    system?: () => {
+        cpuModel: string;
+        threads: number;
+        totalMemBytes: number;
+    };
 }
 /** Creates complete doctor dependencies, merging explicit test overrides over host defaults. */
 export declare function createDoctorDeps(overrides?: Partial<DoctorDeps>): DoctorDeps;

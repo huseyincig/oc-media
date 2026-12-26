@@ -32,6 +32,51 @@ const REPORT_SCHEMA = {
         missing: { type: "array", items: { type: "string" } },
         outdated: { type: "array", items: { type: "string" } },
         warnings: { type: "array", items: { type: "string" } },
+        section: { type: "string", enum: ["hardware"] },
+        hardware: {
+            type: "object",
+            properties: {
+                platform: { type: "string" },
+                tier: { type: "string", enum: ["compact", "standard", "workstation"] },
+                tierSource: { type: "string", enum: ["auto", "config"] },
+                unifiedMemory: { type: "boolean" },
+                cpuModel: { type: "string" },
+                threads: { type: "number" },
+                totalMemMiB: { type: "number" },
+                gpus: { type: "array", items: { type: "object" } },
+                encoders: { type: "array", items: { type: "object" } },
+                recommendations: {
+                    type: "object",
+                    properties: {
+                        videoEncoder: {
+                            type: "object",
+                            properties: {
+                                name: { type: "string" },
+                                hardware: { type: "boolean" },
+                                verified: { type: "boolean" },
+                                ffmpegInputArgs: { type: "array", items: { type: "string" } },
+                                ffmpegVideoArgs: { type: "array", items: { type: "string" } },
+                            },
+                            required: ["name", "hardware", "verified", "ffmpegInputArgs", "ffmpegVideoArgs"],
+                        },
+                        realesrganTileSize: { type: "number" },
+                        maxHeavyConcurrentJobs: { type: "number" },
+                        whisperThreads: { type: "number" },
+                        hyperframesConcurrency: { type: "number" },
+                    },
+                    required: [
+                        "videoEncoder",
+                        "realesrganTileSize",
+                        "maxHeavyConcurrentJobs",
+                        "whisperThreads",
+                        "hyperframesConcurrency",
+                    ],
+                },
+                notes: { type: "array", items: { type: "string" } },
+                warnings: { type: "array", items: { type: "string" } },
+            },
+            required: ["tier", "tierSource", "recommendations"],
+        },
     },
     required: ["ok", "platform", "scope", "workspaceDir", "items", "missing", "outdated", "warnings"],
 };
@@ -55,6 +100,11 @@ export const OC_DOCTOR_INPUT_SCHEMA = {
             type: "string",
             enum: [...DOCTOR_SCOPES],
             description: "Which OpenCode config scope to inspect: all, project, or global.",
+        },
+        section: {
+            type: "string",
+            enum: ["all", "hardware"],
+            description: "all (default) runs every check; hardware returns only the local hardware profile.",
         },
     },
     additionalProperties: false,
@@ -116,10 +166,13 @@ function validateScope(value) {
 }
 function validateDoctorInput(input) {
     if (input === undefined || input === null)
-        return { scope: "all" };
+        return { scope: "all", section: "all" };
     if (!isRecord(input))
         throw new TypeError("invalid-scope: input must be an object.");
-    return { scope: validateScope(input.scope) };
+    const section = input.section ?? "all";
+    if (section !== "all" && section !== "hardware")
+        throw new TypeError(`invalid-section: ${String(section)}`);
+    return { scope: validateScope(input.scope), section };
 }
 function validateApplyInput(input) {
     if (!isRecord(input)) {
@@ -144,10 +197,10 @@ function validateApplyInput(input) {
 }
 /** Formats a doctor report for tool content and synthetic command turns. */
 export function formatDoctorReport(report) {
-    const lines = [
-        `oc_doctor (${report.platform}, scope=${report.scope}): ${report.ok ? "environment OK" : "issues found"}`,
-        `workspace: ${report.workspaceDir}`,
-    ];
+    const headline = report.section === "hardware"
+        ? `oc_doctor (${report.platform}): hardware profile only; other environment checks were not run`
+        : `oc_doctor (${report.platform}, scope=${report.scope}): ${report.ok ? "environment OK" : "issues found"}`;
+    const lines = [headline, `workspace: ${report.workspaceDir}`];
     for (const item of report.items) {
         const version = item.version ? ` ${item.version}` : "";
         lines.push(`- [${item.status}] ${item.title}${version}: ${item.summary}`);
@@ -155,6 +208,9 @@ export function formatDoctorReport(report) {
             lines.push(`  path: ${item.path}`);
         if (item.hint)
             lines.push(`  hint: ${item.hint}`);
+    }
+    for (const note of [...(report.hardware?.notes ?? []), ...(report.hardware?.warnings ?? [])]) {
+        lines.push(`hardware note: ${note}`);
     }
     if (report.missing.length > 0)
         lines.push(`missing targets: ${report.missing.join(", ")}`);
@@ -227,13 +283,13 @@ export function registerDoctorTools(editor, options) {
     const registered = [];
     registerOne(editor, {
         name: OC_DOCTOR_TOOL_NAME,
-        description: "Read-only environment doctor for oc-studio. Checks Inkscape, GIMP 3, Krita 5+, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), Edge TTS (multilingual voiceover & captions), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, optional Tesseract OCR and EMA Lightning Turkish TTS, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files.",
+        description: "Read-only environment doctor for oc-studio. Checks Inkscape, GIMP 3, Krita 5+, the Krita bridge, FFmpeg/ffprobe, Node.js, HyperFrames CLI and skills, PySceneDetect (scenedetect-headless), MakeMyClip Editor CLI/MCP and upstream skill, Whisper.cpp (whisper-cli) and its multilingual model (ggml-small.bin), Edge TTS (multilingual voiceover & captions), yt-dlp, Real-ESRGAN NCNN Vulkan, rembg, OpenCode MCP/config, optional role model presets, optional Tesseract OCR and EMA Lightning Turkish TTS, and checkout freshness. Reports missing or outdated items with target ids; never installs or edits files. Before the first video encode or upscale, call once with section: \"hardware\" for verified FFmpeg encoder arguments and tile size/concurrency limits.",
         input: OC_DOCTOR_INPUT_SCHEMA,
         output: OC_DOCTOR_OUTPUT_SCHEMA,
         options: { codemode: { idempotent: true } },
         execute: async (input, context) => {
             const parsed = validateDoctorInput(input);
-            const report = await runDoctor(depsFor(context), { scope: parsed.scope });
+            const report = await runDoctor(depsFor(context), parsed);
             return { content: formatDoctorReport(report), output: report };
         },
     }, registered);

@@ -106,6 +106,10 @@ An **independent critic / challenger** (not a Round-1 seat) evaluates the anonym
 **Stop rules (hard cap 2 rounds):** stop immediately if echo `>= 50%`, novelty is diminishing,
 or a clear Pareto frontier has emerged. Do not run a third round to chase consensus.
 
+**Quorum:** synthesis requires usable cards from at least 2 seats. Retry a failed or empty seat
+once; if still below 2, report it and offer single-model ideation labelled as such. Never treat
+silence as agreement.
+
 ## Synthesis, approval gate & production handoff
 
 Write `projects/YYYY-MM-DD-slug/concepts.md` with a **Pareto frontier of 3-5 non-dominated

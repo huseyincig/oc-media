@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runCapture } from "./doctor-proc.js";
+import type { HardwareConfig } from "../hardware-config.js";
+import type { HardwareReport } from "./hardware-profile.js";
 
 /** Every concrete target accepted by `oc_doctor_apply` (plus `"all"` at the tool boundary). */
 export const DOCTOR_TARGET_IDS = [
@@ -94,6 +96,9 @@ export interface DoctorReport {
   missing: DoctorTargetId[];
   outdated: DoctorTargetId[];
   warnings: string[];
+  /** Set when only the hardware fast path ran. */
+  section?: "hardware";
+  hardware?: HardwareReport;
 }
 
 export type DoctorApplyActionStatus =
@@ -134,6 +139,8 @@ export interface DoctorExecOptions {
   signal?: AbortSignal;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  /** Tail capture size per stream; defaults to 4096, at most 65536. */
+  maxCaptureChars?: number;
 }
 
 export interface DoctorExecResult {
@@ -175,6 +182,8 @@ export interface DoctorDeps {
   reloadMcp?: () => Promise<void> | void;
   reloadSkill?: () => Promise<void> | void;
   reloadAgent?: () => Promise<void>;
+  hardwareConfig?: () => HardwareConfig | undefined;
+  system?: () => { cpuModel: string; threads: number; totalMemBytes: number };
 }
 
 function defaultHome(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
@@ -243,6 +252,8 @@ export function createDoctorDeps(overrides: Partial<DoctorDeps> = {}): DoctorDep
     ...(overrides.reloadMcp ? { reloadMcp: overrides.reloadMcp } : {}),
     ...(overrides.reloadSkill ? { reloadSkill: overrides.reloadSkill } : {}),
     ...(overrides.reloadAgent ? { reloadAgent: overrides.reloadAgent } : {}),
+    ...(overrides.hardwareConfig ? { hardwareConfig: overrides.hardwareConfig } : {}),
+    ...(overrides.system ? { system: overrides.system } : {}),
   };
 }
 
