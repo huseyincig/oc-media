@@ -587,4 +587,13 @@ describe("bundled skills", () => {
     const empty = makeTempDir("oc-studio-noskills-");
     expect(loadBundledSkills(empty)).toEqual([]);
   });
+
+  it("routes Turkish voiceover to seslen-tts only when the doctor reports it installed", () => {
+    const read = (...parts: string[]) => readFileSync(join(packageRoot, ...parts), "utf8");
+    const voiceover = read("skills", "oc-voiceover-captions", "SKILL.md");
+    expect(voiceover).toContain('optional doctor target "seslen-tts"');
+    expect(voiceover).toContain("use `seslen-tts` when `oc_doctor` reports it installed");
+    expect(read("prompts", "creative-director.md"))
+      .toContain("Turkish `seslen-tts` when `oc_doctor` reports it installed, else `edge-tts`");
+  });
 });

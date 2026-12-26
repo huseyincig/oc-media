@@ -14,6 +14,7 @@ import { probeAntvInfographic, probeEmaLightning, probeTesseract } from "./docto
 import { makeMyClipSkillRootDir, probeOpenCodeConfig } from "./doctor-opencode-config.js";
 import type { MakeMyClipPatchOptions } from "./doctor-config-patch.js";
 import { probeRepoUpdate } from "./doctor-repo-probe.js";
+import { probeSeslenTts } from "./doctor-seslen-tts.js";
 import { DOCTOR_SCOPES } from "./doctor-types.js";
 import {
   isMakeMyClipInstalled, probeMakeMyClip, probeMakeMyClipSkills, probeScenedetect, probeWhisperCpp, probeWhisperModel,
@@ -353,6 +354,7 @@ export async function runDoctor(
     await probeKritaBridge(deps),
     await probeScenedetect(deps),
     await probeEdgeTts(deps),
+    await probeSeslenTts(deps),
     await probeTesseract(deps),
     await probeEmaLightning(deps),
     await probeAntvInfographic(deps),

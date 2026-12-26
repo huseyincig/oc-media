@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { probeHardwareFacts } from "../src/doctor/doctor-hardware.js";
-import { runCapture } from "../src/doctor/doctor-proc.js";
+import { findOnPath, refreshWindowsPathDirs, runCapture } from "../src/doctor/doctor-proc.js";
 import { createDoctorDeps } from "../src/doctor/doctor-types.js";
 import type { DoctorDeps, DoctorExecOptions, DoctorExecResult, DoctorItem } from "../src/doctor/doctor-types.js";
 import { execFail, execResult } from "./doctor-fixtures.js";
@@ -145,6 +145,19 @@ describe("GPU detection", () => {
     const facts = await probeHardwareFacts(h.deps, ffmpeg());
     expect(facts.gpus).toEqual([{ name: "AMD Radeon Pro 5500M", vendor: "amd", vramMiB: 8192 }]);
     expect(h.calls[0]?.options?.maxCaptureChars).toBe(65536);
+  });
+});
+
+describe("Windows PATH lookup", () => {
+  const env = { PATH: ".;bin;C:tools;C:\\Tools", SystemRoot: "C:\\Windows" };
+
+  it("never resolves a command through a relative PATH entry", async () => {
+    const options = { platform: "win32" as const, env, existsSync: () => true, includeWindowsRegistryRefresh: false };
+    expect((await findOnPath("tool.exe", options))?.toLowerCase()).toBe("c:\\tools\\tool.exe");
+  });
+
+  it("drops relative entries from the refreshed directory list", async () => {
+    expect(await refreshWindowsPathDirs(async (file, args) => execFail(file, args), env)).toEqual(["C:\\Tools"]);
   });
 });
 

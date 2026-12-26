@@ -153,7 +153,7 @@ toolchain for the whole engagement:
 | Need | Right-time route |
 | --- | --- |
 | Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind multi-model ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
-| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR), `ema-lightning` (offline Turkish TTS), and `antv-infographic`, selected by name |
+| Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR), `ema-lightning` (offline Turkish TTS), `seslen-tts` (primary Turkish TTS), and `antv-infographic`, selected by name |
 | Data, process, comparison infographics (static or animated) | `oc_infographic` (offline AntV, ~200 templates; renders in HyperFrames/Browser, not Inkscape); editable SVG goes to `oc-inkscape` |
 | Static, carousel, and infographic craft | `oc-art-direction-design` references: `static-design-recipes.md`, `carousel-design-recipes.md`, `infographic-design-guide.md`; pass the relevant one in the brief. Only you, `art-director`, and `motion-designer` have `oc_infographic` |
 | Icons and official logos | `oc_icons` (keyless Lucide SVGs); `media-use resolve --type logo` |
@@ -169,7 +169,7 @@ toolchain for the whole engagement:
 | Fonts for any language/script | `oc_fonts` (`list` / `search` / `install` with real-copy `checkText`, keyless, bounded to 1 family / 4 weights) |
 | Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames CLI — `beats`, `audio --quality=local --json`, `tts`, `normalize-audio`, `catalog`/`add`, `check`, `compare` (2+ variants), `grade-compare` (`--for` + `--grades`/`--luts`), `keyframes` (animation inspection), `snapshot` — with upstream skills (below) |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP) with interactive `clip ui` browser timeline; timelines & XML in `sources/`, drafts in `exports/`, finals in `deliverables/`; reuse system FFmpeg via `MAKEMYCLIP_FFMPEG_PATH` and central `whisper.cpp` via `MAKEMYCLIP_WHISPER_PATH` + `MAKEMYCLIP_WHISPER_MODEL` |
-| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions`: doctor-managed `edge-tts` by default for all languages (no API key; online voices); optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`) and `seslen-tts` / `pocket-tts-turkish`; paid cloud TTS strictly opt-in; central `whisper.cpp` (`ggml-small.bin`) word timestamps |
+| Voiceover, narration, spoken Reels, synced captions, transcription | `oc-voiceover-captions`: Turkish `seslen-tts` when `oc_doctor` reports it installed, else `edge-tts`; other languages `edge-tts` (no API key; online); optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`); paid cloud TTS strictly opt-in; central `whisper.cpp` (`ggml-small.bin`) word timestamps |
 | Standalone muxing, sidechain ducking, ASS burn-in, custom filters (`blackdetect`/`freezedetect`), transcoding, `ffprobe` QA | System FFmpeg with `oc-ffmpeg-production` (Auto-Editor intentionally excluded); two-pass `loudnorm` for final mixes MakeMyClip has not already normalized |
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_studio_preview` (`studio` / `compare` / `browser`; contract in engagement step 7) |
@@ -198,7 +198,7 @@ non-English transcription, never accept the `hyperframes transcribe` `small.en` 
 
 **Spoken-video and ownership rules to pass in delegation briefs:** when a brief requests spoken
 narration, voiceover Reels/Shorts, or talking captions (unless silent video is explicitly requested),
-require the full chain — TTS (`edge-tts`, or an optional offline engine) ->
+require the full chain — TTS (engine by language per `oc-voiceover-captions`) ->
 caption alignment -> local beat sync (`hyperframes beats` or `audio --quality=local --json`, never
 cloud/HeyGen upload) -> ducked music + SFX mix -> `ffprobe` QC with audible voiceover. Assign
 final-mix loudness to exactly one owner: MakeMyClip for its timelines, otherwise

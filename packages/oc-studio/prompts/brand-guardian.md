@@ -60,9 +60,9 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
    stream `start_time`/tail integrity via `ffprobe` plus caption timing aligned to synthesis
    subtitles or central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) word timestamps and cue
    frames, captions in 9:16 safe zones (right action-rail clearance, <= 20 chars/s) with clean
-   UTF-8 glyphs for the target script, and TTS licensing (`edge-tts` default; optional offline
-   `hyperframes tts`, `seslen-tts` / `pocket-tts-turkish`; paid cloud Azure/ElevenLabs only if explicitly
-   opted in and approved).
+   UTF-8 glyphs for the target script, and TTS licensing (Turkish `seslen-tts` when installed,
+   else `edge-tts`; other languages `edge-tts`; optional offline `hyperframes tts`; paid cloud
+   Azure/ElevenLabs only if explicitly opted in and approved).
    **Spoken-video blocker:** if the brief requested narration, voiceover Reels/Shorts, or talking
    captions (and silent video was not explicitly requested), fail the review as a blocker when the
    delivered file has no audible voiceover or legible safe-zone captions — an accidentally silent

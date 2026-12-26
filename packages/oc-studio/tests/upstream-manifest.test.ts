@@ -28,6 +28,7 @@ const driftScriptUrl = pathToFileURL(join(packageDir, "..", "..", "scripts", "ch
 const HF_PIN = upstream.hyperframes.version;
 const CLIP_PIN = upstream.makemyclip.version;
 const EMA_PIN = upstream["ema-lightning"].version;
+const SESLEN_PIN = upstream["seslen-tts"].version;
 const OLDER = "0.0.1";
 const NEWER = "999.0.0";
 
@@ -117,6 +118,7 @@ describe("manifest validation", () => {
     expect(installSpec("hyperframes")).toBe(`hyperframes@${HF_PIN}`);
     expect(installSpec("makemyclip")).toBe(`@makemyclip/editor@${CLIP_PIN}`);
     expect(installSpec("ema-lightning")).toBe(`ema-lightning==${EMA_PIN}`);
+    expect(installSpec("seslen-tts")).toBe(`seslen-tts[hepsi]==${SESLEN_PIN}`);
     expect(installSpec("torch")).toBe("torch>=2.10");
     expect(installSpec("edge-tts")).toBe("edge-tts>=6.1.12");
     expect(installSpec("rembg")).toBe("rembg[cpu,cli]");
@@ -221,7 +223,7 @@ describe("manifest validation", () => {
   it("keeps install specs and tested versions out of doctor sources", () => {
     const dir = join(packageDir, "src", "doctor");
     const pinned = [
-      HF_PIN, CLIP_PIN, EMA_PIN, upstream["antv-infographic"].version,
+      HF_PIN, CLIP_PIN, EMA_PIN, SESLEN_PIN, upstream["antv-infographic"].version,
       upstream["whisper-cpp"].version, upstream.realesrgan.version, upstream.tessdata.version,
     ];
     for (const name of readdirSync(dir).filter((entry) => entry.endsWith(".ts"))) {
@@ -523,6 +525,7 @@ describe("upstream drift script", () => {
       "registry.npmjs.org/@antv/infographic/latest": json({ version: upstream["antv-infographic"].version }),
       "registry.npmjs.org/@opencode/plugin/latest": json({ version: "2.9.0" }),
       "pypi.org/pypi/ema-lightning/json": json({ info: { version: EMA_PIN } }),
+      "pypi.org/pypi/seslen-tts/json": json({ info: { version: SESLEN_PIN } }),
       "api.github.com/repos/ggml-org/whisper.cpp/releases": json([release(upstream["whisper-cpp"].version, whisper)]),
       "api.github.com/repos/xinntao/Real-ESRGAN/releases": json([release(`v${upstream.realesrgan.version}`, esrgan)]),
       "api.github.com/repos/tesseract-ocr/tessdata_fast/releases": json([release(upstream.tessdata.version, "x")]),
@@ -556,7 +559,7 @@ describe("upstream drift script", () => {
     const { results, byId, seen } = await check();
     expect(results.map((entry: { id: string }) => entry.id).sort()).toEqual([
       "antv-infographic", "ema-lightning", "hyperframes", "makemyclip",
-      "opencode", "realesrgan", "tessdata", "whisper-cpp",
+      "opencode", "realesrgan", "seslen-tts", "tessdata", "whisper-cpp",
     ]);
     expect(results.every((entry: { status: string }) => entry.status === "current")).toBe(true);
     expect(byId("hyperframes").engines).toBe(">=22.19");
@@ -735,7 +738,7 @@ describe("upstream drift script", () => {
       active -= 1;
       return new Response("", { status: 503 });
     }) as typeof fetch;
-    expect(await script.checkDrift(many(12), { fetchImpl, env: {} })).toHaveLength(20);
+    expect(await script.checkDrift(many(12), { fetchImpl, env: {} })).toHaveLength(21);
     expect(peak).toBe(4);
     await expect(script.checkDrift(many(43), { fetchImpl, env: {} }))
       .rejects.toThrow("upstream-manifest-invalid: components");

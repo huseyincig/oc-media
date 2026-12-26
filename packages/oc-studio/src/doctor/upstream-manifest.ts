@@ -39,6 +39,7 @@ export interface UpstreamComponents {
   hyperframes: PinnedComponent;
   makemyclip: PinnedComponent;
   "ema-lightning": PinnedComponent;
+  "seslen-tts": PinnedComponent;
   "antv-infographic": PinnedComponent;
   "whisper-cpp": ArtifactComponent<"linux-x64" | "linux-arm64" | "win32-x64" | "win32-arm64"> & { releasePage: string };
   realesrgan: ArtifactComponent<"win32" | "darwin" | "linux"> & { releasePage: string };
@@ -79,6 +80,7 @@ const REQUIRED: Record<keyof UpstreamComponents, Requirement> = {
   hyperframes: { policy: "tested", fields: PINNED_FIELDS },
   makemyclip: { policy: "tested", fields: PINNED_FIELDS },
   "ema-lightning": { policy: "tested", fields: PINNED_FIELDS },
+  "seslen-tts": { policy: "tested", fields: PINNED_FIELDS },
   "antv-infographic": { policy: "exact", fields: PINNED_FIELDS },
   "whisper-cpp": {
     policy: "artifact", fields: ["version", "source", "releasePage"],

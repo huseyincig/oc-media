@@ -1,4 +1,4 @@
-/** Opt-in doctor targets: Tesseract OCR, EMA Lightning offline Turkish TTS, and AntV Infographic. */
+/** Opt-in doctor targets (Tesseract OCR, EMA Lightning TTS, AntV Infographic) and their shared helpers. */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -34,7 +34,7 @@ const EMA_PROBE_SCRIPT = [
     "print(torch.__version__)",
 ].join("\n");
 const PIP_TIMEOUT_MS = 1_800_000;
-function basePathApi(platform, base) {
+export function basePathApi(platform, base) {
     if (platform === "win32")
         return isWindowsRootedPath(base) ? win32 : posix;
     return pathApiFor(platform, base);
@@ -48,7 +48,7 @@ export function ocStudioUserDataDir(deps) {
     }
     return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-studio");
 }
-function inDataDir(deps, ...parts) {
+export function inDataDir(deps, ...parts) {
     const base = ocStudioUserDataDir(deps);
     return basePathApi(deps.platform, base).join(base, ...parts);
 }
@@ -59,7 +59,7 @@ function emaVenvPython(deps) {
     const api = basePathApi(deps.platform, dir);
     return deps.platform === "win32" ? api.join(dir, "Scripts", "python.exe") : api.join(dir, "bin", "python");
 }
-async function run(deps, file, args, timeoutMs, cwd) {
+export async function run(deps, file, args, timeoutMs, cwd) {
     try {
         return await deps.exec(file, args, {
             timeoutMs,
@@ -111,7 +111,7 @@ export async function inspectTesseract(deps) {
     };
 }
 /** Optional items stay `ok` so they never fail the report; `fixable` marks them installable. */
-function optionalItem(target, fields) {
+export function optionalItem(target, fields) {
     return { id: target, target, title: doctorTargetTitle(target), status: "ok", ...fields };
 }
 export async function probeTesseract(deps) {
@@ -305,7 +305,7 @@ export async function probeEmaLightning(deps) {
     });
 }
 /** Finds a Python 3.11 to 3.14 interpreter (the `py` launcher is included on Windows). */
-async function findEmaPython(deps) {
+export async function findVenvPython(deps) {
     const names = ["python3.13", "python3.12", "python3.11", "python3.14", "python3", "python"];
     const candidates = [
         ...(deps.platform === "win32" ? ["-3.13", "-3.12", "-3.11", "-3.14"].map((flag) => ({ name: "py", prefix: [flag] })) : []),
@@ -345,7 +345,7 @@ export async function planEmaLightningInstall(deps) {
         `"${venvPython}" -I -m pip install "${EMA_TORCH_SPEC}"${index.length > 0 ? ` ${index.join(" ")}` : ""}`,
         `"${venvPython}" -I -m pip install ${EMA_PACKAGE} "${EMA_TORCH_SPEC}"`,
     ].join(" && ");
-    const python = await findEmaPython(deps);
+    const python = await findVenvPython(deps);
     if (!python) {
         return { steps: [], manualCommand: `Install Python 3.11-3.14, then run: ${manualCommand}` };
     }

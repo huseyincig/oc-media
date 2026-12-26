@@ -126,7 +126,8 @@ atlanır. Yerel araç zinciri: OpenCode Desktop
 Browser + `yt-dlp`, `%100` yerel görsel büyütme (`realesrgan-ncnn-vulkan`) ve arka plan kaldırma
 (`rembg`), CPU tabanlı PySceneDetect (`scenedetect-headless`), MakeMyClip Editor
 (`@makemyclip/editor`), merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), MCP'ler,
-HyperFrames v0.10.68, FFmpeg ve yerel öncelikli seslendirme (`hyperframes tts`, `edge-tts`).
+HyperFrames v0.10.68, FFmpeg ve yerel öncelikli seslendirme (`hyperframes tts`, `edge-tts`,
+isteğe bağlı `seslen-tts`).
 Beceriler somut ajans rol adı veya harici uygulama kodu/iç yükleyici içermez.
 
 ### Paketlenmiş yerel MCP modülleri (`mcps/*`)
@@ -151,7 +152,7 @@ ve Windows kayıt örnekleri için `mcps/README.md` dosyasına bakın.
 | Kurgu öncesi sahne sınırları, çekim ritmi, referans anahtar kareler | CPU tabanlı PySceneDetect (`scenedetect-headless`), `oc-scene-analysis`; `research/scenes/<video-slug>/` veya `assets/scenes/<video-slug>/` (`hyperframes keyframes` yalnızca oluşturulmuş HyperFrames kompozisyonları içindir) |
 | Röportaj / çok kaynaklı kurgu, transkript kurgusu, sessizlik/tekrar silme, J/L kesimleri, kelime vurgulu altyazı, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` becerisi / `makemyclip-editor` MCP, Node >= 24), `clip ui` tarayıcı zaman çizelgesi |
 | Programlanabilir hareketli grafik, kinetik tipografi, Reels sahneleri, yerel beat/audio analizi, yerel TTS | HyperFrames v0.10.68 CLI + izinli upstream becerileri (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; çatallanmaz) |
-| Seslendirme, anlatım, konuşan Reels, senkron altyazı, TR/DE/EN transkripsiyon | Yerel öncelikli TTS: `hyperframes tts` (Kokoro-82M, ek kurulum gerektirmez) `en-us`, `en-gb`, `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh` için; `edge-tts` TR/DE/diğer diller ve hızlı senkron altyazı için; isteğe bağlı çevrimdışı `seslen-tts` / `pocket-tts-turkish`; Azure/ElevenLabs bulut TTS yalnızca açıkça istenirse. Merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), `oc-voiceover-captions` |
+| Seslendirme, anlatım, konuşan Reels, senkron altyazı, TR/DE/EN transkripsiyon | Türkçe için birincil motor, `oc_doctor` kurulu bildirdiğinde isteğe bağlı doctor hedefi `"seslen-tts"` (`seslen-tts`), değilse `edge-tts`; diğer diller için `edge-tts` (çevrimiçi sesler, API anahtarsız); çevrimdışı seçenekler: `hyperframes tts` (Kokoro-82M) ve EMA Lightning (Türkçe, tek ses); Azure/ElevenLabs bulut TTS yalnızca açıkça istenirse. Merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), `oc-voiceover-captions` |
 | Özel filtreler (`blackdetect`/`freezedetect`), bağımsız ses miksajı, transkodlama, `ffprobe` QC | Sistem FFmpeg/ffprobe CLI, `oc-ffmpeg-production` |
 | Hibrit sosyal/video keşfi, marka belleği, Reels/Shorts/Carousel/YouTube formatları, uzun video dönüştürme | OpenCode Desktop yan Browser (`tools.browser.*`) + `yt-dlp`, `oc-social-growth-research` |
 | Yerel 4x büyütme ve ürün arka plan kaldırma (API anahtarı yok, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` ardından `rembg`, `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
@@ -220,15 +221,17 @@ gerekebilir; Krita köprüsü canlı işlemde arka planda sessizce başlatılır
 `oc_doctor` ile yeniden kontrol edin.
 
 Doctor tarafından yönetilen yerel CLI hedefleri ayrıca `yt-dlp`, `realesrgan`,
-`rembg`, `scenedetect-headless`, `edge-tts` (TR/DE ve hızlı senkron altyazı için izole ortamda
-`/oc-doctor` tarafından kurulan ve denetlenen yerel TTS CLI), merkezi `whisper.cpp` ve
+`rembg`, `scenedetect-headless`, `edge-tts` (Türkçe'de yedek; EN/DE ve diğer dillerde varsayılan
+ve hızlı senkron altyazı için izole ortamda `/oc-doctor` tarafından kurulan ve denetlenen yerel
+TTS CLI), merkezi `whisper.cpp` ve
 `@makemyclip/editor` (Node >= 24) içerir; `rembg`, `scenedetect-headless` ve `edge-tts` izole
 `uv tool` / `pipx` / yönetilen venv ile kurulur. Yerel görsel CLI yoksa GIMP 3 maskelerine ve
 LoHalo/NoHalo ölçeklemeye; `scenedetect` yoksa FFmpeg `select='gt(scene,0.3)'` anahtar kare
 düşmesine geçilir.
 
+`tesseract`, `ema-lightning`, `seslen-tts` (birincil Türkçe TTS), `antv-infographic`,
 `oc-studio-models` ve `repo-update` yalnızca açıkça seçilen doctor hedefleridir; `targets: ["all"]`
-içine asla girmez. `repo-update` yalnızca temiz çalışma ağacına sahip yerel git kopyalarında
+içine asla girmezler. `repo-update` yalnızca temiz çalışma ağacına sahip yerel git kopyalarında
 `git pull --ff-only`, `npm install` ve `npm run build` çalıştırır.
 
 ## Yerel git kopyasıyla geliştirme (Windows, Linux, macOS)

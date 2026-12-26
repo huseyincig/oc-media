@@ -5,6 +5,7 @@ import { findOnPath } from "./doctor-proc.js";
 import { findHyperframesBinary } from "./doctor-probes-apps.js";
 import { REALESRGAN_RELEASE_PAGE_URL, planEdgeTtsInstall, planRembgInstall, planUvPipxToolInstall, } from "./doctor-local-tools.js";
 import { planAntvInfographicInstall, planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
+import { planSeslenTtsInstall } from "./doctor-seslen-tts.js";
 import { planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall, } from "./doctor-video-install.js";
 import { WHISPER_CPP_RELEASE_PAGE_URL, WHISPER_CPP_RELEASE_TAG, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, whisperCppReleaseUrl, } from "./doctor-video-tools.js";
 import { installSpec, isOlderVersion, upstream } from "./upstream-manifest.js";
@@ -236,6 +237,10 @@ export async function planInstallTarget(target, deps) {
     }
     if (target === "ema-lightning") {
         const plan = await planEmaLightningInstall(deps);
+        return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+    }
+    if (target === "seslen-tts") {
+        const plan = await planSeslenTtsInstall(deps);
         return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
     }
     if (target === "antv-infographic") {

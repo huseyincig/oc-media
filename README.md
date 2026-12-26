@@ -140,7 +140,7 @@ OpenCode Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100
 upscaling (`realesrgan-ncnn-vulkan`) and background removal (`rembg`), CPU-only PySceneDetect
 (`scenedetect-headless`), MakeMyClip Editor (`@makemyclip/editor`), central `whisper.cpp`
 (`whisper-cli` + `ggml-small.bin`), MCPs, upstream HyperFrames v0.10.68, FFmpeg, and local-first
-voiceover/captions (`hyperframes tts`, `edge-tts`). None
+voiceover/captions (`hyperframes tts`, `edge-tts`, optional `seslen-tts`). None
 of their skill bodies name a concrete agency role or embed external application code or installers
 (the folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
 use them alongside their own tools.
@@ -175,7 +175,7 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` (`hyperframes keyframes` is only for authored HyperFrames compositions) |
 | Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
 | Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`; never forked) |
-| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | `edge-tts` by default (online voices); optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`), EMA Lightning (Turkish, single voice), `seslen-tts` / `pocket-tts-turkish`; cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` (`hyperframes transcribe` defaults to English-only `small.en`) |
+| Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Turkish `seslen-tts` (optional doctor target `"seslen-tts"`) when `oc_doctor` reports it installed, else `edge-tts` (online voices); `edge-tts` for other languages; optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`) or EMA Lightning (Turkish, single voice); cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` (`hyperframes transcribe` defaults to English-only `small.en`) |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
 | Local 4x upscale and product background removal (0 API keys, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` then `rembg` guided by bundled `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
@@ -275,9 +275,10 @@ synced subtitles), central `whisper.cpp` (`whisper-cli` + single `ggml-small.bin
 masks and LoHalo/NoHalo scaling; when `scenedetect` is unavailable, `oc-scene-analysis` falls back to
 FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
-Three optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA),
-`ema-lightning` (offline Turkish TTS in an isolated CPU-only venv), and `antv-infographic` (for
-`oc_infographic`). AntV output carries HTML text in SVG `<foreignObject>`, so it is rendered by
+Four optional targets can be requested by name: `tesseract` (advisory OCR for delivery QA),
+`ema-lightning` (offline Turkish TTS in an isolated CPU-only venv), `seslen-tts` (primary Turkish
+TTS in an isolated venv), and `antv-infographic` (for `oc_infographic`); none is included in
+`"all"`. AntV output carries HTML text in SVG `<foreignObject>`, so it is rendered by
 HyperFrames or a browser, offline with local Lucide SVGs and fonts; use `oc-inkscape` for editable
 SVG.
 

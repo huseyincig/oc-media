@@ -190,7 +190,8 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
 - `oc_infographic`: list AntV templates and render offline data/process infographics for
   HyperFrames/Browser (visible to `creative-director`, `art-director`, and `motion-designer`).
 - `oc_doctor` / `oc_doctor_apply`: read-only environment check and explicit approved batch fixes
-  (including explicit-only `repo-update` and `oc-studio-models`).
+  (including explicit-only `repo-update` and `oc-studio-models`; `"seslen-tts"` is an optional
+  target, never in `"all"`).
 - `tools.browser.*`: the built-in side Browser for client and competitor websites, public social
   research, and live HTML, SVG, or HyperFrames previews.
 - `open_file`: open a produced file in the Desktop session.
@@ -212,7 +213,7 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | PySceneDetect (`scenedetect-headless`) via bundled `oc-scene-analysis`; outputs in `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` |
 | Talking-head / multi-source video editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline; system FFmpeg and central `whisper.cpp` reuse |
 | Programmatic motion graphics, kinetic typography, Reels scenes | Upstream HyperFrames CLI + upstream skills |
-| Voiceover, narration, spoken Reels, synced captions, multilingual transcription (TR/DE/EN examples) | `edge-tts` by default (free online; no API key); optional offline `hyperframes tts` (Kokoro-82M) or EMA Lightning (Turkish); paid cloud TTS strictly opt-in; central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via bundled `oc-voiceover-captions` |
+| Voiceover, narration, spoken Reels, synced captions, multilingual transcription (TR/DE/EN examples) | Turkish `seslen-tts` (optional doctor target `"seslen-tts"`) when `oc_doctor` reports it installed, else `edge-tts`; `edge-tts` for other languages (free online; no API key); optional offline `hyperframes tts` (Kokoro-82M) or EMA Lightning (Turkish); paid cloud TTS strictly opt-in; central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via bundled `oc-voiceover-captions` |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI + bundled `oc-ffmpeg-production` |
 | Hybrid social/video research, brand memory, growth formats, long-form repurposing | Desktop Browser (`tools.browser.*`) + `yt-dlp` + bundled `oc-social-growth-research` |
 | 4x raster upscale and background removal (<= 4 GB VRAM, 0 API keys) | `realesrgan-ncnn-vulkan` then `rembg` + bundled `oc-local-image-prep` |
@@ -258,8 +259,11 @@ Doctor-managed local CLI targets also include `yt-dlp` (public metadata and auth
 `realesrgan` (`realesrgan-ncnn-vulkan` upscaling), `rembg` (isolated CPU/ONNX background removal via
 `uv tool` / `pipx` / managed venv, never global system or app-embedded Python),
 `scenedetect-headless` (CPU-only PySceneDetect in an isolated Python environment), central
-`whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24). If a
-local image CLI is missing, fall back to GIMP 3 masks and LoHalo/NoHalo scaling; if `scenedetect` is
+`whisper.cpp` (`whisper-cli` + single `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24).
+`edge-tts` is the doctor-managed online TTS CLI. The optional explicit-only targets `tesseract`,
+`ema-lightning`, `seslen-tts` (primary Turkish TTS), and `antv-infographic` are installed only when
+selected by name, never via `"all"`. If a local image CLI is missing, fall back to GIMP 3 masks and
+LoHalo/NoHalo scaling; if `scenedetect` is
 missing, `oc-scene-analysis` falls back to FFmpeg `select='gt(scene,0.3)'` keyframe extraction.
 
 `/oc-doctor` also probes an optional, explicit-only `oc-studio-models` recommendation. It reads the

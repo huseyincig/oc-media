@@ -1,6 +1,6 @@
 ---
 name: oc-voiceover-captions
-description: Produce multilingual voiceover and synced Reels/Shorts captions with doctor-managed edge-tts, optional offline engines (HyperFrames Kokoro-82M, Turkish ONNX), central whisper.cpp word-level transcription, 9:16 safe-zone caption design, single-owner loudness and ducking, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
+description: Produce multilingual voiceover and synced Reels/Shorts captions with primary Turkish seslen-tts (optional doctor target "seslen-tts") and doctor-managed edge-tts, optional offline engines (HyperFrames Kokoro-82M, Turkish ONNX), central whisper.cpp word-level transcription, 9:16 safe-zone caption design, single-owner loudness and ducking, licensing checks, and FFmpeg/HyperFrames/MakeMyClip handoff.
 ---
 
 # Voiceover and Synced Captions Method
@@ -22,24 +22,35 @@ install multiple TTS stacks for one job.
 
 | Need | Engine | Install / runtime | License / delivery note |
 | --- | --- | --- | --- |
-| **Default, all languages** (English, Turkish, German, etc.) and fast synced subtitles | **`edge-tts`** | Doctor-managed local CLI in an isolated environment via `/oc-doctor`; `--write-media` + `--write-subtitles` in one call | No API key or model weights; needs internet (the script is sent to Microsoft's online speech service) |
+| **Default for English, German and other languages; Turkish fallback** and fast synced subtitles | **`edge-tts`** | Doctor-managed local CLI in an isolated environment via `/oc-doctor`; `--write-media` + `--write-subtitles` in one call | No API key or model weights; needs internet (the script is sent to Microsoft's online speech service) |
 | Optional offline: English (`en-us`, `en-gb`) and `es`, `fr-fr`, `hi`, `it`, `pt-br`, `ja`, `zh` | `hyperframes tts` (Kokoro-82M) | Needs Python `kokoro-onnx` + `soundfile` (isolated env, or point `HYPERFRAMES_PYTHON` at one) | Local ONNX, 0 VRAM |
-| Offline Turkish (expressive, local CPU ONNX) | `seslen-tts` (optional: `uv tool install "seslen-tts[hepsi]"`) | ~330 MB pure ONNX Runtime, no PyTorch, 0 VRAM; 16 voices, 9 emotions, auto emotion, Turkish stress and question intonation | Code MIT; voice weights CC BY-SA 4.0 (attribution / share-alike) |
+| **Primary Turkish (expressive, local CPU ONNX)** | **`seslen-tts`** | Optional doctor target `"seslen-tts"` (explicit-only; isolated venv); ~330 MB pure ONNX Runtime, no PyTorch, 0 VRAM; 16 voices, 9 emotions, auto emotion, Turkish stress and question intonation | Code MIT; voice weights CC BY-SA 4.0 (attribution / share-alike) |
 | Offline Turkish voice cloning / CLI | `pocket-tts-turkish` (optional: `uv tool install pocket-tts-turkish`) | ~440 MB; `pocket-tts-turkish generate`; 1.5-2 s voice cloning, 5 emotions | CC-BY-4.0; attribution and voice consent required |
 | Turkish commercial local 48 kHz option | `FreyaTTS-small` (`freyavoice/freya-tts-small`, optional) | ~1.8 GB VRAM; 48 kHz output | Apache-2.0 |
 | Optional offline Turkish, single voice | EMA Lightning (`ema-lightning`) | Optional `oc_doctor_apply` target `"ema-lightning"`; isolated CPU-only venv; 8.6M params, 48 kHz | Apache-2.0; **one voice, Turkish only** |
 | **Strictly opt-in commercial upgrade** | Microsoft Azure AI Speech / ElevenLabs (`elevenlabs/elevenlabs-mcp`) | Cloud service; paid plan and explicit client approval | **Never required**; use only when the client explicitly requests an SLA-backed vendor or commercial voice cloning |
 | Local word-level subtitles (any Whisper language) | Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), managed via `/oc-doctor` | ~466 MiB multilingual `ggml-small.bin`, CPU-friendly, no GPU or API cost; see central Whisper path callout below | Works on client footage and TTS tracks; never download a second Whisper model |
 
-**Routing rule:** use `edge-tts` by default. When synthesis must be offline or the script must not
-leave the machine, use `hyperframes tts` for its Kokoro locales, or EMA Lightning / `seslen-tts` /
-`pocket-tts-turkish` for Turkish (the latter two for emotion or voice cloning). Paid cloud TTS APIs are
-strictly opt-in, never a prerequisite for delivery.
+**Routing rule:** If the script must stay local or synthesis must be offline, never use
+`edge-tts`; use installed `seslen-tts` or EMA Lightning for Turkish and `hyperframes tts` for
+Kokoro locales, and ask before installing if no suitable local engine is installed. Otherwise,
+for Turkish use `seslen-tts` when `oc_doctor` reports it installed (else `edge-tts`); for
+English, German, and other languages use `edge-tts`. If CC BY-SA 4.0 weights are not acceptable,
+use `edge-tts` or EMA Lightning (Apache-2.0, offline). Never install an engine without approval;
+the optional target is `seslen-tts`. Paid cloud TTS APIs are strictly opt-in, never a prerequisite
+for delivery.
 
 ```bash
 # Default: doctor-managed edge-tts
 edge-tts --voice tr-TR-EmelNeural --text "Onaylanmış metin." \
   --write-media vo_tr.mp3 --write-subtitles vo_tr.srt
+
+# Primary Turkish when installed (doctor target "seslen-tts"): always run the exact seslen-tts
+# path reported by oc_doctor, so an unmanaged copy on PATH cannot shadow the verified managed
+# install (invoke the reported path in place of the bare seslen-tts below)
+seslen-tts --sesler
+seslen-tts "Onaylanmış metin." -s <voice> -o vo_tr.wav
+seslen-tts --help  # confirm emotion/style flags before use; first synthesis may download weights (~330 MB)
 
 # Optional offline Kokoro: text or file is positional (no --text); --voice is a voice id,
 # --lang the language code. Confirm flags with `hyperframes tts --help`.
@@ -47,8 +58,8 @@ hyperframes tts "Your approved script." --voice af_heart --lang en-us --output v
 ```
 
 **Isolated environment policy:** `/oc-doctor` installs `edge-tts` in an isolated environment. If an
-optional Python engine or dependency (`kokoro-onnx`, `soundfile`, `seslen-tts`,
-`pocket-tts-turkish`) must be installed manually, use
+optional Python engine or dependency (`kokoro-onnx`, `soundfile`, `pocket-tts-turkish`) must be
+installed manually, use
 `uv tool install <pkg>`, `pipx install <pkg>`, or a dedicated managed venv only after user
 confirmation — never global system Python or the embedded Python bundled with GIMP or Krita, which
 can break the host applications and their MCP bridges.
@@ -96,6 +107,11 @@ currency, and dates natural for the target language.
 - Keep question particles `mı/mi/mu/mü` and their suffixes attached correctly, and mark question
   intonation with `?`; use commas and periods for natural breathing pauses.
 - Split long compound sentences into speakable clauses while preserving the approved meaning.
+- **Pronunciation copy vs caption copy:** Keep two texts. In the TTS input only, spell English
+  and tech loanwords as they sound in Turkish (`workflow` -> `vörkflov`, `online` -> `onlayn`,
+  `cloud` -> `klaud`). Captions keep the approved original spelling. Take only the timing from
+  `whisper-cli` (for `seslen-tts`) or `--write-subtitles`, then restore the cue text from the
+  approved script. Listen to brand names before delivery.
 
 ### English
 
@@ -171,7 +187,8 @@ never ship raw ASR errors.
 
 **Mandatory chain for spoken deliverables** (unless silent video is explicitly requested):
 
-1. **Synthesize:** `edge-tts`, or an optional offline engine from §1.
+1. **Synthesize:** Turkish: `seslen-tts` when `oc_doctor` reports it installed, else `edge-tts`;
+   other languages: `edge-tts`; otherwise an optional offline engine from §1.
 2. **Align captions:** use `--write-subtitles` or a single central `whisper-cli` word-timestamp
    pass; write UTF-8 `.srt`/`.ass` inside 9:16 safe zones.
 3. **Beat sync:** run `hyperframes beats <audio> --json` or
@@ -251,25 +268,29 @@ ffmpeg -ss 00:00:02 -i delivery.mp4 -frames:v 1 glyph_check.png
 
 ## 6. Local-first delivery and opt-in commercial upgrades
 
-- **Default path (no API keys):** local `edge-tts` CLI backed by Microsoft's online voices.
-  **Offline alternatives:** `hyperframes tts` (Kokoro-82M), EMA Lightning (Turkish), and
-  `seslen-tts` / `pocket-tts-turkish`.
+- **Default path (no API keys):** Turkish: `seslen-tts` when `oc_doctor` reports it installed,
+  otherwise `edge-tts`; English, German and other languages: `edge-tts` (doctor-managed CLI
+  backed by Microsoft's online voices). **Offline alternatives:** `hyperframes tts` (Kokoro-82M),
+  EMA Lightning (Turkish), and `pocket-tts-turkish`.
 - **Strictly opt-in commercial upgrades:** Microsoft Azure AI Speech (paid S0+ tier for a formal
   commercial SLA with `WordBoundary` timestamps; free F0 tier for internal testing only) or an
   ElevenLabs commercial plan. Use only when the client explicitly requests a paid SLA-backed vendor
   or commercial voice cloning and approves vendor, voice, and cost. Cloud TTS is never required.
-- **Attribution and share-alike:** `seslen-tts` weights are CC BY-SA 4.0, `pocket-tts-turkish` is
-  CC-BY-4.0, `FreyaTTS-small` is Apache-2.0, and third-party or cloned voices require explicit
-  consent. Record the engine, voice, license, and attribution in the delivery notes.
+- **Attribution and share-alike:** `seslen-tts` code is MIT; its voice weights are CC BY-SA 4.0
+  (first synthesis may download weights, ~330 MB), `pocket-tts-turkish` is CC-BY-4.0,
+  `FreyaTTS-small` is Apache-2.0, and third-party or cloned voices require explicit consent.
+  Record the engine, voice, license, and attribution in the delivery notes.
 - **Final gate:** verify audible voiceover, loudness (single owner), sync, caption timing,
   preview-frame glyphs, and license coverage before final presentation.
 
 ## Quality checklist
 
-- Engine selected from the matrix (offline when the script must stay local); optional Python
-  engines installed only in isolated `uv tool` / `pipx` / managed venvs, never system or
+- Engine selected from the matrix (Turkish: `seslen-tts` when installed, else `edge-tts`; offline
+  when the script must stay local); `seslen-tts` via optional doctor target `"seslen-tts"`; other
+  optional Python engines only in isolated `uv tool` / `pipx` / managed venvs, never system or
   GIMP/Krita Python.
-- Script normalized for German/Turkish (or English) before synthesis; no raw symbols left for TTS.
+- Script normalized for German/Turkish (or English) before synthesis, with phonetic TTS copy kept
+  separate from approved caption copy; no raw symbols left for TTS.
 - Spoken-video chain executed end to end (TTS -> captions -> local beat sync -> ducked mix ->
   `ffprobe` QC) unless silent video was explicitly requested.
 - Voiceover mastered to 48 kHz stereo AAC 192 kbps at -14 LUFS (-1.5 dBTP stem headroom, final

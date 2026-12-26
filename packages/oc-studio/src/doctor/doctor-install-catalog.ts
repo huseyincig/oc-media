@@ -10,6 +10,7 @@ import {
   planUvPipxToolInstall,
 } from "./doctor-local-tools.js";
 import { planAntvInfographicInstall, planEmaLightningInstall, TESSERACT_LANGS } from "./doctor-optional-tools.js";
+import { planSeslenTtsInstall } from "./doctor-seslen-tts.js";
 import {
   planMakeMyClipInstall, planMakeMyClipSkillsInstall, planScenedetectInstall,
 } from "./doctor-video-install.js";
@@ -293,6 +294,10 @@ export async function planInstallTarget(
   }
   if (target === "ema-lightning") {
     const plan = await planEmaLightningInstall(deps);
+    return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
+  }
+  if (target === "seslen-tts") {
+    const plan = await planSeslenTtsInstall(deps);
     return { target, kind: "command", steps: plan.steps, manualCommand: plan.manualCommand };
   }
   if (target === "antv-infographic") {

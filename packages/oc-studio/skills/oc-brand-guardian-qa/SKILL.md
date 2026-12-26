@@ -111,9 +111,10 @@ For rendered video, verify the technical container before visual sign-off (see
   speech, `ffprobe` stream `start_time`/tail integrity plus caption alignment against synthesis
   subtitles or central `whisper.cpp` word timestamps and rendered cue frames, UTF-8 glyphs for the
   target script, 9:16 safe zones (including right action-rail clearance and <= 20 chars/s
-  readability), TTS licensing (`edge-tts` default; optional offline `hyperframes tts`,
-  `seslen-tts` / `pocket-tts-turkish`; paid cloud Azure/ElevenLabs only if explicitly opted in and
-  approved), and music/SFX licensing (track license, attribution, and commercial clearance for
+  readability), TTS licensing (Turkish `seslen-tts` when installed, else `edge-tts`; other
+  languages `edge-tts`; optional offline `hyperframes tts`; paid cloud Azure/ElevenLabs only if
+  explicitly opted in and approved), and music/SFX licensing (track license, attribution, and
+  commercial clearance for
   every bed, sting, or effect).
 - For HyperFrames compositions, verify `hyperframes check` results (and any variant or grade
   comparisons); for raw/competitor footage, confirm scene evidence came from `oc-scene-analysis`

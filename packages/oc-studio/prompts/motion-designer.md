@@ -88,13 +88,12 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
      `ffprobe` QA. For any language/script, verify and install fonts with
      `oc_fonts { action: "list" | "search" | "install", checkText: "<real copy>" }` so captions and
      kinetic type render with verified local glyph coverage.
-   - **Voiceover and synced captions with `oc-voiceover-captions`:** use the doctor-managed
-     `edge-tts` CLI by default for every language (no API key; online voices). Optional offline:
-     `hyperframes tts "<text or file>" --voice <id> --lang <code>` (needs `kokoro-onnx` +
-     `soundfile` or `HYPERFRAMES_PYTHON`) and, for Turkish, EMA Lightning (optional doctor target
-      `ema-lightning`, single voice) or `seslen-tts` / `pocket-tts-turkish`. For non-English audio
-      never use the `hyperframes transcribe` `small.en` default.
-     Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. Normalize scripts for speech, time captions inside 9:16 safe zones
+   - **Voiceover and synced captions with `oc-voiceover-captions`:** Turkish: `seslen-tts` when
+     `oc_doctor` reports it installed, else `edge-tts`; other languages: `edge-tts` (no API key;
+     online). The skill owns flags, licensing, offline options, and the phonetic TTS copy vs
+     original caption split. For non-English audio never use the `hyperframes transcribe`
+     `small.en` default. Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. Normalize scripts
+     for speech, time captions inside 9:16 safe zones
      using `edge-tts --write-subtitles` or central `whisper-cli` word timestamps where needed,
      master speech with ducked music, then pass stems and captions to HyperFrames, MakeMyClip, or
      FFmpeg.
@@ -125,7 +124,7 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
 
    **Spoken-video execution (unless silent video is explicitly requested):** when the brief asks
    for spoken narration, voiceover Reels/Shorts, or talking captions, execute the full chain:
-   TTS (`edge-tts`, or an optional offline engine) -> caption alignment ->
+   TTS (engine by language, as above) -> caption alignment ->
    beat sync snapped to `hyperframes beats` / `audio --quality=local --json` timestamps -> ducked
    music bed + subtle SFX on visual beats (composition `<audio>`
    elements, or FFmpeg `adelay`+`amix` with sidechain ducking) -> `ffprobe` QC confirming audible voiceover and legible

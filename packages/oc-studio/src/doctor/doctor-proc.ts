@@ -202,6 +202,7 @@ export async function refreshWindowsPathDirs(
   const seen = new Set<string>();
   const add = (raw: string | undefined): void => {
     for (const entry of splitPathList(expandWindowsEnv(raw ?? "", env), "win32")) {
+      if (!win32.isAbsolute(entry)) continue;
       const key = win32.normalize(entry).toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -258,6 +259,7 @@ export async function findOnPath(
     ? [command]
     : [...windowsExtensions(env).map((ext) => `${command}${ext}`), command];
   for (const dir of merged) {
+    if (!win32.isAbsolute(dir)) continue;
     const normalizedDir = win32.normalize(dir).toLowerCase();
     if (seen.has(normalizedDir)) continue;
     seen.add(normalizedDir);

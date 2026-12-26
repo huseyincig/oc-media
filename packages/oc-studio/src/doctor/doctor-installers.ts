@@ -11,6 +11,7 @@ import { applyOcStudioModels } from "./doctor-models.js";
 import { completeWindowsTesseract, inspectTesseract } from "./doctor-optional-tools.js";
 import { detectMakeMyClipConfig, isProjectConfigPath, selectOpenCodeConfigPath } from "./doctor-opencode-config.js";
 import { runDoctor } from "./doctor-probes-env.js";
+import { linkSeslenTts } from "./doctor-seslen-tts.js";
 import { applyWhisperCppInstall, applyWhisperModelInstall, linkManagedMakeMyClip } from "./doctor-video-install.js";
 import { probeHyperframes } from "./doctor-probes-apps.js";
 import { isMakeMyClipInstalled, probeMakeMyClip } from "./doctor-video-tools.js";
@@ -422,10 +423,8 @@ async function applyInstallTarget(
   if (outcome.status === "aborted") {
     return { target, status: "skipped", message: "Aborted before running installer.", errorCode: "aborted" };
   }
-  if (outcome.status === "failed") {
-    return planFailureAction(target, outcome, plan.manualCommand);
-  }
-  if (target === "makemyclip") linkManagedMakeMyClip(deps);
+  if (outcome.status === "failed") return planFailureAction(target, outcome, plan.manualCommand);
+  if (target === "makemyclip") linkManagedMakeMyClip(deps); else if (target === "seslen-tts") linkSeslenTts(deps);
   const shadowed = await shadowedUpgradeFailure(deps, target);
   if (shadowed) return shadowed;
   return {

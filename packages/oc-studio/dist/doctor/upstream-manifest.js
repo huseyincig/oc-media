@@ -7,6 +7,7 @@ const REQUIRED = {
     hyperframes: { policy: "tested", fields: PINNED_FIELDS },
     makemyclip: { policy: "tested", fields: PINNED_FIELDS },
     "ema-lightning": { policy: "tested", fields: PINNED_FIELDS },
+    "seslen-tts": { policy: "tested", fields: PINNED_FIELDS },
     "antv-infographic": { policy: "exact", fields: PINNED_FIELDS },
     "whisper-cpp": {
         policy: "artifact", fields: ["version", "source", "releasePage"],

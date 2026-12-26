@@ -167,10 +167,10 @@ system-wide desktop screen recorder.
 Whenever a brief requests spoken narration, voiceover Reels/Shorts, or talking captions, execute
 the full chain instead of treating audio as optional:
 
-1. **TTS:** `edge-tts` (doctor-managed local CLI, online voices) by default in every language;
-   optional offline `hyperframes tts` (Kokoro locales) or `seslen-tts` / `pocket-tts-turkish`
-   (Turkish). Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in. See `oc-voiceover-captions`
-   for routing, script normalization, and licensing.
+1. **TTS:** Turkish: `seslen-tts` when `oc_doctor` reports it installed, else `edge-tts`
+   (doctor-managed local CLI, online voices); other languages: `edge-tts`; optional offline
+   `hyperframes tts` (Kokoro locales). Paid cloud TTS (Azure/ElevenLabs) is strictly opt-in.
+   See `oc-voiceover-captions` for routing, script normalization, and licensing.
 2. **Caption alignment:** `edge-tts --write-subtitles` or a single central `whisper-cli`
    (`ggml-small.bin`) pass (not the English-only `hyperframes transcribe` default for other
    languages); deliver UTF-8 `.srt`/`.ass` inside 9:16 safe zones.

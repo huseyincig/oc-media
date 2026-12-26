@@ -38,6 +38,7 @@ export interface UpstreamComponents {
     hyperframes: PinnedComponent;
     makemyclip: PinnedComponent;
     "ema-lightning": PinnedComponent;
+    "seslen-tts": PinnedComponent;
     "antv-infographic": PinnedComponent;
     "whisper-cpp": ArtifactComponent<"linux-x64" | "linux-arm64" | "win32-x64" | "win32-arm64"> & {
         releasePage: string;

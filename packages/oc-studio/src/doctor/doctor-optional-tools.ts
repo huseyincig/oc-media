@@ -1,4 +1,4 @@
-/** Opt-in doctor targets: Tesseract OCR, EMA Lightning offline Turkish TTS, and AntV Infographic. */
+/** Opt-in doctor targets (Tesseract OCR, EMA Lightning TTS, AntV Infographic) and their shared helpers. */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,7 +40,7 @@ const EMA_PROBE_SCRIPT = [
 ].join("\n");
 const PIP_TIMEOUT_MS = 1_800_000;
 
-function basePathApi(platform: NodeJS.Platform, base: string): typeof posix | typeof win32 {
+export function basePathApi(platform: NodeJS.Platform, base: string): typeof posix | typeof win32 {
   if (platform === "win32") return isWindowsRootedPath(base) ? win32 : posix;
   return pathApiFor(platform, base);
 }
@@ -55,7 +55,7 @@ export function ocStudioUserDataDir(deps: DoctorDeps): string {
   return basePathApi(deps.platform, deps.homeDir).join(deps.homeDir, ".local", "share", "oc-studio");
 }
 
-function inDataDir(deps: DoctorDeps, ...parts: string[]): string {
+export function inDataDir(deps: DoctorDeps, ...parts: string[]): string {
   const base = ocStudioUserDataDir(deps);
   return basePathApi(deps.platform, base).join(base, ...parts);
 }
@@ -69,7 +69,7 @@ function emaVenvPython(deps: DoctorDeps): string {
   return deps.platform === "win32" ? api.join(dir, "Scripts", "python.exe") : api.join(dir, "bin", "python");
 }
 
-async function run(
+export async function run(
   deps: DoctorDeps, file: string, args: string[], timeoutMs: number, cwd?: string,
 ): Promise<DoctorExecResult | undefined> {
   try {
@@ -129,8 +129,8 @@ export async function inspectTesseract(deps: DoctorDeps): Promise<TesseractState
 }
 
 /** Optional items stay `ok` so they never fail the report; `fixable` marks them installable. */
-function optionalItem(
-  target: "tesseract" | "ema-lightning" | "antv-infographic",
+export function optionalItem(
+  target: "tesseract" | "ema-lightning" | "seslen-tts" | "antv-infographic",
   fields: Pick<DoctorItem, "summary" | "fixable"> & Partial<DoctorItem>,
 ): DoctorItem {
   return { id: target, target, title: doctorTargetTitle(target), status: "ok", ...fields };
@@ -326,7 +326,7 @@ export async function probeEmaLightning(deps: DoctorDeps): Promise<DoctorItem> {
 }
 
 /** Finds a Python 3.11 to 3.14 interpreter (the `py` launcher is included on Windows). */
-async function findEmaPython(deps: DoctorDeps): Promise<{ file: string; prefix: string[] } | undefined> {
+export async function findVenvPython(deps: DoctorDeps): Promise<{ file: string; prefix: string[] } | undefined> {
   const names = ["python3.13", "python3.12", "python3.11", "python3.14", "python3", "python"];
   const candidates: Array<{ name: string; prefix: string[] }> = [
     ...(deps.platform === "win32" ? ["-3.13", "-3.12", "-3.11", "-3.14"].map((flag) => ({ name: "py", prefix: [flag] })) : []),
@@ -366,7 +366,7 @@ export async function planEmaLightningInstall(
     `"${venvPython}" -I -m pip install "${EMA_TORCH_SPEC}"${index.length > 0 ? ` ${index.join(" ")}` : ""}`,
     `"${venvPython}" -I -m pip install ${EMA_PACKAGE} "${EMA_TORCH_SPEC}"`,
   ].join(" && ");
-  const python = await findEmaPython(deps);
+  const python = await findVenvPython(deps);
   if (!python) {
     return { steps: [], manualCommand: `Install Python 3.11-3.14, then run: ${manualCommand}` };
   }

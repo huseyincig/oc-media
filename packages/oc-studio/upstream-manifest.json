@@ -19,6 +19,12 @@
       "version": "1.3.0",
       "spec": "ema-lightning=={version}"
     },
+    "seslen-tts": {
+      "policy": "tested",
+      "source": { "type": "pypi", "name": "seslen-tts" },
+      "version": "0.3.18",
+      "spec": "seslen-tts[hepsi]=={version}"
+    },
     "antv-infographic": {
       "policy": "exact",
       "source": { "type": "npm", "name": "@antv/infographic" },

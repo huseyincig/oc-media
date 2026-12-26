@@ -21,6 +21,7 @@ export const DOCTOR_TARGET_IDS = [
   "edge-tts",
   "tesseract",
   "ema-lightning",
+  "seslen-tts",
   "antv-infographic",
   "scenedetect",
   "makemyclip",
@@ -35,7 +36,7 @@ export const DOCTOR_TARGET_IDS = [
 export type DoctorTargetId = (typeof DOCTOR_TARGET_IDS)[number];
 
 /** Opt-in tools: a missing one is reported `ok` + `fixable` and is installed only when named. */
-export const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[] = ["tesseract", "ema-lightning", "antv-infographic"];
+export const DOCTOR_OPTIONAL_TARGETS: readonly DoctorTargetId[] = ["tesseract", "ema-lightning", "seslen-tts", "antv-infographic"];
 
 /** Targets expanded from `"all"`: every actionable target except the explicit-only ones. */
 export const DOCTOR_ALL_TARGETS: readonly DoctorTargetId[] = DOCTOR_TARGET_IDS.filter(
@@ -273,6 +274,7 @@ export function doctorTargetTitle(target: DoctorTargetId): string {
     "edge-tts": "Edge TTS (multilingual voiceover & captions)",
     tesseract: "Tesseract OCR + tessdata (optional)",
     "ema-lightning": "EMA Lightning offline Turkish TTS (optional)",
+    "seslen-tts": "Seslen TTS expressive Turkish voiceover (optional)",
     "antv-infographic": "AntV Infographic (@antv/infographic)",
     scenedetect: "PySceneDetect (scenedetect-headless)",
     makemyclip: "MakeMyClip Editor CLI & MCP",
