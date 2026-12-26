@@ -225,10 +225,9 @@ describe("320px overflow protection", () => {
 describe("honest status and counts", () => {
   it("does not infer specialist status from activity text", () => {
     const state = { workerDetails: [], activeWorkers: [], activity: [{ label: "note: copywriter failed yesterday" }] };
-    const tree = env()("modules/team-flow-canvas.js").renderAgencyFlow({ state, t: (key: string) => key }, state, false);
-    expect(byKey(tree, "team-flow-copywriter-dot").props.fill).not.toBe("status-danger");
-    const idle = env()("modules/team-flow-canvas.js").renderAgencyFlow({ state: {}, t: (key: string) => key }, {}, false);
-    expect(byKey(tree, "team-flow-copywriter-dot").props.fill).toBe(byKey(idle, "team-flow-copywriter-dot").props.fill);
+    const graph = env()("modules/team-graph-model.js").buildRunGraph(state, (key: string) => key);
+    expect(graph.nodes.find((n: any) => n.roleId === "copywriter")).toBeUndefined();
+    expect(graph.nodes.every((n: any) => n.status !== "failed")).toBe(true);
   });
 
   it("marks a truncated listing with + and resets the mark on session and project change", async () => {

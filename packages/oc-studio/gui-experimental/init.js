@@ -209,7 +209,8 @@ module.exports = plugin.defineWindow(function (ctx) {
         compareMode: state.compareMode, compareCurtainRatio: state.compareCurtainRatio,
         compareZoom: state.compareZoom, compareSafeZone: state.compareSafeZone,
         assetFolder: state.assetFolder, assetKind: state.assetKind,
-        dismissedSessions: autoOpen.dismissed()
+        dismissedSessions: autoOpen.dismissed(),
+        team: typeof host.teamSnapshot === "function" ? host.teamSnapshot() : null
       };
     },
     function (saved) {
@@ -233,6 +234,7 @@ module.exports = plugin.defineWindow(function (ctx) {
       host.editors.path.SetText(state.previewPath);
       host.editors.compareA.SetText(state.compareA);
       host.editors.compareB.SetText(state.compareB);
+      if (typeof host.holdTeamSnapshot === "function") host.holdTeamSnapshot(saved.team);
     }
   );
 

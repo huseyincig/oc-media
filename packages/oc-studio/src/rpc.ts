@@ -1,5 +1,7 @@
 import { Rpc } from "@opencode/plugin/rpc";
 import type { WorkspaceProjectSummary } from "./client-workspace.js";
+import { creativeLabDecisionSchema } from "./rpc-creative-lab.js";
+import type { CreativeLabDecision } from "./rpc-creative-lab.js";
 import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
 import {
   TOOL_SURFACE_RPC_EVENTS,
@@ -24,6 +26,7 @@ export type {
   ToolSurfaceUpdatedEvent,
   WorkerUpdatedEvent,
 } from "./rpc-tool-surfaces.js";
+export type { CreativeLabDecision } from "./rpc-creative-lab.js";
 
 /** Effort modes accepted over RPC. */
 export const EFFORT_MODE_VALUES = ["auto", "low", "balanced", "deep"] as const;
@@ -140,6 +143,7 @@ const workerDetailSchema = {
     seatLabel: stringSchema,
     seatRound: stringSchema,
     seatLens: stringSchema,
+    resultExcerpt: { type: "string", maxLength: 2000 },
   },
   required: ["id", "roleId", "label", "status"],
   additionalProperties: false,
@@ -206,6 +210,8 @@ const toolHealthSchema = {
 export interface GetStateInput {
   sessionID: string;
   refresh?: boolean;
+  /** Project scope for `creativeLabDecision`. */
+  projectSlug?: string;
 }
 
 /** Brand kit presence and summary extracted from the workspace. */
@@ -246,6 +252,7 @@ export interface GetStateOutput {
   toolSurfaces?: ToolSurfaceInfo[];
   projects?: WorkspaceProjectSummary[];
   sharedLibraryDir?: string;
+  creativeLabDecision?: CreativeLabDecision;
 }
 
 /** Input for the `setEffort` method. */
@@ -326,6 +333,7 @@ export const OcStudioRpc = Rpc.define({
         properties: {
           sessionID: { type: "string", minLength: 1 },
           refresh: { type: "boolean" },
+          projectSlug: { type: "string", maxLength: 256 },
         },
         required: ["sessionID"],
         additionalProperties: false,
@@ -357,6 +365,7 @@ export const OcStudioRpc = Rpc.define({
           toolSurfaces: { type: "array", items: toolSurfaceInfoSchema },
           projects: { type: "array", items: projectSummarySchema },
           sharedLibraryDir: stringSchema,
+          creativeLabDecision: creativeLabDecisionSchema,
         },
         required: [
           "effortMode",

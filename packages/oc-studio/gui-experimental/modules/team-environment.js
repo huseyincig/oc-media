@@ -1,7 +1,7 @@
 "use strict";
 
-// Team Overview reference cards: glance KPI strip, MCP server grid, Brand Kit,
-// and the collapsible Director/Configuration and Recent previews sections.
+// Team setup section: effort, MCP server grid, Brand Kit, roles,
+// Director/Configuration and recent previews.
 
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
@@ -55,28 +55,6 @@ function brandProfile(summary) {
     path: String(summary.profilePath || "brand/profile.md"),
     ready: Boolean(summary.hasProfile) || (summary.hasProfile === undefined && Boolean(summary.profilePath))
   };
-}
-
-/** @param {string} id @param {string} label @param {string} value @returns {any} */
-function kpiCell(id, label, value) {
-  return ui.col({ key: "team-kpi-" + id, w: 0, grow: 1, minW: 0, gap: 2, clip: true }, [
-    ui.text(label, { key: "team-kpi-" + id + "-label", size: 11, color: "text-weak", truncate: true }),
-    ui.text(value, { key: "team-kpi-" + id + "-value", size: 13, weight: "semibold", mono: true, color: "text-strong", truncate: true, help: value })
-  ]);
-}
-
-/** @param {any} host @param {any} state @param {number} workerCount @returns {any} */
-function kpiStrip(host, state, workerCount) {
-  var snap = toolHealthSnapshot(state);
-  var cells = [kpiCell("workers", tr(host, "team.kpi.workers", "Active"), String(workerCount))];
-  if (snap.servers.length) cells.push(kpiCell("mcp", tr(host, "team.kpi.mcp", "MCPs"), snap.connected.length + "/" + snap.servers.length));
-  if (state.effortMode) cells.push(kpiCell("effort", tr(host, "effort.label", "Effort"), tr(host, "effort." + state.effortMode, String(state.effortMode))));
-  var summary = state.brandSummary;
-  if (summary && typeof summary === "object") {
-    var ready = brandProfile(summary).ready;
-    cells.push(kpiCell("brand", tr(host, "team.kpi.brand", "Brand"), ready ? tr(host, "team.brand.ready", "Ready") : tr(host, "team.brand.missing", "Missing")));
-  }
-  return ui.row({ key: "team-kpi-strip", w: "full", minW: 0, clip: true, fill: "surface-1", border: "border-weak", radius: 10, px: 10, py: 8, gap: 8 }, cells);
 }
 
 /** @param {any} host @param {{ name: string, status: string }} server @param {number} index @returns {any} */
@@ -252,11 +230,134 @@ function recentSection(host, sessionId, state) {
   });
 }
 
+/** @param {any} host @param {any} role @param {number} index @returns {any} */
+function roleRow(host, role, index) {
+  var custom = Boolean(role.custom), label = String(role.label || role.id || ""), id = String(role.id || "");
+  /** @type {any[]} */
+  var trailing = [];
+  if (custom) trailing.push(ui.badge({ key: "role-custom-badge-" + index, text: tr(host, "team.customRoles", "Custom roles"), variant: "accent" }));
+  if (role.disabled) trailing.push(ui.badge({ key: "role-disabled-badge-" + index, text: tr(host, "team.disabled", "Disabled"), variant: "subtle" }));
+  return ui.row({
+    key: "role-row-" + index, gap: 8, align: "center", wrap: true, w: "full", minW: 0, clip: true,
+    fill: "surface-2", border: "border-weak", radius: 8, pad: 8
+  }, [
+    ui.icon(custom ? "sparkles" : "brain", { key: "role-icon-" + index, size: 16 }),
+    clippedText("role-label-" + index, label, { size: 13, weight: "medium", color: "text-strong", help: label }),
+    id && id !== label ? clippedText("role-id-" + index, id, { size: 11, mono: true, color: "text-weak", help: id }) : null,
+    trailing.length ? ui.row({ key: "role-badges-" + index, gap: 4, wrap: true, minW: 0 }, trailing) : null
+  ]);
+}
+
+/** @param {any} host @param {any} [layout] @returns {any} */
+function rolesSection(host, layout) {
+  var state = host.state || {};
+  var serverRoles = Array.isArray(state.roles) ? state.roles : [];
+  /** @type {any[]} */
+  var roleRows = [];
+  /** @type {any[]} */
+  var customRows = [];
+  var unavailable = !serverRoles.length && Boolean(state.error);
+  if (!serverRoles.length && !unavailable) {
+    Object.keys(helpers.ROLE_I18N_KEYS).filter(function (id) { return id !== "creative-lab-seat"; }).forEach(function (/** @type {string} */ id, /** @type {number} */ index) {
+      var label = tr(host, helpers.ROLE_I18N_KEYS[id], id);
+      roleRows.push(ui.row({
+        key: "role-fallback-" + id, gap: 8, align: "center", w: "full", minW: 0, clip: true,
+        fill: "surface-2", border: "border-weak", radius: 8, pad: 8
+      }, [
+        ui.icon("brain", { key: "role-icon-fallback-" + index, size: 16 }),
+        clippedText("role-label-fallback-" + index, label, { size: 13, weight: "medium", color: "text-strong", help: label }),
+        clippedText("role-id-fallback-" + index, id, { size: 11, mono: true, color: "text-weak", help: id })
+      ]));
+    });
+  }
+  serverRoles.forEach(function (/** @type {any} */ role, /** @type {number} */ index) {
+    if (role && role.custom) customRows.push(roleRow(host, role, index)); else roleRows.push(roleRow(host, role || {}, index));
+  });
+  var cols = layout && (layout.isCompact || layout.width < 480) ? 1 : 2;
+  return teamCards.disclosureCard(host, state, {
+    key: "team-roles-col", sectionId: "roles", icon: "brain", title: tr(host, "team.roles", "Agency roles"),
+    badgeText: unavailable ? "" : String(roleRows.length + customRows.length),
+    renderBody: function () {
+      /** @type {any[]} */
+      var body = [];
+      if (roleRows.length) body.push(teamCards.grid("team-roles-grid", cols, roleRows));
+      if (customRows.length) {
+        body.push(ui.text(tr(host, "team.customRoles", "Custom roles"), { key: "team-custom-heading", size: 13, weight: "semibold", color: "text-strong", pt: 6 }));
+        body.push(teamCards.grid("team-custom-grid", cols, customRows));
+      }
+      return body;
+    }
+  });
+}
+
+/** Shown outside the collapsed setup section so a failed load stays visible. @param {any} host @param {string} sessionId @returns {any} */
+function offlineCard(host, sessionId) {
+  var state = host.state || {};
+  return teamCards.card("team-offline-card", [
+    ui.row({ key: "team-offline-head", gap: 8, align: "center", wrap: true }, [
+      ui.icon("warning", { key: "team-offline-icon", size: 16 }),
+      ui.text(tr(host, "team.offlineTitle", "Team unavailable"), { key: "team-offline-title", size: 13, weight: "semibold", color: "text-strong" })
+    ]),
+    ui.text(tr(host, "team.offlineBody", "Could not load roles and team state while offline. Check the server connection and retry."), { key: "team-offline-body", size: 12, color: "text-weak" }),
+    ui.text(state.error, { key: "team-offline-detail", size: 12, color: "text-weak" }),
+    ui.button({
+      key: "team-offline-retry", text: tr(host, "status.retry", "Retry"), icon: "refresh", size: "small", variant: "ghost", loading: Boolean(state.loading),
+      onPress: async function () { if (typeof host.refresh === "function") await host.refresh(sessionId); }
+    })
+  ]);
+}
+
+/** @param {any} host @param {string} sessionId @param {any} [layout] @returns {any} */
+function effortSelector(host, sessionId, layout) {
+  var state = host.state || {};
+  /** @type {any} */
+  var props = {
+    key: "team-effort", value: state.effortMode, showLabels: true,
+    items: helpers.EFFORT_MODES.map(function (/** @type {string} */ mode) { return { id: mode, label: tr(host, "effort." + mode, mode) }; }),
+    onChange: async function (/** @type {any} */ event) {
+      var mode = event && event.value ? String(event.value) : "";
+      if (mode && typeof host.setEffortMode === "function") await host.setEffortMode(sessionId, mode);
+    }
+  };
+  if (layout && (layout.isCompact || layout.width < 440)) props.w = "full";
+  return teamCards.card("team-effort-col", [
+    ui.text(tr(host, "effort.label", "Effort"), { key: "team-effort-label", size: 13, weight: "semibold", color: "text-strong" }),
+    ui.segmented(props),
+    state.appliedModel
+      ? clippedText("team-effort-model", state.appliedModel, { size: 11, mono: true, color: "text-weak", help: state.appliedModel }, STACKED)
+      : null
+  ]);
+}
+
+/** @param {any} host @param {string} sessionId @param {any} [layout] @returns {any} closed by default; the body is only built while open */
+function setupSection(host, sessionId, layout) {
+  var state = host.state || {};
+  var open = Boolean(state.teamSections && state.teamSections.setup);
+  var title = tr(host, "team.overview.setupTitle", "Team setup");
+  function body() {
+    return [
+      effortSelector(host, sessionId, layout),
+      mcpCard(host, state, layout),
+      brandCard(host, state),
+      rolesSection(host, layout),
+      environmentSection(host, state),
+      recentSection(host, sessionId, state)
+    ];
+  }
+  if (typeof ui.collapsible !== "function") {
+    return teamCards.disclosureCard(host, state, { key: "team-setup", sectionId: "setup", icon: "sliders", title: title, renderBody: body });
+  }
+  return ui.collapsible(/** @type {any} */ ({
+    key: "team-setup", title: title, icon: "sliders", open: open, w: "full", minW: 0, gap: 8,
+    onToggle: function (/** @type {any} */ event) {
+      state.teamSections = Object.assign({}, state.teamSections, { setup: Boolean(event && event.open) });
+      teamCards.safeFire(host);
+    }
+  }), open ? body() : []);
+}
+
 module.exports = {
   toolHealthSnapshot: toolHealthSnapshot,
-  kpiStrip: kpiStrip,
-  mcpCard: mcpCard,
-  brandCard: brandCard,
-  environmentSection: environmentSection,
-  recentSection: recentSection
+  setupSection: setupSection,
+  offlineCard: offlineCard
 };

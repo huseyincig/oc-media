@@ -193,7 +193,8 @@ function releaseEntry(effortState, tracker, entry, releaseOptions) {
     const durationMs = releaseOptions.durationMs ??
         (Number.isFinite(startedMs) && Number.isFinite(endedMs)
             ? Math.max(0, Math.round(endedMs - startedMs))
-            : 0);
+            : undefined);
+    const resultExcerpt = outcome === "completed" ? releaseOptions.resultExcerpt : undefined;
     // A specific class, whoever reported it first, beats the generic `task`.
     const reported = releaseOptions.failureClass;
     const failureClass = reported && reported !== "task"
@@ -209,8 +210,9 @@ function releaseEntry(effortState, tracker, entry, releaseOptions) {
         ? () => state.removeWorkerDetail(entry.sessionID, entry.workerKey, {
             status,
             endedAt,
-            durationMs,
+            ...(durationMs !== undefined ? { durationMs } : {}),
             ...(failureClass ? { failureClass } : {}),
+            ...(resultExcerpt ? { resultExcerpt } : {}),
         })
         : undefined);
     safeCall(typeof state.recordActivity === "function"

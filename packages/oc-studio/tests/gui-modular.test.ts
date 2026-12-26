@@ -321,11 +321,11 @@ describe("OC-Studio modular Assets, Previewers, Compare and Team", () => {
     expect(findAll(bothVideo, (node: any) => node.kind === "video")).toHaveLength(2);
     expect(findAll(bothVideo, (node: any) => node.kind === "video").every((node: any) => node.props.muted === true && node.props.playing === false)).toBe(true);
   });
-  it("renders Team worker details, subagent tabs, activity feed and tool health", async () => {
-    const opens: any[] = [], inspections: any[] = [], tabs: any[] = [];
+  it("renders Team worker details, subagent tabs and tool health without a raw activity feed", async () => {
+    const inspections: any[] = [], tabs: any[] = [];
     const env = makeHost({ Tabs: { Open: (request: any) => { tabs.push(request); return "tab-1"; } } }), { host } = env;
-    host.openInspect = (target: any) => { inspections.push(target); return target; }; host.requestOpen = async (request: any) => { opens.push(request); return { ok: true, normalizedPath: request.path }; };
-    Object.assign(host.state, { sessionId: "s1",
+    host.openInspect = (target: any) => { inspections.push(target); return target; };
+    Object.assign(host.state, { sessionId: "s1", teamSections: { setup: true },
       workerDetails: [{ id: "w1", label: "Copy Bot", role: "copywriter", status: "running", task: "Write hero copy", childSessionId: "child-1", updatedAt: "t1" }],
       activity: [{ id: "a1", kind: "export", label: "Exported hero", path: "assets/hero.png", timestamp: "t2" }, { id: "a2", kind: "delegation", text: "Delegated copy" }],
       toolHealth: { stale: true, configLoaded: 2, mcpServers: [{ name: "oc-studio", status: "connected" }, { name: "oc-bad", status: "error" }] } });
@@ -333,9 +333,7 @@ describe("OC-Studio modular Assets, Previewers, Compare and Team", () => {
     expect(findNode(tree, (node: any) => node.props.key === "worker-label-0").props.text).toBe("Copy Bot");
     findNode(tree, (node: any) => node.props.key === "worker-inspect-0").props.onPress(); expect(inspections).toEqual([{ kind: "worker", workerId: "w1", label: "Copy Bot" }]);
     findNode(tree, (node: any) => node.props.key === "worker-subagent-0").props.onPress(); expect(tabs).toEqual([{ sessionId: "child-1", focus: true }]);
-    const feed = findNode(tree, (node: any) => node.kind === "virtualList" && node.props.key === "team-activity-list"); expect(feed.props.count).toBe(2);
-    const first = feed.props.renderRow(0);
-    await findNode(first, (node: any) => node.props.key === "activity-0").props.onPress(); expect(opens).toEqual([{ sessionId: "s1", path: "assets/hero.png", mode: "studio" }]);
+    expect(findNode(tree, (node: any) => node.props.key === "team-activity-list")).toBeUndefined();
     expect(findNode(tree, (node: any) => node.props.key === "team-tool-health-mcp").props).toMatchObject({ text: "1 connected", help: "oc-studio" });
     expect(findNode(tree, (node: any) => node.props.key === "team-mcp-name-1").props.text).toBe("oc-bad");
     expect(findNode(tree, (node: any) => node.props.key === "team-mcp-status-1").props).toMatchObject({ text: "Error", variant: "danger" });
@@ -601,7 +599,7 @@ describe("OC-Studio active project scope and 3-layer workspace UX", () => {
   });
   it("shows brand/profile.md status and sharedLibraryDir in Team", () => {
     const env = makeHost(), { host } = env, team = env.load("modules/team-module.js"), view = {};
-    Object.assign(host.state, { sessionId: "s1", brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" }, sharedLibraryDir: "/shared/lib", teamSections: { environment: true } });
+    Object.assign(host.state, { sessionId: "s1", brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" }, sharedLibraryDir: "/shared/lib", teamSections: { setup: true, environment: true } });
     const tree = team.renderTeam(view, host, "s1");
     expect(findNode(tree, (n: any) => n.props.key === "team-brand-profile-status").props).toMatchObject({ text: "Ready", variant: "success" });
     expect(findNode(tree, (n: any) => n.props.key === "team-brand-profile-path").props).toMatchObject({ text: "brand/profile.md", truncate: true });

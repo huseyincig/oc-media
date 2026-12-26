@@ -3,7 +3,7 @@
 // Live OpenCode Sessions reconciliation for Team workers, Workflow Graph and
 // Gantt timeline. Pure CommonJS, Rune contract 1.23.
 
-var chromeHelpers = require("../shell/studio-chrome-helpers.js");
+var sessionResolve = require("../shell/session-resolve.js");
 
 /** @param {any} host @returns {any} */
 function sessionsService(host) {
@@ -57,7 +57,7 @@ function openSessions(sessions) {
 /** @param {any} session @returns {string} */
 function sessionStartedAt(session) {
   if (!session) return "";
-  return String(session.startedAt || session.createdAt || session.updatedAt || session.lastActivityAt || "");
+  return String(session.startedAt || session.createdAt || "");
 }
 
 /**
@@ -71,7 +71,7 @@ function sessionContext(host, sessionId, state) {
   var sessions = sessionsService(host);
   var candidate = String(sessionId || (state && state.sessionId) || "").trim();
   var resolved = null;
-  try { resolved = chromeHelpers.resolveAgencySession(host && host.svc, candidate || null); } catch (ignored) { resolved = null; }
+  try { resolved = sessionResolve.resolveAgencySession(host && host.svc, candidate || null); } catch (ignored) { resolved = null; }
   var rootId = resolved && resolved.id ? String(resolved.id) : candidate;
   var rootSession = rootId ? sessionGet(sessions, rootId) : null;
   if (!rootSession) {
@@ -200,10 +200,12 @@ function reconcileWorkers(workers, host, state, sessionId) {
       variant: String(session.variant || ""),
       effort: String(session.effort || ""),
       task: String(session.taskSummary || session.task || ""),
+      resultExcerpt: "",
+      failureClass: "",
       childSessionId: sid,
       startedAt: startedAt,
       endedAt: String(session.endedAt || session.finishedAt || ""),
-      updatedAt: String(session.updatedAt || startedAt),
+      updatedAt: String(session.updatedAt || session.lastActivityAt || ""),
       durationMs: durationMs,
       parentId: parentId,
       path: String(session.path || ""),

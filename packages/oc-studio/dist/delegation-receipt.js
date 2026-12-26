@@ -149,14 +149,15 @@ export function formatReceipt(result) {
     const overflow = result.unchecked ? ` (+${result.unchecked} more unchecked)` : "";
     return parts.length > 0 ? `Receipt: ${parts.join("; ")}${overflow}.` : undefined;
 }
-function isUnfinished(result) {
+export function isUnfinished(result) {
     return [result, result.output, result.metadata].some((candidate) => isRecord(candidate) &&
         (candidate.isError === true ||
             candidate.background === true ||
             Boolean(candidate.error) ||
             (typeof candidate.status === "string" && UNRUNNABLE.has(candidate.status))));
 }
-function textOf(result) {
+/** Reply text of a subagent tool result. */
+export function resultTextOf(result) {
     const { content, output } = result;
     if (typeof content === "string")
         return content;
@@ -182,7 +183,7 @@ export async function attachClaimReceipt(event, opts) {
         const agent = isRecord(input) && typeof input.agent === "string" ? input.agent.trim() : "";
         if (!Object.hasOwn(opts.roles, agent) || !opts.ctx)
             return;
-        const text = textOf(result);
+        const text = resultTextOf(result);
         const claims = extractClaimedPaths(text);
         if (claims.declared.length + claims.mentioned.length === 0)
             return;

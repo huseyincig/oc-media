@@ -159,7 +159,7 @@ export function formatReceipt(result: ClaimVerification): string | undefined {
   return parts.length > 0 ? `Receipt: ${parts.join("; ")}${overflow}.` : undefined;
 }
 
-function isUnfinished(result: Record<string, unknown>): boolean {
+export function isUnfinished(result: Record<string, unknown>): boolean {
   return [result, result.output, result.metadata].some(
     (candidate) =>
       isRecord(candidate) &&
@@ -170,7 +170,8 @@ function isUnfinished(result: Record<string, unknown>): boolean {
   );
 }
 
-function textOf(result: Record<string, unknown>): string {
+/** Reply text of a subagent tool result. */
+export function resultTextOf(result: Record<string, unknown>): string {
   const { content, output } = result;
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -197,7 +198,7 @@ export async function attachClaimReceipt(
     const agent = isRecord(input) && typeof input.agent === "string" ? input.agent.trim() : "";
     if (!Object.hasOwn(opts.roles, agent) || !opts.ctx) return;
 
-    const text = textOf(result);
+    const text = resultTextOf(result);
     const claims = extractClaimedPaths(text);
     if (claims.declared.length + claims.mentioned.length === 0) return;
     const root = await resolveSessionWorkspaceRoot(

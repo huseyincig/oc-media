@@ -38,7 +38,8 @@ import {
   withoutVariant,
 } from "./delegation-models.js";
 import type { ModelRefParts } from "./delegation-models.js";
-import { attachClaimReceipt } from "./delegation-receipt.js";
+import { attachClaimReceipt, isUnfinished, resultTextOf } from "./delegation-receipt.js";
+import { resultExcerptOf } from "./result-excerpt.js";
 
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 export type { ModelRefParts } from "./delegation-models.js";
@@ -475,7 +476,13 @@ export function createAfterExecuteHook(
     }
     const failure =
       event.status === "error" ? classifyFailure(event.error ?? event.result) : undefined;
+    // Read before the receipt is appended to the reply.
+    const resultExcerpt =
+      !failure && isRecord(event.result) && !isUnfinished(event.result)
+        ? resultExcerptOf(resultTextOf(event.result))
+        : undefined;
     releaseDelegatedWorker(effortState, event, {
+      ...(resultExcerpt ? { resultExcerpt } : {}),
       ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
       ...(failure
         ? { failureClass: failure.failureClass, errorSummary: failure.summary }

@@ -156,6 +156,8 @@ function buildWorkerDetail(
   else delete next.stallReason;
   if (state.failureClass) next.failureClass = state.failureClass;
   else delete next.failureClass;
+  if (state.resultExcerpt) next.resultExcerpt = state.resultExcerpt;
+  else delete next.resultExcerpt;
   return next;
 }
 

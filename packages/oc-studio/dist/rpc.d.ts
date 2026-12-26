@@ -1,7 +1,9 @@
 import type { WorkspaceProjectSummary } from "./client-workspace.js";
+import type { CreativeLabDecision } from "./rpc-creative-lab.js";
 import type { ActivityEntry, WorkerDetail } from "./worker-activity.js";
 import type { ToolSurfaceInfo } from "./rpc-tool-surfaces.js";
 export type { AssetsChangedEvent, LaunchToolSurfaceInput, LaunchToolSurfaceOutput, ListToolSurfacesInput, ListToolSurfacesOutput, ReadToolContextInput, ReadToolContextOutput, StopToolSurfaceInput, StopToolSurfaceOutput, ToolSurfaceId, ToolSurfaceInfo, ToolSurfaceStatus, ToolSurfaceUpdatedEvent, WorkerUpdatedEvent, } from "./rpc-tool-surfaces.js";
+export type { CreativeLabDecision } from "./rpc-creative-lab.js";
 /** Effort modes accepted over RPC. */
 export declare const EFFORT_MODE_VALUES: readonly ["auto", "low", "balanced", "deep"];
 /** Effort tiers accepted over RPC. */
@@ -16,6 +18,8 @@ export declare const ASSET_FILTER_VALUES: readonly ["image", "video", "audio", "
 export interface GetStateInput {
     sessionID: string;
     refresh?: boolean;
+    /** Project scope for `creativeLabDecision`. */
+    projectSlug?: string;
 }
 /** Brand kit presence and summary extracted from the workspace. */
 export interface BrandSummary {
@@ -60,6 +64,7 @@ export interface GetStateOutput {
     toolSurfaces?: ToolSurfaceInfo[];
     projects?: WorkspaceProjectSummary[];
     sharedLibraryDir?: string;
+    creativeLabDecision?: CreativeLabDecision;
 }
 /** Input for the `setEffort` method. */
 export interface SetEffortInput {
@@ -342,6 +347,10 @@ export declare const OcStudioRpc: {
                     readonly refresh: {
                         readonly type: "boolean";
                     };
+                    readonly projectSlug: {
+                        readonly type: "string";
+                        readonly maxLength: 256;
+                    };
                 };
                 readonly required: readonly ["sessionID"];
                 readonly additionalProperties: false;
@@ -533,6 +542,10 @@ export declare const OcStudioRpc: {
                                 readonly seatLens: {
                                     readonly type: "string";
                                 };
+                                readonly resultExcerpt: {
+                                    readonly type: "string";
+                                    readonly maxLength: 2000;
+                                };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
                             readonly additionalProperties: false;
@@ -617,6 +630,10 @@ export declare const OcStudioRpc: {
                                 };
                                 readonly seatLens: {
                                     readonly type: "string";
+                                };
+                                readonly resultExcerpt: {
+                                    readonly type: "string";
+                                    readonly maxLength: 2000;
                                 };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
@@ -795,6 +812,44 @@ export declare const OcStudioRpc: {
                     };
                     readonly sharedLibraryDir: {
                         readonly type: "string";
+                    };
+                    readonly creativeLabDecision: {
+                        readonly type: "object";
+                        readonly properties: {
+                            readonly projectId: {
+                                readonly type: "string";
+                            };
+                            readonly path: {
+                                readonly type: "string";
+                                readonly maxLength: 1024;
+                            };
+                            readonly title: {
+                                readonly type: "string";
+                                readonly maxLength: 160;
+                            };
+                            readonly updatedAt: {
+                                readonly type: "string";
+                            };
+                            readonly excerpt: {
+                                readonly type: "string";
+                                readonly maxLength: 4000;
+                            };
+                            readonly hasRecommendation: {
+                                readonly type: "boolean";
+                            };
+                            readonly truncated: {
+                                readonly type: "boolean";
+                            };
+                            readonly mediaPaths: {
+                                readonly type: "array";
+                                readonly maxItems: 6;
+                                readonly items: {
+                                    readonly type: "string";
+                                };
+                            };
+                        };
+                        readonly required: readonly ["path", "updatedAt", "excerpt", "hasRecommendation"];
+                        readonly additionalProperties: false;
                     };
                 };
                 readonly required: readonly ["effortMode", "directorId", "configPaths", "roles", "activeWorkers", "recentPreviews"];

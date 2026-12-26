@@ -6,7 +6,11 @@
 var ui = require("@opencode/ui");
 var embedSurface = require("../shell/embed-surface.js");
 var redact = require("../shell/studio-registry-redact.js");
+var teamCards = require("./team-cards.js");
 var safeT = redact.safeT;
+
+var TITLE_MIN_WIDTH = 420;
+var BUILT_INS = ["hyperframes", "makemyclip"];
 
 /** @param {string} status @returns {string} */
 function statusFallback(status) {
@@ -64,8 +68,8 @@ function detailNote(host, surface, notLaunchable) {
 function toggleButton(host, state, expanded) {
   var text = expanded ? safeT(host, "tools.collapse", "Collapse") : safeT(host, "tools.expand", "Expand");
   return ui.button({
-    key: "tools-bar-toggle", text: text, icon: expanded ? "minus" : "expand",
-    size: "small", variant: "ghost", pressed: expanded, label: text,
+    key: "tools-bar-toggle", icon: expanded ? "chevron-down" : "chevron-right",
+    size: "small", variant: "ghost", pressed: expanded, label: text, help: text,
     onPress: function () {
       state.toolsBarOpen = !expanded;
       if (typeof host.fire === "function") host.fire();
@@ -84,11 +88,11 @@ function collapsedPill(host, state, surface) {
   var label = title + " · " + (notLaunchable && status === "stopped"
     ? safeT(host, "tools.status.noComposition", "No composition")
     : safeT(host, "tools.status." + status, statusFallback(status)));
-  return ui.box({
-    key: "studio-tools-pill-" + id, gap: 4, align: "center", radius: 8, px: 6, py: 2,
-    shrink: true, minW: 0, fill: running ? "status-success-bg" : "surface-2",
+  return ui.row({
+    key: "studio-tools-pill-" + id, gap: 4, align: "center", radius: 8, px: 6, h: 26,
+    grow: 1, shrink: true, minW: 0, clip: true, fill: running ? "status-success-bg" : "surface-2",
     border: running ? "status-success" : "border-weak", opacity: dim ? 0.72 : 1,
-    focusable: true, role: "button", cursor: "pointer", hover: "surface-hover", label: label,
+    focusable: true, role: "button", cursor: "pointer", hover: "surface-hover", label: label, help: label,
     onPress: async function () {
       state.toolsBarOpen = true;
       if (typeof host.fire === "function") host.fire();
@@ -103,11 +107,44 @@ function collapsedPill(host, state, surface) {
     }
   }, [
     ui.box({ key: "studio-tools-pill-dot-" + id, w: 6, h: 6, radius: 3, fill: dotFill(status) }),
-    ui.text(title, {
-      key: "studio-tools-pill-text-" + id, size: 10, weight: running ? "semibold" : "medium",
-      color: dim ? "text-weak" : "text-strong", truncate: true, minW: 0, maxW: 110
+    teamCards.clippedText("studio-tools-pill-text-" + id, title, {
+      size: 11, weight: running ? "semibold" : "medium", color: dim ? "text-weak" : "text-strong"
     })
   ]);
+}
+
+/**
+ * One non-wrapping row that keeps the two built-in editors one press away.
+ * @param {any} host @param {any} state @param {any[]} surfaces @param {any} layout @returns {any}
+ */
+function collapsedStrip(host, state, surfaces, layout) {
+  var builtIns = surfaces.filter(function (/** @type {any} */ surface) { return BUILT_INS.indexOf(surface.id) >= 0; });
+  var pills = builtIns.length ? builtIns : surfaces.slice(0, 2);
+  var extras = surfaces.filter(function (/** @type {any} */ surface) { return pills.indexOf(surface) < 0; });
+  var strip = /** @type {any[]} */ ([
+    ui.icon("extensions", { key: "studio-tools-icon", size: 13, color: "text-weak" })
+  ]);
+  if (Number(layout.width) >= TITLE_MIN_WIDTH) {
+    strip.push(ui.text(safeT(host, "tools.liveEditors", "Live Editors"), {
+      key: "studio-tools-title", size: 12, weight: "semibold", color: "text-strong", shrink: false
+    }));
+  }
+  if (state.stale) {
+    var stale = safeT(host, "tools.staleBadge", "Stale");
+    strip.push(ui.icon("warning", { key: "studio-tools-stale", size: 13, color: "status-warning", label: stale, help: stale }));
+  }
+  strip.push(ui.row({ key: "studio-tools-pills", gap: 4, align: "center", grow: 1, shrink: true, minW: 0, clip: true }, pills.map(function (/** @type {any} */ surface) {
+    return collapsedPill(host, state, surface);
+  })));
+  if (extras.length) {
+    var names = extras.map(function (/** @type {any} */ surface) { return String(surface.title || surface.id); }).join(", ");
+    strip.push(ui.badge({ key: "studio-tools-more", text: "+" + extras.length, help: names, label: names, variant: "subtle" }));
+  }
+  strip.push(toggleButton(host, state, false));
+  return ui.row({
+    key: "studio-tools-bar", fill: "surface-1", border: "border-weak", radius: 10,
+    px: 6, py: 4, gap: 6, align: "center", w: "full", minW: 0, clip: true
+  }, strip);
 }
 
 /** @param {any} host @param {string} title @param {string} description */
@@ -276,29 +313,9 @@ function renderToolsBar(view, host, sessionId, layout) {
   for (var i = 0; i < surfaces.length; i += 1) {
     if (surfaces[i].id === activeId) activeSurface = surfaces[i];
   }
-  var expanded = state.toolsBarOpen !== false;
-  if (!expanded) {
-    var strip = /** @type {any[]} */ ([
-      ui.icon("extensions", { key: "studio-tools-icon", size: 13, color: "text-weak" }),
-      ui.text(safeT(host, "tools.liveEditors", "Live Editors"), {
-        key: "studio-tools-title", size: 12, weight: "semibold", color: "text-strong"
-      }),
-      ui.badge({ key: "studio-tools-count", text: String(surfaces.length), variant: "subtle" })
-    ]);
-    if (state.stale) {
-      strip.push(ui.badge({
-        key: "studio-tools-stale", text: safeT(host, "tools.staleBadge", "Stale"), variant: "warning"
-      }));
-    }
-    strip.push(ui.row({ key: "studio-tools-pills", gap: 4, align: "center", wrap: true, grow: 1, shrink: true, minW: 0 }, surfaces.map(function (/** @type {any} */ surface) {
-      return collapsedPill(host, state, surface);
-    })));
-    strip.push(toggleButton(host, state, false));
-    return ui.row({
-      key: "studio-tools-bar", fill: "surface-1", border: "border-weak", radius: 10,
-      pad: layoutObj.isCompact ? 5 : 6, gap: 6, align: "center", wrap: true, w: "full", minW: 0
-    }, strip);
-  }
+  // Only a press sets toolsBarOpen, so an explicit collapse beats an open embed.
+  var expanded = state.toolsBarOpen === true || (state.toolsBarOpen === undefined && Boolean(activeSurface));
+  if (!expanded) return collapsedStrip(host, state, surfaces, layoutObj);
   var header = /** @type {any[]} */ ([
     ui.icon("extensions", { key: "studio-tools-icon", size: 14, color: "text-weak" }),
     ui.text(safeT(host, "tools.liveEditors", "Live Editors"), {

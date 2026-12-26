@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin";
 import type { LoadedConfig, OcStudioConfig } from "./config.js";
 import type { EffortStateManager } from "./effort-state.js";
-import type { BrandSummary, ToolHealthSummary, ToolSurfaceUpdatedEvent } from "./rpc.js";
+import type { ToolHealthSummary, ToolSurfaceUpdatedEvent } from "./rpc.js";
 import type { ToolSurfaceManager } from "./tool-surfaces.js";
 import type { ModelInfoLike } from "./variants.js";
 type HostContext = Plugin.Context;
@@ -61,11 +61,12 @@ export declare function createServerHandlers(options: ServerHandlerOptions): {
             status?: string | undefined;
             timestamp: string;
         }[];
-        brandSummary: BrandSummary;
+        brandSummary: import("./rpc.js").BrandSummary;
         toolHealth: ToolHealthSummary;
         toolSurfaces: import("./rpc-tool-surfaces.js").ToolSurfaceInfo[];
         projects: import("./client-workspace.js").WorkspaceProjectSummary[];
         sharedLibraryDir?: string | undefined;
+        creativeLabDecision?: import("./rpc-creative-lab.js").CreativeLabDecision | undefined;
     }>;
     setEffort: (input: unknown) => Promise<{
         effortMode: import("./config.js").EffortMode;

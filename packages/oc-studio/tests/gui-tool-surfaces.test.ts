@@ -568,6 +568,7 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     const env = makeToolHost(), { host, calls, load, ui } = env;
     host.state.toolSurfaces = [{ ...HF_SURFACE }, { ...CLIP_SURFACE }];
     host.registry.registerToolSurface({ id: "third", title: "Third Party", order: 5, url: "https://third.example/live", capabilities: ["embed"] });
+    host.state.toolsBarOpen = true;
     const barMod = load("modules/tools-bar.js");
     const tree = barMod.renderToolsBar({}, host, "s1", { width: 620 });
     expect(byKey(tree, "studio-tools-bar")).toBeTruthy();
@@ -615,39 +616,65 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(duplicate && duplicate.props.key).toBe("studio-tools-bar");
   });
 
-  it("expands Live Editors by default and collapses to a one-line status strip on request", () => {
+  it("collapses Live Editors by default into one non-wrapping row with two editor pills", () => {
     const env = makeToolHost(), { host, load } = env;
     host.state.toolSurfaces = [{ ...HF_SURFACE, status: "available" }, { ...CLIP_SURFACE }];
     const barMod = load("modules/tools-bar.js");
     expect(host.state.toolsBarOpen).toBeUndefined();
-    const initial = barMod.renderToolsBar({}, host, "s1", { width: 320 });
-    expect(byKey(initial, "studio-tools-bar").props).toMatchObject({ w: "full", minW: 0, clip: true });
-    expect(byKey(initial, "tool-row-hyperframes").props).toMatchObject({ w: "full", minW: 0, clip: true });
-    expect(byKey(initial, "tool-row-head-hyperframes").props).toMatchObject({ wrap: true, w: "full", minW: 0 });
-    expect(byKey(initial, "studio-tools-head").props).toMatchObject({ justify: "between", wrap: true, minW: 0 });
-    byKey(initial, "tools-bar-toggle").props.onPress();
-    expect(host.state.toolsBarOpen).toBe(false);
-    const collapsed = barMod.renderToolsBar({}, host, "s1", { width: 620 });
+    const collapsed = barMod.renderToolsBar({}, host, "s1", { width: 320 });
     const strip = byKey(collapsed, "studio-tools-bar");
     expect(strip.kind).toBe("row");
-    expect(byKey(collapsed, "studio-tools-title").props.text).toBe("Live Editors");
+    expect(strip.props).toMatchObject({ w: "full", minW: 0, clip: true, py: 4 });
+    expect(strip.props.wrap).toBeUndefined();
+    expect(byKey(collapsed, "studio-tools-title")).toBeUndefined();
+    expect(byKey(barMod.renderToolsBar({}, host, "s1", { width: 420 }), "studio-tools-title").props.text).toBe("Live Editors");
+    expect(byKey(collapsed, "studio-tools-pills").props.wrap).toBeUndefined();
     expect(byKey(collapsed, "tool-row-hyperframes")).toBeUndefined();
-    expect(byKey(collapsed, "tool-open-hyperframes")).toBeUndefined();
     const pill = byKey(collapsed, "studio-tools-pill-hyperframes");
-    expect(pill.kind).toBe("box");
-    expect(pill.props).toMatchObject({ fill: "surface-2", border: "border-weak", focusable: true, role: "button", cursor: "pointer" });
-    expect(typeof pill.props.onPress).toBe("function");
-    expect(byKey(collapsed, "studio-tools-pill-text-hyperframes").props.text).toBe("HyperFrames");
+    expect(pill.props).toMatchObject({ h: 26, shrink: true, minW: 0, clip: true, focusable: true, role: "button", cursor: "pointer" });
+    expect(byKey(collapsed, "studio-tools-pill-text-hyperframes").props).toMatchObject({ text: "HyperFrames", truncate: true });
+    expect(byKey(collapsed, "studio-tools-pill-text-hyperframes-box").props).toMatchObject({ minW: 0, clip: true });
     expect(byKey(collapsed, "studio-tools-pill-text-makemyclip").props.text).toBe("MakeMyClip");
     expect(byKey(collapsed, "studio-tools-pill-dot-hyperframes").props.fill).toBe("text-weak");
-    expect(byKey(collapsed, "tools-bar-toggle").props.text).toBe("Expand");
+    expect(byKey(collapsed, "tools-bar-toggle").props).toMatchObject({ label: "Expand", icon: "chevron-right" });
     byKey(collapsed, "tools-bar-toggle").props.onPress();
     expect(host.state.toolsBarOpen).toBe(true);
     const expanded = barMod.renderToolsBar({}, host, "s1", { width: 620 });
     expect(byKey(expanded, "tool-open-hyperframes")).toBeTruthy();
-    expect(byKey(expanded, "tools-bar-toggle").props.text).toBe("Collapse");
-    host.state.toolsBarOpen = false;
-    expect(byKey(barMod.renderToolsBar({}, host, "s1", {}), "tool-open-hyperframes")).toBeUndefined();
+    expect(byKey(expanded, "studio-tools-head").props).toMatchObject({ justify: "between", wrap: true, minW: 0 });
+    expect(byKey(expanded, "tool-row-hyperframes").props).toMatchObject({ w: "full", minW: 0, clip: true });
+    expect(byKey(expanded, "tools-bar-toggle").props).toMatchObject({ label: "Collapse", icon: "chevron-down" });
+  });
+
+  it("launches from a collapsed pill in one press", async () => {
+    const env = makeToolHost(), { host, load, calls } = env;
+    host.state.toolSurfaces = [{ ...HF_SURFACE }, { ...CLIP_SURFACE }];
+    const barMod = load("modules/tools-bar.js");
+    await byKey(barMod.renderToolsBar({}, host, "s1", {}), "studio-tools-pill-hyperframes").props.onPress();
+    expect(calls.embedsCreate).toHaveLength(1);
+    expect(host.state.activeToolSurface).toBe("hyperframes");
+    expect(findNode(barMod.renderToolsBar({}, host, "s1", {}), (n: any) => n.kind === "embed")).toBeTruthy();
+  });
+
+  it("expands for an open embed, and collapsing hides it without closing or stopping it", () => {
+    const env = makeToolHost(), { host, load, calls } = env;
+    host.state.toolSurfaces = [{ ...HF_SURFACE }, { ...CLIP_SURFACE }];
+    host.state.toolEmbeds = { hyperframes: "emb-9" };
+    host.state.activeToolSurface = "hyperframes";
+    const barMod = load("modules/tools-bar.js");
+    const open = barMod.renderToolsBar({}, host, "s1", { width: 620 });
+    expect(findNode(open, (n: any) => n.kind === "embed").props.embed).toBe("emb-9");
+    byKey(open, "tools-bar-toggle").props.onPress();
+    expect(host.state.toolsBarOpen).toBe(false);
+    const collapsed = barMod.renderToolsBar({}, host, "s1", { width: 620 });
+    expect(findNode(collapsed, (n: any) => n.kind === "embed")).toBeUndefined();
+    expect(byKey(collapsed, "studio-tools-pill-hyperframes").props).toMatchObject({ fill: "status-success-bg", border: "status-success" });
+    expect(host.state.toolEmbeds).toEqual({ hyperframes: "emb-9" });
+    expect(host.state.activeToolSurface).toBe("hyperframes");
+    expect(calls.embedsClose).toEqual([]);
+    expect(calls.rpc).toEqual([]);
+    byKey(collapsed, "tools-bar-toggle").props.onPress();
+    expect(findNode(barMod.renderToolsBar({}, host, "s1", {}), (n: any) => n.kind === "embed").props.embed).toBe("emb-9");
   });
 
   it("only expands the bar when a busy tool's collapsed pill is pressed", async () => {
@@ -696,36 +723,11 @@ describe("host tool-surface actions and Live Editors tools bar", () => {
     expect(byKey(tree, "tool-open-makemyclip").props.disabled).toBe(true);
   });
 
-  it("respects explicit collapse while running and expands/opens from a collapsed pill click", async () => {
-    const env = makeToolHost(), { host, load } = env;
-    host.state.toolSurfaces = [{ ...HF_SURFACE, status: "running" }, { ...CLIP_SURFACE }];
-    host.state.toolsBarOpen = false;
-    const barMod = load("modules/tools-bar.js");
-    const collapsed = barMod.renderToolsBar({}, host, "s1", { width: 620 });
-    expect(byKey(collapsed, "studio-tools-bar").kind).toBe("row");
-    expect(byKey(collapsed, "tool-open-hyperframes")).toBeUndefined();
-    expect(byKey(collapsed, "tools-bar-toggle").props.text).toBe("Expand");
-    expect(byKey(collapsed, "studio-tools-pill-hyperframes").props).toMatchObject({ fill: "status-success-bg", border: "status-success" });
-    host.state.toolsBarOpen = undefined;
-    expect(byKey(barMod.renderToolsBar({}, host, "s1", {}), "tool-open-hyperframes")).toBeTruthy();
-    host.state.toolsBarOpen = false;
-    const collapsedAgain = barMod.renderToolsBar({}, host, "s1", { width: 620 });
-    await byKey(collapsedAgain, "studio-tools-pill-makemyclip").props.onPress();
-    expect(host.state.toolsBarOpen).toBe(true);
-    const expanded = barMod.renderToolsBar({}, host, "s1", { width: 620 });
-    expect(byKey(expanded, "tool-open-makemyclip")).toBeTruthy();
-    expect(host.state.activeToolSurface).toBe("makemyclip");
-    host.state.toolSurfaces = [{ ...HF_SURFACE, status: "running" }, { ...CLIP_SURFACE }];
-    host.state.toolsBarOpen = true;
-    byKey(barMod.renderToolsBar({}, host, "s1", {}), "tools-bar-toggle").props.onPress();
-    expect(host.state.toolsBarOpen).toBe(false);
-    expect(byKey(barMod.renderToolsBar({}, host, "s1", {}), "tool-open-hyperframes")).toBeUndefined();
-  });
-
   it("falls back to a toast with the selected layer when no composer is active", async () => {
     const env = makeToolHost({ Composer: { Active: () => false, InsertPill: () => { throw new Error("inactive"); } } });
     const { host, calls, load } = env;
     host.state.toolSurfaces = [{ ...HF_SURFACE }];
+    host.state.toolsBarOpen = true;
     const tree = load("modules/tools-bar.js").renderToolsBar({}, host, "s1", {});
     await byKey(tree, "tool-selection-hyperframes").props.onPress();
     expect(calls.pills).toEqual([]);

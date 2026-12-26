@@ -67,9 +67,8 @@ describe("worker lifecycle phase", () => {
     expect(worker.phase).toBe("running");
     expect(byKey(cards.workerTelemetryRow(env.host, worker, 0), "worker-health-0").props)
       .toMatchObject({ text: "Stalled", variant: "warning" });
-    const flow = env.load("modules/team-flow-canvas.js").renderAgencyFlow(env.host, env.host.state, false);
-    expect(byKey(flow, "team-flow-motion-designer-dot").props.fill).toBe("accent");
     const graph = env.load("modules/team-taskgraph.js").renderTaskGraph(env.host, "s1", { width: 640 });
+    expect(byKey(graph, "team-graph-node-motion-designer-dot").props.fill).toBe("accent");
     expect(byKey(graph, "team-graph-node-motion-designer-status").props.text).toBe("Running");
   });
 
@@ -82,8 +81,8 @@ describe("worker lifecycle phase", () => {
     const merged = env.load("modules/team-cards.js").mergeWorkers(env.host.state);
     expect(ids(merged)).toEqual(["w-int"]);
     expect(merged[0].phase).toBe("failed");
-    const flow = env.load("modules/team-flow-canvas.js").renderAgencyFlow(env.host, env.host.state, false);
-    expect(byKey(flow, "team-flow-art-director-dot").props.fill).toBe("status-danger");
+    const graph = env.load("modules/team-taskgraph.js").renderTaskGraph(env.host, "s1", { width: 640 });
+    expect(byKey(graph, "team-graph-node-art-director-dot").props.fill).toBe("status-danger");
   });
 
   it("revives only the newest non-terminal row of a busy reused child session", () => {
@@ -146,7 +145,8 @@ describe("graph attempts per canonical role", () => {
         attempt("qa-2", "brand-guardian", "completed", 6), attempt("sound", "sound-lead", "running", 7),
       ],
     });
-    expect(nodeKeys(tree)).toEqual(["director", "brand-strategist", "copywriter", "art-director", "motion-designer", "custom-0", "brand-guardian"]);
+    expect(nodeKeys(tree)).toEqual(["director", "copywriter", "motion-designer", "brand-guardian", "custom-0"]);
+    expect(byKey(tree, "team-graph-idle-roles").props.text).toBe("Idle: 2");
     for (const [role, status] of [["copywriter", "Completed"], ["motion-designer", "Running"], ["brand-guardian", "Completed"]]) {
       expect([role, byKey(tree, `team-graph-node-${role}-status`).props.text]).toEqual([role, status]);
       expect(byKey(tree, `team-graph-attempts-${role}`).props).toMatchObject({ text: "2×", variant: "subtle" });
@@ -154,6 +154,13 @@ describe("graph attempts per canonical role", () => {
     expect(byKey(tree, "team-graph-node-custom-0-role").props.text).toBe("sound-lead");
     expect(byKey(tree, "team-graph-attempts-custom-0")).toBeUndefined();
     expect(byKey(tree, "team-graph-attempts-art-director")).toBeUndefined();
+  });
+
+  it("does not infer specialist status from activity text", () => {
+    const tree = graph({ activity: [{ id: "a1", label: "note: copywriter failed yesterday" }] });
+    expect(nodeKeys(tree)).toEqual(["director"]);
+    expect(byKey(tree, "team-graph-node-director-dot").props.fill).not.toBe("status-danger");
+    expect(byKey(tree, "team-graph-idle-roles").props.text).toBe("Idle: 5");
   });
 
   it("shows the newest finished attempt, and a running one over anything newer", () => {

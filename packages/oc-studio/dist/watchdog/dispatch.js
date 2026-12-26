@@ -43,6 +43,7 @@ export function dispatchChildEvent(rt, state, type, data, now) {
             return;
         }
         case "session.text.started": {
+            state.finalText = "";
             state.phase = "streaming";
             touch(state, now, true);
             maybePublishDetail(rt, state, now);
@@ -53,6 +54,10 @@ export function dispatchChildEvent(rt, state, type, data, now) {
             state.phase = "streaming";
             state.executionStarted = true;
             touch(state, now, isMeaningfulDelta(delta));
+            // The head is kept: a tail cut could drop an opening `<think>` and expose its body.
+            if (state.finalText.length < TAIL_MAX_CHARS) {
+                state.finalText = (state.finalText + delta).slice(0, TAIL_MAX_CHARS);
+            }
             if (isMeaningfulDelta(delta)) {
                 state.outputChars += delta.length;
                 state.textTail = appendBoundedTail(state.textTail, delta, TAIL_MAX_CHARS);
@@ -66,6 +71,8 @@ export function dispatchChildEvent(rt, state, type, data, now) {
             state.phase = "streaming";
             state.executionStarted = true;
             touch(state, now, true);
+            if (isMeaningfulDelta(text))
+                state.finalText = text.slice(0, TAIL_MAX_CHARS);
             if (state.outputChars === 0 && isMeaningfulDelta(text)) {
                 state.outputChars += text.length;
                 state.textTail = appendBoundedTail(state.textTail, text, TAIL_MAX_CHARS);
@@ -115,6 +122,7 @@ export function dispatchChildEvent(rt, state, type, data, now) {
             return;
         }
         case "session.tool.called": {
+            state.finalText = "";
             handleToolCalled(rt, state, data, now);
             return;
         }

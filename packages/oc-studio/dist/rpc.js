@@ -1,4 +1,5 @@
 import { Rpc } from "@opencode/plugin/rpc";
+import { creativeLabDecisionSchema } from "./rpc-creative-lab.js";
 import { TOOL_SURFACE_RPC_EVENTS, TOOL_SURFACE_RPC_METHODS, toolSurfaceInfoSchema, } from "./rpc-tool-surfaces.js";
 /** Effort modes accepted over RPC. */
 export const EFFORT_MODE_VALUES = ["auto", "low", "balanced", "deep"];
@@ -104,6 +105,7 @@ const workerDetailSchema = {
         seatLabel: stringSchema,
         seatRound: stringSchema,
         seatLens: stringSchema,
+        resultExcerpt: { type: "string", maxLength: 2000 },
     },
     required: ["id", "roleId", "label", "status"],
     additionalProperties: false,
@@ -176,6 +178,7 @@ export const OcStudioRpc = Rpc.define({
                 properties: {
                     sessionID: { type: "string", minLength: 1 },
                     refresh: { type: "boolean" },
+                    projectSlug: { type: "string", maxLength: 256 },
                 },
                 required: ["sessionID"],
                 additionalProperties: false,
@@ -207,6 +210,7 @@ export const OcStudioRpc = Rpc.define({
                     toolSurfaces: { type: "array", items: toolSurfaceInfoSchema },
                     projects: { type: "array", items: projectSummarySchema },
                     sharedLibraryDir: stringSchema,
+                    creativeLabDecision: creativeLabDecisionSchema,
                 },
                 required: [
                     "effortMode",

@@ -82,12 +82,16 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
     const taskgraph = load("modules/team-taskgraph.js");
     const graphTree = taskgraph.renderTaskGraph(graphHost, "s1", { width: 420 });
     expect(findKey(graphTree, "team-graph-surface")).toBeUndefined();
-    expect(findKey(graphTree, "team-graph-connector-1")).toBeTruthy();
+    const canvas = findKey(graphTree, "team-graph-canvas");
+    expect(canvas.kind).toBe("canvas");
+    expect(canvas.props.shapes.filter((shape: any) => shape.kind === "path" && shape.stroke === "accent")).toHaveLength(1);
     findKey(graphTree, "team-graph-zoom-in").props.onPress();
-    expect(graphState.teamGraphZoom).toBeCloseTo(1.1, 5);
+    const zoomed = taskgraph.renderTaskGraph(graphHost, "s1", { width: 420 });
+    expect(findKey(zoomed, "team-graph-node-director").props.w).toBeGreaterThan(findKey(graphTree, "team-graph-node-director").props.w);
+    expect(graphState.teamGraphCamera.scale).toBeGreaterThan(0);
     expect(graphFires).toBe(1);
-    findKey(graphTree, "team-graph-fit").props.onPress();
-    expect(graphState.teamGraphZoom).toBe(1);
+    findKey(zoomed, "team-graph-fit").props.onPress();
+    expect(graphState.teamGraphCamera).toBeNull();
     expect(graphFires).toBe(2);
   });
 
@@ -175,21 +179,21 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
     const tree = trajectory.renderTrajectory(host, "s1");
     const exportPill = findKey(tree, "team-trajectory-event-activity-a-export");
     await exportPill.props.onPress();
-    expect(state.teamTrajectorySelected).toBe("activity-a-export");
+    expect(state.teamSelection).toEqual({ kind: "event", id: "activity-a-export" });
     expect(calls.open).toHaveLength(0);
     const detailTree = trajectory.renderTrajectory(host, "s1");
     await findKey(detailTree, "team-trajectory-detail-open").props.onPress();
     expect(calls.open).toEqual([{ sessionId: "s1", path: "assets/hero.png", mode: "studio" }]);
 
-    const flow = load("modules/team-flow-canvas.js");
+    const taskgraph = load("modules/team-taskgraph.js");
     const failedState: any = {
       workerDetails: [{ id: "w-fail", label: "Art Lead", roleId: "art-director", status: "failed" }],
       activeWorkers: [], activity: []
     };
-    const flowTree = flow.renderAgencyFlow({ t: (key: string) => key }, failedState, false);
-    const director = findKey(flowTree, "team-flow-director");
+    const graphTree = taskgraph.renderTaskGraph({ t: (key: string) => key, state: failedState }, "s1", { width: 640 });
+    const director = findKey(graphTree, "team-graph-node-director");
     expect(director.props).toMatchObject({ fill: "status-danger-bg", border: "status-danger" });
-    expect(findKey(director, "team-flow-director-dot").props.fill).toBe("status-danger");
+    expect(findKey(director, "team-graph-node-director-dot").props.fill).toBe("status-danger");
   });
 
   it("scopes chrome pill/settings effort controls to the routed session", () => {

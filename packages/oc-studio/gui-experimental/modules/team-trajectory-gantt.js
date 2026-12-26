@@ -1,46 +1,18 @@
 "use strict";
 
-// Vertical rail timeline presentation helpers for team-trajectory.js (Rune 1.23).
-// Built for a narrow side panel: cards wrap and nothing scrolls sideways.
+// Horizontal shared-axis timeline rows and event details. The time axis stays
+// horizontal at every width; narrow panes move the label above its track.
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
 var teamSeat = require("./team-seat.js");
+var scale = require("./team-timeline-scale.js");
 
-/** @type {Record<string, import("@opencode/ui").Color>} */
-var LANE_COLORS = {
-  director: "accent",
-  specialists: "status-info",
-  tools: "status-warning",
-  exports: "status-success",
-  qa: "accent"
-};
-
-/** @param {any} host @param {string} id @returns {string} */
-function laneLabel(host, id) {
-  if (id === "director") return teamCards.tr(host, "team.trajectory.lane.director", "Director");
-  if (id === "specialists") return teamCards.tr(host, "team.trajectory.lane.specialists", "Specialists");
-  if (id === "tools") return teamCards.tr(host, "team.trajectory.lane.tools", "Tools");
-  if (id === "exports") return teamCards.tr(host, "team.trajectory.lane.exports", "Exports");
-  return teamCards.tr(host, "team.trajectory.lane.qa", "Brand QA");
-}
-
-/** @param {string} id @returns {import("@opencode/ui").Color} */
-function laneColor(id) { return LANE_COLORS[id] || "accent"; }
-
-/** @param {any} host @param {string} kind @returns {string} */
-function kindLabel(host, kind) {
-  var value = String(kind || "").toLowerCase();
-  if (value === "worker") return teamCards.tr(host, "team.trajectory.kind.worker", "Worker");
-  if (value === "delegation") return teamCards.tr(host, "team.trajectory.kind.delegation", "Delegation");
-  if (value === "export") return teamCards.tr(host, "team.trajectory.kind.export", "Export");
-  if (value === "effort") return teamCards.tr(host, "team.trajectory.kind.effort", "Effort");
-  if (value === "preview") return teamCards.tr(host, "team.trajectory.kind.preview", "Preview");
-  if (value === "tool") return teamCards.tr(host, "team.trajectory.kind.tool", "Tool");
-  if (value === "review" || value === "qa") return teamCards.tr(host, "team.trajectory.kind.review", "Review");
-  if (value === "error" || value === "failed") return teamCards.tr(host, "team.trajectory.kind.error", "Error");
-  return teamCards.tr(host, "team.trajectory.kind.info", "Info");
-}
+var AXIS_H = 20;
+var LABEL_W = 148;
+var HIT_W = 24;
+var MAX_SHAPES = 2048;
+var MAX_ROWS = 80;
 
 /** @param {number} ts @returns {string} local HH:mm:ss */
 function formatClock(ts) {
@@ -50,212 +22,283 @@ function formatClock(ts) {
   return [date.getHours(), date.getMinutes(), date.getSeconds()].map(function (/** @type {number} */ part) { return String(part).padStart(2, "0"); }).join(":");
 }
 
-/** @param {any} host @param {any} state @param {string} sessionId @param {any} event @returns {void} */
-function openEventPath(host, state, sessionId, event) {
-  if (!event || !event.path || !host || typeof host.requestOpen !== "function") return;
-  try {
-    var result = host.requestOpen({ sessionId: String(sessionId || (state && state.sessionId) || ""), path: event.path, mode: "studio" });
-    if (result && typeof result.catch === "function") result.catch(function () { /* open failed */ });
-  } catch (ignored) { /* open failed */ }
+/** @param {any} host @param {any} span @returns {string} */
+function spanLabel(host, span) {
+  return teamSeat.isSeat(span) ? teamSeat.seatMeta(host.t, span).label : span.label;
 }
 
-/** @param {any} host @param {any} event @returns {void} */
-function inspectEventWorker(host, event) {
-  if (!event || !host || typeof host.openInspect !== "function") return;
-  var workerId = event.workerId || (event.kind === "delegation" ? event.roleId : "");
-  if (!workerId) return;
-  try { host.openInspect({ kind: "worker", workerId: String(workerId), label: String(event.label || workerId) }); } catch (ignored) { /* inspect failed */ }
+/** @param {any} host @param {any} item @returns {string} built only from reported data */
+function spanText(host, item) {
+  var span = item.span;
+  var end = item.shape === "open" ? teamCards.tr(host, "team.trajectory.running", "Running")
+    : item.shape === "marker" ? teamCards.tr(host, "team.inspector.notReported", "Not reported") : formatClock(item.end);
+  var parts = [spanLabel(host, span), span.status, formatClock(item.start) + " → " + end];
+  if (teamSeat.isSeat(span)) {
+    var meta = teamSeat.seatMeta(host.t, span);
+    parts.splice(1, 0, teamSeat.roleLabel(host.t, teamSeat.CREATIVE_LAB_SEAT_ID), meta.round);
+  }
+  return parts.filter(Boolean).join(" · ");
 }
 
-/** @param {any} host @param {any} state @param {any} event @returns {void} */
-function handleEventPress(host, state, event) {
-  state.teamTrajectorySelected = event.id;
+/** @param {any} host @param {any} selection @returns {void} */
+function select(host, selection) {
+  host.state.teamSelection = selection;
   teamCards.safeFire(host);
 }
 
-/** @param {any} host @param {any} event @returns {string} */
-function eventDurationText(host, event) {
-  if (event.running) return teamCards.tr(host, "team.trajectory.running", "Running");
-  var text = teamCards.formatDuration(event.durationMs);
-  if (text) return text;
-  if (Number.isFinite(event.ts) && Number.isFinite(event.endTs) && event.endTs > event.ts) {
-    return teamCards.formatDuration(event.endTs - event.ts);
-  }
-  if (event.unstarted) return teamCards.tr(host, "team.trajectory.unstarted", "Unstarted");
-  return "";
-}
-
-/** @param {any} host @param {any} event @returns {string} badge text built only from reported data */
-function workerStateText(host, event) {
-  if (event.running) return teamCards.tr(host, "team.trajectory.running", "Running");
-  var duration = teamCards.formatDuration(event.durationMs);
-  if (duration) return duration;
-  if (event.unstarted) return teamCards.tr(host, "team.trajectory.unstarted", "Unstarted") + " · " + (event.status || "active");
-  return event.status || "active";
+/** @param {string} key @param {number} left @param {number} top @param {number} w @param {number} h @param {string} label @param {() => void} onPress @returns {any} */
+function hitTarget(key, left, top, w, h, label, onPress) {
+  return ui.box({
+    key: key, pin: { left: left, top: top }, w: w, h: h, radius: 4, focusable: true, role: "button",
+    cursor: "pointer", hover: "surface-hover", label: label, help: label, onPress: onPress
+  });
 }
 
 /**
- * Preview / Subagent / Inspect buttons that apply to an event.
- * @param {any} host @param {any} state @param {string} sessionId @param {any} event
- * @param {(action: string) => string} keyFor @returns {any[]}
+ * @param {any} model @param {any[]} events visible milestones @param {string} filter
+ * @returns {Array<{ id: string, item: any, events: any[] }>}
  */
-function eventActions(host, state, sessionId, event, keyFor) {
+function buildRows(model, events, filter) {
+  /** @type {Array<{ id: string, item: any, events: any[] }>} */
+  var rows = model.items.map(function (/** @type {any} */ item) { return { id: item.span.id, item: item, events: [] }; });
+  /** @type {Record<string, any>} */
+  var byWorker = Object.create(null);
+  rows.forEach(function (row) { byWorker[row.item.span.workerId] = row; });
+  var session = { id: "session", item: null, events: /** @type {any[]} */ ([]) };
+  events.forEach(function (event) { (byWorker[event.workerId] || session).events.push(event); });
+  if (session.events.length) rows.push(session);
+  if (filter === "events") return rows.filter(function (row) { return row.events.length; });
+  if (filter === "attention") {
+    return rows.filter(function (row) { return row.events.length || (row.item && row.item.span.attention); });
+  }
+  return rows;
+}
+
+/** Keep the highest-priority entries (lowest rank) in their original order. @param {any[]} list @param {(entry: any) => number} rank @returns {any[]} */
+function capList(list, rank) {
+  if (list.length <= MAX_ROWS) return list;
+  return list.map(function (entry, index) { return { entry: entry, index: index, rank: rank(entry) }; })
+    .sort(function (a, b) { return a.rank - b.rank || a.index - b.index; })
+    .slice(0, MAX_ROWS)
+    .sort(function (a, b) { return a.index - b.index; })
+    .map(function (slot) { return slot.entry; });
+}
+
+/** @param {any} selection @param {any} span @returns {number} */
+function spanRank(selection, span) {
+  if (selection.kind === "worker" && selection.id === span.workerId) return 0;
+  return span.attention ? 1 : span.running ? 2 : 4;
+}
+
+/** @param {any} host @param {string} key @param {number} count @returns {any} */
+function overflowNote(host, key, count) {
+  return ui.text(teamCards.tr(host, "team.timeline.overflow", "+{{count}} more rows not shown", { count: count }), { key: key, size: 11, color: "text-weak", wrap: true });
+}
+
+/** @param {any[]} shapes @param {number} x @param {number} cy @param {string} color @param {boolean} filled */
+function diamond(shapes, x, cy, color, filled) {
+  /** @type {any} */
+  var shape = { kind: "polygon", points: [[x, cy - 5], [x + 5, cy], [x, cy + 5], [x - 5, cy]], stroke: color, strokeWidth: 1.5 };
+  shape.fill = filled ? color : "surface-1";
+  shapes.push(shape);
+}
+
+/**
+ * Draw one worker span and return its pressable area.
+ * @param {any} host @param {any} item @param {any} geo @param {number} top @param {boolean} selected @param {any[]} shapes @returns {any}
+ */
+function spanNodes(host, item, geo, top, selected, shapes) {
+  var x0 = geo.map.x(item.start), x1 = geo.map.x(item.end);
+  var far = Number.isFinite(item.lastEventTs) ? geo.map.x(item.lastEventTs) : x1;
+  if (far < 0 || x0 > geo.trackW) return null;
+  var color = teamCards.phaseAppearance(item.span.phase).edge;
+  var cy = top + geo.trackTop + geo.trackH / 2;
+  var left = Math.max(0, x0);
+  var width = Math.max(4, Math.min(geo.trackW, x1) - left);
+  left = Math.min(left, geo.trackW - width);
+  if (item.shape === "marker") {
+    if (far > x0) shapes.push({ kind: "line", from: [geo.trackX + left, cy], to: [geo.trackX + Math.min(geo.trackW, far), cy], color: color, width: 1.5, dash: [3, 3] });
+    shapes.push({ kind: "line", from: [geo.trackX + left + 1, cy - 7], to: [geo.trackX + left + 1, cy + 7], color: color, width: 2 });
+  } else {
+    /** @type {any} */
+    var bar = { kind: "rect", rect: [geo.trackX + left, cy - 6, width, 12], radius: 3, fill: color };
+    if (selected) Object.assign(bar, { stroke: "text-strong", strokeWidth: 1.5 });
+    shapes.push(bar);
+  }
+  var hitW = Math.max(HIT_W, width);
+  var hitX = Math.max(0, Math.min(geo.trackW - hitW, left + width / 2 - hitW / 2));
+  return hitTarget("team-trajectory-event-" + item.span.id, geo.trackX + hitX, geo.trackTop, hitW, geo.trackH, spanText(host, item),
+    function () { select(host, { kind: "worker", id: item.span.workerId }); });
+}
+
+/** Draw a row's milestones, merging close ones. @param {any} host @param {any[]} events @param {any} geo @param {number} top @param {string} selectedId @param {any[]} shapes @returns {any[]} */
+function markerNodes(host, events, geo, top, selectedId, shapes) {
+  /** @type {Record<string, any>} */
+  var byId = Object.create(null);
+  var markers = events.map(function (event) {
+    byId[event.id] = event;
+    return { x: geo.map.x(event.ts), id: event.id };
+  }).filter(function (marker) { return marker.x >= -0.5 && marker.x <= geo.trackW + 0.5; });
+  /** @type {any[]} */
+  var nodes = [];
+  scale.clusterMarkers(markers).forEach(function (cluster) {
+    var first = cluster.ids[0];
+    var at = cluster.ids.indexOf(selectedId);
+    var x = geo.trackX + Math.max(5, Math.min(geo.trackW - 5, cluster.x));
+    var failed = cluster.ids.some(function (id) { return byId[id].phase === "failed"; });
+    diamond(shapes, x, top + geo.trackTop + geo.trackH / 2, failed ? "status-danger" : "text-weak", at >= 0);
+    if (cluster.ids.length > 1) {
+      nodes.push(ui.box({ key: "team-trajectory-cluster-" + first, pin: { left: x + 5, top: geo.trackTop }, w: 20, h: 13 }, [
+        ui.text(String(cluster.ids.length), { key: "team-trajectory-cluster-count-" + first, size: 10, color: "text-strong" })
+      ]));
+    }
+    var label = cluster.ids.map(function (id) { return formatClock(byId[id].ts) + " " + byId[id].label; }).join(" · ");
+    nodes.push(hitTarget("team-trajectory-event-" + first, x - HIT_W / 2, geo.trackTop, HIT_W, geo.trackH, teamCards.capText(label, 200),
+      function () { select(host, { kind: "event", id: cluster.ids[(at + 1) % cluster.ids.length] }); }));
+  });
+  return nodes;
+}
+
+/** Gridlines, idle breaks, tick and break labels. @param {any} host @param {any} model @param {any} geo @param {number} height @param {any[]} shapes @returns {any[]} */
+function axisNodes(host, model, geo, height, shapes) {
+  /** @type {any[]} */
+  var nodes = [];
+  /** @type {number[]} */
+  var taken = [];
+  model.breaks.forEach(function (/** @type {any} */ gap, /** @type {number} */ index) {
+    var from = geo.map.x(gap.from);
+    if (from + geo.map.breakW < 0 || from > geo.trackW) return;
+    var left = Math.max(0, from);
+    shapes.push({ kind: "rect", rect: [geo.trackX + left, AXIS_H, Math.min(geo.trackW - left, geo.map.breakW), height - AXIS_H], fill: "surface-2" });
+    var labelX = Math.max(0, Math.min(geo.trackW - 56, from + geo.map.breakW / 2 - 28));
+    if (taken.some(function (x) { return Math.abs(x - labelX) < 58; })) return;
+    taken.push(labelX);
+    var text = teamCards.tr(host, "team.timeline.idleBreak", "{{duration}} idle", { duration: teamCards.formatDuration(gap.durationMs) });
+    nodes.push(ui.box({ key: "team-trajectory-break-" + index, pin: { left: geo.trackX + labelX, top: 3 }, w: 56, h: 14, clip: true }, [
+      ui.text(text, { key: "team-trajectory-break-text-" + index, size: 10, color: "text-weak", truncate: true })
+    ]));
+  });
+  scale.ticks(model, geo.map, geo.trackW).forEach(function (tick, index) {
+    var x = geo.trackX + tick.x;
+    shapes.push({ kind: "line", from: [x, AXIS_H - 4], to: [x, height], color: "border-weak", width: 1 });
+    if (tick.x > geo.trackW - 34 || taken.some(function (at) { return tick.x + 40 > at && tick.x < at + 58; })) return;
+    nodes.push(ui.box({ key: "team-trajectory-tick-" + index, pin: { left: x + 2, top: 3 }, w: 44, h: 14, clip: true }, [
+      ui.text(teamCards.formatDuration(tick.elapsedMs) || "0s", { key: "team-trajectory-tick-text-" + index, size: 10, mono: true, color: "text-weak" })
+    ]));
+  });
+  return nodes;
+}
+
+/**
+ * @param {any} host @param {any} model @param {Array<{ id: string, item: any, events: any[] }>} allRows
+ * @param {{ width: number, wide: boolean, view: any, showSpans: boolean }} options @returns {any}
+ */
+function chart(host, model, allRows, options) {
+  var picked = host.state.teamSelection || {};
+  var rows = capList(allRows, function (row) {
+    if (!row.item) return 0;
+    var rank = spanRank(picked, row.item.span);
+    return rank === 4 && row.events.length ? 3 : rank;
+  });
+  var width = options.width, wide = options.wide;
+  var labelW = wide ? LABEL_W : 0;
+  var geo = {
+    trackX: labelW + 1, trackW: width - labelW - 2,
+    trackTop: wide ? 0 : 16, trackH: wide ? 32 : 22,
+    map: scale.createMapping(model, width - labelW - 2, options.view)
+  };
+  var rowH = geo.trackTop + geo.trackH;
+  var height = AXIS_H + rows.length * rowH;
+  var selection = host.state.teamSelection || {};
+  /** @type {any[]} */
+  var shapes = [];
+  var axis = axisNodes(host, model, geo, height, shapes);
+  var rowNodes = rows.map(function (row, index) {
+    var top = AXIS_H + index * rowH;
+    shapes.push({ kind: "line", from: [0, top], to: [width, top], color: "border-weak", width: 1 });
+    var label = row.item ? spanLabel(host, row.item.span) : teamCards.tr(host, "team.overview.thisSession", "This session");
+    /** @type {any[]} */
+    var children = [ui.box({
+      key: "team-trajectory-label-" + row.id, pin: { left: 0, top: 0 }, w: wide ? LABEL_W - 6 : width, h: wide ? rowH : 16,
+      minW: 0, clip: true, justify: "center"
+    }, [ui.text(label, { key: "team-trajectory-label-text-" + row.id, size: 11, color: "text-strong", truncate: true, help: label })])];
+    if (row.item && options.showSpans) {
+      var selected = selection.kind === "worker" && selection.id === row.item.span.workerId;
+      children.push(spanNodes(host, row.item, geo, top, selected, shapes));
+    }
+    children.push.apply(children, markerNodes(host, row.events, geo, top, selection.kind === "event" ? selection.id : "", shapes));
+    return ui.box({ key: "team-trajectory-row-" + row.id, pin: { left: 0, top: top }, w: width, h: rowH }, children);
+  });
+  var canvas = typeof ui.canvas === "function" ? ui.canvas(/** @type {any} */ ({
+    key: "team-trajectory-canvas", pin: { left: 0, top: 0 }, w: width, h: height, viewBox: [width, height],
+    shapes: shapes.slice(0, MAX_SHAPES), label: teamCards.tr(host, "team.timeline.axis", "Shared time axis")
+  })) : null;
+  var timeline = ui.box({ key: "team-trajectory-timeline", w: "full", h: height, minW: 0, clip: true }, [canvas].concat(rowNodes, axis));
+  if (allRows.length === rows.length) return timeline;
+  return ui.col({ key: "team-trajectory-bounded", gap: 4, w: "full", minW: 0 }, [timeline, overflowNote(host, "team-trajectory-overflow", allRows.length - rows.length)]);
+}
+
+/** Workers the axis cannot place. @param {any} host @param {any[]} spans @returns {any} */
+function untimedSection(host, spans) {
+  var picked = host.state.teamSelection || {};
+  var shown = capList(spans, function (span) { return spanRank(picked, span); });
+  var rows = shown.map(function (span) {
+    var label = spanLabel(host, span);
+    return ui.row({
+      key: "team-trajectory-untimed-" + span.id, gap: 6, align: "center", w: "full", minW: 0, pad: 4, radius: 6,
+      focusable: true, role: "button", cursor: "pointer", hover: "surface-hover", label: label + " · " + span.status,
+      onPress: function () { select(host, { kind: "worker", id: span.workerId }); }
+    }, [
+      teamCards.clippedText("team-trajectory-untimed-label-" + span.id, label, { size: 11, color: "text-strong", help: label }),
+      ui.badge({ key: "team-trajectory-untimed-status-" + span.id, text: teamCards.capText(span.status, 16), variant: teamCards.phaseAppearance(span.phase).badge })
+    ]);
+  });
+  var title = ui.text(teamCards.tr(host, "team.timeline.noStart", "Start not reported"), { key: "team-trajectory-untimed-title", size: 11, weight: "semibold", color: "text-weak" });
+  if (shown.length < spans.length) rows.push(overflowNote(host, "team-trajectory-untimed-overflow", spans.length - shown.length));
+  return ui.col({ key: "team-trajectory-untimed", gap: 2, w: "full", minW: 0 }, [title].concat(rows));
+}
+
+/** @param {any} host @param {string} sessionId @param {any} event @returns {any} */
+function detailCard(host, sessionId, event) {
+  /** @type {any[]} */
+  var children = [
+    ui.text(teamCards.tr(host, "team.trajectory.detailTitle", "Event details"), { key: "team-trajectory-detail-title", size: 12, weight: "semibold", color: "text-strong" }),
+    ui.text(event.label, { key: "team-trajectory-detail-label", size: 12, color: "text-strong", wrap: true, w: "full", minW: 0 }),
+    ui.text(formatClock(event.ts), { key: "team-trajectory-detail-time", size: 11, mono: true, color: "text-weak" })
+  ];
+  if (event.detail) children.push(ui.text(event.detail, { key: "team-trajectory-detail-note", size: 11, color: "text-weak", wrap: true, w: "full", minW: 0 }));
+  if (event.path) {
+    children.push(teamCards.clippedText("team-trajectory-detail-path", event.path, { size: 11, mono: true, color: "text-weak", selectable: true, help: event.path }, { w: "full", grow: 0 }));
+  }
   /** @type {any[]} */
   var actions = [];
   if (event.path) {
-    actions.push(ui.button({ key: keyFor("open"), text: teamCards.tr(host, "team.trajectory.openPreview", "Open in Preview"), icon: "eye", size: "small", variant: "ghost", onPress: function () { openEventPath(host, state, sessionId, event); } }));
+    actions.push(ui.button({
+      key: "team-trajectory-detail-open", text: teamCards.tr(host, "team.trajectory.openPreview", "Open in Preview"), icon: "eye", size: "small", variant: "ghost",
+      onPress: async function () {
+        if (typeof host.requestOpen !== "function") return;
+        try { await host.requestOpen({ sessionId: String(sessionId || host.state.sessionId || ""), path: event.path, mode: "studio" }); } catch (ignored) { /* open failed */ }
+      }
+    }));
   }
-  if (event.childSessionId) {
-    actions.push(ui.button({ key: keyFor("subagent"), text: teamCards.tr(host, "team.trajectory.openSubagent", "Open Subagent"), icon: "branch", size: "small", variant: "ghost", onPress: function () { teamCards.openSubagent(host, event.childSessionId); } }));
+  if (event.workerId) {
+    actions.push(ui.button({
+      key: "team-trajectory-detail-inspect", text: teamCards.tr(host, "team.trajectory.inspectWorker", "Inspect worker"), icon: "brain", size: "small", variant: "ghost",
+      onPress: function () { teamCards.openInspect(host, event.workerId, event.label); }
+    }));
   }
-  if (event.workerId || event.kind === "delegation") {
-    actions.push(ui.button({ key: keyFor("inspect"), text: teamCards.tr(host, "team.trajectory.inspectWorker", "Inspect worker"), icon: "brain", size: "small", variant: "ghost", onPress: function () { inspectEventWorker(host, event); } }));
-  }
-  return actions;
-}
-
-/**
- * Status dot plus the spine segments that join it to its neighbours.
- * @param {any} event @param {boolean} isWorker @param {boolean} first @param {boolean} last @returns {any}
- */
-function rail(event, isWorker, first, last) {
-  var size = isWorker ? 10 : 8;
-  /** @type {any} */
-  var lead = { key: "team-trajectory-lead-" + event.id, w: 2, h: isWorker ? 10 : 11, shrink: false };
-  if (!first) lead.fill = "border-weak";
-  return ui.col({ key: "team-trajectory-rail-" + event.id, w: 18, minW: 18, shrink: false, gap: 0, align: "center" }, [
-    ui.box(lead),
-    ui.box({
-      key: "team-trajectory-dot-" + event.id, w: size, h: size, radius: size / 2, shrink: false,
-      fill: isWorker ? teamCards.phaseAppearance(event.phase).dot : laneColor(event.lane)
-    }),
-    last ? null : ui.box({ key: "team-trajectory-stem-" + event.id, w: 2, grow: 1, fill: "border-weak" })
-  ]);
-}
-
-/**
- * Duration bar relative to the longest timed worker. Returns null unless the
- * worker has a real start and either a real duration or is running now.
- * @param {any} event @param {number} longestMs @returns {any}
- */
-function durationBar(event, longestMs) {
-  if (event.source !== "worker" || !event.timed) return null;
-  if (!event.running && !(event.durationMs > 0 && longestMs > 0)) return null;
-  var percent = event.running ? 100 : Math.max(2, Math.min(100, Math.round((event.durationMs / longestMs) * 100)));
-  return ui.row({ key: "team-trajectory-track-" + event.id, w: "full", h: 4, radius: 2, fill: "surface-1", gap: 0, clip: true }, [
-    ui.box({
-      key: "team-trajectory-bar-" + event.id, w: event.running ? "full" : `${percent}%`, h: 4, radius: 2,
-      fill: event.running ? "accent" : teamCards.phaseAppearance(event.phase).dot
-    })
-  ]);
-}
-
-/** @param {any} host @param {any} event @param {boolean} isWorker @returns {any} */
-function metaRow(host, event, isWorker) {
-  var clock = formatClock(event.ts);
-  /** @type {any[]} */
-  var meta = [];
-  if (clock) meta.push(ui.text(clock, { key: "team-trajectory-time-" + event.id, size: 10, mono: true, color: "text-weak" }));
-  meta.push(ui.badge({ key: "team-trajectory-lane-" + event.id, text: (isWorker && teamSeat.roleLabel(host.t, event.roleId)) || laneLabel(host, event.lane), variant: "subtle" }));
-  if (isWorker) {
-    meta.push(ui.badge({ key: "team-trajectory-duration-" + event.id, text: workerStateText(host, event), variant: teamCards.phaseAppearance(event.phase).badge }));
-  } else if (event.phase === "failed") {
-    meta.push(ui.badge({ key: "team-trajectory-failed-" + event.id, text: kindLabel(host, event.kind), variant: "danger" }));
-  }
-  if (event.path) meta.push(ui.icon("eye", { key: "team-trajectory-path-" + event.id, size: 11 }));
-  return ui.row({ key: "team-trajectory-meta-" + event.id, gap: 4, align: "center", wrap: true, minW: 0 }, meta);
-}
-
-/**
- * One timeline entry: rail on the left, pressable card on the right and, when
- * selected, quick actions as siblings of the card (never nested inside it).
- * @param {any} host @param {any} state @param {string} sessionId @param {any} event
- * @param {{ first: boolean, last: boolean, selected: boolean, longestMs: number }} options @returns {any}
- */
-function timelineItem(host, state, sessionId, event, options) {
-  var isWorker = event.source === "worker";
-  var note = String((isWorker ? event.detail : event.detail || event.path) || "");
-  if (isWorker && note === event.roleId) note = "";
-  var cardChildren = [
-    metaRow(host, event, isWorker),
-    ui.text(event.label, { key: "team-trajectory-label-" + event.id, size: 12, weight: event.running ? "semibold" : "medium", color: "text-strong", wrap: true, minW: 0 }),
-    note ? ui.text(note, { key: "team-trajectory-note-" + event.id, size: 11, color: "text-weak", truncate: true, minW: 0 }) : null,
-    durationBar(event, options.longestMs)
-  ].concat(teamSeat.seatNodes(ui, teamCards.clippedText, host.t, event, "team-trajectory-" + event.id, { role: false, model: true }));
-  var body = [
-    ui.col({
-      key: "team-trajectory-event-" + event.id, grow: 1, minW: 0, gap: 4, pad: 8, radius: 8,
-      fill: options.selected ? "accent-subtle" : "surface-2", border: options.selected ? "accent" : "border-weak",
-      focusable: true, role: "button", cursor: "pointer", hover: "surface-hover",
-      label: [formatClock(event.ts), event.label, isWorker ? workerStateText(host, event) : kindLabel(host, event.kind)].filter(Boolean).join(" · "),
-      onPress: function () { handleEventPress(host, state, event); }
-    }, cardChildren)
-  ];
-  if (options.selected) {
-    var chips = eventActions(host, state, sessionId, event, function (action) { return "team-trajectory-chip-" + action + "-" + event.id; });
-    if (chips.length) body.push(ui.row({ key: "team-trajectory-chips-" + event.id, gap: 4, align: "center", wrap: true }, chips));
-  }
-  return ui.row({ key: "team-trajectory-row-" + event.id, gap: 8, align: "stretch", w: "full", minW: 0 }, [
-    rail(event, isWorker, options.first, options.last),
-    ui.col({ key: "team-trajectory-body-" + event.id, grow: 1, minW: 0, gap: 4, pt: 2, pb: options.last ? 0 : 6 }, body)
-  ]);
-}
-
-/** @param {any} host @param {any} state @param {string} sessionId @param {any} event @returns {any} */
-function detailCard(host, state, sessionId, event) {
-  var look = teamCards.phaseAppearance(event.phase);
-  var isWorker = event.source === "worker" || event.kind === "worker";
-  /** @type {any[]} */
-  var meta = [
-    ui.badge({ key: "team-trajectory-detail-lane", text: laneLabel(host, event.lane), variant: "accent" }),
-    ui.badge({ key: "team-trajectory-detail-kind", text: kindLabel(host, event.kind), variant: "subtle" })
-  ];
-  if (event.status) meta.push(ui.badge({ key: "team-trajectory-detail-status", text: event.status, variant: look.badge }));
-  var durationText = eventDurationText(host, event);
-  if (durationText) meta.push(ui.badge({ key: "team-trajectory-detail-duration", text: durationText, variant: "subtle", icon: "clock", mono: true }));
-  if (!isWorker && event.tsText) meta.push(ui.text(formatClock(event.ts) || event.tsText, { key: "team-trajectory-detail-time", size: 11, mono: true, color: "text-weak", truncate: true }));
-  /** @type {any[]} */
-  var children = [
-    ui.row({ key: "team-trajectory-detail-head", gap: 6, align: "center", wrap: true }, [
-      ui.icon("info", { key: "team-trajectory-detail-icon", size: 14 }),
-      ui.text(teamCards.tr(host, "team.trajectory.detailTitle", "Event details"), { key: "team-trajectory-detail-title", size: 12, weight: "semibold", color: "text-strong" })
-    ]),
-    ui.text(event.label, { key: "team-trajectory-detail-label", size: 12, weight: "medium", color: "text-strong", wrap: true })
-  ];
-  if (event.detail) children.push(ui.text(event.detail, { key: "team-trajectory-detail-note", size: 11, color: "text-weak", wrap: true }));
-  children.push.apply(children, teamSeat.seatNodes(ui, teamCards.clippedText, host.t, event, "team-trajectory-detail", { role: true, model: false }));
-  if (isWorker) {
-    var unstartedText = teamCards.tr(host, "team.trajectory.unstarted", "Unstarted");
-    var runningText = teamCards.tr(host, "team.trajectory.running", "Running");
-    var startText = Number.isFinite(event.ts) ? formatClock(event.ts) : (event.running ? runningText : unstartedText);
-    var endText = event.running ? runningText
-      : event.unstarted ? unstartedText
-        : (Number.isFinite(event.endTs) ? formatClock(event.endTs) : startText);
-    children.push(ui.row({ key: "team-trajectory-detail-range-row", gap: 6, align: "center", wrap: true }, [
-      ui.text(teamCards.tr(host, "team.trajectory.timeRange", "Start → End"), { key: "team-trajectory-detail-range-label", size: 10, color: "text-weak" }),
-      ui.text(startText + " → " + endText, { key: "team-trajectory-detail-range", size: 11, mono: true, color: "text-strong", selectable: true })
-    ]));
-  }
-  if (event.path) children.push(ui.text(event.path, { key: "team-trajectory-detail-path", size: 11, mono: true, color: "text-weak", selectable: true, truncate: true }));
-  if (event.model || event.variant) {
-    /** @type {any[]} */
-    var modelMeta = [
-      ui.text(teamCards.tr(host, "team.trajectory.modelVariant", "Model / Variant"), { key: "team-trajectory-detail-model-label", size: 10, color: "text-weak" })
-    ];
-    var modelText = teamSeat.isSeat(event) ? teamCards.capText(event.model, 28) : event.model;
-    if (event.model) modelMeta.push(ui.badge({ key: "team-trajectory-detail-model", text: modelText, label: event.model, variant: "subtle", mono: true }));
-    if (event.variant) modelMeta.push(ui.badge({ key: "team-trajectory-detail-variant", text: event.variant, variant: "accent", mono: true }));
-    children.push(ui.row({ key: "team-trajectory-detail-model-row", gap: 4, align: "center", wrap: true }, modelMeta));
-  }
-  children.push(ui.row({ key: "team-trajectory-detail-meta", gap: 4, align: "center", wrap: true }, meta));
-  var actions = eventActions(host, state, sessionId, event, function (action) { return "team-trajectory-detail-" + action; });
-  actions.push(ui.button({ key: "team-trajectory-detail-clear", text: teamCards.tr(host, "team.trajectory.clear", "Clear"), icon: "close", size: "small", variant: "ghost", onPress: function () { state.teamTrajectorySelected = ""; teamCards.safeFire(host); } }));
-  children.push(ui.row({ key: "team-trajectory-detail-actions", gap: 4, align: "center", wrap: true }, actions));
+  actions.push(ui.button({
+    key: "team-trajectory-detail-clear", text: teamCards.tr(host, "team.trajectory.clear", "Clear"), icon: "close", size: "small", variant: "ghost",
+    onPress: function () { select(host, null); }
+  }));
+  children.push(ui.row({ key: "team-trajectory-detail-actions", gap: 4, wrap: true, w: "full", minW: 0 }, actions));
   return teamCards.card("team-trajectory-detail", children, { fill: "surface-2", pad: 8, gap: 5 });
 }
 
 module.exports = {
   formatClock: formatClock,
-  timelineItem: timelineItem,
+  buildRows: buildRows,
+  chart: chart,
+  untimedSection: untimedSection,
   detailCard: detailCard
 };

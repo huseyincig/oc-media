@@ -61,11 +61,13 @@ function normalizeWorkerDetail(input) {
     const seatLabel = nonEmpty(input.seatLabel);
     const seatRound = nonEmpty(input.seatRound);
     const seatLens = nonEmpty(input.seatLens);
+    const status = nonEmpty(input.status) ?? "running";
+    const resultExcerpt = status === "completed" ? nonEmpty(input.resultExcerpt) : undefined;
     return {
         id,
         roleId,
         label: nonEmpty(input.label) ?? roleId,
-        status: nonEmpty(input.status) ?? "running",
+        status,
         ...(childSessionID ? { childSessionID } : {}),
         ...(startedAt ? { startedAt } : {}),
         ...(taskSummary ? { taskSummary } : {}),
@@ -87,6 +89,7 @@ function normalizeWorkerDetail(input) {
         ...(seatLabel ? { seatLabel } : {}),
         ...(seatRound ? { seatRound } : {}),
         ...(seatLens ? { seatLens } : {}),
+        ...(resultExcerpt ? { resultExcerpt } : {}),
     };
 }
 function normalizeActivity(input) {

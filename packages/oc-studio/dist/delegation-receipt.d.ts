@@ -16,6 +16,9 @@ export interface ClaimVerification {
 export declare function extractClaimedPaths(text: string): ClaimedPaths;
 export declare function verifyClaims(root: string, claims: ClaimedPaths): ClaimVerification;
 export declare function formatReceipt(result: ClaimVerification): string | undefined;
+export declare function isUnfinished(result: Record<string, unknown>): boolean;
+/** Reply text of a subagent tool result. */
+export declare function resultTextOf(result: Record<string, unknown>): string;
 /**
  * Appends a file-existence receipt to a finished studio worker's reply. It is
  * informational: it never throws and never changes the call status.

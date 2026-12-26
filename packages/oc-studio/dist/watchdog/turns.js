@@ -1,3 +1,4 @@
+import { resultExcerptOf } from "../result-excerpt.js";
 import { createToolCallHistory } from "../worker-watchdog-detectors.js";
 import { recordInterrupt } from "./escalation.js";
 import { emitUpdate, publishDetail, retireFallbackDetail } from "./telemetry.js";
@@ -29,6 +30,7 @@ export function createState(childID, parentID, rootSessionID, agent, now) {
         compacting: false,
         reasoningTail: "",
         textTail: "",
+        finalText: "",
         toolHistory: createToolCallHistory(),
         pendingTools: new Map(),
         toolNames: new Map(),
@@ -72,6 +74,8 @@ export function resetTurn(rt, state, now, agent) {
     state.compacting = false;
     state.reasoningTail = "";
     state.textTail = "";
+    state.finalText = "";
+    state.resultExcerpt = undefined;
     state.toolHistory = createToolCallHistory();
     state.pendingTools.clear();
     state.toolNames.clear();
@@ -119,6 +123,9 @@ export function finishWorker(rt, state, now, outcome, failure) {
     }
     state.failureClass = failure?.failureClass;
     state.status = state.interrupted ? "interrupted" : outcome;
+    state.resultExcerpt =
+        state.status === "completed" ? resultExcerptOf(state.finalText) : undefined;
+    state.finalText = "";
     state.active = false;
     state.phase = "idle";
     state.lastEventAt = now;

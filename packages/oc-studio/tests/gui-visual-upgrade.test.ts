@@ -35,7 +35,7 @@ function makeUi(): any {
   const kinds = [
     "badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image",
     "video", "embed", "dropZone", "box", "frame", "dragItem", "panelSidebar", "virtualList", "slider",
-    "openInButton", "settingsRow", "markdown", "code", "progressBar"
+    "openInButton", "settingsRow", "markdown", "code", "progressBar", "canvas", "chart", "collapsible"
   ];
   for (const kind of kinds) ui[kind] = node(kind);
   return ui;
@@ -365,7 +365,7 @@ describe("OC-Studio visual upgrade", () => {
       brandSummary: { brandName: "Acme", hasProfile: true, profilePath: "brand/profile.md" },
       toolHealth: [{ id: "mcp-1", label: "MCP One", status: "ok", detail: "ready" }],
       activity: [{ id: "a1", kind: "info", text: "Rendered hero" }],
-      teamSections: { roles: true }
+      teamSections: { setup: true, roles: true }
     });
     const compare = env.load("modules/compare-module.js").renderCompare({}, host, "s1", { width: 640, height: 500 });
     expect(findNode(compare, (n) => n.props.key === "compare-controls-card").props).toMatchObject({
@@ -382,7 +382,7 @@ describe("OC-Studio visual upgrade", () => {
       });
     }
     const team = env.load("modules/team-module.js").renderTeam({}, host, "s1", { width: 640, height: 500 });
-    for (const key of ["team-effort-col", "team-health-card", "team-workers-col", "team-activity-col", "team-roles-col"]) {
+    for (const key of ["team-status-card", "team-effort-col", "team-health-card", "team-workers-col", "team-roles-col"]) {
       expect(findNode(team, (n) => n.props.key === key).props).toMatchObject({
         fill: "surface-1", border: "border-weak", radius: 10, pad: 10, gap: 8
       });

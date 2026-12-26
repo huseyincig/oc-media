@@ -141,6 +141,10 @@ function buildWorkerDetail(rt, state, workerKey) {
         next.failureClass = state.failureClass;
     else
         delete next.failureClass;
+    if (state.resultExcerpt)
+        next.resultExcerpt = state.resultExcerpt;
+    else
+        delete next.resultExcerpt;
     return next;
 }
 export function emitUpdate(rt, state, workerKey, roleId, transition) {

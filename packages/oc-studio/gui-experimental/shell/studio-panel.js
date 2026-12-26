@@ -246,6 +246,7 @@ function buildStudioPanel(view, host, props, registry, layout, state) {
   var sessionId = layout.sessionId;
   var directory = layout.directory;
   var pad = layout.isCompact ? 6 : (layout.isWide ? 12 : 8);
+  layout.contentWidth = Math.max(0, layout.width - 2 * pad);
   var viewportH = layout.height > 0 ? layout.height : "full";
   if (!sessionId) {
     return scrolledShell("studio-no-session", viewportH, layout.isCompact ? 8 : 12, [

@@ -20,7 +20,7 @@ import type {
   DelegationWorkerStateLike,
   PendingWorker,
   WorkerChangeHandler,
-  WorkerReleaseOptions,
+  WorkerReleaseOptions as BaseReleaseOptions,
   WorkerTracker,
   WorkerTrackingOptions,
 } from "./delegation-workers-model.js";
@@ -30,9 +30,13 @@ export type {
   DelegationCallEventLike,
   DelegationWorkerStateLike,
   WorkerChangeHandler,
-  WorkerReleaseOptions,
   WorkerTrackingOptions,
 };
+
+export interface WorkerReleaseOptions extends BaseReleaseOptions {
+  /** Kept only when the worker completed. */
+  resultExcerpt?: string;
+}
 
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export function trackDelegatedWorker(
@@ -245,7 +249,8 @@ function releaseEntry(
     releaseOptions.durationMs ??
     (Number.isFinite(startedMs) && Number.isFinite(endedMs)
       ? Math.max(0, Math.round(endedMs - startedMs))
-      : 0);
+      : undefined);
+  const resultExcerpt = outcome === "completed" ? releaseOptions.resultExcerpt : undefined;
   // A specific class, whoever reported it first, beats the generic `task`.
   const reported = releaseOptions.failureClass;
   const failureClass =
@@ -267,8 +272,9 @@ function releaseEntry(
           state.removeWorkerDetail!(entry.sessionID, entry.workerKey, {
             status,
             endedAt,
-            durationMs,
+            ...(durationMs !== undefined ? { durationMs } : {}),
             ...(failureClass ? { failureClass } : {}),
+            ...(resultExcerpt ? { resultExcerpt } : {}),
           })
       : undefined,
   );

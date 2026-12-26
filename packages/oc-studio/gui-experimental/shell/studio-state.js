@@ -7,7 +7,10 @@
 var helpers = require("./rpc-helpers.js");
 var embedReconcile = require("./studio-embed-reconcile.js");
 var qaStatus = require("./qa-status.js");
-var teamSeat = require("../modules/team-seat.js");
+var workerState = require("./worker-state.js");
+var normalizeWorkerDetails = workerState.normalizeWorkerDetails;
+var normalizeWorkerHistory = workerState.normalizeWorkerHistory;
+var normalizeActivity = workerState.normalizeActivity;
 
 /**
  * Deep-clone plain snapshot data (objects, arrays, primitives) safely.
@@ -125,101 +128,6 @@ function normalizeProjects(rows) {
       hasBrief: Boolean(r.hasBrief),
       assetCount: count,
       modifiedAt: typeof r.modifiedAt === "string" ? r.modifiedAt : ""
-    });
-  });
-  return result;
-}
-
-/**
- * Normalize detailed worker rows for the Team/activity surfaces.
- * @param {any} rows
- * @returns {any[]}
- */
-function normalizeWorkerDetails(rows) {
-  if (!Array.isArray(rows)) return [];
-  /** @type {any[]} */
-  var result = [];
-  rows.forEach(function (/** @type {any} */ row) {
-    if (typeof row === "string") {
-      result.push({
-        id: row, label: row, role: "", roleId: "", status: "active",
-        task: "", taskSummary: "", model: "", effort: "",
-        childSessionId: "", childSessionID: "", updatedAt: "", startedAt: ""
-      });
-      return;
-    }
-    if (!row || typeof row !== "object") return;
-    var id = String(row.id || row.workerId || row.sessionId || row.role || row.name || "");
-    var label = String(row.label || row.name || row.title || row.role || id);
-    if (!id && !label) return;
-    result.push(Object.assign(teamSeat.normalizeSeatFields(row), {
-      id: id || label,
-      label: label || id,
-      role: String(row.role || row.roleId || row.agent || ""),
-      roleId: String(row.roleId || row.role || row.agent || ""),
-      status: String(row.status || row.state || "active"),
-      task: String(row.task || row.taskSummary || row.description || ""),
-      taskSummary: String(row.taskSummary || row.task || row.description || ""),
-      model: String(row.model || ""),
-      variant: String(row.variant || row.modelVariant || ""),
-      effort: String(row.effortMode || row.effort || ""),
-      childSessionId: String(row.childSessionId || row.childSessionID || row.sessionId || ""),
-      childSessionID: String(row.childSessionID || row.childSessionId || row.sessionId || ""),
-      endedAt: String(row.endedAt || row.finishedAt || ""),
-      durationMs: typeof row.durationMs === "number" && Number.isFinite(row.durationMs) && row.durationMs >= 0
-        ? Math.round(row.durationMs)
-        : 0,
-      parentId: String(row.parentId || row.parentID || ""),
-      phase: typeof row.phase === "string" ? row.phase : "",
-      health: typeof row.health === "string" ? row.health : "",
-      stallReason: typeof row.stallReason === "string" ? row.stallReason : "",
-      reasoningChars: typeof row.reasoningChars === "number" && Number.isFinite(row.reasoningChars) && row.reasoningChars > 0 ? Math.round(row.reasoningChars) : 0,
-      outputChars: typeof row.outputChars === "number" && Number.isFinite(row.outputChars) && row.outputChars > 0 ? Math.round(row.outputChars) : 0,
-      toolCount: typeof row.toolCount === "number" && Number.isFinite(row.toolCount) && row.toolCount > 0 ? Math.round(row.toolCount) : 0,
-      lastTool: typeof row.lastTool === "string" ? row.lastTool : "",
-      lastEventAt: typeof row.lastEventAt === "string" ? row.lastEventAt : "",
-      failureClass: typeof row.failureClass === "string" ? row.failureClass : "",
-      updatedAt: String(row.updatedAt || row.startedAt || row.lastActivityAt || ""),
-      startedAt: String(row.startedAt || row.updatedAt || row.lastActivityAt || "")
-    }));
-  });
-  return result;
-}
-
-/** @param {any} rows @returns {any[]} */
-function normalizeWorkerHistory(rows) {
-  return normalizeWorkerDetails(rows);
-}
-
-/**
- * Normalize activity timeline rows for the Activity surface.
- * @param {any} rows
- * @returns {any[]}
- */
-function normalizeActivity(rows) {
-  if (!Array.isArray(rows)) return [];
-  /** @type {any[]} */
-  var result = [];
-  rows.forEach(function (/** @type {any} */ row, /** @type {number} */ index) {
-    if (typeof row === "string") {
-      var text = row.trim();
-      if (text) result.push({ id: "activity-" + index, kind: "info", text: text, detail: "", timestamp: "", path: "", workerId: "", roleId: "" });
-      return;
-    }
-    if (!row || typeof row !== "object") return;
-    var text = String(row.text || row.message || row.summary || row.title || row.label || row.action || "");
-    if (!text) return;
-    var roleId = String(row.roleId || row.role || "");
-    result.push({
-      id: String(row.id || row.eventId || "activity-" + index),
-      kind: String(row.kind || row.type || "info"),
-      text: text,
-      detail: String(row.detail || row.description || ""),
-      failureClass: typeof row.failureClass === "string" ? row.failureClass : "",
-      timestamp: String(row.timestamp || row.time || row.at || row.createdAt || ""),
-      path: String(row.path || row.assetPath || ""),
-      roleId: roleId,
-      workerId: String(row.workerId || row.worker || roleId || "")
     });
   });
   return result;
@@ -458,6 +366,15 @@ function applyServerState(state, data, now, translate, options) {
     activeProject = "all";
   }
   state.activeProject = activeProject;
+  var decision = workerState.normalizeCreativeLabDecision(data.creativeLabDecision);
+  // A late response for another project must not replace the selected project's decision.
+  if (decision && activeProject !== "all" && decision.projectId !== activeProject) {
+    var held = state.creativeLabDecision;
+    decision = held && held.projectId === activeProject ? held : null;
+  } else if (activeProject === "all" && state.projects.length > 1) {
+    decision = null;
+  }
+  state.creativeLabDecision = decision;
   state.toolHealth = normalizeToolHealth(data.toolHealth);
   var retained = embedReconcile.retainRegistrySurfaces(previousSurfaces, normalizeToolSurfaces(data.toolSurfaces),
     options && typeof options.registrySurfaces === "function" ? options.registrySurfaces() : []);

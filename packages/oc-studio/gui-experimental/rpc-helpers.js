@@ -359,8 +359,13 @@ function createRpc(server, getOptions, translate) {
     }).then(function (/** @type {any} */ response) { return unwrapResponse(response, translate); });
   }
   return {
-    /** @param {string} sessionID @returns {Promise<any>} */
-    getState: function (sessionID) { return call("getState", { sessionID: sessionID }, sessionID); },
+    /** @param {string} sessionID @param {string} [projectSlug] @returns {Promise<any>} */
+    getState: function (sessionID, projectSlug) {
+      /** @type {any} */
+      var input = { sessionID: sessionID };
+      if (projectSlug && projectSlug !== "all") input.projectSlug = projectSlug;
+      return call("getState", input, sessionID);
+    },
     /** @param {string} sessionID @param {string} mode @returns {Promise<any>} */
     setEffort: function (sessionID, mode) { return call("setEffort", { sessionID: sessionID, mode: mode }, sessionID); },
     /** @param {any} input @returns {Promise<any>} */

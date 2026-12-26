@@ -35,6 +35,8 @@ export interface WorkerDetail {
     seatLabel?: string;
     seatRound?: string;
     seatLens?: string;
+    /** Public excerpt of a completed worker's reply. */
+    resultExcerpt?: string;
 }
 /** Input accepted when upserting a worker detail; required fields default safely. */
 export interface WorkerDetailInput {
@@ -63,6 +65,7 @@ export interface WorkerDetailInput {
     seatLabel?: string;
     seatRound?: string;
     seatLens?: string;
+    resultExcerpt?: string;
 }
 /** Patch applied when completing/releasing a worker detail. */
 export type WorkerDetailPatch = Partial<Omit<WorkerDetailInput, "id">>;

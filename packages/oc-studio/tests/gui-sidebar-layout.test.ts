@@ -25,7 +25,7 @@ function makeUi(): any {
     icon: (name: any, props?: any) => ({ kind: "icon", props: { ...(props || {}), name }, children: [] }),
     hex: (value: any) => ({ color: String(value) })
   };
-  for (const kind of ["badge", "row", "col", "box", "button", "segmented", "divider", "field", "tabs", "loader", "image", "video", "dropZone", "dragItem", "frame", "splitPane", "virtualList"]) {
+  for (const kind of ["badge", "row", "col", "box", "button", "segmented", "divider", "field", "tabs", "loader", "image", "video", "dropZone", "dragItem", "frame", "splitPane", "virtualList", "canvas", "chart", "collapsible"]) {
     ui[kind] = node(kind);
   }
   return ui;
@@ -72,7 +72,8 @@ const teamState = () => ({
   brandSummary: { brandName: "A Very Long Brand Name Incorporated Worldwide", hasProfile: true, profilePath: LONG_OS_PATH },
   activity: [{ id: "a1", kind: "export", label: "Exported reel", path: LONG_PATH, timestamp: "2026-12-25T09:05:00Z" }],
   configPaths: { global: LONG_OS_PATH, project: LONG_OS_PATH, loaded: [LONG_OS_PATH] },
-  recentPreviews: [{ path: LONG_PATH, mode: "studio" }]
+  recentPreviews: [{ path: LONG_PATH, mode: "studio" }],
+  teamSections: { setup: true }
 });
 
 /** Every truncating value must sit inside its own shrinkable, clipped wrapper. */
@@ -101,15 +102,14 @@ describe("OC-Studio narrow sidebar layout", () => {
     expect(byKey(byKey(narrow, "team-health-card"), "team-mcp-grid")).toBeUndefined();
   });
 
-  it("keeps Brand KPI consistent with Brand Kit profile readiness", () => {
-    const env = makeEnv({ brandSummary: { brandName: "Acme", hasKit: true, hasProfile: false, profilePath: "brand/profile.md" } });
+  it("reports Brand Kit profile readiness from the profile, not from the kit", () => {
+    const env = makeEnv({ brandSummary: { brandName: "Acme", hasKit: true, hasProfile: false, profilePath: "brand/profile.md" }, teamSections: { setup: true } });
     const tree = env.load("modules/team-module.js").renderTeam({}, env.host, "s1", { width: 340 });
-    expect(byKey(tree, "team-kpi-brand-value").props.text).toBe("Missing");
     expect(byKey(tree, "team-brand-profile-status").props.text).toBe("Missing");
   });
 
   it("shows an empty MCP state when tool health reports no servers", () => {
-    const env = makeEnv({ toolHealth: { stale: false, configLoaded: 0, mcpServers: [] } });
+    const env = makeEnv({ toolHealth: { stale: false, configLoaded: 0, mcpServers: [] }, teamSections: { setup: true } });
     const tree = env.load("modules/team-module.js").renderTeam({}, env.host, "s1", { width: 320 });
     expect(byKey(tree, "team-mcp-empty")).toBeTruthy();
     expect(byKey(tree, "team-mcp-grid")).toBeUndefined();
@@ -117,6 +117,7 @@ describe("OC-Studio narrow sidebar layout", () => {
 
   it("renders connecting and needs_auth MCP statuses distinctly instead of Unknown", () => {
     const env = makeEnv({
+      teamSections: { setup: true },
       toolHealth: {
         stale: false, configLoaded: 1,
         mcpServers: [
@@ -136,19 +137,14 @@ describe("OC-Studio narrow sidebar layout", () => {
 
   for (const width of [320, 360]) {
     it(`keeps long Team values inside the sidebar at ${width}px`, async () => {
-      const env = makeEnv({ ...teamState(), teamSections: { environment: true, recent: true } });
+      const env = makeEnv({ ...teamState(), teamSections: { setup: true, environment: true, recent: true } });
       const tree = env.load("modules/team-module.js").renderTeam({}, env.host, "s1", { width, isCompact: true });
-      for (const key of ["team-root", "team-kpi-strip", "team-mcp-card", "team-health-card", "team-activity-col", "team-env-col", "team-recent-col"]) {
+      for (const key of ["team-root", "team-status-card", "team-donut", "team-workers-col", "team-setup", "team-mcp-card", "team-health-card", "team-env-col", "team-recent-col"]) {
         expect(byKey(tree, key).props, key).toMatchObject({ w: "full", minW: 0 });
       }
       expectClipped(tree, "team-brand-profile-path", LONG_OS_PATH);
       for (const key of ["team-config-global-value", "team-config-project-value", "team-config-loaded-path-0"]) expectClipped(tree, key, LONG_OS_PATH);
       expect(findAll(byKey(tree, "team-health-card"), (n) => n.kind === "badge" && String(n.props.text).length > 16)).toEqual([]);
-
-      const row = byKey(tree, "team-activity-list").props.renderRow(0);
-      expect(row.props).toMatchObject({ w: "full", minW: 0, clip: true });
-      expectClipped(row, "activity-path-0", LONG_PATH);
-      expect(byKey(row, "activity-0").props.text).toBe("Open");
 
       expectClipped(tree, "recent-0-name", "final-reel-v3.mp4");
       expect(byKey(tree, "recent-0").props).toMatchObject({ w: "full", minW: 0, clip: true, role: "button", focusable: true, help: LONG_PATH });

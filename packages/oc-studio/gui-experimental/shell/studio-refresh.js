@@ -139,11 +139,18 @@ function createRefreshController(deps) {
    */
   async function fetchState(sid, gen) {
     var retries = 0;
+    var project = String(state.activeProject || "");
+    if (project === "all") project = "";
     for (;;) {
       try {
-        return await rpc.getState(sid);
+        return await rpc.getState(sid, project);
       } catch (err) {
         if (disposed || signalAborted() || gen !== generation || state.sessionId !== sid) throw err;
+        // Older servers reject the additive `projectSlug` field.
+        if (project && projectOptionRejected(err)) {
+          project = "";
+          continue;
+        }
         if (state.refreshedAt > 0) {
           // Keep the last valid snapshot visible and mark it stale promptly.
           state.stale = true;

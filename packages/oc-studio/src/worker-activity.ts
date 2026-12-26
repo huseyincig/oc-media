@@ -37,6 +37,8 @@ export interface WorkerDetail {
   seatLabel?: string;
   seatRound?: string;
   seatLens?: string;
+  /** Public excerpt of a completed worker's reply. */
+  resultExcerpt?: string;
 }
 
 /** Input accepted when upserting a worker detail; required fields default safely. */
@@ -66,6 +68,7 @@ export interface WorkerDetailInput {
   seatLabel?: string;
   seatRound?: string;
   seatLens?: string;
+  resultExcerpt?: string;
 }
 
 /** Patch applied when completing/releasing a worker detail. */
@@ -158,11 +161,13 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
   const seatLabel = nonEmpty(input.seatLabel);
   const seatRound = nonEmpty(input.seatRound);
   const seatLens = nonEmpty(input.seatLens);
+  const status = nonEmpty(input.status) ?? "running";
+  const resultExcerpt = status === "completed" ? nonEmpty(input.resultExcerpt) : undefined;
   return {
     id,
     roleId,
     label: nonEmpty(input.label) ?? roleId,
-    status: nonEmpty(input.status) ?? "running",
+    status,
     ...(childSessionID ? { childSessionID } : {}),
     ...(startedAt ? { startedAt } : {}),
     ...(taskSummary ? { taskSummary } : {}),
@@ -184,6 +189,7 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
     ...(seatLabel ? { seatLabel } : {}),
     ...(seatRound ? { seatRound } : {}),
     ...(seatLens ? { seatLens } : {}),
+    ...(resultExcerpt ? { resultExcerpt } : {}),
   };
 }
 

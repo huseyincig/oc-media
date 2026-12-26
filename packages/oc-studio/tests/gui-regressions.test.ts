@@ -100,7 +100,7 @@ describe("GUI rpc routing, state normalization and studio host regressions", () 
     const stateMod = loadGui("shell/studio-state.js"), state = loadGui("rpc-helpers.js").createInitialState();
     const health = { checkedAt: "2026-12-24T00:00:00.000Z", stale: true, configLoaded: 2, assetDirCount: 1, mcpServers: [{ name: "oc-studio", status: "connected" }] };
     const workers = stateMod.normalizeWorkerDetails([{ id: "w1", roleId: "copywriter", label: "Copy Bot", status: "running", childSessionID: "child-1", startedAt: "t0", taskSummary: "Write hero" }]);
-    expect(workers[0]).toMatchObject({ id: "w1", label: "Copy Bot", role: "copywriter", roleId: "copywriter", status: "running", task: "Write hero", taskSummary: "Write hero", childSessionId: "child-1", childSessionID: "child-1", updatedAt: "t0", startedAt: "t0" });
+    expect(workers[0]).toMatchObject({ id: "w1", label: "Copy Bot", role: "copywriter", roleId: "copywriter", status: "running", task: "Write hero", taskSummary: "Write hero", childSessionId: "child-1", childSessionID: "child-1", updatedAt: "", startedAt: "t0" });
     expect(stateMod.normalizeActivity([{ id: "a1", kind: "delegation", label: "Delegated", roleId: "art-director", timestamp: "t1" }])[0]).toMatchObject({ id: "a1", text: "Delegated", roleId: "art-director", workerId: "art-director" });
     stateMod.applyServerState(state, { workerDetails: workers, activity: stateMod.normalizeActivity([{ id: "a1", kind: "export", label: "Exported" }]), toolHealth: health }, 99, (key: string) => key);
     expect(state.toolHealth).toEqual(health);
@@ -145,7 +145,7 @@ describe("GUI rpc routing, state normalization and studio host regressions", () 
     const calls: any[] = [], state = loadGui("rpc-helpers.js", {}, cache).createInitialState(); state.sessionId = "s1";
     state.recentPreviews = [{ path: "assets/a.png", mode: "compare", compareWith: "assets/b.png" }, { path: "assets/c.png", mode: "studio" }];
     const host = { state, t: (key: string) => key, requestOpen: async (request: any) => { calls.push(request); return { ok: true }; } };
-    state.teamSections = { recent: true };
+    state.teamSections = { setup: true, recent: true };
     const tree = teamTab.renderTeam({}, host, "s1");
     await findNode(tree, (node) => node.props.key === "recent-0").props.onPress();
     await findNode(tree, (node) => node.props.key === "recent-1").props.onPress();
@@ -460,14 +460,19 @@ describe("GUI absolute-path, scope sanitization and mixed-version regressions", 
     expect(findNode(ctree, (n: any) => n.props.key === "compare-meta-role-A").props.text).toBe("export"); expect(findNode(ctree, (n: any) => n.props.key === "compare-pair-1")).toBeUndefined();
     findNode(ctree, (n: any) => n.kind === "button" && n.props.key === "compare-pair-0").props.onPress();
     expect([state.compareA, state.compareB]).toEqual(["projects/" + p1 + "/designs/good.xcf", "projects/" + p1 + "/exports/hero.png"]);
-    state.teamSections = { recent: true };
+    state.teamSections = { setup: true, recent: true };
     const team = loadGui("modules/team-module.js", { "@opencode/ui": ui }, cache), ttree = team.renderTeam({}, host, "s1");
     expect(findNode(ttree, (n: any) => n.props.key === "recent-0").props.help).toBe("projects/" + p1 + "/exports/hero.png");
     expect(findNode(ttree, (n: any) => n.props.key === "recent-1").props.help).toBe("projects/" + p1 + "/exports/latest.png"); expect(findNode(ttree, (n: any) => n.props.key === "recent-2")).toBeUndefined();
     await findNode(ttree, (n: any) => n.props.key === "recent-0").props.onPress();
     expect(opens[1]).toMatchObject({ path: "projects/" + p1 + "/exports/hero.png", mode: "compare" });
     expect(opens[1].compareWith).toBeUndefined();
-    expect(findNode(ttree, (n: any) => n.props.key === "team-activity-list").props.count).toBe(2);
+    const trajectory = loadGui("modules/team-trajectory.js", { "@opencode/ui": ui }, cache);
+    const stamped = state.activity.map((entry: any, index: number) => ({ ...entry, timestamp: `2026-12-25T09:0${index}:00Z` }));
+    const milestones = trajectory.collectMilestones({ ...state, activity: stamped });
+    expect(Array.from(milestones, (event: any) => [event.label, event.path])).toEqual([
+      ["P1 exported", "projects/" + p1 + "/exports/hero.png"], ["Delegated copy", ""],
+    ]);
   });
   it("does not classify SVG exports, deliverables or outputs as masters", () => {
     const cache = new Map<string, unknown>(), ui = makeFakeUi(), mod = loadGui("modules/assets-module.js", { "@opencode/ui": ui }, cache);

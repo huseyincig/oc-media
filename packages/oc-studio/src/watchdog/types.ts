@@ -215,6 +215,9 @@ export interface WatchdogState {
   compacting: boolean;
   reasoningTail: string;
   textTail: string;
+  /** Head of the latest public text segment; never holds reasoning events. */
+  finalText: string;
+  resultExcerpt?: string;
   toolHistory: ToolCallHistory;
   pendingTools: Map<string, PendingTool>;
   toolNames: Map<string, string>;

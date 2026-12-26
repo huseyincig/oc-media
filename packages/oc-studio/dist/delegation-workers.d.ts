@@ -1,7 +1,11 @@
 import { createWorkerKey } from "./delegation-workers-model.js";
-import type { DelegationCallEventLike, DelegationWorkerStateLike, WorkerChangeHandler, WorkerReleaseOptions, WorkerTrackingOptions } from "./delegation-workers-model.js";
+import type { DelegationCallEventLike, DelegationWorkerStateLike, WorkerChangeHandler, WorkerReleaseOptions as BaseReleaseOptions, WorkerTrackingOptions } from "./delegation-workers-model.js";
 export { createWorkerKey };
-export type { DelegationCallEventLike, DelegationWorkerStateLike, WorkerChangeHandler, WorkerReleaseOptions, WorkerTrackingOptions, };
+export type { DelegationCallEventLike, DelegationWorkerStateLike, WorkerChangeHandler, WorkerTrackingOptions, };
+export interface WorkerReleaseOptions extends BaseReleaseOptions {
+    /** Kept only when the worker completed. */
+    resultExcerpt?: string;
+}
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export declare function trackDelegatedWorker(effortState: object, event: DelegationCallEventLike, agent: string, childSessionID?: string, optionsOrCallback?: WorkerTrackingOptions | WorkerChangeHandler): string | undefined;
 /** Models of this session's pending or running seats in one council round. */

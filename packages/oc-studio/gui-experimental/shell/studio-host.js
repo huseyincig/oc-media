@@ -15,6 +15,8 @@ var toolSurfaces = require("./studio-registry-redact.js");
 var tasks = require("./studio-task.js");
 var sessionResolve = require("./session-resolve.js");
 var workspacePath = require("./workspace-path.js");
+var teamUi = require("./team-ui-state.js");
+var teamData = require("../modules/team-data.js");
 var EFFORT_MODES = helpers.EFFORT_MODES;
 var classifyPath = helpers.classifyPath;
 var errorText = helpers.errorText;
@@ -26,6 +28,8 @@ var errorText = helpers.errorText;
 function createHost(ctx) {
   var changed = ctx.CreateSignal();
   var state = helpers.createInitialState();
+  teamUi.resetTeamUiState(state);
+  var teamHot = teamUi.createHotTeamState(state);
   /** @type {any} */
   var refresher = null;
   var editors = {
@@ -190,6 +194,7 @@ function createHost(ctx) {
       state.sessionDirectory = nextDirectory;
       state.sessionServer = nextServer;
     }
+    teamHot.apply();
   }
 
   /** Clear the routed session and every per-session field (draft/home route). */
@@ -247,12 +252,23 @@ function createHost(ctx) {
     fire();
   }
 
+  /** @type {any} */
+  var prunedRows = null;
+  function fireRefreshed() {
+    // Only a successful getState assigns new worker rows, so a vanished item is really gone.
+    if (state.refreshedAt > 0 && !state.stale && state.workerDetails !== prunedRows) {
+      prunedRows = state.workerDetails;
+      teamUi.pruneTeamUiState(state, teamData.mergeWorkers(state, host));
+    }
+    fire();
+  }
+
   refresher = refreshModule.createRefreshController({
     state: state,
     rpc: rpc,
     svc: svc,
     t: t,
-    fire: fire,
+    fire: fireRefreshed,
     ensureSession: ensureSession,
     registrySurfaces: function () { return registry.toolSurfacesFor(host); },
     releaseToolEmbeds: function (/** @type {any[]} */ rows) {
@@ -295,32 +311,18 @@ function createHost(ctx) {
     state.activeProject = next;
     if (projectChanged) {
       state.assetsTruncated = false;
+      teamUi.resetProjectTeamUiState(state);
       try { embedSurfaceModule.closeAllToolEmbeds(host); } catch (ignored) { /* no embeds */ }
     }
     if (next !== "all") {
-      ["compareA", "compareB"].forEach(function (/** @type {string} */ slot) {
-        var path = state[slot] ? String(state[slot]) : "";
-        if (!path || helpers.pathInProjectScope(next, relativeStatePath(path))) return;
-        state[slot] = "";
-        var editor = /** @type {any} */ (editors)[slot];
-        if (editor && typeof editor.SetText === "function") {
-          try { editor.SetText(""); } catch (ignored) { /* editor gone */ }
-        }
-      });
-      var previewPath = state.previewPath ? String(state.previewPath) : "";
-      if (previewPath && !helpers.pathInProjectScope(next, relativeStatePath(previewPath))) {
-        setPreviewPath("");
-        if (editors.path && typeof editors.path.SetText === "function") {
-          try { editors.path.SetText(""); } catch (ignored) { /* editor gone */ }
-        }
-      }
-      var selected = state.selectedAssetPath ? String(state.selectedAssetPath) : "";
-      if (selected && !helpers.pathInProjectScope(next, relativeStatePath(selected))) {
-        state.selectedAssetPath = "";
-      }
+      sessionReset.dropOutOfScopeSelections(state, editors, function (path) {
+        return helpers.pathInProjectScope(next, relativeStatePath(path));
+      }, setPreviewPath);
     }
     var sid = String(sessionId || state.sessionId || "");
     fire();
+    // The Creative Lab decision is per project; assets are reloaded below.
+    if (projectChanged && sid && state.refreshedAt > 0) refresh(sid, "", "", { silent: true, includeAssets: false });
     var options = { project: next === "all" ? undefined : next };
     try {
       return Promise.resolve(refreshAssets(sid, options)).then(function () { /* refreshed */ }, function () { /* best effort */ });
@@ -453,6 +455,8 @@ function createHost(ctx) {
     openInspect: openInspect,
     closeInspect: closeInspect,
     getSnapshot: getSnapshot,
+    teamSnapshot: teamHot.snapshot,
+    holdTeamSnapshot: teamHot.hold,
     pasteClipboardImage: media.pasteClipboardImage,
     playAudioFile: media.playAudioFile,
     stopAudio: media.stopAudio,

@@ -77,12 +77,6 @@ const surfaces: Record<string, (env: ReturnType<typeof setup>) => any> = {
   inspect: ({ load, host }) => load("modules/instance-tabs.js").buildInspectPanelSpec(host, null, {}).render({}, { instance: "worker:w-seat-a", sessionId: "s1" }),
   queue: ({ load, host }) => load("modules/team-queue.js").renderQueue(host, "s1", { width: 320 }),
   graph: ({ load, host }) => load("modules/team-taskgraph.js").renderTaskGraph(host, "s1", { width: 320, isCompact: true }),
-  timeline: ({ load, host }) => load("modules/team-trajectory.js").renderTrajectory(host, "s1"),
-  timelineDetail: ({ load, host, state }) => {
-    state.teamTrajectorySelected = "worker-w-seat-a";
-    const tree = load("modules/team-trajectory.js").renderTrajectory(host, "s1");
-    return findAll(tree, (n) => n.props.key === "team-trajectory-detail");
-  }
 };
 
 const expected = {
@@ -110,6 +104,22 @@ describe("Creative Lab seat GUI", () => {
     }
   }
 
+  it("identifies the seat on its timeline row and in the inspector", () => {
+    for (const lang of ["en", "tr"] as const) {
+      const env = setup(lang);
+      const render = () => env.load("modules/team-trajectory.js").renderTrajectory(env.host, "s1");
+      const tree = render();
+      expect(texts(tree)).toContain("Seat A");
+      const span = findAll(tree, (n) => n.props.key === "team-trajectory-event-worker-w-seat-a")[0];
+      expect(span.props.label).toContain(expected[lang].role);
+      expect(span.props.label).toContain(expected[lang].ideation);
+      span.props.onPress();
+      const inspector = findAll(render(), (n) => n.props.key === "team-inspector")[0];
+      for (const value of ["Seat A", expected[lang].ideation, LENS]) expect(texts(inspector)).toContain(value);
+      for (const wrong of PRODUCTION) expect(texts(inspector)).not.toContain(wrong);
+    }
+  });
+
   it("shows the critique round", () => {
     const env = setup("tr", [rawSeat({ seatRound: "critique" })]);
     expect(texts(surfaces.queue!(env))).toContain("Eleştiri");
@@ -126,22 +136,6 @@ describe("Creative Lab seat GUI", () => {
   it("never titles a seat with the raw role id", () => {
     const env = setup("en", [{ id: "w-seat-a", roleId: "creative-lab-seat", label: "creative-lab-seat", status: "running" }]);
     for (const render of [surfaces.overview!, surfaces.graph!]) expect(texts(render(env))).not.toContain("creative-lab-seat");
-  });
-
-  it("shows one seat count row in the flow canvas only when seats exist", () => {
-    for (const lang of ["en", "tr"] as const) {
-      for (const compact of [true, false]) {
-        const env = setup(lang, [rawSeat(), rawSeat({ id: "w-seat-b", label: "Seat B", seatLabel: "Seat B" })]);
-        const flow = env.load("modules/team-flow-canvas.js");
-        const tree = flow.renderAgencyFlow(env.host, env.state, compact);
-        const label = expected[lang].role + " ×2";
-        expect(texts(tree).filter((text) => text === label)).toHaveLength(1);
-        const empty = setup(lang, [{ id: "w1", roleId: "copywriter", label: "Copy Bot", status: "running" }]);
-        const plain = empty.load("modules/team-flow-canvas.js").renderAgencyFlow(empty.host, empty.state, compact);
-        expect(texts(plain).some((text) => text.includes("×") || text.includes(expected[lang].role))).toBe(false);
-        expect(texts(plain)).toContain(locales[lang]["team.graph.copy"]);
-      }
-    }
   });
 
   it("localizes the seat role in the Assets producing strip", () => {

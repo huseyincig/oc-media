@@ -82,7 +82,32 @@ function seatNodes(ui, clippedText, t, worker, key, show) {
   return nodes;
 }
 
+/** @param {any} text @param {number} max @returns {string} one line, at most `max` characters */
+function clip(text, max) {
+  return cap(typeof text === "string" ? text.replace(/\s+/g, " ") : "", max);
+}
+
+/** @param {any} raw @returns {string} local MM-DD HH:mm, or "" without a real timestamp */
+function formatStamp(raw) {
+  var date = new Date(typeof raw === "string" || typeof raw === "number" ? raw : NaN);
+  if (!raw || !Number.isFinite(date.getTime())) return "";
+  var part = [date.getMonth() + 1, date.getDate(), date.getHours(), date.getMinutes()].map(function (value) { return (value < 10 ? "0" : "") + value; });
+  return part[0] + "-" + part[1] + " " + part[2] + ":" + part[3];
+}
+
+/** Seats only: ideation, critique, then unreported; each by start time. @param {any[]} workers @returns {any[]} */
+function orderSeats(workers) {
+  /** @param {any} worker @returns {number} */
+  function round(worker) { return worker.seatRound === "ideation" ? 0 : worker.seatRound === "critique" ? 1 : 2; }
+  /** @param {any} worker @returns {number} */
+  function start(worker) { var time = Date.parse(worker.startedAt || ""); return Number.isFinite(time) ? time : Number.MAX_SAFE_INTEGER; }
+  return workers.filter(isSeat).sort(function (a, b) { return round(a) - round(b) || start(a) - start(b); });
+}
+
 module.exports = {
+  clip: clip,
+  formatStamp: formatStamp,
+  orderSeats: orderSeats,
   CREATIVE_LAB_SEAT_ID: CREATIVE_LAB_SEAT_ID,
   isSeat: isSeat,
   roleLabel: roleLabel,

@@ -9,7 +9,8 @@ import { OC_ICONS_TOOL_NAME } from "./icons/icons-tool.js";
 import { OC_INFOGRAPHIC_TOOL_NAME } from "./infographic/infographic-tool.js";
 import { OC_QA_CHECK_TOOL_NAME } from "./qa/qa-tool.js";
 import { effectiveTierForDelegate, loadCatalogSafe, modelMetadata, parentIdOf, readSessionState, resolveDelegatedModelRef, resolveModelRefParts, resolveTargetBase, withoutVariant, } from "./delegation-models.js";
-import { attachClaimReceipt } from "./delegation-receipt.js";
+import { attachClaimReceipt, isUnfinished, resultTextOf } from "./delegation-receipt.js";
+import { resultExcerptOf } from "./result-excerpt.js";
 export { findModelInfo, resolveModelRefParts } from "./delegation-models.js";
 /** Tool name registered by this module and hidden from non-director agents. */
 export const DELEGATE_TOOL_NAME = "oc_delegate";
@@ -290,7 +291,12 @@ export function createAfterExecuteHook(options) {
             return;
         }
         const failure = event.status === "error" ? classifyFailure(event.error ?? event.result) : undefined;
+        // Read before the receipt is appended to the reply.
+        const resultExcerpt = !failure && isRecord(event.result) && !isUnfinished(event.result)
+            ? resultExcerptOf(resultTextOf(event.result))
+            : undefined;
         releaseDelegatedWorker(effortState, event, {
+            ...(resultExcerpt ? { resultExcerpt } : {}),
             ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
             ...(failure
                 ? { failureClass: failure.failureClass, errorSummary: failure.summary }

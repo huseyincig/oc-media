@@ -27,7 +27,7 @@ function makeUi(): any {
     icon: (name: any, props?: any) => ({ kind: "icon", props: { ...(props || {}), name }, children: [] }),
     hex: (value: any) => ({ color: String(value) }),
   };
-  for (const kind of ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image", "video", "embed", "dropZone", "box", "frame", "dragItem", "panelSidebar", "virtualList", "slider", "openInButton", "settingsRow", "markdown", "code"]) ui[kind] = node(kind);
+  for (const kind of ["badge", "row", "col", "button", "segmented", "divider", "field", "splitPane", "tabs", "loader", "image", "video", "embed", "dropZone", "box", "frame", "dragItem", "panelSidebar", "virtualList", "slider", "openInButton", "settingsRow", "markdown", "code", "canvas"]) ui[kind] = node(kind);
   return ui;
 }
 const findKey = (root: any, key: string): any => {
@@ -198,32 +198,47 @@ describe("Studio auto-open", () => {
   });
 });
 
-describe("vertical production timeline", () => {
-  it("renders rail and cards, filters, uses local time and never invents bars", () => {
+describe("shared horizontal production timeline", () => {
+  it("renders one time axis, filters, uses local time and never invents bars", () => {
     const env = makeEnv();
     Object.assign(env.host.state, {
       sessionId: "s1",
       workerDetails: [
         { id: "timed", label: "Timed", roleId: "copywriter", status: "running", phase: "thinking", startedAt: "2026-12-25T09:00:00Z" },
         { id: "untimed", label: "Untimed", roleId: "art-director", status: "failed", durationMs: 4200 },
+        { id: "open-ended", label: "Open ended", roleId: "motion-designer", status: "completed", startedAt: "2026-12-25T09:01:00Z" },
       ],
       activity: [{ id: "a1", kind: "export", label: "Exported", path: "assets/a.png", timestamp: "2026-12-25T09:02:34Z" }],
     });
     const trajectory = env.load("modules/team-trajectory.js");
     const clock = (iso: string) => new Date(iso).toTimeString().slice(0, 8);
-    const rows = () => findKey(trajectory.renderTrajectory(env.host, "s1"), "team-trajectory-timeline").children.map((row: any) => row.props.key);
-    const tree = trajectory.renderTrajectory(env.host, "s1");
+    const render = () => trajectory.renderTrajectory(env.host, "s1");
+    const rows = () => (findKey(render(), "team-trajectory-timeline")?.children || [])
+      .flat().map((node: any) => node?.props?.key).filter((key: any) => String(key).startsWith("team-trajectory-row-"));
+    const tree = render();
     expect(findKey(tree, "team-trajectory-window").props.text).toBe(`${clock("2026-12-25T09:00:00Z")} → ${clock("2026-12-25T09:02:34Z")} · 2m 34s`);
-    expect(findKey(tree, "team-trajectory-rail-worker-timed")).toBeTruthy();
+    expect(rows()).toEqual(["team-trajectory-row-worker-timed", "team-trajectory-row-worker-open-ended", "team-trajectory-row-session"]);
     expect(findKey(tree, "team-trajectory-event-worker-timed")).toBeTruthy();
-    expect(findKey(tree, "team-trajectory-bar-worker-timed").props.w).toBe("full");
-    expect(findKey(tree, "team-trajectory-bar-worker-untimed")).toBeUndefined();
-    expect(findKey(tree, "team-trajectory-duration-worker-untimed").props.text).toBe("4.2s");
-    expect(rows()).toEqual(["team-trajectory-row-worker-timed", "team-trajectory-row-activity-a1", "team-trajectory-row-worker-untimed"]);
-    env.host.state.teamTrajectoryFilter = "workers";
-    expect(rows()).toEqual(["team-trajectory-row-worker-timed", "team-trajectory-row-worker-untimed"]);
-    env.host.state.teamTrajectoryFilter = "milestones";
-    expect(rows()).toEqual(["team-trajectory-row-activity-a1"]);
+    expect(findKey(tree, "team-trajectory-event-activity-a1")).toBeTruthy();
+    // Only the running worker gets a bar (minimum width without a refresh time); a start alone is a marker.
+    const bars = findKey(tree, "team-trajectory-canvas").props.shapes.filter((shape: any) => shape.kind === "rect" && shape.radius === 3);
+    expect(bars.map((bar: any) => bar.rect[2])).toEqual([4]);
+    expect(findKey(tree, "team-trajectory-event-worker-untimed")).toBeUndefined();
+    findKey(tree, "team-trajectory-untimed-worker-untimed").props.onPress();
+    expect(env.host.state.teamSelection).toMatchObject({ kind: "worker", id: "untimed" });
+    expect(JSON.stringify(render())).toContain("4.2s");
+    env.host.state.teamSelection = null;
+
+    const filter = (value: string) => findKey(render(), "team-trajectory-filter").props.onChange({ value });
+    filter("workers");
+    expect(rows()).toEqual(["team-trajectory-row-worker-timed", "team-trajectory-row-worker-open-ended"]);
+    expect(findKey(render(), "team-trajectory-untimed-worker-untimed")).toBeTruthy();
+    filter("events");
+    expect(rows()).toEqual(["team-trajectory-row-session"]);
+    expect(findKey(render(), "team-trajectory-untimed")).toBeUndefined();
+    filter("attention");
+    expect(rows()).toEqual([]);
+    expect(findKey(render(), "team-trajectory-untimed-worker-untimed")).toBeTruthy();
     for (const locale of ["en", "tr"]) expect(readFileSync(join(guiDir, "locales", `${locale}.json`), "utf8").toLocaleLowerCase("tr")).not.toContain("yarat");
   });
 });
@@ -431,14 +446,29 @@ describe("curtain compare state", () => {
 });
 
 describe("taskgraph zoom reachability", () => {
-  it("reserves a scaled, horizontally scrollable area when zoomed in", () => {
+  it("zooms the camera, pans by dragging and returns to Fit", () => {
     const env = makeEnv();
-    Object.assign(env.host.state, { sessionId: "s1", teamGraphZoom: 1.5, workerDetails: [{ id: "w1", label: "Copy", roleId: "copywriter", status: "running" }] });
-    const tree = env.load("modules/team-taskgraph.js").renderTaskGraph(env.host, "s1", { width: 320 });
-    const sizer = findKey(tree, "team-graph-sizer"), graph = findKey(tree, "team-graph-transform");
-    expect(findKey(tree, "team-graph-scroll").props.scrollX).toBe(true);
-    expect(sizer.props.w).toBe(Math.round(graph.props.w * 1.5));
-    expect(graph.props.origin).toEqual({ x: 0, y: 0 });
+    Object.assign(env.host.state, { sessionId: "s1", workerDetails: [{ id: "w1", label: "Copy", roleId: "copywriter", status: "running" }] });
+    const taskgraph = env.load("modules/team-taskgraph.js");
+    const render = () => taskgraph.renderTaskGraph(env.host, "s1", { width: 320 });
+    const node = () => findKey(render(), "team-graph-node-copywriter").props;
+    const fitted = node();
+    findKey(render(), "team-graph-zoom-in").props.onPress();
+    const zoomed = node();
+    expect(zoomed.w).toBeGreaterThan(fitted.w);
+
+    const canvas = () => findKey(render(), "team-graph-canvas").props;
+    canvas().onPointerDown({ x: 10, y: 10, buttons: 1 });
+    canvas().onPointerMove({ x: 50, y: 30, buttons: 1 });
+    canvas().onPointerUp();
+    const panned = node();
+    expect(panned.pin.left).toBeCloseTo(zoomed.pin.left + 40, 0);
+    expect(panned.pin.top).toBeCloseTo(zoomed.pin.top + 20, 0);
+
+    findKey(render(), "team-graph-fit").props.onPress();
+    expect(env.host.state.teamGraphCamera).toBeNull();
+    expect(node().pin).toEqual(fitted.pin);
+    expect(node().w).toBe(fitted.w);
   });
 });
 
