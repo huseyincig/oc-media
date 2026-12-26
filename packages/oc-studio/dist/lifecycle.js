@@ -26,6 +26,7 @@ export const SESSION_LIFECYCLE_EVENT_TYPES = [
     "session.compaction.ended",
     "session.compaction.failed",
     "session.retry.scheduled",
+    "mcp.status.changed",
 ];
 function delayOrAbort(ms, signal) {
     return new Promise((resolve) => {
@@ -106,6 +107,13 @@ export async function watchSessionLifecycle(ctx, options) {
     }
 }
 async function handleLifecycleEvent(event, options) {
+    if (event.type === "mcp.status.changed") {
+        try {
+            await options.onMcpStatusChanged?.();
+        }
+        catch { /* Best-effort MCP refresh only. */ }
+        return;
+    }
     const sid = sessionIDOf(event);
     if (!sid)
         return;

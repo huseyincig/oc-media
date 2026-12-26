@@ -37,7 +37,7 @@ function makeStorage(store = new Map<string, unknown>()) {
 }
 function makeHandlers(
   workspace: string,
-  options: { ctx?: unknown; effortState?: EffortStateManager } = {},
+  options: { ctx?: unknown; effortState?: EffortStateManager; onRegisterToolHealthInvalidator?: (invalidate: () => void) => void } = {},
 ) {
   const config = createDefaultConfig();
   const path = "/global/oc-studio.json";
@@ -52,6 +52,7 @@ function makeHandlers(
     workspaceDir: workspace,
     emitState: async () => undefined,
     emitPreview: async () => undefined,
+    ...(options.onRegisterToolHealthInvalidator ? { onRegisterToolHealthInvalidator: options.onRegisterToolHealthInvalidator } : {}),
   });
 }
 afterEach(() => {
@@ -451,6 +452,75 @@ describe("state enrichment and worker activity", () => {
     const degraded = await failing.getState({ sessionID: "s1" });
     expect(degraded.toolHealth).toMatchObject({ configLoaded: 1, assetDirCount: 6 });
     expect(degraded.toolHealth).not.toHaveProperty("mcpServers");
+  }, 20_000);
+
+  it("uses a short TTL for non-connected MCP snapshots, bypasses on refresh, and invalidates in-flight fetches", async () => {
+    const workspace = makeTempDir("oc-studio-health-transient-");
+    let now = 2_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    let listCalls = 0;
+    let servers: Array<{ name: string; status: string }> = [
+      { name: "oc-gimp", status: "connected" },
+      { name: "browse", status: "pending" },
+      { name: "makemyclip-editor", status: "starting" },
+    ];
+    let invalidate: (() => void) | undefined;
+    let releaseFirst: ((value: unknown) => void) | undefined;
+    let markInFlight: (() => void) | undefined;
+    const inFlightStarted = new Promise<void>((resolve) => { markInFlight = resolve; });
+    const handlers = makeHandlers(workspace, {
+      onRegisterToolHealthInvalidator: (fn) => { invalidate = fn; },
+      ctx: {
+        session: { get: async () => ({}) },
+        mcp: {
+          list: async () => {
+            listCalls += 1;
+            if (listCalls === 4) {
+              markInFlight?.();
+              return await new Promise((resolve) => { releaseFirst = resolve; });
+            }
+            return { data: servers.map((s) => ({ ...s })) };
+          },
+        },
+      },
+    });
+
+    // Startup snapshot with pending/starting servers uses the short 3s TTL.
+    const startup = await handlers.getState({ sessionID: "s1" });
+    expect(startup.toolHealth.mcpServers).toEqual(servers);
+    expect(listCalls).toBe(1);
+    now += 2_000;
+    await handlers.getState({ sessionID: "s1" });
+    expect(listCalls).toBe(1);
+
+    // Once servers connect, expiry at >3s picks up all connected servers and switches to 5m TTL.
+    servers = servers.map((s) => ({ ...s, status: "connected" }));
+    now += 1_001;
+    const recovered = await handlers.getState({ sessionID: "s1" });
+    expect(listCalls).toBe(2);
+    expect(recovered.toolHealth.mcpServers?.every((s: { status: string }) => s.status === "connected")).toBe(true);
+    now += 60_000;
+    await handlers.getState({ sessionID: "s1" });
+    expect(listCalls).toBe(2);
+
+    // Explicit refresh bypasses the 5m cache.
+    await handlers.getState({ sessionID: "s1", refresh: true });
+    expect(listCalls).toBe(3);
+
+    // Invalidating while an older mcp.list() is in-flight prevents stale data from populating cache.
+    invalidate?.();
+    const stalePromise = handlers.getState({ sessionID: "s1" });
+    await inFlightStarted;
+    expect(listCalls).toBe(4);
+    invalidate?.();
+    const freshAfterInvalidate = await handlers.getState({ sessionID: "s1" });
+    expect(listCalls).toBe(5);
+    expect(freshAfterInvalidate.toolHealth.mcpServers?.every((s: { status: string }) => s.status === "connected")).toBe(true);
+    releaseFirst?.({ data: [{ name: "browse", status: "pending" }] });
+    await stalePromise;
+    const afterStaleResolves = await handlers.getState({ sessionID: "s1" });
+    expect(listCalls).toBe(5);
+    expect(afterStaleResolves.toolHealth.mcpServers?.every((s: { status: string }) => s.status === "connected")).toBe(true);
   }, 20_000);
 
   it("caches workspace scans, bypasses on refresh, and reports totalCount", async () => {

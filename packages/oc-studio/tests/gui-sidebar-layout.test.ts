@@ -115,6 +115,25 @@ describe("OC-Studio narrow sidebar layout", () => {
     expect(byKey(tree, "team-mcp-grid")).toBeUndefined();
   });
 
+  it("renders connecting and needs_auth MCP statuses distinctly instead of Unknown", () => {
+    const env = makeEnv({
+      toolHealth: {
+        stale: false, configLoaded: 1,
+        mcpServers: [
+          { name: "browse", status: "pending" },
+          { name: "makemyclip-editor", status: "starting" },
+          { name: "remote-mcp", status: "needs_auth" }
+        ]
+      }
+    });
+    const tree = env.load("modules/team-module.js").renderTeam({}, env.host, "s1", { width: 480 });
+    expect(byKey(tree, "team-mcp-status-0").props).toMatchObject({ text: "Connecting", variant: "warning" });
+    expect(byKey(tree, "team-mcp-dot-0").props.fill).toBe("status-warning");
+    expect(byKey(tree, "team-mcp-status-1").props).toMatchObject({ text: "Connecting", variant: "warning" });
+    expect(byKey(tree, "team-mcp-status-2").props).toMatchObject({ text: "Needs auth", variant: "warning" });
+    expect(byKey(tree, "team-mcp-dot-2").props.fill).toBe("status-warning");
+  });
+
   for (const width of [320, 360]) {
     it(`keeps long Team values inside the sidebar at ${width}px`, async () => {
       const env = makeEnv({ ...teamState(), teamSections: { environment: true, recent: true } });

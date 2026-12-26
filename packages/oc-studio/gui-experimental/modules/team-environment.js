@@ -83,17 +83,21 @@ function kpiStrip(host, state, workerCount) {
 function mcpTile(host, server, index) {
   var status = String(server.status || "").trim();
   var connected = isConnectedStatus(status);
-  var failed = !connected && /error|fail/i.test(status);
-  var offline = !connected && !failed && /^(offline|disconnected|stopped|disabled|closed|down)$/i.test(status);
+  var connecting = !connected && /^(pending|connecting|starting|initializing|reconnecting|loading)$/i.test(status);
+  var needsAuth = !connected && !connecting && /^(needs_auth|needs-auth|auth_required|unauthorized)$/i.test(status);
+  var failed = !connected && !connecting && !needsAuth && /error|fail/i.test(status);
+  var offline = !connected && !connecting && !needsAuth && !failed && /^(offline|disconnected|stopped|disabled|closed|down)$/i.test(status);
   var text = connected ? tr(host, "team.mcp.status.connected", "Connected")
-    : failed ? tr(host, "team.mcp.status.error", "Error")
-      : offline ? tr(host, "team.mcp.status.offline", "Offline")
-        : tr(host, "team.mcp.status.unknown", "Unknown");
+    : connecting ? tr(host, "team.mcp.status.connecting", "Connecting")
+      : needsAuth ? tr(host, "team.mcp.status.needsAuth", "Needs auth")
+        : failed ? tr(host, "team.mcp.status.error", "Error")
+          : offline ? tr(host, "team.mcp.status.offline", "Offline")
+            : tr(host, "team.mcp.status.unknown", "Unknown");
   return teamCards.miniCard("team-mcp-tile-" + index, [
     ui.row({ key: "team-mcp-row-" + index, gap: 6, align: "center", w: "full", minW: 0 }, [
-      ui.box({ key: "team-mcp-dot-" + index, w: 7, h: 7, radius: 4, fill: connected ? "status-success" : failed ? "status-danger" : "icon-weaker" }),
+      ui.box({ key: "team-mcp-dot-" + index, w: 7, h: 7, radius: 4, fill: connected ? "status-success" : (connecting || needsAuth) ? "status-warning" : failed ? "status-danger" : "icon-weaker" }),
       clippedText("team-mcp-name-" + index, server.name, { size: 12, weight: "medium", mono: true, color: "text-strong", help: server.name }),
-      ui.badge({ key: "team-mcp-status-" + index, text: text, variant: connected ? "success" : failed ? "danger" : "subtle" })
+      ui.badge({ key: "team-mcp-status-" + index, text: text, variant: connected ? "success" : (connecting || needsAuth) ? "warning" : failed ? "danger" : "subtle" })
     ])
   ]);
 }

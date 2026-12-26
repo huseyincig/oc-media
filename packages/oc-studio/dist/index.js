@@ -239,25 +239,16 @@ export default Plugin.define({
             handles.push(await ctx.session.hook("context", createContextHook(getConfig)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)));
             handles.push(await ctx.tool.hook("execute.after", createAfterExecuteHook(delegationOptions)));
+            let invalidateToolHealth;
             const handlers = createServerHandlers({
-                ctx,
-                config,
-                loaded,
-                getConfig,
-                getLoaded: () => currentLoaded,
-                effortState,
-                getModelCatalog,
-                workspaceDir,
-                emitState,
-                emitPreview,
-                toolSurfaces,
+                ctx, config, loaded, getConfig, getLoaded: () => currentLoaded,
+                effortState, getModelCatalog, workspaceDir, emitState, emitPreview, toolSurfaces,
+                onRegisterToolHealthInvalidator: (fn) => { invalidateToolHealth = fn; },
             });
             const rpcRegistration = await ctx.rpc.register(OcStudioRpc, handlers);
             handles.push(rpcRegistration);
             const emit = rpcRegistration.events.emit;
-            rpcEmit = async (name, data) => {
-                await emit(name, data);
-            };
+            rpcEmit = async (name, data) => { await emit(name, data); };
             watchdog = new WorkerWatchdog({
                 ctx: ctx,
                 getConfig: () => getConfig().global.watchdog,
@@ -272,6 +263,7 @@ export default Plugin.define({
                 emitState,
                 watchdog,
                 onWorkerChange,
+                onMcpStatusChanged: () => { invalidateToolHealth?.(); return emitState(""); },
                 reconnect: true,
             });
         }

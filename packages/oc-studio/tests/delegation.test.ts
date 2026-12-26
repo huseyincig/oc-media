@@ -511,6 +511,30 @@ describe("background subagent lifecycle", () => {
     await createAfterExecuteHook({ effortState })(afterRunning as never);
     expect(effortState.getActiveWorkers("s1")).toHaveLength(0);
   });
+
+  it("forwards workspace-wide mcp.status.changed events without a sessionID", async () => {
+    const effortState = new EffortStateManager();
+    let subscribedTypes: readonly string[] | undefined;
+    let mcpChanges = 0;
+    const ctx = {
+      event: {
+        subscribe: (opts: { types?: readonly string[] }) => {
+          subscribedTypes = opts.types;
+          return (async function* () {
+            yield { type: "mcp.status.changed", data: { name: "browse", status: { status: "connected" } } };
+          })();
+        },
+      },
+    } as unknown as Plugin.Context;
+    await watchSessionLifecycle(ctx, {
+      signal: new AbortController().signal,
+      effortState,
+      emitState: async () => undefined,
+      onMcpStatusChanged: () => { mcpChanges += 1; },
+    });
+    expect(subscribedTypes).toContain("mcp.status.changed");
+    expect(mcpChanges).toBe(1);
+  });
 });
 
 describe("plugin setup and dispose lifecycle", () => {

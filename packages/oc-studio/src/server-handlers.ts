@@ -33,6 +33,7 @@ export interface ServerHandlerOptions {
   emitPreview: (data: Record<string, unknown>) => Promise<void>;
   toolSurfaces?: ToolSurfaceManager;
   emitToolSurfaceUpdated?: (data: ToolSurfaceUpdatedEvent) => Promise<void>;
+  onRegisterToolHealthInvalidator?: (invalidate: () => void) => void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,8 +60,13 @@ const BRAND_KIT_PATH = "brand/brand-kit.json";
 const BRAND_VOICE_PATH = "brand/brand-voice.md";
 const BRAND_PROFILE_PATH = "brand/profile.md";
 const TOOL_HEALTH_TTL_MS = 300_000;
+const TOOL_HEALTH_TRANSIENT_TTL_MS = 3_000;
+const CONNECTED_MCP_STATUS = /^(connected|ready|ok|active|online|running|healthy)$/i;
 const WORKSPACE_SCAN_TTL_MS = 1_500;
 const MCP_LIST_TIMEOUT_MS = 1_500;
+const toolHealthTtlMs = (v: ToolHealthSummary): number =>
+  !v.mcpServers || v.mcpServers.length === 0 || v.mcpServers.some((s) => !CONNECTED_MCP_STATUS.test(s.status.trim()))
+    ? TOOL_HEALTH_TRANSIENT_TTL_MS : TOOL_HEALTH_TTL_MS;
 const BRAND_COLOR_PATTERN =
   /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.,%\s/]+\))$/i;
 const NAMED_COLORS: ReadonlySet<string> = new Set(
@@ -189,17 +195,10 @@ export function createServerHandlers(options: ServerHandlerOptions) {
   const toolSurfaces = options.toolSurfaces ?? createToolSurfaceManager({ workspaceDir });
   let toolHealthCache: { value: ToolHealthSummary; expiresAt: number } | undefined;
   let toolHealthInFlight: Promise<ToolHealthSummary> | undefined;
+  let toolHealthGen = 0;
+  options.onRegisterToolHealthInvalidator?.(() => { toolHealthGen += 1; toolHealthCache = undefined; toolHealthInFlight = undefined; });
   const projectCache = new Map<string, { value: ReturnType<typeof listWorkspaceProjects>; expiresAt: number }>();
-  const assetCache = new Map<string, {
-    root: string;
-    value: {
-      workspaceRoot: string;
-      assets: Record<string, unknown>[];
-      totalCount: number;
-      truncated: boolean;
-    };
-    expiresAt: number;
-  }>();
+  const assetCache = new Map<string, { root: string; value: { workspaceRoot: string; assets: Record<string, unknown>[]; totalCount: number; truncated: boolean }; expiresAt: number }>();
   const lastAssetProject = new Map<string, string>();
   const clearAssetCacheFor = (root: string): void => {
     for (const [key, entry] of assetCache) {
@@ -248,31 +247,32 @@ export function createServerHandlers(options: ServerHandlerOptions) {
     };
   };
 
-  const getToolHealth = async (): Promise<ToolHealthSummary> => {
+  const getToolHealth = async (forceRefresh = false): Promise<ToolHealthSummary> => {
+    if (forceRefresh) { toolHealthGen += 1; toolHealthCache = undefined; toolHealthInFlight = undefined; }
     if (toolHealthCache && Date.now() < toolHealthCache.expiresAt) return toolHealthCache.value;
     if (toolHealthInFlight) return toolHealthInFlight;
     const previous = toolHealthCache?.value;
-    const refresh = (async () => {
+    const gen = toolHealthGen;
+    const pending = (async () => {
       try {
         const value = await computeToolHealth();
-        toolHealthCache = { value, expiresAt: Date.now() + TOOL_HEALTH_TTL_MS };
+        if (gen === toolHealthGen) toolHealthCache = { value, expiresAt: Date.now() + toolHealthTtlMs(value) };
         return value;
       } catch {
-        if (previous) return { ...previous, stale: true };
-        return { checkedAt: new Date().toISOString(), stale: true, configLoaded: 0, assetDirCount: 0 };
+        return previous ? { ...previous, stale: true } : { checkedAt: new Date().toISOString(), stale: true, configLoaded: 0, assetDirCount: 0 };
       } finally {
-        toolHealthInFlight = undefined;
+        if (gen === toolHealthGen) toolHealthInFlight = undefined;
       }
     })();
-    toolHealthInFlight = refresh;
-    return refresh;
+    toolHealthInFlight = pending;
+    return pending;
   };
 
   const getState = async (input: unknown) => {
     const rawSessionID = isRecord(input) ? textOf(input.sessionID) : "";
     const sessionID = await resolveRootSessionId(ctx, rawSessionID);
     const refresh = isRecord(input) && input.refresh === true;
-    const toolHealthPromise = getToolHealth();
+    const toolHealthPromise = getToolHealth(refresh);
     const effortMode = await effortState.getEffort(sessionID);
     const config = getConfig();
     const loaded = getLoaded();

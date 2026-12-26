@@ -20,6 +20,7 @@ export interface ServerHandlerOptions {
     emitPreview: (data: Record<string, unknown>) => Promise<void>;
     toolSurfaces?: ToolSurfaceManager;
     emitToolSurfaceUpdated?: (data: ToolSurfaceUpdatedEvent) => Promise<void>;
+    onRegisterToolHealthInvalidator?: (invalidate: () => void) => void;
 }
 /**
  * Builds the RPC handler surface for the oc-studio contract. Handlers are

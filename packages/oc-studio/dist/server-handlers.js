@@ -34,8 +34,12 @@ const BRAND_KIT_PATH = "brand/brand-kit.json";
 const BRAND_VOICE_PATH = "brand/brand-voice.md";
 const BRAND_PROFILE_PATH = "brand/profile.md";
 const TOOL_HEALTH_TTL_MS = 300_000;
+const TOOL_HEALTH_TRANSIENT_TTL_MS = 3_000;
+const CONNECTED_MCP_STATUS = /^(connected|ready|ok|active|online|running|healthy)$/i;
 const WORKSPACE_SCAN_TTL_MS = 1_500;
 const MCP_LIST_TIMEOUT_MS = 1_500;
+const toolHealthTtlMs = (v) => !v.mcpServers || v.mcpServers.length === 0 || v.mcpServers.some((s) => !CONNECTED_MCP_STATUS.test(s.status.trim()))
+    ? TOOL_HEALTH_TRANSIENT_TTL_MS : TOOL_HEALTH_TTL_MS;
 const BRAND_COLOR_PATTERN = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\([0-9.,%\s/]+\))$/i;
 const NAMED_COLORS = new Set("black white red green blue yellow orange purple pink gray grey brown cyan magenta navy teal lime gold silver maroon olive aqua fuchsia".split(" "));
 function workspaceFile(workspaceDir, relativePath) {
@@ -173,6 +177,8 @@ export function createServerHandlers(options) {
     const toolSurfaces = options.toolSurfaces ?? createToolSurfaceManager({ workspaceDir });
     let toolHealthCache;
     let toolHealthInFlight;
+    let toolHealthGen = 0;
+    options.onRegisterToolHealthInvalidator?.(() => { toolHealthGen += 1; toolHealthCache = undefined; toolHealthInFlight = undefined; });
     const projectCache = new Map();
     const assetCache = new Map();
     const lastAssetProject = new Map();
@@ -225,35 +231,41 @@ export function createServerHandlers(options) {
             ...(mcpServers !== undefined ? { mcpServers } : {}),
         };
     };
-    const getToolHealth = async () => {
+    const getToolHealth = async (forceRefresh = false) => {
+        if (forceRefresh) {
+            toolHealthGen += 1;
+            toolHealthCache = undefined;
+            toolHealthInFlight = undefined;
+        }
         if (toolHealthCache && Date.now() < toolHealthCache.expiresAt)
             return toolHealthCache.value;
         if (toolHealthInFlight)
             return toolHealthInFlight;
         const previous = toolHealthCache?.value;
-        const refresh = (async () => {
+        const gen = toolHealthGen;
+        const pending = (async () => {
             try {
                 const value = await computeToolHealth();
-                toolHealthCache = { value, expiresAt: Date.now() + TOOL_HEALTH_TTL_MS };
+                if (gen === toolHealthGen)
+                    toolHealthCache = { value, expiresAt: Date.now() + toolHealthTtlMs(value) };
                 return value;
             }
             catch {
-                if (previous)
-                    return { ...previous, stale: true };
-                return { checkedAt: new Date().toISOString(), stale: true, configLoaded: 0, assetDirCount: 0 };
+                return previous ? { ...previous, stale: true } : { checkedAt: new Date().toISOString(), stale: true, configLoaded: 0, assetDirCount: 0 };
             }
             finally {
-                toolHealthInFlight = undefined;
+                if (gen === toolHealthGen)
+                    toolHealthInFlight = undefined;
             }
         })();
-        toolHealthInFlight = refresh;
-        return refresh;
+        toolHealthInFlight = pending;
+        return pending;
     };
     const getState = async (input) => {
         const rawSessionID = isRecord(input) ? textOf(input.sessionID) : "";
         const sessionID = await resolveRootSessionId(ctx, rawSessionID);
         const refresh = isRecord(input) && input.refresh === true;
-        const toolHealthPromise = getToolHealth();
+        const toolHealthPromise = getToolHealth(refresh);
         const effortMode = await effortState.getEffort(sessionID);
         const config = getConfig();
         const loaded = getLoaded();
