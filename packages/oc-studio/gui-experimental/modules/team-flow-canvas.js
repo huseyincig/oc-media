@@ -5,6 +5,7 @@
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
+var teamSeat = require("./team-seat.js");
 
 var SPECIALISTS = [
   { id: "brand-strategist", key: "team.graph.strategy", short: "Strategy", icon: "magnifying-glass" },
@@ -239,7 +240,15 @@ function renderAgencyFlow(host, state, compact) {
       ui.text(tr(host, "team.flowSubtitle", "Director → Specialists → QA"), { key: "team-flow-subtitle", size: 11, color: "text-weak" })
     ]),
     diagram
-  ]);
+  ].concat(seatRows(host, mergedWorkers, statuses[teamSeat.CREATIVE_LAB_SEAT_ID])));
+}
+
+/** One summary row for Creative Lab seats, below the production pipeline; absent without seats. @param {any} host @param {any[]} workers @param {any} info @returns {any[]} */
+function seatRows(host, workers, info) {
+  var count = workers.filter(teamSeat.isSeat).length;
+  if (!count) return [];
+  var label = teamSeat.roleLabel(host && host.t, teamSeat.CREATIVE_LAB_SEAT_ID) + " ×" + count;
+  return [flowNode(host, "team-flow-seats", label, "sparkles", info ? info.status : "idle", info ? info.worker : null)];
 }
 
 module.exports = { renderAgencyFlow: renderAgencyFlow };

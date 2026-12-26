@@ -58,6 +58,9 @@ function normalizeWorkerDetail(input) {
     const lastTool = nonEmpty(input.lastTool);
     const lastEventAt = nonEmpty(input.lastEventAt);
     const failureClass = nonEmpty(input.failureClass);
+    const seatLabel = nonEmpty(input.seatLabel);
+    const seatRound = nonEmpty(input.seatRound);
+    const seatLens = nonEmpty(input.seatLens);
     return {
         id,
         roleId,
@@ -81,6 +84,9 @@ function normalizeWorkerDetail(input) {
         ...(lastTool ? { lastTool } : {}),
         ...(lastEventAt ? { lastEventAt } : {}),
         ...(failureClass ? { failureClass } : {}),
+        ...(seatLabel ? { seatLabel } : {}),
+        ...(seatRound ? { seatRound } : {}),
+        ...(seatLens ? { seatLens } : {}),
     };
 }
 function normalizeActivity(input) {

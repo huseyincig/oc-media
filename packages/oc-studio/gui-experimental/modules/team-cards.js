@@ -361,7 +361,8 @@ function mergeWorkers(state, host, sessionId) {
     var lifecyclePhase = workerPhase(status, item);
     var row = {
       id: id || label,
-      label: label || id,
+      label: item.seatLabel || label || id,
+      seatLabel: item.seatLabel, seatRound: item.seatRound, seatLens: item.seatLens,
       roleId: roleId,
       role: roleId,
       status: status,

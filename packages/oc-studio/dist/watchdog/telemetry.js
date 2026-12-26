@@ -1,4 +1,6 @@
 /** Layer 1: worker key resolution and detail/activity telemetry. */
+import { CREATIVE_LAB_SEAT_ID } from "../creative-lab-config.js";
+import { bareModelKey } from "../creative-lab-models.js";
 import { createWorkerKey } from "../delegation-workers-model.js";
 import { WORKER_DETAIL_EMIT_INTERVAL_MS } from "./types.js";
 import { iso, safeCall } from "./util.js";
@@ -60,7 +62,13 @@ function resolveWorkerKey(rt, state) {
     let ambiguous = false;
     if (!trackerKey) {
         const unresolved = details.filter((detail) => !detail.childSessionID && detail.id !== state.fallbackWorkerKey);
-        const sameRole = unresolved.filter((detail) => detail.roleId === state.agent);
+        let sameRole = unresolved.filter((detail) => detail.roleId === state.agent);
+        // Parallel council seats share one role; the child's model identifies its worker.
+        if (sameRole.length > 1 && state.agent === CREATIVE_LAB_SEAT_ID && state.model) {
+            const sameModel = sameRole.filter((detail) => bareModelKey(detail.model ?? "") === state.model);
+            if (sameModel.length === 1)
+                sameRole = sameModel;
+        }
         if (sameRole.length === 1) {
             trackerKey = sameRole[0].id;
         }

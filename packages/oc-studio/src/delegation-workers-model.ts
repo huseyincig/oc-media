@@ -13,6 +13,9 @@ export interface WorkerTrackingOptions {
   variant?: string;
   effort?: string;
   parentId?: string;
+  seatLabel?: string;
+  seatRound?: string;
+  seatLens?: string;
 }
 
 /** Optional release behavior overriding status or callback. */
@@ -55,6 +58,8 @@ export interface PendingWorker {
   startedAt: string;
   /** Set when the host launched the child asynchronously; its own terminal event releases it. */
   background?: boolean;
+  model?: string;
+  seatRound?: string;
 }
 
 export interface WorkerTracker {

@@ -1,5 +1,15 @@
 import { isEffortTier } from "./config.js";
 import type { EffortMode, EffortTier, LoadedConfig, OcStudioConfig } from "./config.js";
+import {
+  assertIdeationModelFree,
+  assertNotDirectSeatCall,
+  assertSeatTool,
+  filterSeatTools,
+  readSeatRequest,
+  resolveSeatTarget,
+  seatPrompt,
+  seatTracking,
+} from "./creative-lab-seat.js";
 import { formatModelRef, isPersistentVariant } from "./variants.js";
 import type { ModelInfoLike } from "./variants.js";
 import {
@@ -57,6 +67,10 @@ export const OC_DELEGATE_INPUT_SCHEMA = {
       description:
         "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.",
     },
+    seatModel: { type: "string", description: "Seat only: listed council model." },
+    seatRound: { type: "string", enum: ["ideation", "critique"], description: "Seat round." },
+    seatLens: { type: "string", maxLength: 120, description: "Seat view." },
+    seatLabel: { type: "string", maxLength: 40, description: "Seat label." },
   },
   required: ["agent", "description", "prompt"],
   additionalProperties: false,
@@ -69,6 +83,10 @@ export interface OcDelegateInput {
   prompt: string;
   effort?: EffortTier;
   sessionID?: string;
+  seatModel?: string;
+  seatRound?: "ideation" | "critique";
+  seatLens?: string;
+  seatLabel?: string;
 }
 
 /** Result returned by a Promise tool `execute` function. */
@@ -95,6 +113,7 @@ export interface ToolEditorLike {
 /** Structural view of the session `context` hook event. */
 export interface ContextHookEventLike {
   agent: string;
+  sessionID?: string;
   tools: Record<string, { description?: string; input?: unknown }>;
 }
 
@@ -164,6 +183,8 @@ export interface BeforeExecuteHookOptions {
   getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
   onWorkerChange?: WorkerChangeHandler;
   getChildReuseState?: (childID: string) => ChildReuseState | undefined;
+  /** Council model pool; derived from the config alone when absent. */
+  getCouncilModels?: () => readonly string[];
 }
 
 /** Options accepted by {@link createAfterExecuteHook}. */
@@ -263,6 +284,7 @@ export function createContextHook(
 ): ContextHook {
   return (event: ContextHookEventLike): void => {
     try {
+      if (filterSeatTools(event)) return;
       const directorId = directorIdOf(
         unwrapConfig(typeof config === "function" ? config() : config),
       );
@@ -319,6 +341,8 @@ export function createBeforeExecuteHook(
       : undefined;
   return async (event: BeforeExecuteEventLike): Promise<void> => {
     if (!event || typeof event !== "object") return;
+    // Before the tool-name filter: the seat is limited to its allowlist for every tool.
+    assertSeatTool(event, effortState);
     if (event.tool !== DELEGATE_TOOL_NAME && event.tool !== SUBAGENT_TOOL_NAME) return;
     const callerAgent = typeof event.agent === "string" ? event.agent.trim() : "";
     const config = unwrapConfig(options.getConfig?.() ?? options.config);
@@ -337,6 +361,7 @@ export function createBeforeExecuteHook(
     if (event.tool === DELEGATE_TOOL_NAME) {
       const agent = stringValue(input.agent);
       if (!agent) return;
+      const seat = readSeatRequest(input);
       const role = config?.roles?.[agent];
       const sessionState = await readSessionState(effortState, sessionID);
       const tier = effectiveTierForDelegate(
@@ -345,13 +370,14 @@ export function createBeforeExecuteHook(
         role,
         sessionState.mode,
       );
-      const base = await resolveTargetBase(ctx, config, agent, sessionID);
+      const seatTarget = seat && (await resolveSeatTarget(seat, { ...options, config, sessionID }));
+      const base = seatTarget ? seatTarget.base : await resolveTargetBase(ctx, config, agent, sessionID);
       // Precedence: session lock > user-pinned role variant > director effort > role default.
       const locked = isEffortTier(sessionState.explicit);
       const pinWins = !locked && !!base?.variant && !isPersistentVariant(base.variant);
       let resolvedModelRef: string | undefined;
       if (base) {
-        const catalog = await loadCatalogSafe(getModelCatalog);
+        const catalog = seatTarget?.catalog ?? (await loadCatalogSafe(getModelCatalog));
         resolvedModelRef = resolveDelegatedModelRef(
           locked ? withoutVariant(base) : base,
           catalog,
@@ -361,21 +387,24 @@ export function createBeforeExecuteHook(
       }
       const requestedChild = stringValue(input.sessionID);
       const gate = await reuseGate(requestedChild, agent, sessionID);
+      // No await from here to tracking: parallel calls must see each other.
+      if (seat) assertIdeationModelFree(seat, effortState, sessionID, resolvedModelRef);
       event.tool = SUBAGENT_TOOL_NAME;
+      const prompt = stringValue(input.prompt) ?? "";
       const rewritten: Record<string, unknown> = {
         agent,
         description: stringValue(input.description) ?? "",
-        prompt: stringValue(input.prompt) ?? "",
+        prompt: seat ? seatPrompt(seat, prompt) : prompt,
         ...(resolvedModelRef ? { model: resolvedModelRef } : {}),
         ...(requestedChild ? { sessionID: requestedChild } : {}),
       };
       event.input = rewritten;
-      // No await between this decision and tracking: parallel calls must see each other.
       if (gate) applyReuseDecision(gate(), rewritten, effortState, sessionID, agent);
       const childSessionID = stringValue(rewritten.sessionID);
       trackDelegatedWorker(effortState, event, agent, childSessionID, {
         ...(options.onWorkerChange ? { onWorkerChange: options.onWorkerChange } : {}),
         ...modelMetadata(resolvedModelRef, base, pinWins ? undefined : tier, parentIdOf(input)),
+        ...seatTracking(seat),
       });
       return;
     }
@@ -383,6 +412,7 @@ export function createBeforeExecuteHook(
     // Direct `subagent` call: always tracked; a model is only injected when the
     // caller omitted one and the session has an explicit tier lock.
     const agent = stringValue(input.agent) ?? "";
+    assertNotDirectSeatCall(agent);
     const explicitModel = resolveModelRefParts(input.model);
     let base: ModelRefParts | undefined;
     let modelRef = explicitModel

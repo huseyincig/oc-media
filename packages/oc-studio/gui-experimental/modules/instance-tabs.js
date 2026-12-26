@@ -3,6 +3,7 @@ var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var tasks = require("../shell/studio-task.js");
 var teamCards = require("./team-cards.js");
+var teamSeat = require("./team-seat.js");
 var clippedText = teamCards.clippedText, capText = teamCards.capText;
 var STACKED = { w: "full", grow: 0 };
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
@@ -209,18 +210,21 @@ function buildInspectPanelSpec(host, registry, callbacks) {
     var label = String(item.label || id), role = String(item.roleId || item.role || ""), status = String(item.status || "active");
     var started = String(item.startedAt || item.updatedAt || ""), task = String(item.taskSummary || item.task || "");
     var child = String(item.childSessionID || item.childSessionId || "");
+    var isSeat = teamSeat.isSeat(role);
+    if (isSeat) label = teamSeat.seatMeta(host && host.t, item).label;
     /** @type {any[]} */ var children = [ui.row({ key: "inspect-worker-head", gap: 8, align: "center" }, [
       ui.icon("brain", { key: "inspect-worker-icon", size: 16 }),
       clippedText("inspect-worker-title", label, { size: 13, weight: "semibold", help: label }),
-      role ? ui.badge({ key: "inspect-worker-role", text: capText(role, 24), label: role, variant: "accent" }) : null,
+      role && !isSeat ? ui.badge({ key: "inspect-worker-role", text: capText(role, 24), label: role, variant: "accent" }) : null,
       ui.badge({ key: "inspect-worker-status", text: capText(status, 16), label: status, variant: "subtle" })
     ])];
+    children.push.apply(children, teamSeat.seatNodes(ui, clippedText, host && host.t, item, "inspect-worker", { role: true, model: true }));
     if (task) children.push(clippedText("inspect-worker-task", task, { size: 12, help: task }, STACKED));
     if (started) children.push(clippedText("inspect-worker-started", safeT(host, "team.started", undefined, "Started") + ": " + started, { size: 11, mono: true }, STACKED));
     var related = (Array.isArray(state.activity) ? state.activity : []).filter(function (/** @type {any} */ row) {
       if (!row || typeof row !== "object") return false;
       var owner = String(row.workerId || row.worker || row.roleId || row.role || "");
-      return Boolean(owner && (owner === id || (role && owner === role) || owner === label));
+      return Boolean(owner && (owner === id || (role && !isSeat && owner === role) || owner === label));
     }).slice(0, 6);
     /** @type {any[]} */ var rows = related.map(function (/** @type {any} */ row, /** @type {number} */ index) {
       var text = String(row.label || row.text || row.message || row.kind || ""), path = String(row.path || "");

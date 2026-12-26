@@ -1,3 +1,4 @@
+import { buildCouncilPool, councilRoleIds, formatCouncilSummary } from "./creative-lab-models.js";
 import { resolveModelRefParts } from "./delegation-models.js";
 import { formatModelRef } from "./variants.js";
 const DEFAULT_DIRECTOR_ID = "creative-director";
@@ -80,11 +81,15 @@ export function createSeatModelSource(ctx, getConfig, signal) {
     let queued = false;
     let chain = Promise.resolve();
     let reloads = Promise.resolve();
-    const current = () => formatSeatSummary(getConfig(), native);
+    const councilModels = () => buildCouncilPool(getConfig(), native);
+    const current = () => [formatSeatSummary(getConfig(), native), formatCouncilSummary(councilModels())].filter(Boolean).join(" ");
     const readAll = async () => {
         if (signal.aborted)
             return;
-        const entries = await Promise.all(seatRoleIds(getConfig()).map(async (id) => [id, await readNativeModel(ctx, id, signal)]));
+        const config = getConfig();
+        const entries = await Promise.all(
+        // Seats plus the director, whose native model also counts towards the council.
+        [...new Set([...seatRoleIds(config), ...councilRoleIds(config)])].map(async (id) => [id, await readNativeModel(ctx, id, signal)]));
         if (signal.aborted)
             return;
         // A failed read keeps the last known value, so a transient error never churns the prompt cache.
@@ -135,6 +140,7 @@ export function createSeatModelSource(ctx, getConfig, signal) {
             });
         },
         summary: () => (published = current()),
+        councilModels,
     };
 }
 //# sourceMappingURL=seat-models.js.map

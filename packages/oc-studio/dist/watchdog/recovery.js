@@ -2,14 +2,22 @@
  * Layer 1: recovery guidance injected into the root session. One instruction
  * entry exists per root, so it aggregates every child still awaiting a decision.
  */
+import { CREATIVE_LAB_SEAT_ID } from "../creative-lab-config.js";
 import { formatFailureGuidance } from "../failure-classifier.js";
 import { WATCHDOG_RECOVERY_INSTRUCTION_KEY } from "./types.js";
 import { errorText, logWarning, safeCall, secondsSince } from "./util.js";
 const MAX_RECOVERY_RECORDS = 4;
 const MAX_RECOVERY_ROOTS = 200;
+/** Parallel council seats share one role, so their model keeps their recovery apart. */
+export function recoveryKey(state) {
+    const agent = state.agent || "subagent";
+    return agent === CREATIVE_LAB_SEAT_ID && state.model ? `${agent}:${state.model}` : agent;
+}
+/** Kept beside the records so the key is not injected into the root session. */
+const recordKeys = new WeakMap();
 function buildRecord(state, now) {
     const agent = state.agent || "subagent";
-    return {
+    const record = {
         kind: "worker-recovery",
         agent,
         childAgent: agent,
@@ -25,6 +33,8 @@ function buildRecord(state, now) {
         lastTool: state.lastTool ?? "none",
         instruction: "",
     };
+    recordKeys.set(record, recoveryKey(state));
+    return record;
 }
 function compose(records) {
     const latest = records[records.length - 1];
@@ -54,11 +64,12 @@ export class RecoveryLedger {
     recordInterrupt(state, now) {
         const root = this.rootFor(state.rootSessionID);
         const record = buildRecord(state, now);
-        const first = root.interrupted.get(record.agent);
+        const key = recoveryKey(state);
+        const first = root.interrupted.get(key);
         // Siblings already running at the first interrupt are not retries of it.
         const isRetry = first !== undefined && first < state.birth;
         if (first === undefined)
-            root.interrupted.set(record.agent, this.stamp());
+            root.interrupted.set(key, this.stamp());
         const head = `Worker ${record.agent} (${state.childID}) was interrupted by the OC-Studio Watchdog`;
         record.instruction =
             !isRetry
@@ -89,14 +100,14 @@ export class RecoveryLedger {
             return;
         this.changed(rootSessionID, root);
     }
-    /** A fresh child of the same agent means the earlier guidance was acted on. */
-    supersede(rootSessionID, agent) {
+    /** A fresh child with the same recovery key means the earlier guidance was acted on. */
+    supersede(rootSessionID, key) {
         const root = this.roots.get(rootSessionID);
         if (!root)
             return;
         let removed = false;
         for (const [child, record] of root.records) {
-            if (record.agent === agent)
+            if (recordKeys.get(record) === key)
                 removed = root.records.delete(child) || removed;
         }
         if (removed)
@@ -110,9 +121,9 @@ export class RecoveryLedger {
         root.records.clear();
         this.changed(rootSessionID, root);
     }
-    /** An agent completed a turn, so its retry budget is restored. */
-    resetAgent(rootSessionID, agent) {
-        this.roots.get(rootSessionID)?.interrupted.delete(agent);
+    /** A turn completed, so the retry budget of its recovery key is restored. */
+    resetAgent(rootSessionID, key) {
+        this.roots.get(rootSessionID)?.interrupted.delete(key);
     }
     /** The root session is gone. */
     forget(rootSessionID) {

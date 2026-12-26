@@ -13,7 +13,8 @@ var ROLE_I18N_KEYS = {
   copywriter: "role.copywriter",
   "art-director": "role.artDirector", artDirector: "role.artDirector",
   "motion-designer": "role.motionDesigner", motionDesigner: "role.motionDesigner",
-  "brand-guardian": "role.brandGuardian", brandGuardian: "role.brandGuardian"
+  "brand-guardian": "role.brandGuardian", brandGuardian: "role.brandGuardian",
+  "creative-lab-seat": "role.creativeLabSeat"
 };
 /** @type {Record<string, number>} */
 var IMAGE_EXTS = {

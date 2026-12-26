@@ -80,6 +80,26 @@ describe("formatSeatSummary", () => {
   });
 });
 
+describe("council models", () => {
+  const config = () => makeConfig({ "creative-director": {}, copywriter: { model: "p/copy#high" }, "art-director": {} });
+
+  it("counts the director's native model and appends one stable line to the summary", async () => {
+    const { source } = harness(({ agentID }) => (agentID === "creative-director" ? { model: "p/lead#low" } : {}), config());
+    await source.refresh();
+    expect(source.councilModels()).toEqual(["p/copy", "p/lead"]);
+    expect(source.summary()).toBe(
+      "Seat models: art-director=inherit; copywriter=p/copy#high. (inherit = parent session model) " +
+        "Council models (2 distinct): p/copy; p/lead.",
+    );
+  });
+
+  it("points to single-model ideation below two distinct models", async () => {
+    const { source } = harness(() => ({}), config());
+    await source.refresh();
+    expect(source.summary()).toMatch(/Council models: fewer than 2 distinct; use single-model ideation\.$/);
+  });
+});
+
 describe("createSeatModelSource", () => {
   it("normalizes object and string native models", async () => {
     const config = makeConfig({ a: {}, b: {}, c: {} });

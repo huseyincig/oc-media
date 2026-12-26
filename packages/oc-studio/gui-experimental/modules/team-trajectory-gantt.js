@@ -5,6 +5,7 @@
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
+var teamSeat = require("./team-seat.js");
 
 /** @type {Record<string, import("@opencode/ui").Color>} */
 var LANE_COLORS = {
@@ -155,7 +156,7 @@ function metaRow(host, event, isWorker) {
   /** @type {any[]} */
   var meta = [];
   if (clock) meta.push(ui.text(clock, { key: "team-trajectory-time-" + event.id, size: 10, mono: true, color: "text-weak" }));
-  meta.push(ui.badge({ key: "team-trajectory-lane-" + event.id, text: (isWorker && event.roleId) || laneLabel(host, event.lane), variant: "subtle" }));
+  meta.push(ui.badge({ key: "team-trajectory-lane-" + event.id, text: (isWorker && teamSeat.roleLabel(host.t, event.roleId)) || laneLabel(host, event.lane), variant: "subtle" }));
   if (isWorker) {
     meta.push(ui.badge({ key: "team-trajectory-duration-" + event.id, text: workerStateText(host, event), variant: teamCards.phaseAppearance(event.phase).badge }));
   } else if (event.phase === "failed") {
@@ -180,7 +181,7 @@ function timelineItem(host, state, sessionId, event, options) {
     ui.text(event.label, { key: "team-trajectory-label-" + event.id, size: 12, weight: event.running ? "semibold" : "medium", color: "text-strong", wrap: true, minW: 0 }),
     note ? ui.text(note, { key: "team-trajectory-note-" + event.id, size: 11, color: "text-weak", truncate: true, minW: 0 }) : null,
     durationBar(event, options.longestMs)
-  ];
+  ].concat(teamSeat.seatNodes(ui, teamCards.clippedText, host.t, event, "team-trajectory-" + event.id, { role: false, model: true }));
   var body = [
     ui.col({
       key: "team-trajectory-event-" + event.id, grow: 1, minW: 0, gap: 4, pad: 8, radius: 8,
@@ -222,6 +223,7 @@ function detailCard(host, state, sessionId, event) {
     ui.text(event.label, { key: "team-trajectory-detail-label", size: 12, weight: "medium", color: "text-strong", wrap: true })
   ];
   if (event.detail) children.push(ui.text(event.detail, { key: "team-trajectory-detail-note", size: 11, color: "text-weak", wrap: true }));
+  children.push.apply(children, teamSeat.seatNodes(ui, teamCards.clippedText, host.t, event, "team-trajectory-detail", { role: true, model: false }));
   if (isWorker) {
     var unstartedText = teamCards.tr(host, "team.trajectory.unstarted", "Unstarted");
     var runningText = teamCards.tr(host, "team.trajectory.running", "Running");
@@ -240,7 +242,8 @@ function detailCard(host, state, sessionId, event) {
     var modelMeta = [
       ui.text(teamCards.tr(host, "team.trajectory.modelVariant", "Model / Variant"), { key: "team-trajectory-detail-model-label", size: 10, color: "text-weak" })
     ];
-    if (event.model) modelMeta.push(ui.badge({ key: "team-trajectory-detail-model", text: event.model, variant: "subtle", mono: true }));
+    var modelText = teamSeat.isSeat(event) ? teamCards.capText(event.model, 28) : event.model;
+    if (event.model) modelMeta.push(ui.badge({ key: "team-trajectory-detail-model", text: modelText, label: event.model, variant: "subtle", mono: true }));
     if (event.variant) modelMeta.push(ui.badge({ key: "team-trajectory-detail-variant", text: event.variant, variant: "accent", mono: true }));
     children.push(ui.row({ key: "team-trajectory-detail-model-row", gap: 4, align: "center", wrap: true }, modelMeta));
   }

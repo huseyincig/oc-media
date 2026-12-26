@@ -1,5 +1,7 @@
 import type { ClassifiedFailure } from "../failure-classifier.js";
 import type { WatchdogState, WorkerWatchdogInstructionsEntryLike } from "./types.js";
+/** Parallel council seats share one role, so their model keeps their recovery apart. */
+export declare function recoveryKey(state: WatchdogState): string;
 export declare class RecoveryLedger {
     private readonly entryOf;
     private readonly roots;
@@ -15,12 +17,12 @@ export declare class RecoveryLedger {
     recordFailure(state: WatchdogState, failure: ClassifiedFailure, now: number): void;
     /** Forgets one child, for example when it starts executing again. */
     drop(rootSessionID: string, childSessionID: string): void;
-    /** A fresh child of the same agent means the earlier guidance was acted on. */
-    supersede(rootSessionID: string, agent: string): void;
+    /** A fresh child with the same recovery key means the earlier guidance was acted on. */
+    supersede(rootSessionID: string, key: string): void;
     /** The root turn ended: retract the note but remember who was interrupted. */
     clearRecords(rootSessionID: string): void;
-    /** An agent completed a turn, so its retry budget is restored. */
-    resetAgent(rootSessionID: string, agent: string): void;
+    /** A turn completed, so the retry budget of its recovery key is restored. */
+    resetAgent(rootSessionID: string, key: string): void;
     /** The root session is gone. */
     forget(rootSessionID: string): void;
     dispose(): void;

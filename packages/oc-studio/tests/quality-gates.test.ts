@@ -74,7 +74,7 @@ describe("prompt budget gate", () => {
   it("passes on this repository with --json", () => {
     const out = capture();
     expect(prompts.main(["--json"], { write: out.write })).toBe(0);
-    expect(JSON.parse(out.text())).toMatchObject({ ok: true, totalCap: 17300 });
+    expect(JSON.parse(out.text())).toMatchObject({ ok: true, totalCap: 17750 });
   });
 });
 

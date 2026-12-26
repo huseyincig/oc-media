@@ -23,8 +23,9 @@ single approved batch fix for missing applications). No separate MCP npm package
 The single `oc-studio` package bundles:
 
 - The server plugin (`dist/`), RPC surface, and Rune Desktop Studio GUI (`gui-experimental/`).
-- Six agency roles (`prompts/`) and twelve bundled methodology skills (`skills/`, including
-  `oc-creative-lab`).
+- Six agency roles (`prompts/`), one hidden Creative Lab seat prompt, and fourteen bundled
+  methodology skills (`skills/`, including `oc-creative-lab`, `oc-creative-ideation`, and
+  `oc-creative-critique`).
 - Four zero-dependency MCP servers with `bin` entries (`oc-inkscape`, `oc-gimp`, `oc-krita`,
   `oc-pixabay`), their skills, and Krita's PyKrita bridge source under `mcps/oc-krita/pykrita`.
 
@@ -66,6 +67,15 @@ division of labor, without artificial tool bans or software-engineering processe
 | `art-director.md` | Visual direction, social posts, Stories, ads, graphic design, photo editing, and original adaptation of reference designs using installed design MCPs or skills |
 | `motion-designer.md` | Reels, short promotional videos, animations, and motion graphics using installed motion or video MCPs or skills |
 | `brand-guardian.md` | Pre-delivery review of brand consistency, typography, readability, aspect ratios (9:16, 4:5, 1:1, 16:9), UI safe zones, and copy-visual alignment |
+
+Creative Lab ideation and critique use one hidden internal participant, `creative-lab-seat`
+(`prompts/creative-lab-seat.md`), reached only through the validated `oc_delegate` seat branch
+(`agent: "creative-lab-seat"`, `seatModel`, `seatRound: "ideation" | "critique"`, `seatLens`,
+`seatLabel`). It is not a seventh production role: seats work blind from a shared brief, never run
+final production, and hand chosen concepts back through `concepts.md` / `storyboard.md`. The chair
+may draw `seatModel` values from the optional `global.creativeLab.models` pool described under
+Configuration schema; with fewer than 2 distinct bare models it runs a labelled single-model
+divergent pass instead of claiming a multi-model council.
 
 Every role prompt includes the requirement:
 
@@ -138,11 +148,19 @@ installers:
 
 - `skills/oc-creative-direction/SKILL.md` - brief framing, message hierarchy, effort calibration,
   dependency sequencing, synthesis.
-- `skills/oc-creative-lab/SKILL.md` - on-demand multi-model creative council (Skip / Fast / Full
-  modes, blind parallel ideation, cliché anti-goals, mechanism deduplication, same-model-family
-  echo collapse, anonymized soft-band critique + falsification, Pareto `concepts.md` approval gate,
-  and beat-by-beat `storyboard.md` handoff; copy-pasteable templates in
-  `references/council-templates.md`).
+- `skills/oc-creative-lab/SKILL.md` - chair method for the Creative Lab council (Skip / Fast /
+  Full modes, blind independent `creative-lab-seat` ideation via `oc_delegate` with `seatModel`,
+  `seatRound`, `seatLens`, and `seatLabel`, bare-model distinctness with a labelled single-model
+  divergent path below 2 distinct models, mechanism clustering and anonymization, fresh-context
+  critique seat, quorum of at least 2 usable seats with one retry, Pareto `concepts.md`, and
+  `storyboard.md` handoff; templates in `references/council-templates.md`).
+- `skills/oc-creative-ideation/SKILL.md` - role-agnostic blind ideation method for one seat:
+  audience insight, optional divergent-mechanism toolkit, anti-cliché checks, format-appropriate
+  openings (no universal duration rule for static work), temporary lenses, and compact Idea Cards.
+- `skills/oc-creative-critique/SKILL.md` - role-agnostic critique method for one seat: decision
+  partner (not final deliverable QA) using mechanism-first evaluation, the logo-swap anti-cliché
+  test, format-appropriate opening tests, decisive falsification against the simplest strong
+  alternative, soft bands, and a Pareto frontier.
 - `skills/oc-brand-strategy-research/SKILL.md` - brand audit, competitive landscape, audience
   insight, evidence hygiene, creative brief.
 - `skills/oc-social-growth-research/SKILL.md` - hybrid Desktop Browser + `yt-dlp` discovery,
@@ -295,13 +313,17 @@ configuration (`.opencode/oc-studio.json`, falling back to `<workspace>/oc-studi
 options.
 
 The implemented shape has two top-level objects: `global` (`defaultEffort`, `directorId`,
-`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`) and `roles`,
+`assetDirs`, optional `sharedLibraryDir`, optional `watchdog`, optional `hardware`, optional
+`creativeLab`) and `roles`,
 an object keyed by role ID (not an array).
 `assetDirs` defaults to `["assets", "outputs", "exports", "deliverables", "brand", "projects"]`.
 `global.sharedLibraryDir` is optional (`~` expansion is resolved in `getState`); it is exposed as
 read-only metadata for Studio and is never added to `assetDirs` or MCP write boundaries, while
 `oc_fonts` reads `<sharedLibraryDir>/fonts` and optionally mirrors installed fonts there when the
-directory exists. Each role entry accepts `mode`, `model`, `defaultEffort`, `variantsByEffort`,
+directory exists. Optional `global.creativeLab.models` is an array of bare model identifiers the
+chair may draw `seatModel` values from for Creative Lab seats; it does not configure production
+roles, and the distinct-model and quorum rules in `oc-creative-lab` still apply. Each role entry
+accepts `mode`, `model`, `defaultEffort`, `variantsByEffort`,
 `promptFile`, `defaultSkills`, `disabled`, and `permissions` (plus optional `name`, `description`,
 and `instructions`). Default effort modes are `"auto"`, `"low"`, `"balanced"`, and `"deep"`;
 `variantsByEffort` maps each tier to a model variant such as `"low"`, `"medium"`, or `"high"`.

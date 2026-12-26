@@ -1912,3 +1912,111 @@ describe("watchdog frame review and worker identity regressions", () => {
     expect(entries.map((entry) => entry.workerId)).toEqual([workerKey, workerKey, workerKey]);
   });
 });
+
+describe("watchdog parallel council seats", () => {
+  const SEAT = "creative-lab-seat";
+
+  function trackSeats(harness: Harness, models: string[]): string[] {
+    return models.map((model, index) =>
+      trackDelegatedWorker(
+        harness.effortState,
+        { sessionID: "root-1", callID: `seat-${index}` },
+        SEAT,
+        undefined,
+        { model, seatRound: "ideation", seatLabel: `Seat ${index}` },
+      )!,
+    );
+  }
+
+  async function createSeat(harness: Harness, child: string, providerID: string, id: string): Promise<void> {
+    await emit(harness, "session.created", {
+      sessionID: child,
+      parentID: "root-1",
+      agent: SEAT,
+      model: { providerID, id, variant: "high" },
+    });
+  }
+
+  const childOf = (harness: Harness, id: string) =>
+    harness.effortState.getWorkerDetails("root-1").find((detail) => detail.id === id)?.childSessionID;
+
+  it("binds three parallel seats to their workers by bare model", async () => {
+    const harness = createHarness();
+    const keys = trackSeats(harness, ["a/x", "b/y", "c/z"]);
+    await createSeat(harness, "child-c", "C", "z");
+    await createSeat(harness, "child-a", "a", "x");
+    await createSeat(harness, "child-b", "b", "y");
+    expect(keys.map((key) => childOf(harness, key))).toEqual(["child-a", "child-b", "child-c"]);
+    expect(harness.effortState.getWorkerDetails("root-1")).toHaveLength(3);
+    expect(harness.effortState.getWorkerDetails("root-1")[0]).toMatchObject({ label: "Seat 0", seatRound: "ideation" });
+  });
+
+  async function startSeat(harness: Harness, child: string, providerID: string): Promise<void> {
+    await createSeat(harness, child, providerID, "x");
+    await emit(harness, "session.execution.started", { sessionID: child });
+  }
+
+  async function stallUntilInterrupted(harness: Harness): Promise<void> {
+    harness.clock.now += 90_000;
+    harness.watchdog.check();
+    harness.clock.now += 60_000;
+    harness.watchdog.check();
+    await settle();
+  }
+
+  const recoveryNote = (harness: Harness) =>
+    harness.puts.at(-1)!.value as {
+      childSessionID: string;
+      instruction: string;
+      additionalWorkers?: Array<{ childSessionID: string }>;
+    };
+
+  const instructionFor = (harness: Harness, child: string) =>
+    recoveryNote(harness)
+      .instruction.split("Worker ")
+      .find((part) => part.includes(`(${child})`));
+
+  it("keeps recovery guidance and retry budget per seat model", async () => {
+    const harness = createHarness();
+    await startSeat(harness, "seat-a", "a");
+    await startSeat(harness, "seat-b", "b");
+    await stallUntilInterrupted(harness);
+    expect(recoveryNote(harness).additionalWorkers).toHaveLength(1);
+
+    await startSeat(harness, "seat-a2", "a");
+    await settle();
+    expect(recoveryNote(harness).childSessionID).toBe("seat-b");
+    expect(recoveryNote(harness).additionalWorkers).toBeUndefined();
+    expect(recoveryNote(harness).instruction).toContain("at most 1 fresh delegation");
+
+    await startSeat(harness, "critique", "c");
+    await stallUntilInterrupted(harness);
+    expect(instructionFor(harness, "seat-a2")).toContain("Do NOT start another delegation");
+    expect(instructionFor(harness, "critique")).toContain("at most 1 fresh delegation");
+  });
+
+  it("restores only the successful seat model's retry budget", async () => {
+    const harness = createHarness();
+    await startSeat(harness, "seat-a", "a");
+    await startSeat(harness, "seat-b", "b");
+    await stallUntilInterrupted(harness);
+
+    await startSeat(harness, "seat-a2", "a");
+    await emit(harness, "session.execution.succeeded", { sessionID: "seat-a2" });
+    await startSeat(harness, "seat-a3", "a");
+    await stallUntilInterrupted(harness);
+    expect(instructionFor(harness, "seat-a3")).toContain("at most 1 fresh delegation");
+
+    await startSeat(harness, "seat-b2", "b");
+    await stallUntilInterrupted(harness);
+    expect(instructionFor(harness, "seat-b2")).toContain("Do NOT start another delegation");
+  });
+
+  it("leaves two seats on the same bare model ambiguous", async () => {
+    const harness = createHarness();
+    const keys = trackSeats(harness, ["a/x", "a/x"]);
+    await createSeat(harness, "child-1", "a", "x");
+    expect(keys.map((key) => childOf(harness, key))).toEqual([undefined, undefined]);
+    expect(harness.effortState.getWorkerDetails("root-1")).toHaveLength(2);
+  });
+});

@@ -152,7 +152,7 @@ toolchain for the whole engagement:
 
 | Need | Right-time route |
 | --- | --- |
-| Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind multi-model ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
+| Open-ended brief needing distinct concepts, cliché filtering, anonymized critique, or storyboard handoff | `oc-creative-lab` (Creative Lab Council): blind independent-seat ideation, mechanism deduplication, Pareto `concepts.md`, approval gate, `storyboard.md`; skipped for already-concrete production requests |
 | Environment setup, missing local app or MCP, tool updates | `/oc-doctor` or `oc_doctor` (read-only check), including `yt-dlp`, `realesrgan`, `rembg`, `scenedetect-headless`, central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), and `@makemyclip/editor` (Node >= 24); optional targets `tesseract` (advisory OCR), `ema-lightning` (offline Turkish TTS), `seslen-tts` (primary Turkish TTS), and `antv-infographic`, selected by name |
 | Data, process, comparison infographics (still, or `mode: "hyperframes"` timed composition holding a static frame; any GSAP timeline is authored separately in HyperFrames Studio) | `oc_infographic` (offline AntV, ~200 templates; renders in HyperFrames/Browser, not Inkscape); editable SVG goes to `oc-inkscape` |
 | Static, carousel, and infographic craft | `oc-art-direction-design` references: `static-design-recipes.md`, `carousel-design-recipes.md`, `infographic-design-guide.md`; pass the relevant one in the brief. Only you, `art-director`, and `motion-designer` have `oc_infographic` |
@@ -174,18 +174,16 @@ toolchain for the whole engagement:
 | Client and competitor websites, live HTML or motion inspection | Desktop side Browser (`tools.browser.*`) |
 | Deliverable visual review, Split Compare | `oc_studio_preview` (`studio` / `compare` / `browser`; contract in engagement step 7) |
 
-**Creative Lab Council (multi-model ideation):** for open-ended briefs, load `oc-creative-lab` and
-convene `brand-strategist`, `copywriter`, `art-director`, `motion-designer` on different models in
-parallel via `oc_delegate` for Blind Round 1 (identical brief, Hard Gates, Cliché Anti-Goals).
-Before convening, verify at least 2 distinct models are configured across the participating
-seats; if every seat would resolve to the same session model, note this briefly and run a
-single-model fast ideation pass instead of redundant same-model council seats.
-**Quorum:** if fewer than 2 seats return usable cards, retry a failed seat once, then report to
-the user; never present 1 surviving seat as a council result.
-Deduplicate by mechanism, collapse same-model-family echoes, anonymize cards (`Concept A`, ...).
-Full Council optionally uses `brand-guardian` as Round-2 anonymized critic with a falsification
-check vs. the strongest simpler alternative (max 2 rounds). Write `projects/YYYY-MM-DD-slug/concepts.md`,
-pause for user selection or blend, then expand into `storyboard.md`; skip for concrete requests.
+**Creative Lab Council (independent seats):** for open-ended briefs, load `oc-creative-lab`; skip on
+already-concrete production requests. Chair blind ideation by delegating independent `creative-lab-seat`
+participants in parallel via `oc_delegate` (`agent: "creative-lab-seat"`, `seatModel`, `seatRound: "ideation"`,
+`seatLens`, `seatLabel`; identical brief, Hard Gates, cliché anti-goals). Count distinct bare `seatModel`
+values: if <2, run one single-model divergent pass and never claim a multi-model council.
+**Quorum:** >=2 usable seats; retry a failed seat once, then report — never present 1 seat as council.
+Cluster by mechanism, anonymize (`Concept A`, ...); Full Council uses a fresh critique seat
+(`seatRound: "critique"`, prefer distinct model) for falsification vs. the simplest strong alternative.
+Write `projects/YYYY-MM-DD-slug/concepts.md`, pause for selection/blend, expand to `storyboard.md`,
+then hand off to regular production roles.
 
 **Upstream HyperFrames core skills:** keep HyperFrames' upstream core skills intact (`hyperframes`,
 `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`) —

@@ -524,6 +524,15 @@ export declare const OcStudioRpc: {
                                 readonly failureClass: {
                                     readonly type: "string";
                                 };
+                                readonly seatLabel: {
+                                    readonly type: "string";
+                                };
+                                readonly seatRound: {
+                                    readonly type: "string";
+                                };
+                                readonly seatLens: {
+                                    readonly type: "string";
+                                };
                             };
                             readonly required: readonly ["id", "roleId", "label", "status"];
                             readonly additionalProperties: false;
@@ -598,6 +607,15 @@ export declare const OcStudioRpc: {
                                     readonly type: "string";
                                 };
                                 readonly failureClass: {
+                                    readonly type: "string";
+                                };
+                                readonly seatLabel: {
+                                    readonly type: "string";
+                                };
+                                readonly seatRound: {
+                                    readonly type: "string";
+                                };
+                                readonly seatLens: {
                                     readonly type: "string";
                                 };
                             };

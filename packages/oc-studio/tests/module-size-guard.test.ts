@@ -9,7 +9,6 @@ const LIMIT = 500;
 /** Legacy files over the limit, at their exact size. Ratchet down only; never add. */
 const DEBT: Record<string, number> = {
   "mcps/oc-krita/src/krita-runner.ts": 508,
-  "packages/oc-studio/src/config.ts": 531,
   "packages/oc-studio/src/doctor/doctor-config-patch.ts": 634,
   "packages/oc-studio/src/doctor/doctor-installers.ts": 559,
   "packages/oc-studio/src/doctor/doctor-krita-bridge.ts": 590,
@@ -18,7 +17,7 @@ const DEBT: Record<string, number> = {
   "packages/oc-studio/src/doctor/doctor-probes-apps.ts": 558,
   "packages/oc-studio/src/doctor/doctor-video-tools.ts": 551,
   "packages/oc-studio/src/fonts/fonts-install.ts": 732,
-  "packages/oc-studio/src/index.ts": 616,
+  "packages/oc-studio/src/index.ts": 612,
   "packages/oc-studio/src/rpc-tool-surfaces.ts": 533,
   "packages/oc-studio/src/server-handlers.ts": 535,
   "packages/oc-studio/src/tool-surfaces.ts": 675,

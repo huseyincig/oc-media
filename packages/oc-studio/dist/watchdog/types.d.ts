@@ -157,6 +157,8 @@ export interface WatchdogState {
     parentID: string;
     rootSessionID: string;
     agent: string;
+    /** Bare `provider/model` from `session.created`; tells parallel council seats apart. */
+    model?: string;
     workerKey?: string;
     fallbackWorkerKey?: string;
     fallbackDetailRootSessionID?: string;

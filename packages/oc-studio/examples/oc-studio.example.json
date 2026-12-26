@@ -2,7 +2,8 @@
   "global": {
     "defaultEffort": "auto",
     "directorId": "creative-director",
-    "assetDirs": ["assets", "outputs", "exports", "deliverables", "brand", "projects"]
+    "assetDirs": ["assets", "outputs", "exports", "deliverables", "brand", "projects"],
+    "creativeLab": { "models": [] }
   },
   "roles": {
     "creative-director": {

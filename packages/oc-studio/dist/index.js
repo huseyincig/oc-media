@@ -5,7 +5,8 @@ import { loadConfig } from "./config.js";
 import { WorkerWatchdog } from "./worker-watchdog.js";
 import { registerInitClientCommand } from "./client-workspace.js";
 import { EffortStateManager } from "./effort-state.js";
-import { loadRolePrompts, registerRoles } from "./roles.js";
+import { loadRolePrompts } from "./roles.js";
+import { registerStudioAgents } from "./creative-lab-seat.js";
 import { loadBundledSkills, registerBundledSkills } from "./skills.js";
 import { createAfterExecuteHook, createBeforeExecuteHook, createContextHook } from "./delegation.js";
 import { createSeatModelSource } from "./seat-models.js";
@@ -165,18 +166,12 @@ export default Plugin.define({
                 // Re-read config and prompts on every replay so role model updates
                 // from oc-studio.json (including oc_doctor_apply) apply immediately
                 // after ctx.agent.reload() without restarting the host.
-                currentLoaded = loadConfig({
-                    workspaceDir,
-                    packageRoot,
-                    pluginOptions: ctx.options,
-                });
+                currentLoaded = loadConfig({ workspaceDir, packageRoot, pluginOptions: ctx.options });
                 const freshConfig = currentLoaded.config;
                 const freshPrompts = loadRolePrompts(freshConfig, { workspaceDir, packageRoot });
                 // The host editor uses branded ids; the structural editor type from
                 // roles.ts is the injection seam used for those branded strings.
-                registerRoles(editor, freshConfig, freshPrompts, {
-                    ownedRoleIds,
-                });
+                registerStudioAgents(editor, freshConfig, freshPrompts, packageRoot, ownedRoleIds);
                 seats.scheduleRefresh();
             }));
             await seats.refresh();
@@ -222,6 +217,7 @@ export default Plugin.define({
                 getModelCatalog,
                 onWorkerChange,
                 getChildReuseState: (id) => watchdog?.getChildReuseState(id),
+                getCouncilModels: seats.councilModels,
             };
             handles.push(await ctx.session.hook("context", createContextHook(getConfig)));
             handles.push(await ctx.tool.hook("execute.before", createBeforeExecuteHook(delegationOptions)));

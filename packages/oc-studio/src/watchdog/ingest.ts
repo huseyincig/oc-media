@@ -1,6 +1,8 @@
 /** Layer 6: synchronous event routing (lifecycle first, then per-turn dispatch). */
+import { bareModelKey } from "../creative-lab-models.js";
 import { classifyFailure } from "../failure-classifier.js";
 import { dispatchChildEvent } from "./dispatch.js";
+import { recoveryKey } from "./recovery.js";
 import {
   kickRootResolution,
   queuePendingLookupEvent,
@@ -61,10 +63,14 @@ function handleCreated(
   rt.pendingLookupEvents.delete(sessionID);
   const chain = resolveRootChainSync(rt, parentID);
   const state = createState(sessionID, parentID, chain.root, agent ?? "subagent", now);
+  const model = isRecord(data.model) ? data.model : undefined;
+  const providerID = nonEmpty(model?.providerID);
+  const modelID = nonEmpty(model?.id) ?? nonEmpty(model?.modelID);
+  if (providerID && modelID) state.model = bareModelKey(`${providerID}/${modelID}`);
   rememberMeta(rt, sessionID, { child: true, parentID, agent: state.agent, ended: false });
   state.birth = rt.recovery.stamp();
   rt.workers.set(sessionID, state);
-  rt.recovery.supersede(state.rootSessionID, state.agent);
+  rt.recovery.supersede(state.rootSessionID, recoveryKey(state));
   if (chain.unresolved) kickRootResolution(rt, sessionID, chain.unresolved);
   maybePublishDetail(rt, state, now, true);
 }
@@ -114,6 +120,10 @@ export function ingestEvent(rt: WatchdogRuntime, event: unknown): void {
             : "interrupted",
         type === "session.execution.failed" ? classifyFailure(data.error) : undefined,
       );
+      // `finishWorker` restores the budget by agent; a seat's key also names its model.
+      if (type === "session.execution.succeeded" && !state.interrupted) {
+        rt.recovery.resetAgent(state.rootSessionID, recoveryKey(state));
+      }
       rt.workers.delete(sessionID);
     }
     rt.rootResolutionInFlight.delete(sessionID);
@@ -141,7 +151,7 @@ export function ingestEvent(rt: WatchdogRuntime, event: unknown): void {
     state.birth = rt.recovery.stamp();
     rt.workers.set(sessionID, state);
     // A resumed child is not a replacement for another one.
-    if (!meta.ended) rt.recovery.supersede(state.rootSessionID, state.agent);
+    if (!meta.ended) rt.recovery.supersede(state.rootSessionID, recoveryKey(state));
     if (chain.unresolved) kickRootResolution(rt, sessionID, chain.unresolved);
   }
 

@@ -1,4 +1,5 @@
 import type { OcStudioConfig } from "./config.js";
+import { buildCouncilPool, councilRoleIds, formatCouncilSummary } from "./creative-lab-models.js";
 import { resolveModelRefParts } from "./delegation-models.js";
 import { formatModelRef } from "./variants.js";
 
@@ -13,6 +14,8 @@ export interface SeatModelSource {
   refresh(): Promise<void>;
   scheduleRefresh(): void;
   summary(): string;
+  /** Council model pool from the config and the last native reads. */
+  councilModels(): string[];
 }
 
 /** Native model per role: a ref, `null` when none is assigned; absent when unknown. */
@@ -103,12 +106,16 @@ export function createSeatModelSource(
   let chain: Promise<void> = Promise.resolve();
   let reloads: Promise<void> = Promise.resolve();
 
-  const current = (): string => formatSeatSummary(getConfig(), native);
+  const councilModels = (): string[] => buildCouncilPool(getConfig(), native);
+  const current = (): string =>
+    [formatSeatSummary(getConfig(), native), formatCouncilSummary(councilModels())].filter(Boolean).join(" ");
 
   const readAll = async (): Promise<void> => {
     if (signal.aborted) return;
+    const config = getConfig();
     const entries = await Promise.all(
-      seatRoleIds(getConfig()).map(
+      // Seats plus the director, whose native model also counts towards the council.
+      [...new Set([...seatRoleIds(config), ...councilRoleIds(config)])].map(
         async (id) => [id, await readNativeModel(ctx, id, signal)] as const,
       ),
     );
@@ -157,5 +164,6 @@ export function createSeatModelSource(
       });
     },
     summary: () => (published = current()),
+    councilModels,
   };
 }

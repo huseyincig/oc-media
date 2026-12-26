@@ -3,6 +3,8 @@ export interface SeatModelSource {
     refresh(): Promise<void>;
     scheduleRefresh(): void;
     summary(): string;
+    /** Council model pool from the config and the last native reads. */
+    councilModels(): string[];
 }
 /** Native model per role: a ref, `null` when none is assigned; absent when unknown. */
 type NativeModels = ReadonlyMap<string, string | null | undefined>;

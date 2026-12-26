@@ -9,6 +9,7 @@ var teamTaskgraph = require("./team-taskgraph.js");
 var teamTrajectory = require("./team-trajectory.js");
 var teamQueue = require("./team-queue.js");
 var teamEnvironment = require("./team-environment.js");
+var teamSeat = require("./team-seat.js");
 /** @type {string[]} */
 var CANONICAL_ROLE_IDS = ["creative-director", "brand-strategist", "copywriter", "art-director", "motion-designer", "brand-guardian"];
 var STACKED = { grow: 0, w: "full" };
@@ -97,6 +98,8 @@ function workerRow(host, worker, index) {
   var role = String(item.roleId || item.role || ""), status = String(item.status || item.state || "active");
   var child = String(item.childSessionID || item.childSessionId || "");
   var started = String(item.startedAt || item.updatedAt || ""), task = String(item.taskSummary || item.task || item.description || "");
+  var isSeat = teamSeat.isSeat(role);
+  if (isSeat) label = teamSeat.seatMeta(host.t, item).label;
   /** @type {any[]} */
   var actions = [ui.button({ key: "worker-inspect-" + index, text: safeT(host, "team.graph.inspect", undefined, "Inspect"), icon: "eye", size: "small", variant: "ghost",
     onPress: function () { if (typeof host.openInspect === "function") host.openInspect({ kind: "worker", workerId: id, label: label }); } })];
@@ -108,7 +111,8 @@ function workerRow(host, worker, index) {
     teamCards.clippedText("worker-label-" + index, label, { size: 13, weight: "medium", color: "text-strong", help: label }),
     ui.badge({ key: "worker-status-" + index, text: teamCards.capText(status, 18), help: status, variant: statusVariant(status) })
   ])];
-  if (role) children.push(ui.row({ key: "worker-meta-" + index, gap: 4, wrap: true, w: "full", minW: 0 }, [
+  if (isSeat) children.push.apply(children, teamSeat.seatNodes(ui, teamCards.clippedText, host.t, item, "worker-" + index, { role: true, model: true }));
+  else if (role) children.push(ui.row({ key: "worker-meta-" + index, gap: 4, wrap: true, w: "full", minW: 0 }, [
     ui.badge({ key: "worker-role-" + index, text: teamCards.capText(role, 28), help: role, variant: "accent" })
   ]));
   if (task) children.push(teamCards.clippedText("worker-task-" + index, task, { size: 12, help: task }, STACKED));

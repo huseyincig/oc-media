@@ -31,6 +31,10 @@ export interface WorkerDetail {
     lastEventAt?: string;
     /** Why a failed run failed. */
     failureClass?: string;
+    /** Council seat presentation fields. */
+    seatLabel?: string;
+    seatRound?: string;
+    seatLens?: string;
 }
 /** Input accepted when upserting a worker detail; required fields default safely. */
 export interface WorkerDetailInput {
@@ -56,6 +60,9 @@ export interface WorkerDetailInput {
     lastTool?: string;
     lastEventAt?: string;
     failureClass?: string;
+    seatLabel?: string;
+    seatRound?: string;
+    seatLens?: string;
 }
 /** Patch applied when completing/releasing a worker detail. */
 export type WorkerDetailPatch = Partial<Omit<WorkerDetailInput, "id">>;

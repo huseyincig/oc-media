@@ -1,136 +1,106 @@
 ---
 name: oc-creative-lab
-description: Convene a multi-model creative council for campaign/series ideation on open-ended briefs — blind parallel brainstorming, cliché filtering, anonymized concept critique, Pareto comparison, and beat-by-beat script/storyboard handoff; skipped for already-concrete production requests.
+description: Chair an independent-seat creative council for open-ended briefs — decide whether Creative Lab is needed, delegate blind ideation and anonymized critique seats via oc_delegate, cluster by mechanism, enforce quorum and model distinctness, and hand a Pareto shortlist into concepts.md and storyboard.md; skipped for already-concrete production requests.
 ---
 
-# Creative Lab Council Method
+# Creative Lab Council Method (Chair)
 
-Use this method when a brief needs distinct concepts before production: campaign concepts, ad
-angles, brand launches, or shareable Shorts/Reels/post series. The council chair orchestrates
-independent seats on different configured models, filters clichés and model echoes, and presents a
-non-dominated shortlist for user selection. It is a decision method, not a production recipe;
-hands off technical execution to existing production skills.
+This method covers only the chair's job: deciding whether Creative Lab is needed, briefing
+independent seats, protecting blindness, and synthesizing a shortlist for production. Seats are
+hidden internal participants reached only through `oc_delegate`; they are not production
+contributors. Production craft stays in the existing production workflow this method hands off to.
 
-## Mode selection and skip rule
+## 1. Decide whether Creative Lab is needed
 
-- **Skip Council:** the brief is already concrete and decisive (fixed message, format, assets, and
-  deliverables) -> go straight to production. Do not convene seats for execution details.
-- **Fast Council (1 round):** 2-3 blind parallel seats, no separate critique round. Use for
-  generating 5-10 shareable Shorts/Reels/post series ideas where speed matters more than deep
-  falsification. Apply cliché anti-goals and mechanism deduplication, then present a shortlist.
-- **Full Council (max 2 rounds):** 3-4 blind parallel seats across different configured models and
-  lenses, plus one anonymized critique & falsification round. Use for high-stakes client campaign
-  concepts, ad angles, brand launches, or "develop 5 non-ordinary ideas, critique them, storyboard
-  the strongest".
+- **Skip Creative Lab:** the request is already concrete and decisive (fixed message, format,
+  assets, deliverables) -> go straight to production. Do not convene seats for execution details.
+- **Fast Council (1 round):** 2-3 blind ideation seats, no critique round. Use when speed matters
+  more than deep falsification, e.g. a shareable series needing many distinct angles quickly.
+- **Full Council (max 2 rounds):** 3-4 blind ideation seats plus a fresh anonymized critique seat.
+  Use for high-stakes campaign concepts, ad angles, brand launches, or contested direction.
 
-State the chosen mode and why before delegating. Use a compact working brief drawn from the
-campaign context and approved brand memory; keep campaign drafts inside
-`projects/YYYY-MM-DD-slug/`, never in `brand/`.
+State the chosen mode and why before delegating. Keep campaign drafts inside
+`projects/YYYY-MM-DD-slug/`, never in permanent brand memory.
 
-## Creative Preflight (optional, about 30 seconds)
+## 2. One shared brief for every seat
 
-A quick sanity check before production, including skip-council jobs. It is **not** an approval gate:
-fix or note a gap and continue.
+Send every ideation seat the **identical** compact brief: objective, audience, mandatory claims,
+channels and formats, approved assets, deadlines, and exact workspace paths. Add:
 
-- Does it fit the brand kit and brand voice?
-- Which local/shared assets, fonts, and icons already exist?
-- Is the script and language feasible (glyph coverage, voice, caption length)?
-- Can free local or keyless tools deliver it?
+- **Hard Gates (pass/fail):** brief fidelity; brand safety and licensing; realistic producibility
+  with free local tools on <= 4 GB VRAM hardware (no paid cloud generation).
+- **Cliché Anti-Goals:** name the 3-5 first obvious category clichés up front. A concept built on
+  one is invalid, not merely lower-scored.
+- **Soft Criteria:** originality, format-appropriate opening strength (see seat skill; never a
+  universal duration rule), audience resonance, visual/verbal clarity, local production effort.
 
-## Round 1 — Blind parallel ideation (anti-anchoring & cliché filtering)
+Rules: no favourite idea, no peer drafts, no rankings, and no `concepts.md` in blind ideation.
 
-The council chair sends **every seat the identical compact brief** plus:
+## 3. Delegate independent seats via `oc_delegate`
 
-- **Hard Gates (pass/fail):** brief fidelity (objective, audience, mandatory claims, format),
-  brand safety and licensing, and realistic producibility with local desktop tools on
-  standard / <= 4 GB VRAM hardware (no paid cloud generation or unavailable plugins).
-- **Soft Criteria:** originality, 0-2s hook power, audience resonance, visual/motion clarity,
-  local production effort.
-- **Explicit Cliché Anti-Goals:** name and forbid the **3-5 first obvious category clichés** up
-  front (for example generic before/after, glowing AI aura, stock handshake, "revolutionize" copy).
-  Any concept that leans on one is invalid, not merely lower-scored.
+Call each seat independently, in parallel, with its own bare model and temporary lens:
 
-Rules: **no favourite idea, no peer drafts, no rankings** in Round 1; seats work independently so
-one model's biases cannot anchor the table. Assign complementary lenses purely through prompt
-text, on **distinct configured models** across seats. Before spawning parallel council seats,
-confirm at least 2 distinct models will actually run; when every seat would inherit the same
-session model, switch to single-model fast ideation (divergent angles in one pass) rather than
-spending tokens on identical-model copies.
+```text
+oc_delegate {
+  agent: "creative-lab-seat",
+  seatModel: "<provider/model>",
+  seatRound: "ideation",
+  seatLens: "<Lateral/surprising | Audience/shareability | Visual storytelling |
+             Story/emotion | Proof/persuasion>",
+  seatLabel: "<chair tracking label, stripped before critique>",
+  description: "<short seat assignment>",
+  prompt: "<identical shared brief + gates + anti-goals>"
+}
+```
 
-| Lens | Perspective |
-| --- | --- |
-| Disruptor / Lateral Angle | Reframes the category assumption; strategy/audience perspective |
-| Audience Tension / Shareability | Finds the friction, taboo, or share trigger; narrative/copy perspective |
-| Visual & Motion Craft | Starts from a distinctive frame or motion mechanism; visual/motion perspective |
+If an optional `global.creativeLab.models` pool is configured, draw `seatModel` values from it;
+otherwise use configured, available models. Lenses are prompt-level emphases for one pass, never
+fixed identities. Each ideation seat returns Idea Cards (see `oc-creative-ideation`).
 
-Each seat returns compact **concept cards (50-250 words per concept)**:
+## 4. Distinctness, fresh critique context, and quorum
 
-1. Name & Hook Mechanism (why it stops the scroll, in one sentence)
-2. Concrete 0-2s Opening Moment (frame-accurate, sound-off legible)
-3. Audience Tension (the specific belief, friction, or desire it exploits)
-4. Local Production Route (`Inkscape` / `GIMP` / `Krita` / `HyperFrames` / `MakeMyClip` /
-   `FFmpeg` / `oc-pixabay`)
-5. Strongest Self-Objection (how it could fail or still feel cliché)
-6. Unknowns (facts or assets that must be verified)
+- **Bare-model distinctness:** count distinct bare `seatModel` values before spawning. If fewer
+  than 2 distinct models will run, use the single-model divergent path: one pass generating
+  divergent mechanisms across lenses, labelled single-model ideation. Never claim a multi-model
+  council, and never spawn same-model copies to simulate one.
+- **Fresh critique context:** the critique seat is a new context that was not an ideation seat,
+  preferring a distinct model from the ideation seats where one is available.
+- **Quorum:** synthesis requires usable cards from at least 2 seats. Retry a failed or empty seat
+  once; if still below 2, report that and offer the labelled single-model path. Never present
+  1 surviving seat as a council result, and never treat silence as agreement.
 
-## Pre-critique hygiene — mechanism deduplication & echo collapse
+## 5. Cluster by mechanism, then anonymize
 
-Before any critique, the council chair:
+Before critique, the chair:
 
-1. **Deduplicates by underlying creative mechanism, not phrasing.** Two cards built on the same
-   trick (e.g., split-screen reveal) count as one mechanism even if worded differently.
-2. **Collapses echoes from the same model family into one root** and logs the collapsed count.
-   Repeated phrasing from related models is **never** consensus or independent validation. If
-   every seat ran on one inherited session model, that collapse is expected — use the
-   single-model fast ideation preflight above instead of spawning identical-model copies.
-3. **Shuffles and anonymizes** surviving candidates as `Concept A`, `Concept B`, `Concept C`, ...
-   Strip seat, model, and lens labels from the critic packet.
+1. **Clusters by underlying creative mechanism, not phrasing.** Same trick, different adjectives =
+   one mechanism. Collapse echoes from the same model family into one root and log the count;
+   repeated phrasing is never consensus or independent validation.
+2. **Shuffles and anonymizes** survivors as `Concept A`, `Concept B`, ... Strip seat, model, and
+   lens labels so the critic judges mechanisms only.
+3. Sends the critique seat (`seatRound: "critique"`, fresh context) only the compact brief,
+   anonymized cards, and a <= 200-word running summary — never raw transcripts.
 
-Never pass raw transcripts to the critic or the user: pass only the compact brief, anonymized
-cards, and a `<= 200`-word running summary.
+## 6. Critique and falsification (Full Council only)
 
-## Round 2 — Anonymized critique & falsification (Full Council only)
-
-An **independent critic / challenger** (not a Round-1 seat) evaluates the anonymized packet:
-
-- **Hard Gates first:** pass/fail per concept with the exact failing reason; failed concepts are
-  eliminated before soft assessment.
-- **Soft Bands** only — `supported` | `partial` | `weak` | `unknown` — never fake decimal scores
-  such as `8.7/10`. Assess: Originality vs. Anti-Goals, 0-2s Hook Power, Audience Resonance,
-  Visual/Motion Clarity, Local Production Effort.
-- **Falsification challenge:** take the leading concept and explicitly test it against the
-  **strongest simpler alternative**. State what would disprove the lead, and keep the simpler
-  option if it delivers comparable impact with less risk or effort.
-- Record minority dissent worth preserving rather than averaging it away.
-
-**Stop rules (hard cap 2 rounds):** stop immediately if echo `>= 50%`, novelty is diminishing,
+The critique seat (see `oc-creative-critique`) applies hard gates, soft bands
+(`supported | partial | weak | unknown`, never decimal scores), the anti-cliché logo-swap test,
+and decisive falsification of the lead against the simplest strong alternative. Preserve minority
+dissent. **Stop rules (hard cap 2 rounds):** stop if echo share is high, novelty is diminishing,
 or a clear Pareto frontier has emerged. Do not run a third round to chase consensus.
 
-**Quorum:** synthesis requires usable cards from at least 2 seats. Retry a failed or empty seat
-once; if still below 2, report it and offer single-model ideation labelled as such. Never treat
-silence as agreement.
+## 7. Synthesis into `concepts.md`, then `storyboard.md`
 
-## Synthesis, approval gate & production handoff
+Write `projects/YYYY-MM-DD-slug/concepts.md` with a Pareto frontier of 3-5 non-dominated concepts:
+recommendation/hybrid and why it is non-dominated, comparison matrix (hard gates + soft bands),
+strongest rejected concept and why, preserved minority dissent, open questions, participating
+seat labels/lenses/bare models, distinct-model count, and collapsed echo count. When concepts get
+visual mockups, name alternatives with matching clean stems (`concept-a.*`, `concept-b.*`) so
+they pair for comparison.
 
-Write `projects/YYYY-MM-DD-slug/concepts.md` with a **Pareto frontier of 3-5 non-dominated
-concepts** (for example: Boldest Original, Highest Shareability, Fastest Clean Local Execution,
-Hybrid), preserving:
-
-- Recommendation / Hybrid (and why it is non-dominated)
-- Comparison Matrix (Hard Gates + Soft Bands)
-- Strongest Rejected & Why
-- Preserved Minority Dissent
-- Open Questions
-- Participating Models/Lenses (including collapsed echo count)
-
-When concepts get visual mockups, name alternatives with matching clean stems (`concept-a.*`,
-`concept-b.*`) in the same folder and file type so the Compare tab can offer them as a quick pair.
-
-**Pause for user selection (or blend)** unless the user explicitly asked to proceed straight to
-storyboard/production. Once a concept is chosen, expand it into
-`projects/YYYY-MM-DD-slug/storyboard.md`: beat-by-beat video timeline, slide-by-slide carousel,
-or multi-part series arc with Visual/Motion, Copy/Voiceover, Captions/Safe-Zones, Sound Design,
-and Local Tool Route. Then hand off to the existing production skills without duplicating their
-technical steps.
+**Pause for user selection (or blend)** unless the user asked to proceed straight through. Then
+expand the chosen concept into `projects/YYYY-MM-DD-slug/storyboard.md` — beat-by-beat for video,
+slide-by-slide for a carousel, or part-by-part for a series, always with a format-appropriate
+opening — and hand off to production without duplicating production steps.
 
 Copy-pasteable templates: `references/council-templates.md` (load on demand).

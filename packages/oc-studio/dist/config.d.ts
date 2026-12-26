@@ -1,5 +1,8 @@
+import type { CreativeLabConfig } from "./creative-lab-config.js";
 import type { HardwareConfig } from "./hardware-config.js";
 import type { WatchdogConfig } from "./watchdog-config.js";
+export { getGlobalConfigPath, getProjectConfigPath } from "./config-paths.js";
+export type { CreativeLabConfig } from "./creative-lab-config.js";
 export { DEFAULT_WATCHDOG_CONFIG, resolveWatchdogConfig } from "./watchdog-config.js";
 export type { WatchdogConfig } from "./watchdog-config.js";
 export type { HardwareConfig, HardwareTier } from "./hardware-config.js";
@@ -49,6 +52,8 @@ export interface GlobalConfig {
     watchdog?: WatchdogConfig;
     /** Optional local hardware profile overrides. */
     hardware?: HardwareConfig;
+    /** Optional Creative Lab council settings. */
+    creativeLab?: CreativeLabConfig;
 }
 /** The full layered `oc-studio.json` configuration shape. */
 export interface OcStudioConfig {
@@ -94,16 +99,6 @@ export declare const BUILT_IN_ROLES: Record<string, RoleConfig>;
 export declare function createDefaultConfig(): OcStudioConfig;
 /** Built-in defaults; use {@link createDefaultConfig} to mutate. */
 export declare const DEFAULT_CONFIG: OcStudioConfig;
-/**
- * Returns the expected OpenCode V2 global config path:
- * `$XDG_CONFIG_HOME/opencode/oc-studio.json` when `XDG_CONFIG_HOME` is set,
- * otherwise `~/.config/opencode/oc-studio.json` across Windows, macOS, and
- * Linux. When `userConfigDir` is supplied, the file is looked up directly
- * inside it.
- */
-export declare function getGlobalConfigPath(userConfigDir?: string, env?: NodeJS.ProcessEnv, platform?: string, homeDir?: string): string;
-/** Returns the preferred project config path for a workspace. */
-export declare function getProjectConfigPath(workspaceDir: string): string;
 /**
  * Loads the layered configuration: built-in defaults, then the global file,
  * then the project file, then plugin options. Malformed user JSON never

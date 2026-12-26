@@ -37,6 +37,25 @@ export declare const OC_DELEGATE_INPUT_SCHEMA: {
             readonly type: "string";
             readonly description: "Child session to reuse for a revision of its own work; omit for new work or watchdog recovery.";
         };
+        readonly seatModel: {
+            readonly type: "string";
+            readonly description: "Seat only: listed council model.";
+        };
+        readonly seatRound: {
+            readonly type: "string";
+            readonly enum: readonly ["ideation", "critique"];
+            readonly description: "Seat round.";
+        };
+        readonly seatLens: {
+            readonly type: "string";
+            readonly maxLength: 120;
+            readonly description: "Seat view.";
+        };
+        readonly seatLabel: {
+            readonly type: "string";
+            readonly maxLength: 40;
+            readonly description: "Seat label.";
+        };
     };
     readonly required: readonly ["agent", "description", "prompt"];
     readonly additionalProperties: false;
@@ -48,6 +67,10 @@ export interface OcDelegateInput {
     prompt: string;
     effort?: EffortTier;
     sessionID?: string;
+    seatModel?: string;
+    seatRound?: "ideation" | "critique";
+    seatLens?: string;
+    seatLabel?: string;
 }
 /** Result returned by a Promise tool `execute` function. */
 export interface DelegatedToolResult {
@@ -72,6 +95,7 @@ export interface ToolEditorLike {
 /** Structural view of the session `context` hook event. */
 export interface ContextHookEventLike {
     agent: string;
+    sessionID?: string;
     tools: Record<string, {
         description?: string;
         input?: unknown;
@@ -138,6 +162,8 @@ export interface BeforeExecuteHookOptions {
     getModelCatalog?: () => readonly ModelInfoLike[] | Promise<readonly ModelInfoLike[]>;
     onWorkerChange?: WorkerChangeHandler;
     getChildReuseState?: (childID: string) => ChildReuseState | undefined;
+    /** Council model pool; derived from the config alone when absent. */
+    getCouncilModels?: () => readonly string[];
 }
 /** Options accepted by {@link createAfterExecuteHook}. */
 export interface AfterExecuteHookOptions {

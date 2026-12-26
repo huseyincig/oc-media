@@ -7,6 +7,7 @@
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
+var teamSeat = require("./team-seat.js");
 
 var MIN_ZOOM = 0.5;
 var MAX_ZOOM = 1.6;
@@ -131,6 +132,7 @@ function buildGraph(host, state, sessionId) {
     used[worker.id] = 1;
     var label = worker.label || worker.roleId || teamCards.tr(host, "team.graph.custom", "Custom");
     var roleId = worker.roleId || "custom";
+    if (teamSeat.isSeat(roleId)) label = teamSeat.seatMeta(host.t, worker).label;
     customNodes.push(makeNode("custom-" + customNodes.length, roleId, label, iconForRole(roleId), worker, true));
   });
   /** @type {Record<string, number>} */
@@ -188,7 +190,9 @@ function nodeCard(host, node, compact) {
     ui.icon(node.icon, { key: key + "-icon", size: 12 }),
     teamCards.clippedText(key + "-label", node.label, { size: 11, weight: phase === "running" ? "semibold" : "medium", color: "text-strong", minW: 0, help: node.label })
   ])];
-  if (worker && worker.label && worker.label.toLowerCase() !== String(node.label).toLowerCase()) {
+  var isSeat = teamSeat.isSeat(node.roleId);
+  children.push.apply(children, teamSeat.seatNodes(ui, teamCards.clippedText, host.t, worker, key, { role: true, model: false }));
+  if (worker && !isSeat && worker.label && worker.label.toLowerCase() !== String(node.label).toLowerCase()) {
     children.push(teamCards.clippedText(key + "-worker", worker.label, { size: 10, color: "text-weak", minW: 0, help: worker.label }, STACKED));
   }
   if (worker && worker.task) {
@@ -204,7 +208,7 @@ function nodeCard(host, node, compact) {
   /** @type {any[]} */
   var meta = [ui.badge({ key: key + "-status", text: node.statusLabel, variant: look.badge, icon: look.icon })];
   if (node.attemptCount > 1) meta.push(ui.badge({ key: "team-graph-attempts-" + node.key, text: node.attemptCount + "×", variant: "subtle", mono: true }));
-  if (node.custom && node.roleId) meta.push(ui.badge({ key: key + "-role", text: teamCards.capText(node.roleId, 24), label: node.roleId, variant: "subtle" }));
+  if (node.custom && node.roleId && !isSeat) meta.push(ui.badge({ key: key + "-role", text: teamCards.capText(node.roleId, 24), label: node.roleId, variant: "subtle" }));
   if (effort) meta.push(ui.badge({ key: "team-graph-effort-" + node.key, text: teamCards.tr(host, "effort.label", "Effort") + ": " + effort, variant: "subtle" }));
   if (model) meta.push(ui.badge({ key: "team-graph-model-" + node.key, text: teamCards.capText(model, 28), label: model, variant: "subtle", mono: true }));
   if (variant) meta.push(ui.badge({ key: "team-graph-variant-" + node.key, text: teamCards.capText(variant, 16), label: variant, variant: "accent", mono: true }));

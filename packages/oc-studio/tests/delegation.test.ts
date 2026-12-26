@@ -103,7 +103,7 @@ describe("registerDelegationTool", () => {
     };
     expect(schema.type).toBe("object");
     expect(schema.required).toEqual(["agent", "description", "prompt"]);
-    expect(Object.keys(schema.properties).sort()).toEqual(["agent", "description", "effort", "prompt", "sessionID"]);
+    expect(Object.keys(schema.properties).sort()).toEqual(["agent", "description", "effort", "prompt", "seatLabel", "seatLens", "seatModel", "seatRound", "sessionID"]);
     expect(schema.properties.effort?.enum).toEqual(["low", "balanced", "deep"]);
   });
 
@@ -542,8 +542,8 @@ describe("plugin setup and dispose lifecycle", () => {
     const host = makeHostMock();
     const cleanup = await plugin.setup(host.ctx);
     expect(plugin.id).toBe("oc-studio");
-    expect([...host.agents.keys()].sort()).toEqual(["art-director", "brand-guardian", "brand-strategist", "copywriter", "creative-director", "motion-designer"]);
-    expect(host.skills.size).toBe(12);
+    expect([...host.agents.keys()].sort()).toEqual(["art-director", "brand-guardian", "brand-strategist", "copywriter", "creative-director", "creative-lab-seat", "motion-designer"]);
+    expect(host.skills.size).toBe(14);
     expect([...host.commands.keys()]).toEqual([
       "oc-low",
       "oc-balanced",

@@ -20,9 +20,10 @@ export const BUDGETS = {
     "art-director.md": 2100,
     "brand-strategist.md": 1850,
     "copywriter.md": 1450,
+    "creative-lab-seat.md": 450,
   },
-  total: 17300,
-  schema: 930,
+  total: 17750,
+  schema: 1150,
 };
 
 const estimateTokens = (text) => Math.ceil(text.length / 4);

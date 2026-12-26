@@ -493,11 +493,25 @@ describe("registerRoles", () => {
   });
 });
 
+describe("reserved seat role id", () => {
+  it("ignores a configured creative-lab-seat role with a warning", () => {
+    const workspaceDir = makeTempDir("oc-studio-reserved-");
+    const userConfigDir = makeTempDir("oc-studio-reserved-user-");
+    writeJson(join(workspaceDir, "oc-studio.json"), { roles: { "creative-lab-seat": { model: "p/m" } } });
+    const loaded = loadConfig({ workspaceDir, packageRoot, userConfigDir });
+    expect(loaded.config.roles).not.toHaveProperty("creative-lab-seat");
+    expect(loaded.warnings).toEqual([expect.stringContaining("reserved")]);
+  });
+});
+
+/** Skills loaded only by council seats; no production role lists them. */
+const SEAT_SKILLS = ["oc-creative-critique", "oc-creative-ideation"];
+
 describe("bundled skills", () => {
-  it("loads all twelve bundled skills with frontmatter name and description", () => {
+  it("loads all fourteen bundled skills with frontmatter name and description", () => {
     const skills = loadBundledSkills(packageRoot);
     expect(skills.map((skill) => skill.name).sort()).toEqual(
-      [...new Set(Object.values(EXPECTED_ROLES).flatMap((role) => [...role.skills]))].sort(),
+      [...new Set([...Object.values(EXPECTED_ROLES).flatMap((role) => [...role.skills]), ...SEAT_SKILLS])].sort(),
     );
     for (const skill of skills) {
       expect(skill.description?.length).toBeGreaterThan(10);
@@ -508,7 +522,7 @@ describe("bundled skills", () => {
 
   it("registers bundled skills but lets user skills shadow them", () => {
     const skills = loadBundledSkills(packageRoot);
-    expect(skills).toHaveLength(12);
+    expect(skills).toHaveLength(14);
     const editor = new MockSkillEditor();
     editor.skills.set("oc-creative-direction", {
       id: "oc-creative-direction",
@@ -518,7 +532,7 @@ describe("bundled skills", () => {
       content: "user",
     });
     const added = registerBundledSkills(editor, skills);
-    expect(added).toHaveLength(11);
+    expect(added).toHaveLength(13);
     expect(added).not.toContain("oc-creative-direction");
     expect(editor.skills.get("oc-creative-direction")?.description).toBe("user version");
     expect(registerBundledSkills(editor, skills)).toEqual([]);
@@ -554,6 +568,20 @@ describe("bundled skills", () => {
       }
     }
   });
+
+  it.each(["oc-creative-ideation", "oc-creative-critique", "oc-creative-lab"])(
+    "ships %s role-agnostic and without a universal 0-2 s rule",
+    (id) => {
+      const skill = loadBundledSkills(packageRoot).find((entry) => entry.id === id);
+      expect(skill).toBeDefined();
+      const lower = (skill?.content ?? "").toLowerCase();
+      for (const roleId of Object.keys(EXPECTED_ROLES)) {
+        expect(lower).not.toContain(roleId);
+        expect(lower).not.toContain(roleId.replace("-", " "));
+      }
+      expect(lower).not.toMatch(/\b0\s*(?:-|–|to)\s*2\s*(?:s\b|sec)/);
+    },
+  );
 
   it("ships the role-agnostic oc-voiceover-captions skill within the line budget", () => {
     const skills = loadBundledSkills(packageRoot);

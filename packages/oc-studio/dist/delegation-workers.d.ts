@@ -4,8 +4,12 @@ export { createWorkerKey };
 export type { DelegationCallEventLike, DelegationWorkerStateLike, WorkerChangeHandler, WorkerReleaseOptions, WorkerTrackingOptions, };
 /** Records an active delegated worker and remembers its call for `execute.after`. */
 export declare function trackDelegatedWorker(effortState: object, event: DelegationCallEventLike, agent: string, childSessionID?: string, optionsOrCallback?: WorkerTrackingOptions | WorkerChangeHandler): string | undefined;
+/** Models of this session's pending or running seats in one council round. */
+export declare function runningSeatModels(effortState: object, sessionID: string, round: string): string[];
 /** True while a pending delegated call is bound to this child session. */
 export declare function isChildTracked(effortState: object, childSessionID: string): boolean;
+/** True when a pending call or a supervised worker detail binds this child session to `agent`. */
+export declare function isTrackedChildOf(effortState: object, childSessionID: string, agent: string): boolean;
 /** Removes the tracked worker for a completed or failed delegated call. */
 export declare function releaseDelegatedWorker(effortState: object, event: DelegationCallEventLike, optionsOrCallback?: WorkerReleaseOptions | WorkerChangeHandler): string | undefined;
 /**

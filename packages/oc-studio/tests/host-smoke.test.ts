@@ -281,8 +281,8 @@ describe("compiled dist artifacts", () => {
     };
     const host = makeHostMock(tempDirs);
     const cleanup = await pluginDefault.setup(host.ctx);
-    expect(host.agents.size).toBe(6);
-    expect(host.skills.size).toBe(12);
+    expect(host.agents.size).toBe(7);
+    expect(host.skills.size).toBe(14);
     expect([...host.commands.keys()]).toEqual([
       "oc-low",
       "oc-balanced",

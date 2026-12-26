@@ -1,9 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { join } from "node:path";
+import { resolveGlobalConfigFile } from "./config-paths.js";
+import { CREATIVE_LAB_SEAT_ID, normalizeCreativeLabConfig } from "./creative-lab-config.js";
 import { isSafePromptFile } from "./path-containment.js";
 import { normalizeHardwareConfig } from "./hardware-config.js";
 import { DEFAULT_WATCHDOG_CONFIG, normalizeWatchdogConfig } from "./watchdog-config.js";
+export { getGlobalConfigPath, getProjectConfigPath } from "./config-paths.js";
 export { DEFAULT_WATCHDOG_CONFIG, resolveWatchdogConfig } from "./watchdog-config.js";
 /** Built-in asset directories searched for workspace media. */
 export const DEFAULT_ASSET_DIRS = [
@@ -105,47 +107,6 @@ export function createDefaultConfig() {
 }
 /** Built-in defaults; use {@link createDefaultConfig} to mutate. */
 export const DEFAULT_CONFIG = createDefaultConfig();
-/**
- * Returns the expected OpenCode V2 global config path:
- * `$XDG_CONFIG_HOME/opencode/oc-studio.json` when `XDG_CONFIG_HOME` is set,
- * otherwise `~/.config/opencode/oc-studio.json` across Windows, macOS, and
- * Linux. When `userConfigDir` is supplied, the file is looked up directly
- * inside it.
- */
-export function getGlobalConfigPath(userConfigDir, env = process.env, platform = process.platform, homeDir = homedir()) {
-    const isWinRoot = (value) => Boolean(value && (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith("\\\\")));
-    const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
-    const base = userConfigDir && userConfigDir.trim().length > 0
-        ? userConfigDir.trim()
-        : xdgConfigHome || homeDir;
-    const pathApi = platform === "win32" || isWinRoot(base) ? win32 : posix;
-    if (userConfigDir && userConfigDir.trim().length > 0) {
-        return pathApi.join(userConfigDir.trim(), "oc-studio.json");
-    }
-    if (xdgConfigHome) {
-        return pathApi.join(xdgConfigHome, "opencode", "oc-studio.json");
-    }
-    return pathApi.join(homeDir, ".config", "opencode", "oc-studio.json");
-}
-function resolveGlobalConfigFile(userConfigDir, env = process.env, platform = process.platform, homeDir = homedir()) {
-    const primary = getGlobalConfigPath(userConfigDir, env, platform, homeDir);
-    if (existsSync(primary) || (userConfigDir && userConfigDir.trim().length > 0)) {
-        return primary;
-    }
-    if (platform === "win32" && !env.XDG_CONFIG_HOME?.trim()) {
-        const appData = env.APPDATA?.trim();
-        if (appData) {
-            const legacy = win32.join(appData, "opencode", "oc-studio.json");
-            if (existsSync(legacy))
-                return legacy;
-        }
-    }
-    return primary;
-}
-/** Returns the preferred project config path for a workspace. */
-export function getProjectConfigPath(workspaceDir) {
-    return join(workspaceDir, ".opencode", "oc-studio.json");
-}
 function sanitizeWarning(message) {
     const firstLine = message.split(/\r?\n/)[0] ?? message;
     return firstLine.slice(0, 200);
@@ -275,11 +236,18 @@ function applyLayer(raw, config, warnings, source, promptRoots) {
         if (globalRaw.hardware !== undefined) {
             config.global.hardware = normalizeHardwareConfig(globalRaw.hardware, config.global.hardware, warnings, `hardware in ${source}`);
         }
+        if (globalRaw.creativeLab !== undefined) {
+            config.global.creativeLab = normalizeCreativeLabConfig(globalRaw.creativeLab, config.global.creativeLab, warnings, `creativeLab in ${source}`);
+        }
     }
     if (isRecord(raw.roles)) {
         for (const [roleId, rawRole] of Object.entries(raw.roles)) {
             if (roleId.trim().length === 0)
                 continue;
+            if (roleId.trim() === CREATIVE_LAB_SEAT_ID) {
+                warnings.push(`Ignoring role "${CREATIVE_LAB_SEAT_ID}" in ${source} because the id is reserved.`);
+                continue;
+            }
             const current = config.roles[roleId] ?? {
                 mode: "subagent",
                 defaultEffort: "balanced",

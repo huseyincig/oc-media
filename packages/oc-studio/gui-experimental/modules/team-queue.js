@@ -6,6 +6,7 @@
 
 var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
+var teamSeat = require("./team-seat.js");
 var projectScope = require("../shell/project-scope.js");
 
 var LANES = ["running", "review", "attention", "done"];
@@ -105,7 +106,8 @@ function collectQueue(state, host, sessionId) {
       status: worker.status, statusText: signal ? signalLabel(host, signal) : worker.status, phase: worker.phase, lane: lane,
       badge: signal ? (signal === "interrupted" ? "danger" : "warning") : "",
       model: worker.model, variant: worker.variant, durationMs: teamCards.durationFor(worker),
-      task: worker.task, path: "", childSessionId: worker.childSessionId
+      task: worker.task, path: "", childSessionId: worker.childSessionId,
+      seat: teamSeat.isSeat(worker) ? worker : null
     });
   });
   var activityTypes = ["export", "preview", "deliverable", "review", "qa", "validate", "validation", "error", "failed", "blocked", "delegation", "worker", "watchdog"];
@@ -153,13 +155,14 @@ function queueRow(host, sessionId, item, index) {
     ui.icon(look.icon, { key: "queue-icon-" + index, size: 14 }),
     ui.text(item.label, { key: "queue-label-" + index, size: 12, weight: "medium", color: "text-strong", grow: 1, shrink: true, truncate: true, minW: 0 })
   ];
-  if (item.role) head.push(ui.badge({ key: "queue-role-" + index, text: item.role, variant: "accent" }));
+  if (item.role && !item.seat) head.push(ui.badge({ key: "queue-role-" + index, text: teamSeat.roleLabel(host.t, item.role), variant: "accent" }));
   head.push(ui.badge({ key: "queue-status-" + index, text: item.statusText || item.status || "", variant: item.badge || look.badge }));
   /** @type {any[]} */
   var children = [ui.row({ key: "queue-head-" + index, gap: 4, align: "center", wrap: true, minW: 0 }, head)];
   /** @type {any[]} */
   var meta = [];
-  if (item.model) meta.push(ui.badge({ key: "queue-model-" + index, text: item.model, variant: "subtle", mono: true }));
+  if (item.seat) children.push.apply(children, teamSeat.seatNodes(ui, teamCards.clippedText, host.t, item.seat, "queue-" + index, { role: true, model: true }));
+  if (item.model && !item.seat) meta.push(ui.badge({ key: "queue-model-" + index, text: item.model, variant: "subtle", mono: true }));
   if (item.variant) meta.push(ui.badge({ key: "queue-variant-" + index, text: item.variant, variant: "accent", mono: true }));
   var durationText = teamCards.formatDuration(item.durationMs);
   if (durationText) meta.push(ui.badge({ key: "queue-duration-" + index, text: durationText, variant: "subtle", icon: "clock", mono: true }));

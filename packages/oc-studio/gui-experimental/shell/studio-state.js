@@ -7,6 +7,7 @@
 var helpers = require("./rpc-helpers.js");
 var embedReconcile = require("./studio-embed-reconcile.js");
 var qaStatus = require("./qa-status.js");
+var teamSeat = require("../modules/team-seat.js");
 
 /**
  * Deep-clone plain snapshot data (objects, arrays, primitives) safely.
@@ -149,7 +150,7 @@ function normalizeWorkerDetails(rows) {
     var id = String(row.id || row.workerId || row.sessionId || row.role || row.name || "");
     var label = String(row.label || row.name || row.title || row.role || id);
     if (!id && !label) return;
-    result.push({
+    result.push(Object.assign(teamSeat.normalizeSeatFields(row), {
       id: id || label,
       label: label || id,
       role: String(row.role || row.roleId || row.agent || ""),
@@ -178,7 +179,7 @@ function normalizeWorkerDetails(rows) {
       failureClass: typeof row.failureClass === "string" ? row.failureClass : "",
       updatedAt: String(row.updatedAt || row.startedAt || row.lastActivityAt || ""),
       startedAt: String(row.startedAt || row.updatedAt || row.lastActivityAt || "")
-    });
+    }));
   });
   return result;
 }

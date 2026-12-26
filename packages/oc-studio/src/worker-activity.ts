@@ -33,6 +33,10 @@ export interface WorkerDetail {
   lastEventAt?: string;
   /** Why a failed run failed. */
   failureClass?: string;
+  /** Council seat presentation fields. */
+  seatLabel?: string;
+  seatRound?: string;
+  seatLens?: string;
 }
 
 /** Input accepted when upserting a worker detail; required fields default safely. */
@@ -59,6 +63,9 @@ export interface WorkerDetailInput {
   lastTool?: string;
   lastEventAt?: string;
   failureClass?: string;
+  seatLabel?: string;
+  seatRound?: string;
+  seatLens?: string;
 }
 
 /** Patch applied when completing/releasing a worker detail. */
@@ -148,6 +155,9 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
   const lastTool = nonEmpty(input.lastTool);
   const lastEventAt = nonEmpty(input.lastEventAt);
   const failureClass = nonEmpty(input.failureClass);
+  const seatLabel = nonEmpty(input.seatLabel);
+  const seatRound = nonEmpty(input.seatRound);
+  const seatLens = nonEmpty(input.seatLens);
   return {
     id,
     roleId,
@@ -171,6 +181,9 @@ function normalizeWorkerDetail(input: WorkerDetailInput): WorkerDetail | undefin
     ...(lastTool ? { lastTool } : {}),
     ...(lastEventAt ? { lastEventAt } : {}),
     ...(failureClass ? { failureClass } : {}),
+    ...(seatLabel ? { seatLabel } : {}),
+    ...(seatRound ? { seatRound } : {}),
+    ...(seatLens ? { seatLens } : {}),
   };
 }
 

@@ -14,6 +14,7 @@ import {
   trackerFor,
   trackers,
 } from "./delegation-workers-model.js";
+import type { WorkerDetailInput } from "./worker-activity.js";
 import type {
   DelegationCallEventLike,
   DelegationWorkerStateLike,
@@ -77,6 +78,8 @@ export function trackDelegatedWorker(
     agent,
     startedAt,
     ...(resolvedChildSessionID ? { childSessionID: resolvedChildSessionID } : {}),
+    ...(tracking.model ? { model: tracking.model } : {}),
+    ...(tracking.seatRound ? { seatRound: tracking.seatRound } : {}),
   };
   const list = tracker.bySession.get(sessionID) ?? [];
   if (callID) {
@@ -93,8 +96,11 @@ export function trackDelegatedWorker(
           state.upsertWorkerDetail!(sessionID, {
             id: workerKey,
             roleId: agent,
-            label: agent,
+            label: tracking.seatLabel ?? agent,
             status: "running",
+            ...(tracking.seatLabel ? { seatLabel: tracking.seatLabel } : {}),
+            ...(tracking.seatRound ? { seatRound: tracking.seatRound } : {}),
+            ...(tracking.seatLens ? { seatLens: tracking.seatLens } : {}),
             ...(resolvedChildSessionID ? { childSessionID: resolvedChildSessionID } : {}),
             startedAt,
             ...(taskSummary ? { taskSummary } : {}),
@@ -122,10 +128,28 @@ export function trackDelegatedWorker(
   return workerKey;
 }
 
+/** Models of this session's pending or running seats in one council round. */
+export function runningSeatModels(effortState: object, sessionID: string, round: string): string[] {
+  const list = trackers.get(effortState)?.bySession.get(sessionID) ?? [];
+  return list.flatMap((entry) => (entry.seatRound === round && entry.model ? [entry.model] : []));
+}
+
 /** True while a pending delegated call is bound to this child session. */
 export function isChildTracked(effortState: object, childSessionID: string): boolean {
   for (const list of trackers.get(effortState)?.bySession.values() ?? []) {
     if (list.some((entry) => entry.childSessionID === childSessionID)) return true;
+  }
+  return false;
+}
+
+/** True when a pending call or a supervised worker detail binds this child session to `agent`. */
+export function isTrackedChildOf(effortState: object, childSessionID: string, agent: string): boolean {
+  const state = effortState as { getWorkerDetails?(sessionID: string): WorkerDetailInput[] };
+  for (const [sessionID, list] of trackers.get(effortState)?.bySession ?? []) {
+    if (list.some((entry) => entry.agent === agent && entry.childSessionID === childSessionID)) return true;
+    // Foreground children are only bound on the detail, by the watchdog.
+    const details = state.getWorkerDetails?.(sessionID) ?? [];
+    if (details.some((detail) => detail.roleId === agent && detail.childSessionID === childSessionID)) return true;
   }
   return false;
 }

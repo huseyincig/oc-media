@@ -8,6 +8,7 @@ var ui = require("@opencode/ui");
 var teamCards = require("./team-cards.js");
 var projectScope = require("../shell/project-scope.js");
 var timeline = require("./team-trajectory-gantt.js");
+var teamSeat = require("./team-seat.js");
 
 /** @param {any} value @returns {string} */
 function normRole(value) { return String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, ""); }
@@ -74,7 +75,7 @@ function collectSpans(state, host, sessionId) {
       else if (!running && durationMs > 0) endTs = startedTs + durationMs;
       else endTs = startedTs;
     }
-    spans.push({
+    spans.push(Object.assign(teamSeat.normalizeSeatFields(worker), {
       id: id, workerId: String(worker.id || ""),
       label: String(worker.label || worker.roleId || worker.id || "Worker"),
       roleId: String(worker.roleId || ""), status: String(worker.status || "active"),
@@ -85,7 +86,7 @@ function collectSpans(state, host, sessionId) {
       endedAt: String(worker.endedAt || ""), startedTs: startedTs,
       endedTs: Number.isFinite(endedTs) ? endedTs : NaN, durationMs: durationMs,
       endTs: endTs, running: running, timed: timed, unstarted: !timed, lane: workerLane(worker)
-    });
+    }));
   });
   spans.sort(function (/** @type {any} */ a, /** @type {any} */ b) {
     if (a.timed && b.timed) {
@@ -108,8 +109,9 @@ function spanEvent(span) {
     else endTs = span.startedTs;
   }
   return {
+    seatLabel: span.seatLabel, seatRound: span.seatRound, seatLens: span.seatLens,
     id: span.id, source: "worker", lane: span.lane, ts: span.startedTs, endTs: endTs,
-    tsText: span.startedAt, kind: "worker", label: span.label, detail: span.task || span.roleId || "",
+    tsText: span.startedAt, kind: "worker", label: span.label, detail: span.task || (teamSeat.isSeat(span) ? "" : span.roleId || ""),
     path: "", workerId: span.workerId, roleId: span.roleId, status: span.status, phase: span.phase,
     model: span.model, variant: span.variant, durationMs: span.durationMs,
     childSessionId: span.childSessionId, effort: span.effort,
