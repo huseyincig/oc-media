@@ -408,6 +408,3 @@ export function createEffortState(
 ): EffortStateManager {
   return new EffortStateManager(storage, defaultMode);
 }
-
-/** Alias for {@link EffortStateManager}. */
-export const EffortState = EffortStateManager;

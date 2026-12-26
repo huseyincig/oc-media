@@ -10,6 +10,7 @@ export interface VideoDownloadPolicy {
     signal?: AbortSignal;
     timeoutMs?: number;
 }
+export declare function isAllowedGithubReleaseHost(host: string): boolean;
 /** Downloads an allowlisted HTTPS URL into memory with redirects and size cap enforced. */
 export declare function downloadBufferWithPolicy(fetchImpl: typeof fetch, url: string, policy: VideoDownloadPolicy): Promise<Buffer>;
 /** Streams an allowlisted HTTPS URL to a temp file while computing its SHA-256 digest. */

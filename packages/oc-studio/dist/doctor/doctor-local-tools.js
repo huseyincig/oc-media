@@ -2,8 +2,8 @@ import { chmodSync, lstatSync, mkdirSync, realpathSync, renameSync, symlinkSync,
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep, win32 } from "node:path";
-import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
-import { extraPathDirs, missingItem, parseVersionParts, probeBinary, windowsLocations, windowsUninstallCandidates, } from "./doctor-probe-helper.js";
+import { isWindowsRootedPath, pathApiFor, safeWindowsRoot } from "./doctor-path.js";
+import { extraPathDirs, missingItem, parseVersionParts, probeBinary, wheelOnlyArgs, windowsLocations, windowsUninstallCandidates, } from "./doctor-probe-helper.js";
 import { REALESRGAN_RELEASE_SHA256, downloadRealesrganZip, verifyAndExtractRealesrganZip } from "./doctor-realesrgan-zip.js";
 import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { doctorTargetTitle } from "./doctor-types.js";
@@ -296,7 +296,7 @@ function knownToolPaths(deps, kind) {
         if (kind === "uv")
             paths.push(homeApi.join(home, ".cargo", "bin", exe));
         if (kind === "python") {
-            const systemRoot = getEnvValue(deps.env, "SystemRoot")?.trim() || "C:\\Windows";
+            const systemRoot = safeWindowsRoot(getEnvValue(deps.env, "SystemRoot"));
             paths.push(localApi.join(local, "Programs", "Python", "Python312", exe), localApi.join(local, "Programs", "Python", "Python311", exe), basePathApi("win32", systemRoot).join(systemRoot, "py.exe"));
         }
         return paths;
@@ -374,20 +374,22 @@ function installStep(file, args, timeoutMs = INSTALL_TIMEOUT_MS) {
     return { file, args, timeoutMs, cwd: tmpdir() };
 }
 /** Plans a user-local uv or pipx tool install for one package spec. */
-export async function planUvPipxToolInstall(deps, spec, quoteManual = false) {
+export async function planUvPipxToolInstall(deps, spec, quoteManual = false, onlyBinaryPackages = []) {
     const display = quoteManual ? `"${spec}"` : spec;
+    const flags = wheelOnlyArgs(onlyBinaryPackages);
     const uv = await findTool(deps, ["uv"], knownToolPaths(deps, "uv"));
     if (uv)
-        return { steps: [installStep(uv, ["tool", "install", "--no-config", spec])], manualCommand: `${uv} tool install ${display}` };
+        return { steps: [installStep(uv, ["tool", "install", "--no-config", ...flags.uv, spec])], manualCommand: [uv, "tool install", ...flags.uv, display].join(" ") };
     const pipx = await findTool(deps, ["pipx"], knownToolPaths(deps, "pipx"));
     if (pipx)
-        return { steps: [installStep(pipx, ["install", spec])], manualCommand: `${pipx} install ${display}` };
+        return { steps: [installStep(pipx, ["install", ...flags.pipx, spec])], manualCommand: [pipx, "install", ...flags.pipx, display].join(" ") };
     return undefined;
 }
 /** Plans an isolated Python tool install via uv, pipx, or a dedicated venv (never global pip). */
-export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteManual = false, extraPipArgs = []) {
+export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteManual = false, onlyBinaryPackages = []) {
     const display = quoteManual ? `"${spec}"` : spec;
-    const direct = await planUvPipxToolInstall(deps, spec, quoteManual);
+    const flags = wheelOnlyArgs(onlyBinaryPackages);
+    const direct = await planUvPipxToolInstall(deps, spec, quoteManual, onlyBinaryPackages);
     if (direct)
         return direct;
     const python = deps.platform === "win32"
@@ -420,19 +422,17 @@ export async function planIsolatedPythonToolInstall(deps, spec, venvDir, quoteMa
         return {
             steps: [
                 installStep(python, venvArgs, 120_000),
-                installStep(venvPython, ["-I", "-m", "pip", "install", "--upgrade", ...extraPipArgs, spec]),
+                installStep(venvPython, ["-I", "-m", "pip", "install", "--upgrade", ...flags.pip, spec]),
             ],
-            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-I -m venv ${venvDir} && ${venvPython} -I -m pip install --upgrade ${[...extraPipArgs, spec].join(" ")}`,
+            manualCommand: `${python} ${pyLauncher ? "-3 " : ""}-I -m venv ${venvDir} && ${venvPython} -I -m pip install --upgrade ${[...flags.pip, spec].join(" ")}`,
         };
     }
-    return {
-        steps: [],
-        manualCommand: `Install uv (https://docs.astral.sh/uv/) or pipx, then run uv tool install ${display} or pipx install ${display}.`,
-    };
+    const uvManual = [...flags.uv, display].join(" "), pipxManual = [...flags.pipx, display].join(" ");
+    return { steps: [], manualCommand: `Install uv (https://docs.astral.sh/uv/) or pipx, then run uv tool install ${uvManual} or pipx install ${pipxManual}.` };
 }
 /** Plans an isolated rembg install via uv, pipx, or a dedicated Python venv (never global pip). */
 export async function planRembgInstall(deps) {
-    return planIsolatedPythonToolInstall(deps, REMBG_SPEC, rembgVenvDir(deps), true, ["--only-binary=llvmlite,numba,onnxruntime,numpy,scipy"]);
+    return planIsolatedPythonToolInstall(deps, REMBG_SPEC, rembgVenvDir(deps), true, ["llvmlite", "numba", "onnxruntime", "numpy", "scipy"]);
 }
 /** Plans an isolated Edge TTS install via uv, pipx, or a dedicated Python venv (never global pip). */
 export async function planEdgeTtsInstall(deps) {

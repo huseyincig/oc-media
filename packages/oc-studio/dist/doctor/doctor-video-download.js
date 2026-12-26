@@ -9,6 +9,11 @@ export class VideoDownloadError extends Error {
         this.code = code;
     }
 }
+/** Hosts that serve GitHub release assets, including the targets of their redirects. */
+const GITHUB_RELEASE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
+export function isAllowedGithubReleaseHost(host) {
+    return GITHUB_RELEASE_HOSTS.has(host.toLowerCase());
+}
 function isRedirectStatus(status) {
     return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
 }

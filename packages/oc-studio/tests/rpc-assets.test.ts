@@ -12,6 +12,18 @@ import {
   listWorkspaceAssetsListing, resolveWorkspacePath,
 } from "../src/workspace-assets.js";
 
+const scans = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../src/workspace-assets.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/workspace-assets.js")>();
+  return {
+    ...actual,
+    listWorkspaceAssetsListing: (...args: Parameters<typeof actual.listWorkspaceAssetsListing>) => {
+      scans.count += 1;
+      return actual.listWorkspaceAssetsListing(...args);
+    },
+  };
+});
+
 const tempDirs: string[] = [];
 function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -557,6 +569,18 @@ describe("state enrichment and worker activity", () => {
     expect((staleState.projects as Array<{ id: string }>).map((project) => project.id)).not.toContain("2026-01-02-fresh");
     const freshState = await handlers.getState({ sessionID: "s1", refresh: true });
     expect((freshState.projects as Array<{ id: string }>).map((project) => project.id)).toContain("2026-01-02-fresh");
+  });
+
+  it("scans once for concurrent cache misses and keeps each project cached", async () => {
+    const workspace = makeTempDir("oc-studio-scan-once-");
+    writeFile(join(workspace, "assets", "a.png"));
+    const handlers = makeHandlers(workspace);
+    scans.count = 0;
+    await Promise.all([handlers.listAssets({ sessionID: "s1" }), handlers.listAssets({ sessionID: "s1" })]);
+    expect(scans.count).toBe(1);
+    await handlers.listAssets({ sessionID: "s1", project: "__brand__" });
+    await handlers.listAssets({ sessionID: "s1" });
+    expect(scans.count).toBe(2);
   });
 
   it("resolves subagent child sessions up parentID so getState and setEffort share parent campaign state", async () => {

@@ -129,6 +129,4 @@ export declare class EffortStateManager {
 }
 /** Creates an {@link EffortStateManager} bound to optional host storage. */
 export declare function createEffortState(storage?: StorageLike | null, defaultMode?: EffortMode): EffortStateManager;
-/** Alias for {@link EffortStateManager}. */
-export declare const EffortState: typeof EffortStateManager;
 //# sourceMappingURL=effort-state.d.ts.map

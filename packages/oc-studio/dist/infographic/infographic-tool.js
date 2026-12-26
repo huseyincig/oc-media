@@ -26,7 +26,7 @@ export const OC_INFOGRAPHIC_INPUT_SCHEMA = {
         outputPath: { type: "string", description: "Workspace-relative .html file to write (render)." },
         width: { type: "integer", minimum: 64, maximum: 7680, description: "Composition width (default 1920)." },
         height: { type: "integer", minimum: 64, maximum: 7680, description: "Composition height (default 1080)." },
-        mode: { type: "string", enum: ["static", "hyperframes"], description: "static (default): still frame; hyperframes: timed seek-safe HyperFrames composition block." },
+        mode: { type: "string", enum: ["static", "hyperframes"], description: "static (default): still frame; hyperframes: timed composition holding a static frame." },
         duration: { type: "number", minimum: 0.5, maximum: 600, description: "Seconds in hyperframes mode (default 5)." },
         fontFamily: { type: "string", description: "Font family (default Arial); workspace fonts come from assets/fonts/." },
         compositionId: {
@@ -83,9 +83,14 @@ export function registerInfographicTool(editor, options) {
                 ? await resolveSessionWorkspaceRoot(options.ctx, context.sessionID, options.workspaceDir)
                 : options.workspaceDir;
             const found = findAntvInfographic(createDoctorDeps(options.deps));
+            const versionWarnings = found && found.version !== ANTV_INFOGRAPHIC_VERSION
+                ? [`Installed AntV Infographic ${found.version} differs from the tested ${ANTV_INFOGRAPHIC_VERSION}; ask the director to run oc_doctor_apply with targets: ["antv-infographic"].`]
+                : [];
             if (action === "status") {
-                const content = found ? `AntV Infographic ${found.version} is installed at ${found.dir}.` : NOT_INSTALLED;
-                return { content, output: { action, installed: Boolean(found), ...(found ?? {}) } };
+                const content = found
+                    ? [`AntV Infographic ${found.version} is installed at ${found.dir}.`, ...versionWarnings].join("\n")
+                    : NOT_INSTALLED;
+                return { content, output: { action, installed: Boolean(found), ...(found ?? {}), warnings: versionWarnings } };
             }
             if (!found)
                 throw new Error(NOT_INSTALLED);
@@ -126,6 +131,7 @@ export function registerInfographicTool(editor, options) {
             const { html, warnings } = buildInfographicHtml({
                 svg, workspaceDir, htmlPath, width, height, mode, duration, background, fontFamily, compositionId,
             });
+            warnings.push(...versionWarnings);
             const display = (path) => relative(workspaceDir, path).split(sep).join("/");
             const svgPath = input.writeSvg === true ? htmlPath.replace(/\.html?$/i, ".svg") : undefined;
             if (svgPath)

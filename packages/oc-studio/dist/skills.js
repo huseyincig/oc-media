@@ -42,8 +42,6 @@ export function parseSkillFrontmatter(content) {
     }
     return fields;
 }
-/** Alias for {@link parseSkillFrontmatter}. */
-export const parseFrontmatter = parseSkillFrontmatter;
 function skillsRoot(packageRoot) {
     const nested = join(packageRoot, "skills");
     if (existsSync(nested))

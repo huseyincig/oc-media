@@ -143,7 +143,7 @@ function legacyTabItems(host, state) {
       id: "assets",
       label: safeT(host, "tab.assets"),
       icon: "folder",
-      badge: chrome.assetTotal(state) > 0 ? String(chrome.assetTotal(state)) : undefined
+      badge: chrome.scopedAssetCount(state) > 0 ? chrome.countLabel(state, chrome.scopedAssetCount(state)) : undefined
     },
     {
       id: "team",
@@ -177,8 +177,8 @@ function registryTabItem(host, tab, ctx, state) {
   if (badge === undefined && typeof tab.badge === "string") badge = tab.badge;
   if (badge === undefined && typeof tab.badge === "number") badge = String(tab.badge);
   if (badge === undefined && id === "assets") {
-    var assetTotal = chrome.assetTotal(state);
-    badge = assetTotal > 0 ? String(assetTotal) : undefined;
+    var assetCount = chrome.scopedAssetCount(state);
+    badge = assetCount > 0 ? chrome.countLabel(state, assetCount) : undefined;
   }
   if (badge === undefined && id === "team") badge = workersBadge(host) || undefined;
   var item = /** @type {any} */ ({ id: id, label: String(label) });

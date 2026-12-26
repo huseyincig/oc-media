@@ -13,6 +13,7 @@ var MAX_ZOOM = 1.6;
 var ZOOM_STEP = 0.1;
 var DIRECTOR_ROLE = "creative-director";
 var QA_ROLE = "brand-guardian";
+var STACKED = { w: "full", grow: 0 };
 var SPECIALISTS = [
   { id: "brand-strategist", icon: "magnifying-glass" },
   { id: "copywriter", icon: "speech-bubble" },
@@ -185,18 +186,17 @@ function nodeCard(host, node, compact) {
   var children = [ui.row({ key: key + "-head", gap: 4, align: "center", minW: 0 }, [
     ui.box({ key: key + "-dot", w: 6, h: 6, radius: 3, fill: look.dot }),
     ui.icon(node.icon, { key: key + "-icon", size: 12 }),
-    ui.text(node.label, { key: key + "-label", size: 11, weight: phase === "running" ? "semibold" : "medium", color: "text-strong", grow: 1, shrink: true, truncate: true, minW: 0 })
+    teamCards.clippedText(key + "-label", node.label, { size: 11, weight: phase === "running" ? "semibold" : "medium", color: "text-strong", minW: 0, help: node.label })
   ])];
   if (worker && worker.label && worker.label.toLowerCase() !== String(node.label).toLowerCase()) {
-    children.push(ui.text(worker.label, { key: key + "-worker", size: 10, color: "text-weak", truncate: true, minW: 0 }));
+    children.push(teamCards.clippedText(key + "-worker", worker.label, { size: 10, color: "text-weak", minW: 0, help: worker.label }, STACKED));
   }
   if (worker && worker.task) {
     children.push(ui.text(worker.task, { key: key + "-task", size: 11, color: "text-base", wrap: true, minW: 0 }));
   }
   if (node.key === "director" && typeof node.activeCount === "number") {
-    children.push(ui.text(teamCards.tr(host, "worker.active", node.activeCount + " active", { count: node.activeCount }), {
-      key: "team-graph-active-summary", size: 11, color: "text-weak", truncate: true, minW: 0
-    }));
+    children.push(teamCards.clippedText("team-graph-active-summary", teamCards.tr(host, "worker.active", node.activeCount + " active", { count: node.activeCount }),
+      { size: 11, color: "text-weak", minW: 0 }, STACKED));
   }
   var model = worker && worker.model ? worker.model : node.model;
   var variant = worker && worker.variant ? worker.variant : node.variant;
@@ -204,10 +204,10 @@ function nodeCard(host, node, compact) {
   /** @type {any[]} */
   var meta = [ui.badge({ key: key + "-status", text: node.statusLabel, variant: look.badge, icon: look.icon })];
   if (node.attemptCount > 1) meta.push(ui.badge({ key: "team-graph-attempts-" + node.key, text: node.attemptCount + "×", variant: "subtle", mono: true }));
-  if (node.custom && node.roleId) meta.push(ui.badge({ key: key + "-role", text: node.roleId, variant: "subtle" }));
+  if (node.custom && node.roleId) meta.push(ui.badge({ key: key + "-role", text: teamCards.capText(node.roleId, 24), label: node.roleId, variant: "subtle" }));
   if (effort) meta.push(ui.badge({ key: "team-graph-effort-" + node.key, text: teamCards.tr(host, "effort.label", "Effort") + ": " + effort, variant: "subtle" }));
-  if (model) meta.push(ui.badge({ key: "team-graph-model-" + node.key, text: model, variant: "subtle", mono: true }));
-  if (variant) meta.push(ui.badge({ key: "team-graph-variant-" + node.key, text: variant, variant: "accent", mono: true }));
+  if (model) meta.push(ui.badge({ key: "team-graph-model-" + node.key, text: teamCards.capText(model, 28), label: model, variant: "subtle", mono: true }));
+  if (variant) meta.push(ui.badge({ key: "team-graph-variant-" + node.key, text: teamCards.capText(variant, 16), label: variant, variant: "accent", mono: true }));
   var durationText = teamCards.formatDuration(worker ? teamCards.durationFor(worker) : 0);
   if (durationText) meta.push(ui.badge({ key: "team-graph-duration-" + node.key, text: durationText, variant: "subtle", icon: "clock", mono: true }));
   children.push(ui.row({ key: key + "-meta", gap: 3, align: "center", wrap: true, minW: 0 }, meta));
@@ -227,7 +227,7 @@ function nodeCard(host, node, compact) {
     }
   }
   if (actions.length) children.push(ui.row({ key: key + "-actions", gap: 3, align: "center", wrap: true, minW: 0 }, actions));
-  return ui.col({ key: key, fill: look.fill, border: look.border, radius: 8, pad: compact ? 6 : 8, gap: 4, minW: 0, w: "full" }, children);
+  return ui.col({ key: key, fill: look.fill, border: look.border, radius: 8, pad: compact ? 6 : 8, gap: 4, minW: 0, w: "full", clip: true }, children);
 }
 
 /** @param {any} host @param {string} id @param {string} step @param {string} labelKey @param {string} fallback @returns {any} */

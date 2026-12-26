@@ -4,6 +4,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { downloadBufferWithPolicy, isAllowedGithubReleaseHost, VideoDownloadError } from "./doctor-video-download.js";
 import { upstream } from "./upstream-manifest.js";
 
 /** Verified SHA-256 digests for the official xinntao/Real-ESRGAN release archives. */
@@ -45,57 +46,29 @@ export interface DownloadRealesrganOptions {
   maxBytes?: number;
 }
 
-function tooLarge(maxBytes: number): never {
-  archiveFailure("too-large", `Real-ESRGAN archive exceeds the ${maxBytes}-byte download limit.`);
-}
-
-/** Downloads an archive with a strict byte cap enforced from headers and streamed chunks. */
+/** Downloads an archive over allowlisted HTTPS redirects with a strict byte cap. */
 export async function downloadRealesrganZip(
   fetchImpl: typeof fetch,
   url: string,
   options: DownloadRealesrganOptions,
 ): Promise<Buffer> {
   const maxBytes = options.maxBytes ?? MAX_REALESRGAN_DOWNLOAD_BYTES;
-  const controller = options.controller;
-  const response = await fetchImpl(url, { signal: controller.signal });
-  if (!response.ok) archiveFailure("http-error", `Real-ESRGAN download failed with HTTP ${response.status}.`);
-  const header = response.headers?.get?.("content-length");
-  if (header !== null && header !== undefined && header.trim().length > 0) {
-    const declared = Number(header);
-    if (Number.isFinite(declared) && declared > maxBytes) {
-      controller.abort();
-      try { await response.body?.cancel(); } catch { /* body cancellation is best effort */ }
-      tooLarge(maxBytes);
+  try {
+    return await downloadBufferWithPolicy(fetchImpl, url, {
+      allowedHost: isAllowedGithubReleaseHost, maxBytes, maxRedirects: 5,
+      // The caller's controller owns the deadline, so the policy timer must never fire first.
+      signal: options.controller.signal, timeoutMs: 2 ** 31 - 1,
+    });
+  } catch (error) {
+    if (!(error instanceof VideoDownloadError)) throw error;
+    if (error.code === "too-large") {
+      archiveFailure("too-large", `Real-ESRGAN archive exceeds the ${maxBytes}-byte download limit.`);
     }
-  }
-  if (response.body && typeof response.body.getReader === "function") {
-    const reader = response.body.getReader();
-    const chunks: Buffer[] = [];
-    let total = 0;
-    try {
-      for (;;) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        if (!chunk.value) continue;
-        total += chunk.value.byteLength;
-        if (total > maxBytes) {
-          controller.abort();
-          try { await reader.cancel(); } catch { /* stream cancellation is best effort */ }
-          tooLarge(maxBytes);
-        }
-        chunks.push(Buffer.from(chunk.value));
-      }
-    } finally {
-      try { reader.releaseLock(); } catch { /* lock already released */ }
+    if (error.code === "http-error") {
+      archiveFailure("http-error", error.message.replace(/^Download/, "Real-ESRGAN download"));
     }
-    return Buffer.concat(chunks, total);
+    throw error;
   }
-  const fallback = Buffer.from(await response.arrayBuffer());
-  if (fallback.byteLength > maxBytes) {
-    controller.abort();
-    tooLarge(maxBytes);
-  }
-  return fallback;
 }
 
 interface ZipCandidate {

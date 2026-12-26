@@ -14,23 +14,35 @@ export async function toAssetRows(assets, workspaceRoot, signal) {
     }));
     return annotateQaStatus(workspaceRoot, rows, signal);
 }
+const MAX_CACHED_LISTINGS = 64;
 const copyOf = (listing) => ({
     ...listing,
     assets: listing.assets.map((asset) => ({ ...asset })),
 });
 /**
- * Short-lived `listAssets` cache. A scan is cached only if no newer scan or
- * `clear` happened for its workspace meanwhile. A refresh aborts the older scan
- * of the same key, whose caller then receives the refreshed listing.
+ * Short-lived LRU `listAssets` cache. Loads of the same key share a pending scan.
+ * A scan is cached only if no `clear` or refresh happened for its workspace
+ * meanwhile. A refresh aborts the older scan of the same key, whose caller then
+ * receives the refreshed listing.
  */
 export function createAssetListingCache(ttlMs, lifecycle) {
     const entries = new Map();
     const pending = new Map();
     const generations = new Map();
+    const generationOf = (root) => generations.get(root) ?? 0;
     const advance = (root) => {
-        const next = (generations.get(root) ?? 0) + 1;
-        generations.set(root, next);
-        return next;
+        generations.set(root, generationOf(root) + 1);
+    };
+    const store = (key, root, value) => {
+        const now = Date.now();
+        entries.delete(key);
+        for (const [other, entry] of entries) {
+            if (now >= entry.expiresAt)
+                entries.delete(other);
+        }
+        entries.set(key, { root, value, expiresAt: now + ttlMs });
+        if (entries.size > MAX_CACHED_LISTINGS)
+            entries.delete(entries.keys().next().value);
     };
     return {
         clear(root) {
@@ -42,22 +54,29 @@ export function createAssetListingCache(ttlMs, lifecycle) {
         },
         get(key) {
             const entry = entries.get(key);
-            return entry && Date.now() < entry.expiresAt ? copyOf(entry.value) : undefined;
+            if (!entry || Date.now() >= entry.expiresAt)
+                return undefined;
+            entries.delete(key);
+            entries.set(key, entry);
+            return copyOf(entry.value);
         },
         async load(root, key, refresh, scan) {
-            const generation = advance(root);
-            const current = { abort: new AbortController() };
+            if (refresh)
+                advance(root);
+            const generation = generationOf(root);
             const older = pending.get(key);
+            if (!refresh && older?.generation === generation)
+                return copyOf(await older.result);
+            const current = { abort: new AbortController(), generation };
             pending.set(key, current);
             if (refresh && older) {
                 older.replacement = current;
                 older.abort.abort();
             }
             const signal = lifecycle ? AbortSignal.any([lifecycle, current.abort.signal]) : current.abort.signal;
-            current.result = scan(signal).then((value) => {
-                if (!signal.aborted && generations.get(root) === generation) {
-                    entries.set(key, { root, value, expiresAt: Date.now() + ttlMs });
-                }
+            current.result = new Promise((resolve) => resolve(scan(signal))).then((value) => {
+                if (!signal.aborted && generationOf(root) === generation)
+                    store(key, root, value);
                 return value;
             }, (error) => {
                 if (current.replacement && !lifecycle?.aborted)

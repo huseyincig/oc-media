@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { rename, unlink, readFile } from "node:fs/promises";
 import { checkFreshOutput, snapshotOutputFile } from "./output-freshness.js";
+import { killProcessGroup, trackProcessGroup } from "./process-tree.js";
 import path from "node:path";
 import process from "node:process";
 import { StringDecoder } from "node:string_decoder";
@@ -74,8 +75,7 @@ export function buildInkscapeEnv(platform: NodeJS.Platform, baseEnv: NodeJS.Proc
   return env;
 }
 function isSafeWindowsAbsolute(value: string): boolean {
-  return Boolean(value) && !value.includes("\0") && path.win32.isAbsolute(value)
-    && /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(value)
+  return Boolean(value) && !value.includes("\0") && /^[A-Za-z]:[\\/]/.test(value)
     && !value.split(/[\\/]+/).some((segment) => segment === "..");
 }
 export function resolveTaskkillPath(env: NodeJS.ProcessEnv = process.env): string {
@@ -102,7 +102,7 @@ function killProcessTree(child: ChildProcess, platform: NodeJS.Platform, env: No
         return;
       } catch { /* fall through to direct kill */ }
     }
-  }
+  } else if (killProcessGroup(child, "SIGKILL")) return;
   safeKill(child);
 }
 
@@ -112,8 +112,13 @@ function defaultExecutor(inv: InkscapeCommandInvocation): Promise<InkscapeComman
     if (signal?.aborted) return reject(createAbortError(signal));
     let stdout = "", stderr = "", bytes = 0, truncated = false, timedOut = false, settled = false;
     let child: ChildProcess, timer: NodeJS.Timeout | undefined;
+    const detached = process.platform !== "win32" && inv.platform !== "win32";
     try {
-      child = spawn(inv.command, inv.args, { cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(inv.command, inv.args, {
+        cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+        ...(detached ? { detached } : {}),
+      });
+      if (detached) trackProcessGroup(child, { sweepOnExit: true });
     } catch (error) { resolve({ exitCode: null, stdout, stderr, errorMessage: error instanceof Error ? error.message : String(error) }); return; }
     const settle = (result: InkscapeCommandResult, failure?: Error): void => {
       if (settled) return;

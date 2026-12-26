@@ -139,7 +139,8 @@ Together they chain
 OpenCode Desktop Browser + `yt-dlp` discovery, workspace-local brand memory, 100% local raster
 upscaling (`realesrgan-ncnn-vulkan`) and background removal (`rembg`), CPU-only PySceneDetect
 (`scenedetect-headless`), MakeMyClip Editor (`@makemyclip/editor`), central `whisper.cpp`
-(`whisper-cli` + `ggml-small.bin`), MCPs, upstream HyperFrames v0.10.68, FFmpeg, and local-first
+(`whisper-cli` + `ggml-small.bin`), MCPs, upstream HyperFrames (version pinned in
+`packages/oc-studio/upstream-manifest.json`), FFmpeg, and local-first
 voiceover/captions (`hyperframes tts`, `edge-tts`, optional `seslen-tts`). None
 of their skill bodies name a concrete agency role or embed external application code or installers
 (the folder identifier `oc-brand-guardian-qa` is a name, not a role binding), so any contributor can
@@ -168,13 +169,13 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
 | Need | Tool / integration |
 | --- | --- |
 | Vector graphics, logos, print, PDF | Inkscape 1.4.x/1.5+ via bundled `oc-inkscape` MCP |
-| Data, process, comparison infographics (static or animated) | `oc_infographic` (AntV Infographic, offline) rendered via HyperFrames or the Desktop Browser, not Inkscape |
+| Data, process, comparison infographics (still, or timed HyperFrames composition holding a static frame; any GSAP motion is authored separately) | `oc_infographic` (AntV Infographic, offline) rendered via HyperFrames or the Desktop Browser, not Inkscape |
 | Photo retouching, compositing, masks | GIMP 3.x via bundled `oc-gimp` MCP |
 | Digital painting, illustration, concept art, 2D frame animation | Krita 5+ via bundled `oc-krita` MCP + PyKrita bridge |
 | Stock photos, illustrations, vectors, B-roll video | Pixabay via bundled `oc-pixabay` MCP (24h cache, workspace download, attribution) |
 | Pre-edit scene boundaries, shot rhythm, reference keyframes | CPU-only PySceneDetect (`scenedetect-headless`) guided by bundled `oc-scene-analysis`; `research/scenes/<video-slug>/` or `assets/scenes/<video-slug>/` (`hyperframes keyframes` is only for authored HyperFrames compositions) |
 | Talking-head / multi-source editing, transcript edits, silence/retake removal, J/L-cuts, word-highlighted captions, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` skill / `makemyclip-editor` MCP, Node >= 24) with `clip ui` browser timeline |
-| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames v0.10.68 CLI + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`; never forked) |
+| Programmatic motion graphics, kinetic typography, Reels scenes, local beat/audio analysis, local TTS | Upstream HyperFrames CLI (version pinned in `packages/oc-studio/upstream-manifest.json`) + allowlisted skills (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`; never forked) |
 | Voiceover, narration, spoken Reels, synced captions, TR/DE/EN transcription | Turkish `seslen-tts` (optional doctor target `"seslen-tts"`) when `oc_doctor` reports it installed, else `edge-tts` (online voices); `edge-tts` for other languages; optional offline `hyperframes tts` (Kokoro-82M; needs `kokoro-onnx` + `soundfile`) or EMA Lightning (Turkish, single voice); cloud Azure/ElevenLabs strictly opt-in. Central `whisper.cpp` (`whisper-cli` + `ggml-small.bin`) via `oc-voiceover-captions` (`hyperframes transcribe` defaults to English-only `small.en`) |
 | Custom filters (`blackdetect`/`freezedetect`), bespoke audio mixing, transcoding, `ffprobe` QA | System FFmpeg/ffprobe CLI guided by bundled `oc-ffmpeg-production` |
 | Hybrid social/video discovery, brand memory, Reels/Shorts/Carousel/YouTube formats, long-form repurposing | Desktop side Browser (`tools.browser.*`) + `yt-dlp` guided by bundled `oc-social-growth-research` |
@@ -212,8 +213,9 @@ pack time, so the single `oc-studio` npm package ships them all; `/oc-doctor` wi
   commands and never download duplicate Whisper models. Keep timelines and DaVinci Resolve /
   Premiere Pro / Final Cut Pro XML in `projects/YYYY-MM-DD-slug/sources/`, drafts in `exports/`,
   approved finals in `deliverables/`.
-- **HyperFrames v0.10.68:** used directly upstream from `heygen-com/hyperframes` via its CLI and
-  upstream skills; refresh with `npx hyperframes skills update`. It is never forked into this repo.
+- **HyperFrames (version pinned in `packages/oc-studio/upstream-manifest.json`):** used directly
+  upstream from `heygen-com/hyperframes` via its CLI and upstream skills; refresh with
+  `npx hyperframes skills update`. It is never forked into this repo.
   Built-in local commands are used directly: `beats <audio> --json` and
   `audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`
   (100% local beat-sync and energy/drop detection, never cloud/HeyGen upload, no Librosa),
@@ -459,16 +461,17 @@ delegation's `effort`, which in turn wins over the role's `defaultEffort`.
 - **`oc_delegate`**: assign work to roles sequentially or in parallel with an explicit effort level.
 - **`oc_fonts`**: `list` / `search` / `install` keyless open-source fonts with real `checkText` glyph
   checks for any language/script (1 family, max 4 weights per install).
+- **`oc_qa_check`**: automated technical QA on finished files (streams, black/frozen/silent ranges,
+  expected dimensions/duration) with SHA-256 proofs in `qa-report.json`; it does not judge content
+  quality (director and Brand Guardian only).
 - **`oc_doctor` / `oc_doctor_apply`**: read-only environment check and explicit approved batch fixes
   (including explicit-only `repo-update`).
 
 ## Project convention: 500 lines maximum per file
 
-Every file in this workspace is capped at **500 lines**. Role prompts currently run roughly
-60-230 lines, bundled methodology skills roughly 105-375 lines, and the three main READMEs
-roughly 160-480 lines. The limit keeps agent prompts, skills, and documentation readable in one
-pass and reviewable in a single diff. When adding material, split by concern rather than growing
-a single file toward the cap.
+Every file in this workspace is capped at **500 lines**. The limit keeps agent prompts, skills,
+and documentation readable in one pass and reviewable in a single diff. When adding material,
+split by concern rather than growing a single file toward the cap.
 
 ## Further reading
 

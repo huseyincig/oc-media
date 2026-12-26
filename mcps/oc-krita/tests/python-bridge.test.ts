@@ -462,6 +462,29 @@ except ops.OpError as exc:
     assert exc.code == "BRIDGE_CANCELLED", exc.code
 assert not os.listdir(os.path.join(frame_root, "cancelled"))
 
+# 6c. A .kra render export must not retarget the open document to the staged file.
+class NamedDocument(FakeDocument):
+    def __init__(self, file_name):
+        super().__init__(4, 4); self._file_name = file_name; self.fail_save = False
+    def fileName(self): return self._file_name
+    def setFileName(self, value): self._file_name = value
+    def saveAs(self, path):
+        self._file_name = path
+        if self.fail_save: raise RuntimeError("save failed")
+        return super().saveAs(path)
+kra_root = tempfile.mkdtemp()
+original = os.path.join(kra_root, "original.kra")
+named = NamedDocument(original); krita.Krita.instance().docs.append(named); krita.Krita.instance().active = named; ops._remember(named)
+exported = ops.dispatch_op("doc_render_export", {"outputPath": "staged.tmp.kra", "format": "kra"}, allowed_root=kra_root)
+assert exported["sizeBytes"] > 0 and named.fileName() == original, named.fileName()
+named.fail_save = True
+try:
+    ops.dispatch_op("doc_render_export", {"outputPath": "failed.tmp.kra", "format": "kra"}, allowed_root=kra_root)
+    raise AssertionError("expected saveAs failure")
+except Exception as exc:
+    assert "save failed" in str(exc), exc
+assert named.fileName() == original, named.fileName()
+
 # 7. PyQt6 fallback when PyQt5 is absent (Krita 6.x on Ubuntu 26.04).
 class FakeQt6:
     class ConnectionType: QueuedConnection = 3

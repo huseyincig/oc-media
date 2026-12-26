@@ -25,8 +25,6 @@ export interface SkillEditorLike {
  * including indented continuation lines folded into the previous value.
  */
 export declare function parseSkillFrontmatter(content: string): Record<string, string>;
-/** Alias for {@link parseSkillFrontmatter}. */
-export declare const parseFrontmatter: typeof parseSkillFrontmatter;
 /**
  * Scans `skills/<dir>/SKILL.md` under the package root and returns the
  * bundled skills sorted by directory name. Missing directories yield an

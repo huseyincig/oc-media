@@ -65,7 +65,7 @@ distinct focal point and a readable main message.
 | Need | Use |
 | --- | --- |
 | Ready-made data, process, comparison, or hierarchy graphic (about 200 templates) | `oc_infographic` |
-| Animated infographic or a scene inside a HyperFrames video | `oc_infographic` |
+| Infographic as a scene inside a HyperFrames video (timed composition holding a static frame; any GSAP motion is authored separately) | `oc_infographic` |
 | Custom brand poster, logo, or print PDF | `oc-inkscape` |
 | Any SVG the user wants to open and edit in Inkscape | `oc-inkscape` |
 
@@ -86,9 +86,10 @@ from `weavefox.cn` or any other service.
 2. Install every referenced icon with `oc_icons` (`action: "install"`) and needed fonts with
    `oc_fonts`.
 3. `oc_infographic` with `action: "render"` and the DSL (`mode: "static"` for stills,
-   `mode: "hyperframes"` for animation). Pass a unique `compositionId` (defaults to `"main"`)
-   whenever the infographic is mounted inside another HyperFrames video composition so timelines
-   never collide.
+   `mode: "hyperframes"` for a timed HyperFrames composition holding a static frame — any GSAP
+   motion timeline is authored separately in HyperFrames Studio). Pass a unique `compositionId`
+   (defaults to `"main"`) whenever the infographic is mounted inside another HyperFrames video
+   composition so timelines never collide.
    For portable `@font-face` embedding in standalone HTML (beyond OS system fonts), first copy the
    chosen font files installed by `oc_fonts` into `<workspace>/assets/fonts/`.
 4. `hyperframes snapshot` for a 2x PNG, or mount the composition in a HyperFrames video. Confirm

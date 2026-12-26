@@ -2,6 +2,8 @@
 import { spawn } from "node:child_process";
 import process from "node:process";
 import type { KritaBinary } from "./types.js";
+import { resolveTaskkillPath } from "./kill-tree.js";
+export { resolveTaskkillPath };
 export declare const DEFAULT_KRITA_EXPORT_TIMEOUT_MS = 120000;
 export declare const MAX_KRITA_OUTPUT_BYTES: number;
 export declare const SECRET_ENV_KEY: RegExp;
@@ -91,7 +93,6 @@ export declare class KritaRunnerError extends Error {
         timedOut?: boolean;
     });
 }
-export declare function resolveTaskkillPath(env?: NodeJS.ProcessEnv): string;
 /** Build a scrubbed environment for Krita CLI/GUI child processes. */
 export declare function buildKritaEnv(platform?: NodeJS.Platform, baseEnv?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 /** Force the offscreen QPA plugin on headless Linux to avoid xcb/SIGABRT probes. */

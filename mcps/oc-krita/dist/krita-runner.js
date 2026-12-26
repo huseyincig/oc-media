@@ -3,6 +3,9 @@ import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { killProcessTree, resolveTaskkillPath, safeKill } from "./kill-tree.js";
+import { trackProcessGroup } from "./process-tree.js";
+export { resolveTaskkillPath };
 export const DEFAULT_KRITA_EXPORT_TIMEOUT_MS = 120_000;
 export const MAX_KRITA_OUTPUT_BYTES = 1024 * 1024;
 export const SECRET_ENV_KEY = /(?:TOKEN|SECRET|API[_-]?KEY|PASS(?:WORD|WD)?|_PWD\b|PRIVATE[_-]?KEY|CREDENTIAL|AUTH|ACCESS[_-]?KEY|SESSION|COOKIE|BEARER|OAUTH|SIGNING[_-]?KEY|DATABASE_URL|REDIS_URL)/i;
@@ -21,61 +24,6 @@ function createAbortError(signal) {
     const error = new Error(reason instanceof Error && reason.message ? reason.message : "Krita command aborted.");
     error.name = "AbortError";
     return error;
-}
-function safeKill(child, signal = "SIGKILL") {
-    try {
-        child.kill(signal);
-    }
-    catch { /* already exited */ }
-}
-function isSafeWindowsAbsolute(value) {
-    return Boolean(value) && !value.includes("\0") && path.win32.isAbsolute(value)
-        && /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(value)
-        && !value.split(/[\\/]+/).some((segment) => segment === "..");
-}
-export function resolveTaskkillPath(env = process.env) {
-    const raw = env.SystemRoot ?? env.SYSTEMROOT ?? env.windir ?? env.WINDIR;
-    const candidate = typeof raw === "string" ? raw.trim() : "";
-    return path.win32.join(candidate && isSafeWindowsAbsolute(candidate) ? candidate : "C:\\Windows", "System32", "taskkill.exe");
-}
-async function killProcessTree(child, platform, env) {
-    if (!child.pid)
-        return;
-    if (platform === "win32") {
-        const exe = resolveTaskkillPath(env);
-        if (isSafeWindowsAbsolute(exe) && existsSync(exe)) {
-            let killer;
-            try {
-                killer = spawn(exe, ["/T", "/F", "/PID", String(child.pid)], {
-                    shell: false, windowsHide: true, stdio: "ignore", env,
-                });
-                await new Promise((resolve) => {
-                    let finished = false;
-                    const finish = () => {
-                        if (finished)
-                            return;
-                        finished = true;
-                        clearTimeout(timer);
-                        resolve();
-                    };
-                    const timer = setTimeout(() => {
-                        try {
-                            killer?.kill("SIGKILL");
-                        }
-                        catch { /* taskkill already gone */ }
-                        finish();
-                    }, 2000);
-                    killer?.once("error", finish);
-                    killer?.once("exit", finish);
-                    killer?.once("close", finish);
-                });
-                if (child.exitCode !== null || child.signalCode !== null)
-                    return;
-            }
-            catch { /* fall through to direct SIGKILL fallback */ }
-        }
-    }
-    safeKill(child);
 }
 /** Build a scrubbed environment for Krita CLI/GUI child processes. */
 export function buildKritaEnv(platform = process.platform, baseEnv = process.env) {
@@ -130,11 +78,15 @@ function defaultExecutor(invocation) {
         }
         let stdout = "", stderr = "", captured = 0, truncated = false, timedOut = false, settled = false;
         let child, timer;
+        const detached = process.platform !== "win32" && invocation.platform !== "win32";
         try {
             child = spawn(invocation.command, invocation.args, {
                 ...(invocation.cwd ? { cwd: invocation.cwd } : {}), env: invocation.env,
                 shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+                ...(detached ? { detached } : {}),
             });
+            if (detached)
+                trackProcessGroup(child, { sweepOnExit: true });
         }
         catch (error) {
             resolve({

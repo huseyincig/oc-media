@@ -126,7 +126,8 @@ atlanır. Yerel araç zinciri: OpenCode Desktop
 Browser + `yt-dlp`, `%100` yerel görsel büyütme (`realesrgan-ncnn-vulkan`) ve arka plan kaldırma
 (`rembg`), CPU tabanlı PySceneDetect (`scenedetect-headless`), MakeMyClip Editor
 (`@makemyclip/editor`), merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), MCP'ler,
-HyperFrames v0.10.68, FFmpeg ve yerel öncelikli seslendirme (`hyperframes tts`, `edge-tts`,
+sürümü `packages/oc-studio/upstream-manifest.json` içinde sabitlenmiş HyperFrames, FFmpeg ve
+yerel öncelikli seslendirme (`hyperframes tts`, `edge-tts`,
 isteğe bağlı `seslen-tts`).
 Beceriler somut ajans rol adı veya harici uygulama kodu/iç yükleyici içermez.
 
@@ -146,17 +147,19 @@ ve Windows kayıt örnekleri için `mcps/README.md` dosyasına bakın.
 | Gereksinim | Araç / entegrasyon |
 | --- | --- |
 | Vektör grafik, logo, baskı, PDF | Inkscape 1.4.x/1.5+ (paketlenmiş `oc-inkscape` MCP) |
+| Veri, süreç ve karşılaştırma infografikleri (statik veya sabit kare tutan zamanlı HyperFrames kompozisyonu; GSAP hareketi ayrıca oluşturulur) | `oc_infographic` (AntV Infographic, çevrimdışı), HyperFrames veya Desktop Browser ile üretilir; Inkscape ile değil |
 | Fotoğraf rötuş, kompozisyon, maske | GIMP 3.x (paketlenmiş `oc-gimp` MCP) |
 | Dijital resim, illüstrasyon, konsept sanat, 2B kare animasyonu | Krita 5+ (paketlenmiş `oc-krita` MCP + PyKrita köprüsü) |
 | Stok fotoğraf, illüstrasyon, vektör, B-roll video | Pixabay (paketlenmiş `oc-pixabay` MCP; 24 saatlik önbellek, çalışma alanına indirme, atıf) |
 | Kurgu öncesi sahne sınırları, çekim ritmi, referans anahtar kareler | CPU tabanlı PySceneDetect (`scenedetect-headless`), `oc-scene-analysis`; `research/scenes/<video-slug>/` veya `assets/scenes/<video-slug>/` (`hyperframes keyframes` yalnızca oluşturulmuş HyperFrames kompozisyonları içindir) |
 | Röportaj / çok kaynaklı kurgu, transkript kurgusu, sessizlik/tekrar silme, J/L kesimleri, kelime vurgulu altyazı, NLE XML | MakeMyClip Editor (`@makemyclip/editor`, upstream `editor` becerisi / `makemyclip-editor` MCP, Node >= 24), `clip ui` tarayıcı zaman çizelgesi |
-| Programlanabilir hareketli grafik, kinetik tipografi, Reels sahneleri, yerel beat/audio analizi, yerel TTS | HyperFrames v0.10.68 CLI + izinli upstream becerileri (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `style-sampling`; çatallanmaz) |
+| Programlanabilir hareketli grafik, kinetik tipografi, Reels sahneleri, yerel beat/audio analizi, yerel TTS | HyperFrames CLI (sürüm `packages/oc-studio/upstream-manifest.json` içinde sabittir) + izinli upstream becerileri (`hyperframes`, `hyperframes-cli`, `hyperframes-registry`, `media-use`, `reverse-any-video`, `style-sampling`; çatallanmaz) |
 | Seslendirme, anlatım, konuşan Reels, senkron altyazı, TR/DE/EN transkripsiyon | Türkçe için birincil motor, `oc_doctor` kurulu bildirdiğinde isteğe bağlı doctor hedefi `"seslen-tts"` (`seslen-tts`), değilse `edge-tts`; diğer diller için `edge-tts` (çevrimiçi sesler, API anahtarsız); çevrimdışı seçenekler: `hyperframes tts` (Kokoro-82M) ve EMA Lightning (Türkçe, tek ses); Azure/ElevenLabs bulut TTS yalnızca açıkça istenirse. Merkezi `whisper.cpp` (`whisper-cli` + `ggml-small.bin`), `oc-voiceover-captions` |
 | Özel filtreler (`blackdetect`/`freezedetect`), bağımsız ses miksajı, transkodlama, `ffprobe` QC | Sistem FFmpeg/ffprobe CLI, `oc-ffmpeg-production` |
 | Hibrit sosyal/video keşfi, marka belleği, Reels/Shorts/Carousel/YouTube formatları, uzun video dönüştürme | OpenCode Desktop yan Browser (`tools.browser.*`) + `yt-dlp`, `oc-social-growth-research` |
 | Yerel 4x büyütme ve ürün arka plan kaldırma (API anahtarı yok, <= 4 GB VRAM) | `realesrgan-ncnn-vulkan` ardından `rembg`, `oc-local-image-prep`; `assets/raw/` -> `assets/clean/*.png` |
 | Her dil/yazı için font (anahtarsız arama, sınırlı kurulum, gerçek `checkText` glif kontrolü) | `oc_fonts` (`list` / `search` / `install`; çağrı başına 1 aile, en fazla 4 ağırlık) |
+| Lucide SVG ikonları (anahtarsız, talep üzerine) | `oc_icons`; `assets/icons/lucide/` ve `shared-assets/icons/lucide/` altında önbelleğe alınır |
 | Müşteri ve rakip siteleri, canlı HTML veya hareket önizlemeleri | Desktop yan Browser (`tools.browser.*`) |
 | Teslimat incelemesi, Bölünmüş Karşılaştırma | `oc_studio_preview` |
 
@@ -182,8 +185,9 @@ ve Windows kayıt örnekleri için `mcps/README.md` dosyasına bakın.
   dostu, GPU/API maliyeti yok); doğrudan `whisper-cli` komutlarında bu mutlak yol kullanılır ve
   yinelenen Whisper modeli indirilmez. Zaman çizelgeleri ve NLE XML `sources/`, taslaklar
   `exports/`, onaylı finaller `deliverables/` altında tutulur.
-- **HyperFrames v0.10.68:** `heygen-com/hyperframes` kaynağından CLI ve upstream becerileriyle
-  doğrudan kullanılır; `npx hyperframes skills update` ile güncellenir, asla çatallanmaz. Yerleşik
+- **HyperFrames (sürüm `packages/oc-studio/upstream-manifest.json` içinde sabitlenmiştir):**
+  `heygen-com/hyperframes` kaynağından CLI ve upstream becerileriyle doğrudan kullanılır;
+  `npx hyperframes skills update` ile güncellenir, asla çatallanmaz. Yerleşik
   yerel komutlar: `beats <audio> --json` ve
   `audio <file> --only beats,downbeats,bpm,sections,onsets,loudness,silence --quality=local --json`
   (`%100` yerel beat senkronu ve enerji/drop analizi; açıkça `--quality=local`, bulut/HeyGen
@@ -199,10 +203,12 @@ ve Windows kayıt örnekleri için `mcps/README.md` dosyasına bakın.
 - **FFmpeg / ffprobe:** sistem CLI'leri olarak doğrudan kullanılır (`oc-ffmpeg-production`):
   H.264/AAC profilleri, bağımsız sidechain ducking, UTF-8 ASS/SRT altyazı gömme,
   `blackdetect`/`freezedetect` ve teslimat doğrulaması. **Tek ses seviyesi sahibi:**
-  HyperFrames kompozisyonlarında `hyperframes normalize-audio`, MakeMyClip zaman çizelgelerinde
-  MakeMyClip, bağımsız/MakeMyClip/final muxing için iki geçişli `ffmpeg loudnorm` — aynı miksaj
-  asla çift normalize edilmez. Auto-Editor lisans sınırları nedeniyle bilinçli olarak hariç tutulur;
-  FFmpeg yerel filtreleri ve MakeMyClip sessizlik/tekrar silme aynı işi karşılar.
+  `hyperframes normalize-audio` yalnızca tek tek kliplerin sesini ayarlar; final miksajın ses
+  seviyesi yalnızca MakeMyClip zaman çizelgelerinde MakeMyClip'e (-14 LUFS), diğer durumlarda
+  iki geçişli `ffmpeg loudnorm` işlemine (-14 LUFS, <= -1.0 dBTP) aittir — ikisi asla birlikte
+  kullanılmaz, aynı miksaj çift normalize edilmez. Auto-Editor lisans sınırları nedeniyle bilinçli
+  olarak hariç tutulur; FFmpeg yerel filtreleri ve MakeMyClip sessizlik/tekrar silme aynı işi
+  karşılar.
 
 ### `/oc-init-client`
 
@@ -309,12 +315,18 @@ delegasyon başına `effort` değerinden önceliklidir; `/oc-auto` kilidi kaldı
 - **`oc_studio_preview`:** Studio Preview, Split Compare veya Browser modunda sunum.
 - **`oc_delegate`:** açık efor düzeyiyle rollere sıralı veya paralel görev atama.
 - **`oc_fonts`:** gerçek `checkText` glif kontrollü, anahtarsız açık kaynak font arama/kurulumu.
+- **`oc_icons`:** Lucide SVG ikonlarını API anahtarı olmadan getirir ve önbelleğe alır.
+- **`oc_infographic`:** AntV şablonlarını listeler; çevrimdışı infografikleri statik olarak veya
+  sabit kare tutan zamanlı bir HyperFrames kompozisyonu olarak üretir (GSAP hareketi ayrıca
+  oluşturulur).
+- **`oc_qa_check`:** bitmiş dosyalarda otomatik teknik kalite denetimi (akışlar, siyah/donuk/sessiz
+  aralıklar, beklenen boyut/süre) ve `qa-report.json` içinde SHA-256 kanıtları; içerik kalitesini
+  değerlendirmez (yalnızca Kreatif Direktör ve Brand Guardian).
 - **`oc_doctor` / `oc_doctor_apply`:** salt okunur ortam kontrolü ve onaylı toplu düzeltmeler.
 
 ## Dosya başına 500 satır sınırı
 
-Bu çalışma alanındaki her dosya **en fazla 500 satırdır**. İstemler yaklaşık 35-80, yöntem
-becerileri yaklaşık 60-270 satır hedefler; README'ler 300 satırın altında kalır.
+Bu çalışma alanındaki her dosya **en fazla 500 satırdır**.
 
 ## Ek okuma
 

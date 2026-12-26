@@ -10,7 +10,7 @@ import {
   extractAndInstallRealesrgan,
   realesrganInstallDir,
 } from "../src/doctor/doctor-local-tools.js";
-import { verifyAndExtractRealesrganZip } from "../src/doctor/doctor-realesrgan-zip.js";
+import { downloadRealesrganZip, verifyAndExtractRealesrganZip } from "../src/doctor/doctor-realesrgan-zip.js";
 import { cleanupTempDirs, makeRepoFixture } from "./doctor-fixtures.js";
 import { buildTestZip, sha256Hex } from "./doctor-zip-fixture.js";
 
@@ -134,5 +134,47 @@ describe("pure-Node Real-ESRGAN ZIP extraction", () => {
     expect(fetchUrl).toBe(REALESRGAN_RELEASE_URLS.linux);
     expect(action.status).toBe("failed");
     expect(action.message).toMatch(/SHA-256/i);
+  });
+
+  function redirectingFetch(location: (hop: number) => string) {
+    const requested: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+      requested.push(String(input));
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, { status: 302, headers: { location: location(requested.length) } });
+    }) as typeof fetch;
+    return { fetchImpl, requested };
+  }
+
+  const start = "https://github.com/xinntao/Real-ESRGAN/releases/download/v/a.zip";
+
+  it.each([
+    ["a foreign redirect host", "https://evil.example/a.zip", /not allowed/i],
+    ["an HTTP downgrade", "http://objects.githubusercontent.com/a.zip", /non-HTTPS/i],
+  ])("rejects %s without requesting it", async (_label, target, message) => {
+    const { fetchImpl, requested } = redirectingFetch(() => target);
+    await expect(
+      downloadRealesrganZip(fetchImpl, start, { controller: new AbortController() }),
+    ).rejects.toThrow(message);
+    expect(requested).toEqual([start]);
+  });
+
+  it("follows 5 allowlisted redirects but rejects the 6th", async () => {
+    const hop = (n: number) => `https://release-assets.githubusercontent.com/hop-${n}`;
+    const { fetchImpl, requested } = redirectingFetch(hop);
+    await expect(
+      downloadRealesrganZip(fetchImpl, start, { controller: new AbortController() }),
+    ).rejects.toThrow(/5-redirect limit/);
+    expect(requested).toHaveLength(6);
+
+    let calls = 0;
+    const followed = (async () => {
+      calls += 1;
+      return calls <= 5
+        ? new Response(null, { status: 302, headers: { location: hop(calls) } })
+        : new Response("zip-bytes");
+    }) as typeof fetch;
+    const body = await downloadRealesrganZip(followed, start, { controller: new AbortController() });
+    expect(body.toString()).toBe("zip-bytes");
   });
 });

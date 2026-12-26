@@ -7,18 +7,14 @@ import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
 import { findOnPath, getEnvValue, scrubInstallerEnv } from "./doctor-proc.js";
 import { extractSafeZipArchive } from "./doctor-realesrgan-zip.js";
 import { extractSafeTarGz } from "./doctor-tar.js";
-import { downloadBufferWithPolicy, downloadFileWithSha256, VideoDownloadError } from "./doctor-video-download.js";
+import { downloadBufferWithPolicy, downloadFileWithSha256, isAllowedGithubReleaseHost, VideoDownloadError, } from "./doctor-video-download.js";
 import { MAKEMYCLIP_MIN_NODE_MAJOR, MAX_WHISPER_CPP_DOWNLOAD_BYTES, MAX_WHISPER_MODEL_DOWNLOAD_BYTES, WHISPER_CPP_RELEASE_PAGE_URL, WHISPER_CPP_RELEASE_TAG, WHISPER_MODEL_OVERRIDE_MIN_BYTES, WHISPER_SMALL_MODEL_BYTES, WHISPER_SMALL_MODEL_SHA256, WHISPER_SMALL_MODEL_URL, findBundledMakeMyClipSkillsDir, inspectWhisperModelFile, managedNpmPrefixDir, probeNodeVersion, scenedetectVenvDir, whisperCppReleaseSha256, whisperCppReleaseUrl, whisperInstallDir, whisperModelPath, } from "./doctor-video-tools.js";
 import { installSpec } from "./upstream-manifest.js";
-const WHISPER_ARCHIVE_HOSTS = new Set(["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]);
 const WHISPER_MODEL_HOSTS = new Set([
     "huggingface.co", "cdn-lfs.huggingface.co", "cdn-lfs-us-1.huggingface.co",
     "cas-bridge.xethub.hf.co", "cas-server.xethub.hf.co",
 ]);
 const WHISPER_MODEL_HOST_SUFFIXES = [".xethub.hf.co", ".cdn.hf.co", ".huggingface.co"];
-function isAllowedWhisperArchiveHost(host) {
-    return WHISPER_ARCHIVE_HOSTS.has(host.toLowerCase());
-}
 function isAllowedWhisperModelHost(host) {
     const h = host.toLowerCase();
     return WHISPER_MODEL_HOSTS.has(h) ||
@@ -462,7 +458,7 @@ export async function applyWhisperCppInstall(deps, signal) {
     let archive;
     try {
         archive = await downloadBufferWithPolicy(deps.fetchImpl, url, {
-            allowedHost: isAllowedWhisperArchiveHost, maxBytes: MAX_WHISPER_CPP_DOWNLOAD_BYTES,
+            allowedHost: isAllowedGithubReleaseHost, maxBytes: MAX_WHISPER_CPP_DOWNLOAD_BYTES,
             maxRedirects: 5, timeoutMs: 120_000, ...(activeSignal ? { signal: activeSignal } : {}),
         });
     }

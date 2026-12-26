@@ -9,9 +9,11 @@ var BASE_STAGE_H = 320;
 var MIN_STAGE_W = 160;
 var ZOOM_PRESETS = [
   { id: "fit", label: "Fit", factor: 1 },
-  { id: "100%", label: "100%", factor: 1.35 },
-  { id: "150%", label: "150%", factor: 1.85 }
+  { id: "100%", label: "1.35×", factor: 1.35 },
+  { id: "150%", label: "1.85×", factor: 1.85 }
 ];
+// Readable on both light and dark themes when the accent token can't be resolved.
+var GUIDE_FALLBACK = "#0ea5e9";
 var SAFE_ZONE_PRESETS = ["off", "9:16", "4:5", "1:1", "16:9"];
 var SAFE_ZONE_CACHE_LIMIT = 16;
 var SAFE_9X16 = { top: 250 / 1920, staticBottom: 380 / 1920, caption: 520 / 1920, rail: 140 / 1080 };
@@ -151,7 +153,7 @@ function zoomFactor(id) {
  */
 function buildSafeZoneSvg(preset, width, height, color) {
   var w = Math.max(1, Math.round(width || 1)), h = Math.max(1, Math.round(height || 1));
-  var stroke = color || "white";
+  var stroke = color || GUIDE_FALLBACK;
   /** @type {string[]} */
   var parts = [];
   /** @param {number} x @param {number} y @param {number} rw @param {number} rh @param {number} opacity @param {string} guide */
@@ -190,7 +192,7 @@ function guideColor(target) {
     var value = theme && typeof theme.Resolve === "function" ? String(theme.Resolve("accent") || "").trim() : "";
     if (/^(#[0-9a-f]{3,8}|(rgb|hsl)a?\([\d\s.,%\/-]+\))$/i.test(value)) return value;
   } catch (ignored) { /* theme unavailable */ }
-  return "white";
+  return GUIDE_FALLBACK;
 }
 /** @param {any} svc @param {string} preset @param {number} width @param {number} height @returns {any} */
 function findCachedSafeZone(svc, preset, width, height) {

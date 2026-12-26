@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDefaultConfig } from "../src/config.js";
 import { createContextHook } from "../src/delegation.js";
 import { registerInfographicTool, OC_INFOGRAPHIC_TOOL_NAME } from "../src/infographic/infographic-tool.js";
-import { findExternalReferences, runInfographicWorker } from "../src/infographic/infographic-runner.js";
+import { findExternalReferences, runInfographicWorker, sanitizeSvg } from "../src/infographic/infographic-runner.js";
 import { cleanupTempDirs, makeTempDir } from "./doctor-fixtures.js";
 
 afterEach(cleanupTempDirs);
@@ -116,6 +116,17 @@ describe("oc_infographic", () => {
     const { execute, render } = setup({ install: false });
     expect((await execute({ action: "status" })).output).toMatchObject({ installed: false });
     await expect(render()).rejects.toThrow(/antv-infographic/);
+  });
+
+  it("warns on status and render when the installed version differs from the pin", async () => {
+    const { homeDir, execute, render } = setup();
+    const manifest = join(managedPrefix(homeDir), "node_modules", "@antv", "infographic", "package.json");
+    expect((await execute({ action: "status" })).content).not.toContain("differs");
+    writeFileSync(manifest, readFileSync(manifest, "utf8").replace("0.2.20", "0.0.1"));
+    for (const result of [await execute({ action: "status" }), await render()]) {
+      expect(result.output.warnings.join(" ")).toMatch(/0\.0\.1 differs from the tested/);
+      expect(result.content).toContain("differs from the tested");
+    }
   });
 
   it("never loads AntV from the client workspace", async () => {
@@ -343,6 +354,23 @@ describe("findExternalReferences", () => {
     '<svg><style>/*</style-x>*/a{b:url(https://evil.example/x)}</STYLE ></svg>',
   ])("flags %s", (svg) => {
     expect(findExternalReferences(svg)).not.toEqual([]);
+  });
+
+  it.each([
+    '<svg><a><set attributeName="href" to="javascript:alert(1)"/></a></svg>',
+    '<svg><image><animate attributeName="xlink:href" values="https://evil.example/x.png"/></image></svg>',
+    '<svg><image><animate attributeName=" XLINK:HREF " values="#a; //evil.example/x"/></image></svg>',
+    '<svg><a><animate attributeName="&#104;ref" from="https://evil.example/x" to="#a"/></a></svg>',
+    '<svg><a><svg:set attributeName="href" by="https://evil.example/x"/></a></svg>',
+  ])("rejects an href animation to a non-local target: %s", (svg) => {
+    expect(() => sanitizeSvg(svg)).toThrow(/unsafe/);
+  });
+
+  it("allows numeric and local animations", () => {
+    const svg = '<svg><rect><animate attributeName="opacity" from="0" to="1"/>'
+      + '<animate attributeName="x" values="0;10;0"/></rect>'
+      + '<use><set attributeName="href" to="#b"/></use></svg>';
+    expect(sanitizeSvg(svg)).toBe(svg);
   });
 
   it("allows namespaces, fragments, data URIs, and URLs written as text", () => {

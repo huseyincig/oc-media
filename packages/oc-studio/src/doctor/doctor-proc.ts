@@ -3,7 +3,7 @@ import { existsSync as fsExistsSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { killProcessGroup, trackProcessGroup } from "../process-tree.js";
-import { isWindowsRootedPath } from "./doctor-path.js";
+import { isWindowsRootedPath, safeWindowsRoot } from "./doctor-path.js";
 import type { DoctorExec, DoctorExecOptions, DoctorExecResult } from "./doctor-types.js";
 
 export const MAX_CAPTURE_CHARS = 4096;
@@ -71,7 +71,7 @@ export function resolveWindowsSystemBinary(
   const env = options.env ?? process.env;
   const exists = options.existsSync ?? fsExistsSync;
   const rawRoot = getEnvValue(env, "SystemRoot")?.trim();
-  if (!rawRoot) return undefined;
+  if (!rawRoot || /^[\\/]{2}/.test(rawRoot)) return undefined;
   const root = rawRoot.replace(/[\\/]+$/g, "");
   const windowsRooted = isWindowsRootedPath(root);
   const posixRooted = posix.isAbsolute(root);
@@ -109,14 +109,13 @@ export function buildWindowsShimInvocation(
       throw new Error(`Unsafe Windows shim argument: ${String(arg)}`);
     }
   }
-  const comSpec =
-    getEnvValue(env, "ComSpec")?.trim() ||
-    (getEnvValue(env, "SystemRoot")?.trim()
-      ? win32.join(getEnvValue(env, "SystemRoot")!.trim(), "System32", "cmd.exe")
-      : "cmd.exe");
+  const requested = getEnvValue(env, "ComSpec")?.trim() ?? "";
+  const trusted = safeWindowsRoot(requested) === requested && win32.basename(requested).toLowerCase() === "cmd.exe";
   const commandLine = [`"${file}"`, ...args.map(quoteCmdArg)].join(" ");
   return {
-    file: comSpec,
+    file: trusted
+      ? requested
+      : win32.join(safeWindowsRoot(getEnvValue(env, "SystemRoot")), "System32", "cmd.exe"),
     args: ["/d", "/s", "/c", `"${commandLine}"`],
     windowsVerbatimArguments: true,
   };
@@ -196,8 +195,7 @@ export async function refreshWindowsPathDirs(
   env: NodeJS.ProcessEnv = process.env,
   signal?: AbortSignal,
 ): Promise<string[]> {
-  const systemRoot = getEnvValue(env, "SystemRoot")?.trim() || "C:\\Windows";
-  const regExe = win32.join(systemRoot, "System32", "reg.exe");
+  const regExe = win32.join(safeWindowsRoot(getEnvValue(env, "SystemRoot")), "System32", "reg.exe");
   const dirs: string[] = [];
   const seen = new Set<string>();
   const add = (raw: string | undefined): void => {

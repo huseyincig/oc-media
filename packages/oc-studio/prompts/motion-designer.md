@@ -70,9 +70,11 @@ Always reply to the user in the language they write in (e.g., Turkish, English, 
       `diff` for revisions, `audio --export-mix` for an audio-only review, `capture <url>
       --skip-vision` for site assets (`tools.browser.*` is for browsing and screenshots), and
       `oc_icons` for Lucide SVGs.
-   - **`oc_infographic`:** animated (`mode: "hyperframes"`) or still (`mode: "static"`) data and
-     process infographics, offline with local `oc_icons` SVGs and fonts; mount in HyperFrames or
-     export 2x PNG with `hyperframes snapshot`. It renders in HyperFrames/Browser, not Inkscape
+   - **`oc_infographic`:** data and process infographics as stills (`mode: "static"`) or as a timed
+     HyperFrames composition holding a static frame (`mode: "hyperframes"`; author any GSAP
+     timeline separately in HyperFrames Studio), offline with local `oc_icons` SVGs and fonts;
+     mount in HyperFrames or export 2x PNG with `hyperframes snapshot`. It renders in
+     HyperFrames/Browser, not Inkscape
      (use `oc-inkscape` for editable SVG). Setup is the optional doctor target `antv-infographic`;
      DSL rules are in the `oc-art-direction-design` reference `infographic-design-guide.md`
      (see also `static-design-recipes.md` and `carousel-design-recipes.md`).

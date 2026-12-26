@@ -133,7 +133,6 @@ describe("GUI audit fixes — throttling, bounded previews, totals, and team vie
     await ctrl.refreshAssets("s1");
     expect(refreshState.assetsTotalCount).toBe(250);
     const chrome = loadGui("shell/studio-chrome-helpers.js", { "@opencode/ui": makeUi() }, cache);
-    expect(chrome.assetTotal(refreshState)).toBe(250);
     expect(chrome.scopedAssetCount(refreshState)).toBe(250);
     const ui = makeUi(), assetCache = new Map<string, unknown>();
     const assets = loadGui("modules/assets-module.js", { "@opencode/ui": ui }, assetCache);

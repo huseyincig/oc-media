@@ -69,9 +69,6 @@ export function parseSkillFrontmatter(content: string): Record<string, string> {
   return fields;
 }
 
-/** Alias for {@link parseSkillFrontmatter}. */
-export const parseFrontmatter = parseSkillFrontmatter;
-
 function skillsRoot(packageRoot: string): string | undefined {
   const nested = join(packageRoot, "skills");
   if (existsSync(nested)) return nested;

@@ -201,15 +201,26 @@ async function openToolInBrowserTab(host, surface) {
   var browser = svcOf(host, "Browser"), engine = null;
   if (browser && typeof browser.Engine === "function") { try { engine = browser.Engine(); } catch (ignored) { engine = null; } }
   var engineFailed = Boolean(engine && String(engine.state || "") === "failed");
+  /** @type {Promise<any> | null} */ var opening = null;
   if (!engineFailed && browser && typeof browser.OpenAsync === "function" && (typeof browser.Available !== "function" || browser.Available())) {
     if (typeof browser.Prepare === "function") { try { browser.Prepare(); } catch (ignored) { /* prewarm best-effort */ } }
     var sid = "";
     try { var s = svcOf(host, "Sessions"), r = s && typeof s.Routed === "function" ? s.Routed() : null; sid = r && r.id ? String(r.id) : ""; } catch (ignored) { sid = ""; }
     sid = sid || String(stateOf(host).sessionId || "");
-    try { var tab = await raceTimeout(browser.OpenAsync(sid ? { url: url, sessionId: sid } : { url: url }), BROWSER_OPEN_TIMEOUT_MS); if (tab) return true; } catch (ignored) { /* fallback */ }
+    try {
+      opening = Promise.resolve(browser.OpenAsync(sid ? { url: url, sessionId: sid } : { url: url }));
+      if (await raceTimeout(opening, BROWSER_OPEN_TIMEOUT_MS)) return true;
+    } catch (ignored) { /* fallback */ }
   }
   var sys = svcOf(host, "System");
-  if (sys && typeof sys.OpenExternal === "function") { try { sys.OpenExternal(url); return true; } catch (ignored) { /* unavailable */ } }
+  if (sys && typeof sys.OpenExternal === "function") {
+    try {
+      sys.OpenExternal(url);
+      // A tab that arrives after the timeout would show the same page twice.
+      if (opening) opening.then(function (/** @type {any} */ late) { if (late && typeof late.Close === "function") late.Close(); }).catch(function () { /* never opened */ });
+      return true;
+    } catch (ignored) { /* unavailable */ }
+  }
   return false;
 }
 /** @param {any} host @param {string} id @returns {boolean} */
@@ -222,18 +233,19 @@ function serverManagedTool(host, id) {
 function markSurfaceStopped(host, id) {
   var state = stateOf(host);
   state.toolSurfaces = stateHelpers.normalizeToolSurfaces(state.toolSurfaces).map(function (/** @type {any} */ s) {
-    if (s.id !== id) return s; s.status = "stopped"; delete s.url; return s;
+    if (s.id !== id || s.status === "unavailable") return s; s.status = "stopped"; delete s.url; return s;
   });
 }
 /** @param {any} host @param {string} id @param {() => Promise<any>} work @param {any} [extra] @returns {Promise<any>} */
 async function withBusy(host, id, work, extra) {
   var state = stateOf(host);
-  state.toolSurfaceBusy = state.toolSurfaceBusy || {}; state.toolSurfaceBusy[id] = true;
+  // A session reset replaces this object, so a late finish only clears its own session's flag.
+  var busy = state.toolSurfaceBusy = state.toolSurfaceBusy || {}; busy[id] = true;
   if (typeof host.fire === "function") host.fire();
   try { return await work(); }
   catch (err) { return Object.assign({ ok: false }, extra || {}, { error: errText(err, host) }); }
   finally {
-    if (state.toolSurfaceBusy) delete state.toolSurfaceBusy[id];
+    delete busy[id];
     if (typeof host.fire === "function") host.fire();
   }
 }

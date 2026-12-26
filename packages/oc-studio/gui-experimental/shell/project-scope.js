@@ -159,7 +159,7 @@ function renderProjectBar(host, state, sessionId, directory, layout) {
     if (!id) return;
     if (id === active) activeEntry = project;
     /** @type {any} */
-    var item = { id: id, label: id };
+    var item = { id: id, label: id.length > 28 ? id.slice(0, 14) + "…" + id.slice(-13) : id };
     if (typeof project.assetCount === "number" && Number.isFinite(project.assetCount)) {
       item.badge = String(Math.max(0, Math.floor(project.assetCount)));
     }

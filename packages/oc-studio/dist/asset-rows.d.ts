@@ -8,9 +8,10 @@ export interface AssetListing {
     truncated: boolean;
 }
 /**
- * Short-lived `listAssets` cache. A scan is cached only if no newer scan or
- * `clear` happened for its workspace meanwhile. A refresh aborts the older scan
- * of the same key, whose caller then receives the refreshed listing.
+ * Short-lived LRU `listAssets` cache. Loads of the same key share a pending scan.
+ * A scan is cached only if no `clear` or refresh happened for its workspace
+ * meanwhile. A refresh aborts the older scan of the same key, whose caller then
+ * receives the refreshed listing.
  */
 export declare function createAssetListingCache(ttlMs: number, lifecycle?: AbortSignal): {
     clear(root: string): void;

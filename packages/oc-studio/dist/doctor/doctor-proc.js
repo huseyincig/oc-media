@@ -3,7 +3,7 @@ import { existsSync as fsExistsSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { killProcessGroup, trackProcessGroup } from "../process-tree.js";
-import { isWindowsRootedPath } from "./doctor-path.js";
+import { isWindowsRootedPath, safeWindowsRoot } from "./doctor-path.js";
 export const MAX_CAPTURE_CHARS = 4096;
 export const DEFAULT_TIMEOUT_MS = 15_000;
 /** Environment keys whose values must never reach child tool processes. */
@@ -45,7 +45,7 @@ export function resolveWindowsSystemBinary(relativeParts, options = {}) {
     const env = options.env ?? process.env;
     const exists = options.existsSync ?? fsExistsSync;
     const rawRoot = getEnvValue(env, "SystemRoot")?.trim();
-    if (!rawRoot)
+    if (!rawRoot || /^[\\/]{2}/.test(rawRoot))
         return undefined;
     const root = rawRoot.replace(/[\\/]+$/g, "");
     const windowsRooted = isWindowsRootedPath(root);
@@ -84,13 +84,13 @@ export function buildWindowsShimInvocation(file, args, env = process.env) {
             throw new Error(`Unsafe Windows shim argument: ${String(arg)}`);
         }
     }
-    const comSpec = getEnvValue(env, "ComSpec")?.trim() ||
-        (getEnvValue(env, "SystemRoot")?.trim()
-            ? win32.join(getEnvValue(env, "SystemRoot").trim(), "System32", "cmd.exe")
-            : "cmd.exe");
+    const requested = getEnvValue(env, "ComSpec")?.trim() ?? "";
+    const trusted = safeWindowsRoot(requested) === requested && win32.basename(requested).toLowerCase() === "cmd.exe";
     const commandLine = [`"${file}"`, ...args.map(quoteCmdArg)].join(" ");
     return {
-        file: comSpec,
+        file: trusted
+            ? requested
+            : win32.join(safeWindowsRoot(getEnvValue(env, "SystemRoot")), "System32", "cmd.exe"),
         args: ["/d", "/s", "/c", `"${commandLine}"`],
         windowsVerbatimArguments: true,
     };
@@ -163,8 +163,7 @@ export function expandWindowsEnv(value, env) {
 const WINDOWS_PATH_KEYS = ["HKCU\\Environment", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"];
 /** Queries Windows HKCU/HKLM Path values so freshly installed tools appear without restarting OpenCode. */
 export async function refreshWindowsPathDirs(exec, env = process.env, signal) {
-    const systemRoot = getEnvValue(env, "SystemRoot")?.trim() || "C:\\Windows";
-    const regExe = win32.join(systemRoot, "System32", "reg.exe");
+    const regExe = win32.join(safeWindowsRoot(getEnvValue(env, "SystemRoot")), "System32", "reg.exe");
     const dirs = [];
     const seen = new Set();
     const add = (raw) => {

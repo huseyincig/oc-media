@@ -121,9 +121,16 @@ export function findExternalReferences(svg) {
         }
         if (/(?:^|:)(?:script|iframe|object|embed|link|meta|base)$/.test(element))
             found.push(`<${element}>`);
-        for (const [, name = "", double, single, bare] of tag.matchAll(/([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
-            const attribute = name.toLowerCase();
-            const value = decodeEntities(double ?? single ?? bare ?? "");
+        const attributes = [...tag.matchAll(/([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)].map(([, name = "", double, single, bare]) => [name.toLowerCase(), decodeEntities(double ?? single ?? bare ?? "")]);
+        // An animation can retarget a link after this scan, so its values must be local too.
+        const animatesHref = /(?:^|:)(?:animate|set)$/.test(element) &&
+            attributes.some(([name, value]) => name === "attributename" && /(?:^|:)href$/i.test(value.trim()));
+        for (const [attribute, value] of attributes) {
+            if (animatesHref && /^(?:to|from|by|values)$/.test(attribute)) {
+                const items = attribute === "values" ? value.split(";") : [value];
+                if (!items.every(isLocalReference))
+                    found.push(`href animation ${attribute}="${value.slice(0, 80)}"`);
+            }
             if (attribute.startsWith("on"))
                 found.push(`${attribute}= handler`);
             else if (/(?:^|:)(?:href|src|srcset|poster|action|data|background)$/.test(attribute)) {

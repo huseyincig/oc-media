@@ -21,12 +21,12 @@ export declare function probeRembg(deps: DoctorDeps): Promise<DoctorItem>;
 /** Probes Edge TTS, preferring EDGE_TTS_BIN and its isolated venv binary before PATH/uv locations. */
 export declare function probeEdgeTts(deps: DoctorDeps): Promise<DoctorItem>;
 /** Plans a user-local uv or pipx tool install for one package spec. */
-export declare function planUvPipxToolInstall(deps: DoctorDeps, spec: string, quoteManual?: boolean | string): Promise<{
+export declare function planUvPipxToolInstall(deps: DoctorDeps, spec: string, quoteManual?: boolean | string, onlyBinaryPackages?: readonly string[]): Promise<{
     steps: DoctorInstallStep[];
     manualCommand: string;
 } | undefined>;
 /** Plans an isolated Python tool install via uv, pipx, or a dedicated venv (never global pip). */
-export declare function planIsolatedPythonToolInstall(deps: DoctorDeps, spec: string, venvDir: string, quoteManual?: boolean | string, extraPipArgs?: readonly string[]): Promise<{
+export declare function planIsolatedPythonToolInstall(deps: DoctorDeps, spec: string, venvDir: string, quoteManual?: boolean | string, onlyBinaryPackages?: readonly string[]): Promise<{
     steps: DoctorInstallStep[];
     manualCommand: string;
 }>;

@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { runGimpJob } from "../src/gimp-runner.js";
+import { resolveTaskkillPath, runGimpJob } from "../src/gimp-runner.js";
 import { canSignalGroup, killProcessGroup, trackProcessGroup } from "../src/process-tree.js";
 import type { GimpBinary } from "../src/types.js";
 
@@ -23,6 +23,12 @@ describe("oc-gimp process-tree guards", () => {
     const kill = killMock();
     expect(killProcessGroup(fakeChild(4242), "SIGKILL", { kill })).toBe(false);
     expect(kill).not.toHaveBeenCalled();
+  });
+});
+
+describe("oc-gimp taskkill resolution", () => {
+  it.each(["\\\\evil\\share\\Windows", "//evil/share/Windows"])("ignores the UNC root %s", (root) => {
+    expect(resolveTaskkillPath({ SystemRoot: root })).toBe("C:\\Windows\\System32\\taskkill.exe");
   });
 });
 

@@ -27,7 +27,14 @@ import {
   inspectOpenCodeConfig,
   selectOpenCodeConfigPath,
 } from "../src/doctor/doctor-opencode-config.js";
-import { buildWindowsShimInvocation, scrubSecretEnv } from "../src/doctor/doctor-proc.js";
+import { planRembgInstall } from "../src/doctor/doctor-local-tools.js";
+import { windowsUninstallCandidates } from "../src/doctor/doctor-probe-helper.js";
+import {
+  buildWindowsShimInvocation,
+  refreshWindowsPathDirs,
+  resolveWindowsSystemBinary,
+  scrubSecretEnv,
+} from "../src/doctor/doctor-proc.js";
 import { probeGimp, probeKrita } from "../src/doctor/doctor-probes-apps.js";
 import { createDoctorDeps } from "../src/doctor/doctor-types.js";
 import type { DoctorDeps } from "../src/doctor/doctor-types.js";
@@ -187,6 +194,73 @@ describe("review regression: probes and installers", () => {
       KEYBOARD_LAYOUT: "keep",
     });
     expect(scrubbed).toEqual({ PATH: "/bin", KEYBOARD_LAYOUT: "keep" });
+  });
+});
+
+describe("Windows system root hardening", () => {
+  const hostile = [
+    "\\\\evil\\share\\Windows",
+    "//evil/share/Windows",
+    "Windows",
+    "\\Windows",
+    "C:\\Windows\\..\\evil",
+    'C:\\Win"dows',
+    "C:\\Win\0dows",
+  ];
+
+  it.each(hostile)("never executes or probes tools under SystemRoot %j", async (systemRoot) => {
+    const executed: string[] = [];
+    const probed: string[] = [];
+    const deps: DoctorDeps = {
+      ...linuxBinaryDeps({}, ""),
+      platform: "win32",
+      env: { SystemRoot: systemRoot, USERPROFILE: "C:\\Users\\Alice", PATH: "" },
+      homeDir: "C:\\Users\\Alice",
+      existsSync: (candidate) => {
+        probed.push(candidate);
+        return false;
+      },
+      exec: async (file, args) => {
+        executed.push(file);
+        return execFail(file, args);
+      },
+    };
+    await refreshWindowsPathDirs(deps.exec, deps.env);
+    await windowsUninstallCandidates(deps, "yt-dlp", ["yt-dlp.exe"]);
+    await planRembgInstall(deps);
+
+    expect(new Set(executed)).toEqual(new Set(["C:\\Windows\\System32\\reg.exe"]));
+    expect(probed.filter((entry) => /py\.exe$/i.test(entry))).toContain("C:\\Windows\\py.exe");
+    expect(probed.filter((entry) => /evil|"|\0|^Windows|^\\Windows/.test(entry))).toEqual([]);
+    expect(buildWindowsShimInvocation("npm.cmd", [], { SystemRoot: systemRoot }).file).toBe(
+      "C:\\Windows\\System32\\cmd.exe",
+    );
+  });
+
+  it.each([
+    "\\\\evil\\share\\cmd.exe",
+    "//evil/share/cmd.exe",
+    "cmd.exe",
+    "C:\\Windows\\..\\evil\\cmd.exe",
+    "C:\\Tools\\evil.exe",
+  ])("ignores an untrusted ComSpec %j", (comSpec) => {
+    expect(
+      buildWindowsShimInvocation("npm.cmd", [], { ComSpec: comSpec, SystemRoot: "D:\\Windows" }).file,
+    ).toBe("D:\\Windows\\System32\\cmd.exe");
+  });
+
+  it("keeps a drive-rooted ComSpec and rejects UNC roots for system binaries", () => {
+    expect(buildWindowsShimInvocation("npm.cmd", [], { ComSpec: "D:\\Win\\System32\\CMD.EXE" }).file).toBe(
+      "D:\\Win\\System32\\CMD.EXE",
+    );
+    for (const root of ["\\\\evil\\share", "//evil/share"]) {
+      expect(
+        resolveWindowsSystemBinary(["System32", "taskkill.exe"], {
+          env: { SystemRoot: root },
+          existsSync: () => true,
+        }),
+      ).toBeUndefined();
+    }
   });
 });
 

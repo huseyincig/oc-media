@@ -432,9 +432,19 @@ describe("local tool install planning", () => {
     expect(uvPlan.steps).toHaveLength(1);
     expect(uvPlan.steps[0]).toMatchObject({
       file: "/usr/bin/uv",
-      args: ["tool", "install", "--no-config", "rembg[cpu,cli]"],
+      args: [
+        "tool", "install", "--no-config",
+        "--no-build-package", "llvmlite",
+        "--no-build-package", "numba",
+        "--no-build-package", "onnxruntime",
+        "--no-build-package", "numpy",
+        "--no-build-package", "scipy",
+        "rembg[cpu,cli]",
+      ],
     });
-    expect(uvPlan.manualCommand).toContain('"rembg[cpu,cli]"');
+    expect(uvPlan.manualCommand).toBe(
+      '/usr/bin/uv tool install --no-build-package llvmlite --no-build-package numba --no-build-package onnxruntime --no-build-package numpy --no-build-package scipy "rembg[cpu,cli]"',
+    );
 
     const pipxPlan = await planInstallTarget(
       "rembg",
@@ -442,8 +452,11 @@ describe("local tool install planning", () => {
     );
     expect(pipxPlan.steps[0]).toMatchObject({
       file: "/usr/bin/pipx",
-      args: ["install", "rembg[cpu,cli]"],
+      args: ["install", "--pip-args=--only-binary=llvmlite,numba,onnxruntime,numpy,scipy", "rembg[cpu,cli]"],
     });
+    expect(pipxPlan.manualCommand).toBe(
+      '/usr/bin/pipx install --pip-args=--only-binary=llvmlite,numba,onnxruntime,numpy,scipy "rembg[cpu,cli]"',
+    );
 
     const pythonDeps = fakeDeps("linux", { files: ["/usr/bin/python3"] });
     const venvDir = rembgVenvDir(pythonDeps);
@@ -463,8 +476,12 @@ describe("local tool install planning", () => {
 
     const none = await planInstallTarget("rembg", fakeDeps("linux"));
     expect(none.steps).toEqual([]);
-    expect(none.manualCommand).toContain('uv tool install "rembg[cpu,cli]"');
-    expect(none.manualCommand).toContain('pipx install "rembg[cpu,cli]"');
+    expect(none.manualCommand).toContain(
+      'uv tool install --no-build-package llvmlite --no-build-package numba --no-build-package onnxruntime --no-build-package numpy --no-build-package scipy "rembg[cpu,cli]"',
+    );
+    expect(none.manualCommand).toContain(
+      'pipx install --pip-args=--only-binary=llvmlite,numba,onnxruntime,numpy,scipy "rembg[cpu,cli]"',
+    );
 
     const internal = await planInstallTarget("realesrgan", fakeDeps("linux"));
     expect(internal).toMatchObject({ target: "realesrgan", kind: "internal", steps: [] });

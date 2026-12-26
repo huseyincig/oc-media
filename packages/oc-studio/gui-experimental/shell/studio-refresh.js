@@ -350,8 +350,10 @@ function createRefreshController(deps) {
           var declaredTotal = 0;
           var hasDeclaredTotal = false;
           var rawTotal = 0;
+          var truncated = false;
           responses.forEach(function (/** @type {any} */ data) {
             if (!data || typeof data !== "object") return;
+            if (data.truncated === true) truncated = true;
             if (!root && data.workspaceRoot) root = String(data.workspaceRoot);
             var rowsAvailable = Array.isArray(data.assets) ? data.assets.length : 0;
             rawTotal += rowsAvailable;
@@ -378,6 +380,7 @@ function createRefreshController(deps) {
             ? Math.max(declaredTotal, state.assets.length)
             : Math.max(rawTotal, state.assets.length);
           state.assetsTotalCount = totalCount;
+          state.assetsTruncated = truncated;
           state.assetsTotalScope = { kind: queryKind, project: queryProject };
           if (queryKind === "all" && !usedFallback) {
             var projectTotals = state.assetsProjectTotals && typeof state.assetsProjectTotals === "object" ? state.assetsProjectTotals : (state.assetsProjectTotals = {});

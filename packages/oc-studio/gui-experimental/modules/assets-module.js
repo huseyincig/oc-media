@@ -10,6 +10,7 @@ var mediaCache = require("../media-cache.js");
 var projectScope = require("../shell/project-scope.js");
 var assetsCards = require("./assets-cards.js");
 var pager = require("./assets-pager.js");
+var chrome = require("../shell/studio-chrome-helpers.js");
 var ASSET_GROUP = "oc-studio-assets";
 /** @type {Record<string, number>} */
 var IMAGE_EXTS = { png: 1, jpg: 1, jpeg: 1, gif: 1, webp: 1, svg: 1, avif: 1, bmp: 1, ico: 1, tif: 1, tiff: 1, heic: 1, heif: 1 };
@@ -388,7 +389,7 @@ function renderAssets(view, host, sessionId, layout) {
   var count = localFilter ? visible.length : Math.max(visible.length, declaredTotal);
   var countKey = count === 1 ? "assets.count.one" : "assets.count.other";
   /** @type {any[]} */
-  var countChildren = [ui.badge({ key: "assets-count", text: label(host, countKey, count === 1 ? "1 asset" : count + " assets", { count: count }), variant: "subtle" })];
+  var countChildren = [ui.badge({ key: "assets-count", text: label(host, countKey, count === 1 ? "1 asset" : count + " assets", { count: localFilter ? count : chrome.countLabel(state, count) }), variant: "subtle" })];
   if (state.assetsLoading) countChildren.push(ui.loader({ key: "assets-loading" }));
   if (state.error) countChildren.push(btn("assets-retry", label(host, "status.retry", "Retry"), "", async function () { try { if (host && typeof host.refresh === "function") await host.refresh(sid); } catch (err) { logError(host, "refresh", err); } }));
   rows.push(ui.row({ key: "assets-count-row", w: "full", minW: 0, gap: 6, align: "center" }, countChildren));
@@ -458,10 +459,8 @@ function registerAssetsModule(registry, host) {
     label: function (/** @type {any} */ ctx) { return label(host || ctx, "tab.assets", "Assets"); },
     badge: function (/** @type {any} */ ctx) {
       var state = (ctx && ctx.state) || (host && host.state) || {};
-      var list = Array.isArray(state.assets) ? state.assets : [];
-      var declared = typeof state.assetsTotalCount === "number" && Number.isFinite(state.assetsTotalCount) ? Math.max(0, Math.floor(state.assetsTotalCount)) : 0;
-      var total = Math.max(list.length, declared);
-      return total ? String(total) : undefined;
+      var total = chrome.scopedAssetCount(state);
+      return total ? chrome.countLabel(state, total) : undefined;
     },
     render: function (/** @type {any} */ view, /** @type {any} */ ctx, /** @type {any} */ sessionId, /** @type {any} */ layout) { var h = host || ctx; var sid = sessionId ? String(sessionId) : String((h && h.state && h.state.sessionId) || ""); return renderAssets(view, h, sid, layout || (ctx && ctx.layout) || undefined); }
   });

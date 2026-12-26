@@ -12,7 +12,7 @@ export interface DownloadRealesrganOptions {
     controller: AbortController;
     maxBytes?: number;
 }
-/** Downloads an archive with a strict byte cap enforced from headers and streamed chunks. */
+/** Downloads an archive over allowlisted HTTPS redirects with a strict byte cap. */
 export declare function downloadRealesrganZip(fetchImpl: typeof fetch, url: string, options: DownloadRealesrganOptions): Promise<Buffer>;
 export interface SafeZipExtractOptions {
     stagePrefix?: string;

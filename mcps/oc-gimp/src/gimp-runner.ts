@@ -43,8 +43,7 @@ function createAbortError(signal?: AbortSignal): Error {
   return error;
 }
 function isSafeWindowsAbsolute(value: string): boolean {
-  return Boolean(value) && !value.includes("\0") && path.win32.isAbsolute(value)
-    && /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(value)
+  return Boolean(value) && !value.includes("\0") && /^[A-Za-z]:[\\/]/.test(value)
     && !value.split(/[\\/]+/).some((segment) => segment === "..");
 }
 function assertSafeFilePath(filePath: string, label: string): string {

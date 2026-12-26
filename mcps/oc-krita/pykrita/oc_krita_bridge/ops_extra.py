@@ -373,7 +373,12 @@ def _op_doc_render_export(args, allowed_root=None):
     if parent: os.makedirs(parent, exist_ok=True)
     core._call(doc, "setBatchmode", True)
     try:
-        if fmt == "kra": result = doc.saveAs(output) if hasattr(doc, "saveAs") else True
+        if fmt == "kra":
+            prev_name = core._call(doc, "fileName", default="")
+            try: result = doc.saveAs(output) if hasattr(doc, "saveAs") else True
+            finally:
+                # saveAs retargets the open document; a later manual Save must not hit the staged file.
+                if prev_name and hasattr(doc, "setFileName"): core._call(doc, "setFileName", prev_name)
         else:
             config = {"alpha": core._bool_arg(core._arg(args, "alpha", "transparency"), True), "saveSRGBProfile": True}; quality = core._arg(args, "quality", "compression")
             if quality is not None: config["quality"] = quality

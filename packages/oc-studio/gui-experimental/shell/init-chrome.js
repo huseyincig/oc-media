@@ -340,7 +340,8 @@ function registerChrome(ctx, host, callbacks) {
       var effectiveTarget = (resolvedTarget && resolvedTarget.id) || targetSession;
       var routed = routedSessionId();
       var sessionId = effectiveTarget || routed;
-      var background = Boolean(effectiveTarget && routed && effectiveTarget !== routed);
+      var current = routed || String((host.state && host.state.sessionId) || "");
+      var background = Boolean(effectiveTarget && current && effectiveTarget !== current);
       var directory = context && context.directory ? String(context.directory) : undefined;
       var result = await host.requestOpen({
         sessionId: sessionId,
@@ -360,6 +361,7 @@ function registerChrome(ctx, host, callbacks) {
         ok: Boolean(result && result.ok),
         path: String((result && result.normalizedPath) || path),
         mode: mode,
+        background: background,
         message: host.t(textKey, { path: String((result && result.normalizedPath) || path) })
       };
     }

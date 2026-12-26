@@ -294,6 +294,7 @@ function createHost(ctx) {
     var projectChanged = next !== String(state.activeProject || "all");
     state.activeProject = next;
     if (projectChanged) {
+      state.assetsTruncated = false;
       try { embedSurfaceModule.closeAllToolEmbeds(host); } catch (ignored) { /* no embeds */ }
     }
     if (next !== "all") {
@@ -328,6 +329,8 @@ function createHost(ctx) {
     }
   }
 
+  var effortRequest = 0;
+
   /**
    * @param {string} sessionId
    * @param {string} mode one of EFFORT_MODES
@@ -337,9 +340,10 @@ function createHost(ctx) {
     ensureSession(sessionId);
     var sid = state.sessionId;
     if (!sid || EFFORT_MODES.indexOf(mode) < 0) return;
+    var request = ++effortRequest;
     try {
       var data = await rpc.setEffort(sid, mode);
-      if (state.sessionId !== sid) return;
+      if (state.sessionId !== sid || request !== effortRequest) return;
       if (data && data.effortMode) state.effortMode = String(data.effortMode);
       else state.effortMode = mode;
       state.appliedModel = data && data.appliedModel ? String(data.appliedModel) : "";
@@ -352,7 +356,7 @@ function createHost(ctx) {
       if (data && data.warning) toastInfo(t("effort.warning"), String(data.warning));
       else toastInfo(t("effort.changed", { mode: t("effort." + mode) }));
     } catch (err) {
-      if (state.sessionId !== sid) return;
+      if (state.sessionId !== sid || request !== effortRequest) return;
       toastError(t("toast.effortFailed"), errorText(err, t));
     }
   }

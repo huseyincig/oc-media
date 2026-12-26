@@ -59,7 +59,8 @@ function renderPager(host, view, loaded, total, label, extra) {
     ].concat(extra || []))
   ];
   if (total > loaded) {
-    var note = label(host, "assets.showingFirst", "Showing first " + loaded + " of " + total + " assets", { shown: loaded, total: total });
+    var all = state.assetsTruncated ? total + "+" : total;
+    var note = label(host, "assets.showingFirst", "Showing first " + loaded + " of " + all + " assets", { shown: loaded, total: all });
     children.push(ui.row({ key: "assets-pager-note", w: "full", minW: 0 }, [
       teamCards.clippedText("assets-page-loaded", note, { size: 11, color: "text-weak", help: note })
     ]));

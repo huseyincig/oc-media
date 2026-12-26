@@ -39,6 +39,7 @@ function resetSessionFields(state, editors) {
   state.assetsTotalCount = 0;
   state.assetsTotalScope = { kind: "all", project: "all" };
   state.assetsProjectTotals = {};
+  state.assetsTruncated = false;
   state.workspaceRoot = "";
   state.previewPath = "";
   state.selectedAssetPath = "";

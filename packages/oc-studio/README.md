@@ -176,7 +176,7 @@ installers:
 ## Commands and desktop capabilities
 
 The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_preview`, `oc_fonts`,
-`oc_doctor`, `oc_doctor_apply`) alongside native OpenCode Desktop capabilities:
+`oc_qa_check`, `oc_doctor`, `oc_doctor_apply`) alongside native OpenCode Desktop capabilities:
 
 - `oc_delegate`: assign a role a self-contained brief, selecting sequential or parallel execution
   and `effort: "low" | "balanced" | "deep"`.
@@ -189,6 +189,9 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
   `art-director`, and `motion-designer`).
 - `oc_infographic`: list AntV templates and render offline data/process infographics for
   HyperFrames/Browser (visible to `creative-director`, `art-director`, and `motion-designer`).
+- `oc_qa_check`: automated technical QA on finished files (streams, black/frozen/silent ranges,
+  expected dimensions/duration) with SHA-256 proofs in `qa-report.json`; it does not judge content
+  quality (director and Brand Guardian only).
 - `oc_doctor` / `oc_doctor_apply`: read-only environment check and explicit approved batch fixes
   (including explicit-only `repo-update` and `oc-studio-models`; `"seslen-tts"` is an optional
   target, never in `"all"`).
@@ -219,7 +222,7 @@ The agency workflow uses the plugin's own tools (`oc_delegate`, `oc_studio_previ
 | 4x raster upscale and background removal (<= 4 GB VRAM, 0 API keys) | `realesrgan-ncnn-vulkan` then `rembg` + bundled `oc-local-image-prep` |
 | Fonts for any language/script (keyless search, bounded install, real `checkText` glyph checks) | `oc_fonts` (`list` / `search` / `install`, 1 family / max 4 weights per call, optional `<sharedLibraryDir>/fonts` mirroring) |
 | Lucide SVG icons (keyless, on demand) | `oc_icons` (visible to `creative-director`, `art-director`, and `motion-designer`) |
-| Data, process, comparison infographics (static or animated) | `oc_infographic` (AntV, offline; visible to `creative-director`, `art-director`, and `motion-designer`) |
+| Data, process, comparison infographics (still, or timed HyperFrames composition holding a static frame; any GSAP motion is authored separately) | `oc_infographic` (AntV, offline; visible to `creative-director`, `art-director`, and `motion-designer`) |
 
 External applications are not bundled into the plugin; their four zero-dependency MCP servers
 (`oc-inkscape`, `oc-gimp`, `oc-krita`, `oc-pixabay`), skills, and Krita's PyKrita bridge source are

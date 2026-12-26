@@ -2,6 +2,9 @@
 var ui = require("@opencode/ui");
 var helpers = require("../rpc-helpers.js");
 var tasks = require("../shell/studio-task.js");
+var teamCards = require("./team-cards.js");
+var clippedText = teamCards.clippedText, capText = teamCards.capText;
+var STACKED = { w: "full", grow: 0 };
 /** @param {any} host @param {string} key @param {any} [args] @param {string} [fallback] @returns {string} */
 function safeT(host, key, args, fallback) {
   var raw = ""; try { if (host && typeof host.t === "function") raw = String(args === undefined ? host.t(key) : host.t(key, args)); } catch (ignored) { raw = ""; }
@@ -173,11 +176,11 @@ function buildInspectPanelSpec(host, registry, callbacks) {
     ensureVideoDeferred(host, state, path);
     var preview = null;
     if (registry && typeof registry.previewerFor === "function") { try { preview = renderDef(target, registry.previewerFor(target, host), view, sessionId); } catch (ignored) { preview = null; } }
-    if (!preview) preview = ui.col({ key: "inspect-asset-fallback", gap: 6 }, [ui.text(path, { key: "inspect-asset-path", size: 12, mono: true, selectable: true, truncate: true }),
+    if (!preview) preview = ui.col({ key: "inspect-asset-fallback", w: "full", minW: 0, clip: true, gap: 6 }, [clippedText("inspect-asset-path", path, { size: 12, mono: true, selectable: true, help: path }, STACKED),
       ui.text(safeT(host, "preview.unsupported", undefined, "This file type opens in the local app or browser."), { key: "inspect-asset-hint", size: 12 })]);
     /** @type {any[]} */ var children = [
       ui.row({ key: "inspect-asset-head", gap: 8, align: "center" }, [ui.icon(iconForKind(target.kind), { key: "inspect-asset-icon", size: 16 }),
-        ui.text(target.label, { key: "inspect-asset-title", size: 13, weight: "semibold", grow: 1, truncate: true })]), preview
+        clippedText("inspect-asset-title", target.label, { size: 13, weight: "semibold", help: target.label })]), preview
     ];
     /** @type {any[]} */ var inspectors = [];
     if (registry && typeof registry.inspectorsFor === "function") { try { inspectors = registry.inspectorsFor(target, host) || []; } catch (ignored) { inspectors = []; } }
@@ -208,12 +211,12 @@ function buildInspectPanelSpec(host, registry, callbacks) {
     var child = String(item.childSessionID || item.childSessionId || "");
     /** @type {any[]} */ var children = [ui.row({ key: "inspect-worker-head", gap: 8, align: "center" }, [
       ui.icon("brain", { key: "inspect-worker-icon", size: 16 }),
-      ui.text(label, { key: "inspect-worker-title", size: 13, weight: "semibold", grow: 1, truncate: true }),
-      role ? ui.badge({ key: "inspect-worker-role", text: role, variant: "accent" }) : null,
-      ui.badge({ key: "inspect-worker-status", text: status, variant: "subtle" })
+      clippedText("inspect-worker-title", label, { size: 13, weight: "semibold", help: label }),
+      role ? ui.badge({ key: "inspect-worker-role", text: capText(role, 24), label: role, variant: "accent" }) : null,
+      ui.badge({ key: "inspect-worker-status", text: capText(status, 16), label: status, variant: "subtle" })
     ])];
-    if (task) children.push(ui.text(task, { key: "inspect-worker-task", size: 12, truncate: true }));
-    if (started) children.push(ui.text(safeT(host, "team.started", undefined, "Started") + ": " + started, { key: "inspect-worker-started", size: 11, mono: true, truncate: true }));
+    if (task) children.push(clippedText("inspect-worker-task", task, { size: 12, help: task }, STACKED));
+    if (started) children.push(clippedText("inspect-worker-started", safeT(host, "team.started", undefined, "Started") + ": " + started, { size: 11, mono: true }, STACKED));
     var related = (Array.isArray(state.activity) ? state.activity : []).filter(function (/** @type {any} */ row) {
       if (!row || typeof row !== "object") return false;
       var owner = String(row.workerId || row.worker || row.roleId || row.role || "");
@@ -221,8 +224,9 @@ function buildInspectPanelSpec(host, registry, callbacks) {
     }).slice(0, 6);
     /** @type {any[]} */ var rows = related.map(function (/** @type {any} */ row, /** @type {number} */ index) {
       var text = String(row.label || row.text || row.message || row.kind || ""), path = String(row.path || "");
-      if (!path) return ui.text(text, { key: "inspect-worker-activity-" + index, size: 12, truncate: true });
-      return ui.button({ key: "inspect-worker-activity-" + index, text: text + " — " + path, icon: "eye", size: "small", variant: "ghost",
+      if (!path) return clippedText("inspect-worker-activity-" + index, text, { size: 12, help: text }, STACKED);
+      var name = helpers.baseName(path), short = capText(text.split(path).join(name), 40);
+      return ui.button({ key: "inspect-worker-activity-" + index, text: capText(short.indexOf(name) >= 0 ? short : short + " — " + capText(name, 32), 80), label: text + " — " + path, icon: "eye", size: "small", variant: "ghost",
         onPress: async function () { if (typeof host.requestOpen === "function") await host.requestOpen({ sessionId: String(state.sessionId || ""), path: path, mode: "studio" }); } });
     });
     children.push(ui.col({ key: "inspect-worker-activity", gap: 4 }, rows.length ? rows : [ui.text(safeT(host, "inspect.noActivity", undefined, "No related activity"), { key: "inspect-worker-activity-empty", size: 12 })]));

@@ -56,15 +56,6 @@ function roleStatusMap(state, workers) {
     var previous = map[role];
     if (!previous || statusRank(status) > statusRank(previous.status)) map[role] = { status: status, worker: item };
   });
-  var activity = state && Array.isArray(state.activity) ? state.activity : [];
-  activity.forEach(function (/** @type {any} */ entry) {
-    var text = String((entry && (entry.label || entry.text || entry.message || entry.summary)) || "").toLowerCase();
-    SPECIALISTS.concat([{ id: "brand-guardian", key: "team.graph.qa", short: "QA", icon: "check" }]).forEach(function (/** @type {any} */ node) {
-      if (!map[node.id] && text.indexOf(node.id) >= 0) {
-        map[node.id] = { status: /error|fail|block/.test(text) ? "error" : "done", worker: null };
-      }
-    });
-  });
   return map;
 }
 

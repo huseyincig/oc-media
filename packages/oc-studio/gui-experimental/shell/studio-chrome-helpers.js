@@ -77,11 +77,8 @@ function declaredAssetTotal(state) {
   }
   return { count: count, kind: normalizeScopeKind(kind), project: normalizeScopeProject(project) };
 }
-/** @param {any} state @returns {number} */
-function assetTotal(state) {
-  var list = state && Array.isArray(state.assets) ? state.assets : [];
-  return Math.max(list.length, declaredAssetTotal(state).count);
-}
+/** A truncated listing only gives a minimum. @param {any} state @param {number} count @returns {string} */
+function countLabel(state, count) { return count + (state && state.assetsTruncated && count > 0 ? "+" : ""); }
 
 /** @param {any} state @returns {number} */
 function scopedAssetCount(state) {
@@ -238,7 +235,7 @@ function routesMatch(routed, props) {
 module.exports = {
   safeT: safeT,
   effortLabel: effortLabel,
-  assetTotal: assetTotal,
+  countLabel: countLabel,
   scopedAssetCount: scopedAssetCount,
   normalizeServerKey: normalizeServerKey,
   normalizeDirectory: normalizeDirectory,

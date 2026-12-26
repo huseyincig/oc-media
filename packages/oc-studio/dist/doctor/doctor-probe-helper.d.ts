@@ -27,6 +27,12 @@ export declare function managedNpmPrefixDir(deps: DoctorDeps): string;
 export declare function managedNpmBinDir(deps: DoctorDeps): string;
 export declare function extraPathDirs(deps: DoctorDeps): string[];
 export declare function flatpakWrappers(deps: DoctorDeps, appId: string): string[];
+/** Each installer's spelling of "never build these packages from source". */
+export declare function wheelOnlyArgs(packages: readonly string[]): {
+    uv: string[];
+    pipx: string[];
+    pip: string[];
+};
 /** Queries Windows Uninstall registry keys so winget-installed apps are found without a restart. */
 export declare function windowsUninstallCandidates(deps: DoctorDeps, pattern: string, exeNames: string[]): Promise<string[]>;
 export interface BinaryProbe {

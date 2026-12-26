@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -466,6 +466,71 @@ describe("HyperFrames composition readiness", () => {
     const result = await manager.launch({ ...call, toolId: "hyperframes" });
     expect(result.surface).toMatchObject({ status: "running", url: "http://127.0.0.1:4173/" });
     expect(calls).toEqual([["preview", "--list", "--json"]]);
+  });
+});
+
+describe("HyperFrames session ownership and composition walks", () => {
+  const url = "http://127.0.0.1:4173/";
+  const foreignUrl = "http://127.0.0.1:4999/";
+  const hyperframesOf = (surfaces: ToolSurfaceInfo[]) => surfaces.find((surface) => surface.id === "hyperframes");
+
+  it("never adopts another project's running preview", async () => {
+    const workspace = makeTempDir();
+    const foreign = writeComposition(makeTempDir());
+    const manager = hyperframesManager(workspace, async (_file, args) => (
+      okResult(JSON.stringify(args.includes("--list") ? [{ url: foreignUrl, dir: foreign }] : []))
+    ));
+    const call = { sessionID: "s1", workspaceDir: workspace };
+    for (const surfaces of [await manager.getCachedSurfaces(call), await manager.list(call)]) {
+      expect(hyperframesOf(surfaces)?.status).toBe("stopped");
+      expect(hyperframesOf(surfaces)?.url).toBeUndefined();
+    }
+    const launched = await manager.launch({ ...call, toolId: "hyperframes" });
+    expect(launched.ok).toBe(false);
+  });
+
+  it("matches a session reported through a symlinked directory", async () => {
+    const workspace = makeTempDir();
+    const foreign = writeComposition(makeTempDir());
+    const alias = join(makeTempDir(), "alias");
+    symlinkSync(workspace, alias, "junction");
+    const manager = hyperframesManager(workspace, async () => (
+      okResult(JSON.stringify([{ url: foreignUrl, dir: foreign }, { url, dir: alias }]))
+    ));
+    const listed = await manager.list({ sessionID: "s1", workspaceDir: workspace });
+    expect(hyperframesOf(listed)).toMatchObject({ status: "running", url });
+  });
+
+  it("does not report a cached running preview to a sibling project", async () => {
+    const workspace = makeTempDir();
+    writeComposition(workspace, "projects", "a");
+    const manager = hyperframesManager(workspace, async () => okResult(JSON.stringify({ url })));
+    const call = { sessionID: "s1", workspaceDir: workspace };
+    await manager.launch({ ...call, toolId: "hyperframes", project: "a" });
+    const sibling = hyperframesOf(await manager.getCachedSurfaces({ ...call, project: "b" }));
+    expect(sibling?.status).toBe("stopped");
+    expect(sibling?.url).toBeUndefined();
+    expect(hyperframesOf(await manager.getCachedSurfaces(call))).toMatchObject({ status: "running", url });
+  });
+
+  it("walks the workspace at most once within 3s of cached reads", async () => {
+    const workspace = makeTempDir();
+    const nested = join(workspace, "projects", "empty");
+    mkdirSync(nested, { recursive: true });
+    let walks = 0;
+    const manager = createToolSurfaceManager({
+      workspaceDir: workspace,
+      exec: async () => okResult("[]"),
+      findOnPath: async (command) => (command === "hyperframes" ? "/usr/bin/hyperframes" : undefined),
+      existsSync: (path) => {
+        if (path === join(nested, "hyperframes.json")) walks += 1;
+        return existsSync(path);
+      },
+      env: { PATH: "/usr/bin" },
+    });
+    const call = { sessionID: "s1", workspaceDir: workspace };
+    for (let index = 0; index < 4; index += 1) await manager.getCachedSurfaces(call);
+    expect(walks).toBe(1);
   });
 });
 

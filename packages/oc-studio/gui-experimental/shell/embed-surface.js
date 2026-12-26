@@ -350,7 +350,9 @@ function renderActiveToolEmbed(host, surface, layout) {
   }
   var status = String(surface.status || "available");
   var toolbar = /** @type {any[]} */ ([
-    ui.text(title, { key: "tool-embed-title-" + surfaceId, size: 12, weight: "semibold", color: "text-strong", truncate: true, grow: 1 }),
+    ui.box({ key: "tool-embed-title-" + surfaceId + "-box", grow: 1, shrink: true, minW: 0, clip: true }, [
+      ui.text(title, { key: "tool-embed-title-" + surfaceId, size: 12, weight: "semibold", color: "text-strong", truncate: true, help: title })
+    ]),
     ui.badge({ key: "tool-embed-status-" + surfaceId, text: safeT(host, "tools.status." + status, statusFallback(status)), variant: statusVariant(status) }),
     ui.badge({ key: "tool-embed-url-" + surfaceId, text: shortToolUrl(url), variant: "subtle", mono: true }),
     ui.button({

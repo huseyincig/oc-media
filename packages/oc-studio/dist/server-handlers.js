@@ -182,7 +182,6 @@ export function createServerHandlers(options) {
     options.onRegisterToolHealthInvalidator?.(() => { toolHealthGen += 1; toolHealthCache = undefined; toolHealthInFlight = undefined; });
     const projectCache = new Map();
     const assetCache = createAssetListingCache(WORKSPACE_SCAN_TTL_MS, options.signal);
-    const lastAssetProject = new Map();
     const cachedProjects = (root, refresh) => {
         if (refresh)
             projectCache.delete(root);
@@ -358,26 +357,23 @@ export function createServerHandlers(options) {
         const limit = typeof rawLimit === "number" && Number.isFinite(rawLimit)
             ? Math.max(0, Math.min(100, Math.floor(rawLimit))) : 100;
         const project = typeof record.project === "string" ? record.project : undefined;
-        const projectKey = project ?? "";
-        if (lastAssetProject.get(sessionWorkspace) !== projectKey) {
-            assetCache.clear(sessionWorkspace);
-            lastAssetProject.set(sessionWorkspace, projectKey);
-        }
         if (refresh) {
             assetCache.clear(sessionWorkspace);
             projectCache.delete(sessionWorkspace);
         }
-        const cacheKey = JSON.stringify([sessionWorkspace, kind ?? "", limit, projectKey]);
+        const cacheKey = JSON.stringify([sessionWorkspace, kind ?? "", limit, project ?? ""]);
         const cached = refresh ? undefined : assetCache.get(cacheKey);
         if (cached)
             return cached;
-        const listing = listWorkspaceAssetsListing(sessionWorkspace, getConfig().global.assetDirs, kind, limit, project);
-        return assetCache.load(sessionWorkspace, cacheKey, refresh, async (signal) => ({
-            workspaceRoot: sessionWorkspace,
-            assets: await toAssetRows(listing.assets, sessionWorkspace, signal),
-            totalCount: listing.totalCount,
-            truncated: listing.truncated,
-        }));
+        return assetCache.load(sessionWorkspace, cacheKey, refresh, async (signal) => {
+            const listing = listWorkspaceAssetsListing(sessionWorkspace, getConfig().global.assetDirs, kind, limit, project);
+            return {
+                workspaceRoot: sessionWorkspace,
+                assets: await toAssetRows(listing.assets, sessionWorkspace, signal),
+                totalCount: listing.totalCount,
+                truncated: listing.truncated,
+            };
+        });
     };
     const requestPreview = async (input) => {
         const record = isRecord(input) ? input : {};

@@ -328,6 +328,4 @@ function normalizePreview(input) {
 export function createEffortState(storage, defaultMode = "auto") {
     return new EffortStateManager(storage, defaultMode);
 }
-/** Alias for {@link EffortStateManager}. */
-export const EffortState = EffortStateManager;
 //# sourceMappingURL=effort-state.js.map

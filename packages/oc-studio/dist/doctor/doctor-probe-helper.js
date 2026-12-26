@@ -1,5 +1,5 @@
 import { posix, win32 } from "node:path";
-import { isWindowsRootedPath, pathApiFor } from "./doctor-path.js";
+import { isWindowsRootedPath, pathApiFor, safeWindowsRoot } from "./doctor-path.js";
 import { expandWindowsEnv, findOnPath, getEnvValue } from "./doctor-proc.js";
 import { isOlderVersion, upstream } from "./upstream-manifest.js";
 function toParts(match) {
@@ -106,11 +106,16 @@ export function flatpakWrappers(deps, appId) {
         `/var/lib/flatpak/exports/bin/${appId}`,
     ];
 }
+/** Each installer's spelling of "never build these packages from source". */
+export function wheelOnlyArgs(packages) {
+    const pip = packages.length > 0 ? [`--only-binary=${packages.join(",")}`] : [];
+    return { uv: packages.flatMap((name) => ["--no-build-package", name]), pipx: pip.map((arg) => `--pip-args=${arg}`), pip };
+}
 /** Queries Windows Uninstall registry keys so winget-installed apps are found without a restart. */
 export async function windowsUninstallCandidates(deps, pattern, exeNames) {
     if (deps.platform !== "win32")
         return [];
-    const regExe = win32.join(getEnvValue(deps.env, "SystemRoot")?.trim() || "C:\\Windows", "System32", "reg.exe");
+    const regExe = win32.join(safeWindowsRoot(getEnvValue(deps.env, "SystemRoot")), "System32", "reg.exe");
     const roots = [
         "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
         "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",

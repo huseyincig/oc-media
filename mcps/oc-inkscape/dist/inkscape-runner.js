@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { rename, unlink, readFile } from "node:fs/promises";
 import { checkFreshOutput, snapshotOutputFile } from "./output-freshness.js";
+import { killProcessGroup, trackProcessGroup } from "./process-tree.js";
 import path from "node:path";
 import process from "node:process";
 import { StringDecoder } from "node:string_decoder";
@@ -61,8 +62,7 @@ export function buildInkscapeEnv(platform, baseEnv = process.env) {
     return env;
 }
 function isSafeWindowsAbsolute(value) {
-    return Boolean(value) && !value.includes("\0") && path.win32.isAbsolute(value)
-        && /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(value)
+    return Boolean(value) && !value.includes("\0") && /^[A-Za-z]:[\\/]/.test(value)
         && !value.split(/[\\/]+/).some((segment) => segment === "..");
 }
 export function resolveTaskkillPath(env = process.env) {
@@ -94,6 +94,8 @@ function killProcessTree(child, platform, env) {
             catch { /* fall through to direct kill */ }
         }
     }
+    else if (killProcessGroup(child, "SIGKILL"))
+        return;
     safeKill(child);
 }
 function defaultExecutor(inv) {
@@ -103,8 +105,14 @@ function defaultExecutor(inv) {
             return reject(createAbortError(signal));
         let stdout = "", stderr = "", bytes = 0, truncated = false, timedOut = false, settled = false;
         let child, timer;
+        const detached = process.platform !== "win32" && inv.platform !== "win32";
         try {
-            child = spawn(inv.command, inv.args, { cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+            child = spawn(inv.command, inv.args, {
+                cwd: inv.cwd, env: inv.env, shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+                ...(detached ? { detached } : {}),
+            });
+            if (detached)
+                trackProcessGroup(child, { sweepOnExit: true });
         }
         catch (error) {
             resolve({ exitCode: null, stdout, stderr, errorMessage: error instanceof Error ? error.message : String(error) });
